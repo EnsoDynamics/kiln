@@ -366,6 +366,8 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(question(h.engine).sentence).toEqual(["Phases 1 and 2 start with the items as they are, and the Preflight row shows it was marked done without them settled."]);
+    // The heading over its card names both too (Kiln Follow Your Run UI AC-PARALLEL-02).
+    expect(buildSnapshot(h.engine).workHeading!.next).toBe("Phases 1 and 2 start when it is done");
     // Stopped by its process-safety check instead, checked again, with the same report still to read.
     const { stop } = h.engine.record.phases[h.engine.stoppedPhaseKey()!]!;
     Object.assign(stop!, { kind: "done_check", checks: [{ name: "Preflight ended safely", passed: false, facts: ["A process is still running."] }], run: { ...stop!.run!, origin: "recheck", askedBy: "person", finished: true } });

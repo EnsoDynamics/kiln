@@ -186,6 +186,9 @@ describe("the build", () => {
     expect(beside({ "3": "paused", "4": "pausing" }, run({ "3": "paused", "4": "finishing" }))).toEqual(stop("Your pause, once phase 4 is done"));
     expect(beside({ "3": "paused", "4": "pausing" }, run({ "3": "paused", "4": "pausing" }))).toEqual(stop("Your pause, once phase 4 is stopped"));
     expect(beside({ "3": "pausing" }, {})).toEqual(stop("Your pause, once phase 3 is stopped"));
+    // A pause carried to a phase still to run names that phase, whatever is in progress before it, or nothing is (AC-PAUSE-02).
+    expect(beside({ "3": "running" }, { pending: true, waitsFor: "5" })).toEqual(stop("Your pause, after phase 5"));
+    expect(beside({}, { pending: true, waitsFor: "5" })).toEqual(stop("Your pause, after phase 5"));
     // A phase that needs them comes before any pause.
     expect(beside({ "3": "needs_you", "4": "running" }, { pending: true })!.label).toBe("Waiting for you");
     expect(drawn({ ...requirements(stages(1, "running"), "implementing"), pause: { pending: true, active: false } }).header.beside).toEqual(stop("Your pause, after stage 2"));
@@ -259,6 +262,9 @@ describe("the build", () => {
     // A phase an earlier run finished opens that run's session from its row (Kiln Follow Your Run UI AC-SESSION-01).
     const earlier = drawn({ ...building(rows.map(row => row.id === "1" ? { ...row, byHand: undefined, executionId: "earlier-run" } : row) as PhaseView[], { "2": "running" }) }, DONE_STAGES);
     expect(earlier.row("1")).toMatchObject({ session: "1", execution: "earlier-run" });
+    // So does the push of the plan it made (AC-SESSION-03).
+    const push = { id: "plan-push-1", kind: "plan_push", title: "Push the plan", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-15T13:00:00Z", executionId: "earlier-run" } as PhaseView;
+    expect(drawn({ ...building(rows, { "2": "running" }), activities: [push, ...rows, ...audits()] }, DONE_STAGES).row("plan-push-1")).toMatchObject({ kind: "plan_push", session: "plan-push-1", execution: "earlier-run" });
     // A preflight run again is the same row, and leads to its latest session.
     const check = (id: string) => ({ id, kind: "preflight", title: "Preflight", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-15T13:00:00Z" }) as PhaseView;
     const twice = drawn({ ...building(rows, { "2": "running" }), activities: [check("preflight-1"), rows[0]!, check("preflight-2"), ...rows.slice(1), ...audits()] }, DONE_STAGES);
@@ -268,6 +274,16 @@ describe("the build", () => {
   it("names a phase that needs the person there as the next stop, before the pull request", () => {
     const rows = phases(2, ["3"]).map(row => row.id === "6" ? { ...row, attended: "needs a browser sign-in" } : row) as PhaseView[];
     expect(drawn(building(rows, { "3": "running" }), DONE_STAGES).header.beside).toEqual({ label: "Next stop for you", value: "Phase 6, which needs you there" });
+  });
+
+  it("names a phase that may not merge early as the next stop too, whichever comes first, also while it runs (AC-JOURNEY-04)", () => {
+    const next = (earlyMergeStops: string[], attended?: string) => drawn(building(phases(2, ["3"]).map(row => row.id === attended ? { ...row, attended: "needs a browser sign-in" } : row), { "3": "running" }), { ...DONE_STAGES, earlyMergeStops }).header.beside!.value;
+    expect(next(["5"])).toBe("Phase 5, which needs your permission to merge early");
+    expect(next(["3", "5"])).toBe("Phase 3, which needs your permission to merge early");
+    expect(next(["5"], "4")).toBe("Phase 4, which needs you there");
+    expect(next(["5"], "6")).toBe("Phase 5, which needs your permission to merge early");
+    // One the person is there for asks them before it starts.
+    expect(next(["5"], "5")).toBe("Phase 5, which needs you there");
   });
 
   it("with Kiln merging by itself, has nothing more for the person", () => {
@@ -365,5 +381,5 @@ it("with its folder gone, needs the person and promises nothing else", () => {
 
 it("says the home screen's exit in place of the step it would start next", () => {
   const base = building(phases(2, ["3"]), { "3": "running" });
-  expect(drawn({ ...base, home: { held: true } as unknown as NonNullable<Snapshot["home"]> }, DONE_STAGES).header.words).toBe("Home screen exiting");
+  expect(drawn({ ...base, exit: { available: false, command: "", modes: [], working: false, heldForHome: true } }, DONE_STAGES).header.words).toBe("Home screen exiting");
 });

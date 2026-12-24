@@ -575,6 +575,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const engine = h!.reopenFromDisk();
     const decision = await engine.decide({ review: true });
     expect(decision).toEqual({ kind: "plan_push_accepting" });
+    // The push's session has ended, and its page says when its command will show (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(buildSnapshot(engine).sessionTerminals![key]).toEqual({ kind: "later", line: "Kiln is still working on this PRD. The command shows here once the run stops, pauses, finishes or waits for you." });
     // While the push is past Done and its check may start the build, the run is working: its exit offers after the current step and now (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01).
     expect(engine.controlView().controls.find(one => one.name === "exit")).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
     expect(formatDecisionLine(decision, engine, terminalColors({}, {}))).toContain("The plan is pushed. Checking for new phases again before starting the build.");
@@ -658,7 +660,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const key = ((await pressContinue(proposal.id)) as { planPush: string }).planPush;
     await waitFor(() => existsSync(started));
     const session = h!.engine.latestSession(key)!;
-    await h!.engine.stop("sigint");
+    // What the terminal prints names the push, not a phase (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(await h!.engine.stop("sigint")).toMatchObject({ text: "Interrupted the push session." });
     expect(afterDeliveryText(afterDeliveryFacts(h!.reopenFromDisk().record) as Parameters<typeof afterDeliveryText>[0], false)).toBe("Pushing the plan, interrupted: resume with kiln continue.");
 
     expect(await kilnRun()).toMatchObject({ kind: "resume", phaseKey: key });

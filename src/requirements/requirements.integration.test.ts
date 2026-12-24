@@ -73,6 +73,8 @@ it("holds at both reviews and refuses a build without phase documents, including
   // The early review offers the rows that were there before the start (Kiln Follow Your Run UI AC-SAME-01).
   expect(tabRows(buildSnapshot(engine))).toEqual(rowsBefore);
   expect(buildSnapshot(engine).requirements?.review?.kind, JSON.stringify({ facts: engine.record.phases, events: h.events, session: engine.latestSession(Object.keys(engine.record.phases)[0]!)?.runs.at(-1) })).toBe("early");
+  // The terminal's last line names the review, never the pull request (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect((engine as unknown as { describeStop(): { text: string; grey?: string } }).describeStop()).toEqual({ text: "Kiln stopped.", grey: "The early stakeholder review still needs you; kiln run opens it again." });
   expect(engine.record.preflight?.due).toBeUndefined();
   // What kiln run prints on opening it again says the same as the header (Kiln Follow Your Run UI AC-JOURNEY-04).
   expect(whereItStands(engine)).toBe("needs you · your early stakeholder review");
@@ -517,6 +519,8 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     // Neither of the first two depends on the other, so both start, each in its own workspace, before either finishes.
     await waitFor(() => engine.phasesInProgress().length === 2 && h.claudeCalls().length === 4, 60_000);
     expect(h.claudeCalls().slice(2).map(call => /phase-(\d)-part\.md/.exec(call.prompt)?.[1]).sort()).toEqual(["1", "2"]);
+    // The finished stage and review still say how long they ran on their session pages (Kiln Follow Your Run UI AC-SESSION-01).
+    expect(buildSnapshot(engine).plan!.sections[0]!.rows.map(row => [row.title, typeof row.timing?.runningMs])).toEqual([["phase-split", "number"], ["Final stakeholder review", "number"]]);
     expect(engine.record.phases["1"]?.parallel).toBeDefined();
     expect(engine.record.phases["2"]?.parallel).toBeDefined();
     expect(saysNow()).toEqual({ final: "Done", requirements: "Done", refining: "Done" });

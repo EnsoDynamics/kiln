@@ -45,10 +45,10 @@ export function cardAnswer(view: Snapshot | undefined, key: string | null | unde
   return view?.work?.find(card => card.entryKey === key || card.key === key)?.terminal;
 }
 
-/** The stop's answer: its own card's, or the whole run's stop it is. */
+/** The stop's answer: its own card's, the whole run's stop it is, or that of the one session Pause now holds, which is saved as a stop of its own and whose card stands paused. */
 export function stopAnswer(view: Snapshot | undefined, key: string | null | undefined): TerminalAnswer | undefined {
-  const card = view?.work?.find(one => (one.entryKey === key || one.key === key) && one.state === "needs_you");
-  return card?.terminal ?? view?.runStops?.find(stop => (stop.phaseId ?? null) === (key ?? null))?.terminal ?? view?.runStops?.[0]?.terminal;
+  const card = (state: WorkCardView["state"]) => view?.work?.find(one => (one.entryKey === key || one.key === key) && one.state === state);
+  return card("needs_you")?.terminal ?? view?.runStops?.find(stop => (stop.phaseId ?? null) === (key ?? null))?.terminal ?? view?.runStops?.[0]?.terminal ?? card("paused")?.terminal;
 }
 
 const HELD: readonly WorkCardView["state"][] = ["paused", "interrupted"];
@@ -87,7 +87,8 @@ function told(name: string, facts: Told | null | undefined): string[] {
  *     cd /work/shop && claude --resume 7f3a
  */
 export function terminalText(answer: Record<string, unknown>): string | undefined {
-  const phases = (answer.phases_in_progress ?? []) as (Told & { key?: string; phase_id: string; header_state: string })[];
+  const phases = (answer.phases_in_progress ?? []) as (Told & { phase_id: string; header_state: string })[];
+  const preflight = answer.preflight_in_progress as (Told & { header_state: string }) | null | undefined;
   const runStops = (answer.run_stops ?? []) as (Told & { title: string })[];
   const review = (answer.requirements as { review?: Told & { kind: string } } | undefined)?.review;
   const activity = answer.activity as { id?: string; phase_id?: string | null; title?: string | null } | null | undefined;
@@ -95,10 +96,9 @@ export function terminalText(answer: Record<string, unknown>): string | undefine
   const id = activity?.phase_id ?? activity?.id;
   const phase = id && activityKeyKind(id) === "phase" ? id : undefined;
   const alone = phase ? `phase ${phase}` : activity?.title ? activity.title.charAt(0).toLowerCase() + activity.title.slice(1) : answer.stop ? "the stopped work" : "the paused run";
-  // With phases side by side each has its own entry, and the stop above them repeats one of those or the run's, except for a preflight beside them, which has no other.
-  const beside = answer.stop && id && phases.length && !runStops.length && !phases.some(one => one.key === id || one.phase_id === id) ? told(alone, answer.stop as Told) : [];
+  // With phases side by side each has its own entry, as a preflight beside them has, and the stop above them repeats one of those or the run's.
   const lines = phases.length || runStops.length
-    ? [...beside, ...runStops.flatMap(stop => told(stop.title.charAt(0).toLowerCase() + stop.title.slice(1), stop)), ...phases.filter(phase => phase.header_state !== "running").flatMap(phase => told(`phase ${phase.phase_id}`, phase))]
+    ? [...(preflight && preflight.header_state !== "running" ? told("the preflight", preflight) : []), ...runStops.flatMap(stop => told(stop.title.charAt(0).toLowerCase() + stop.title.slice(1), stop)), ...phases.filter(phase => phase.header_state !== "running").flatMap(phase => told(`phase ${phase.phase_id}`, phase))]
     : [...told(alone, answer.stop as Told | null), ...(answer.stop ? [] : told(alone, answer.pause as Told | null))];
   lines.push(...(review ? told(`the ${review.kind} review`, review) : []), ...told("the pull request", answer.after_delivery as Told | null));
   return lines.length ? lines.join("\n") : undefined;

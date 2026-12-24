@@ -98,6 +98,12 @@ it("says why there is no command on the page of an earlier run's work, and of a 
   const { snapshot, facts } = atWork(["3", "4"], entry => { if (entry.phaseId === "3") { entry.launchHeldByBilling = true; delete entry.current; delete entry.liveControl; } });
   const earlier = renderSession({ snapshot, facts: { ...facts, requirementRows: rows as never }, phaseId: "req-a1", execution: "exec-1", now: RUNNING_NOW }).body;
   expect(sectionOf(earlier, "data-take-over")).toBe("Take it over in a terminal An earlier run of this PRD did this work. Kiln gives a terminal command only for work of the run it is on now.");
+  // It says how long it ran, as does a stage this run finished before the build (AC-SESSION-01).
+  const timing = (minutes: number) => ({ runningMs: minutes * 60_000, waitingMs: 0, asOf: "2026-10-16T10:00:00Z" });
+  const timed = rows.map((row, i) => i < 2 ? { ...row, timing: timing(i ? 25 : 48) } : row);
+  const ranFor = (phaseId: string, execution?: string) => renderSession({ snapshot, facts: { ...facts, requirementRows: timed as never }, phaseId, ...(execution ? { execution } : {}), now: RUNNING_NOW }).body.replace(/<!--.*?-->|<[^>]+>/g, " ").replace(/\s+/g, " ");
+  expect(ranFor("req-a1", "exec-1")).toContain("Ran for 48m");
+  expect(ranFor("req-a2")).toContain("Ran for 25m");
   const waits: RunFacts = { ...facts, work: { ...facts.work, "3": { ...facts.work!["3"]!, terminal: { kind: "later", line: "This waits for your billing decision." } } } };
   const held = renderSession({ snapshot, facts: waits, phaseId: "3", progress: snapshot.inProgress![0], now: RUNNING_NOW }).body;
   expect(held).toContain("data-launch-held");

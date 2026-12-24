@@ -225,6 +225,12 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(again).toMatchObject({ kind: "early", readySince: earlyAt, refreshedAt: expect.any(String),
     whatChanged: { items: ["Counts are whole boxes.", "Added an assumption on partial boxes."], commit: h.engine.record.requirements!.stages.at(-1)!.pushedSha } });
   expect(h.engine.record.requirements!.stopAgain).toBeUndefined();
+  // The session that wrote the review says what the Review tab does, though the feedback session after it hands the review back (Kiln Follow Your Run UI AC-SESSION-03).
+  const [wrote, applied] = h.engine.record.requirements!.stages.slice(-2);
+  expect([wrote!.task, applied!.task]).toEqual(["review", "feedback"]);
+  const pages = buildSnapshot(h.engine).sessionTerminals!;
+  expect(pages[`req-${wrote!.activityId}`]).toMatchObject({ kind: "reopens" });
+  expect(pages[`req-${applied!.activityId}`]).toEqual(pages[`req-${wrote!.activityId}`]);
   // The stop keeps one review row, and the round's commit is listed on it.
   const earlyRows = rows().filter(row => row.title === "Stakeholder review" || row.addedByKiln === "early");
   expect(earlyRows).toHaveLength(1);

@@ -11,7 +11,8 @@ import type { Harness } from "../test-support/engine-harness.js";
 import { landingSession, pullRequestSession, waitFor } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
-import { readPrdRecord, writePrdRecord } from "../state/records.js";
+import { readPrdRecord, SCHEMA_VERSION, writePrdRecord, writeSessionRecord } from "../state/records.js";
+import { newRequirements } from "../requirements/stages.js";
 import { continuationFixture, reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 let h: Harness;
 afterEach(async () => { vi.restoreAllMocks(); await h?.engine.stop("sigint"); await h?.cleanup(); });
@@ -20,9 +21,15 @@ const { fixture, request } = continuationFixture(() => h, next => { h = next; })
 it("accepts once from current bases, archives earlier completion and starts a fresh phase conversation", async () => {
   await fixture();
   h.engine.record.requirementsBefore = [{ key: "phase-split#1", title: "Phase plan", skill: "phase-split" }];
+  // Kiln ran one requirements stage of its own in that run.
+  const refined = { sessionId: "earlier-stage", phaseId: "req-refine-1", startedAt: "2026-10-01T08:00:00.000Z", endedAt: "2026-10-01T08:25:00.000Z" };
+  h.engine.record.requirements = { ...newRequirements(), phase: "closed", stages: [{ activityId: "refine-1", key: "autonomous-prd-refinement#1", task: "stage", ran: [{ skill: "autonomous-prd-refinement", title: "Refine the PRD" }], reaches: [], pushedSha: "0".repeat(40), startedAt: refined.startedAt }] };
   h.engine.record.journey = { furthest: 1 };
   // Phase 7 was finished past a check its person waived.
-  h.engine.record.phases["7"] = { doneAt: h.engine.record.completedAt!, sessionIds: [], finishedByPerson: true, outsideConfirmations: [], repositories: {}, completionChecks: [{ name: "Closed", passed: true, facts: [] }, { name: "Pushed", passed: true, waived: true, facts: [] }] } as unknown as (typeof h.engine.record.phases)[string];
+  const ran = { sessionId: "earlier-phase-7", phaseId: "7", startedAt: "2026-10-01T09:00:00.000Z", endedAt: "2026-10-01T09:48:00.000Z" };
+  for (const one of [ran, refined]) writeSessionRecord(h.stateDirectory, { schemaVersion: SCHEMA_VERSION, sessionId: one.sessionId, phaseId: one.phaseId, kind: "phase", agentId: "claude_code", createdAt: one.startedAt, model: "opus", modelDisplayName: "Opus", workingDirectory: h.repository, sleeps: [], steps: [], runs: [{ cause: "launch", startedAt: one.startedAt, endedAt: one.endedAt, exitCode: 0 }] });
+  h.engine.record.phases[refined.phaseId] = { doneAt: refined.endedAt, sessionIds: [refined.sessionId], finishedByPerson: false, repositories: {} };
+  h.engine.record.phases["7"] = { doneAt: h.engine.record.completedAt!, sessionIds: [ran.sessionId], finishedByPerson: true, outsideConfirmations: [], repositories: {}, completionChecks: [{ name: "Closed", passed: true, facts: [] }, { name: "Pushed", passed: true, waived: true, facts: [] }] } as unknown as (typeof h.engine.record.phases)[string];
   const old = structuredClone(h.engine.record);
   let settingsChange: ReturnType<Engine["changeSettings"]> | undefined;
   const off = h.engine.onChange(() => { if (h.engine.settingUp && !settingsChange) settingsChange = h.engine.changeSettings({ keepAwake: !old.settings.keepAwake }); });
@@ -47,11 +54,14 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   expect(h.claudeCalls()).toHaveLength(1);
   // The earlier run's Requirements rows stay in the plan, and the bar starts again from this run's own work (Kiln Follow Your Run UI AC-PLAN-01, AC-JOURNEY-03).
   const drawn = buildSnapshot(h.engine);
-  expect(drawn.plan!.sections[0]).toMatchObject({ done: true, rows: [{ title: "Phase plan", doneBefore: true }] });
+  expect(drawn.plan!.sections[0]).toMatchObject({ done: true, rows: [{ title: "Phase plan", doneBefore: true }, { title: "Refine the PRD", state: "done" }] });
   expect(drawn.journey!.fill).toBeLessThan(0.75);
   // What was waived in the earlier run still stands on its row (AC-PLAN-04).
   expect(drawn.phases.find(row => row.id === "7")).toMatchObject({ state: "done", waivedChecks: 1 });
   expect(drawn.phases.find(row => row.id === "6")?.waivedChecks).toBeUndefined();
+  // Its session page says how long it ran, and so does the stage's (Kiln Follow Your Run UI AC-SESSION-01).
+  expect(drawn.phases.find(row => row.id === "7")?.timing).toMatchObject({ runningMs: 48 * 60_000 });
+  expect(drawn.plan!.sections[0]!.rows[1]!.timing).toMatchObject({ runningMs: 25 * 60_000 });
   expect(h.engine.record.phases["9"]?.sessionIds).toHaveLength(1);
   expect((await h.engine.continuationCommand("accept", body)).ok).toBe(true);
   expect((await h.engine.continuationCommand("accept", { ...body, commandId: "same-proposal-second-id" })).ok).toBe(true);

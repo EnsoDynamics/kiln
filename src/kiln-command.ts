@@ -28,6 +28,8 @@ import { tellHomeToSwitch } from "./home/home-update.js";
 import { basename, dirname, resolve, join } from "node:path";
 import { Engine, type ResetOutcome, type ResetStartChecks, type StopReport, type TerminalEvent } from "./engine/engine.js";
 import { recoverReset, resetFailureReason } from "./engine/reset.js";
+import { recordedStageNumber } from "./engine/run-facts.js";
+import { activityKeyKind } from "./state/activity-keys.js";
 import type { Receipt } from "./control/commands.js";
 import { originBranches } from "./engine/git-reads.js";
 import { documentsFound, PR_TITLE } from "./engine/snapshot.js";
@@ -747,6 +749,9 @@ function auditTitle(event: Extract<TerminalEvent, { kind: "audit" }>): string {
   return event.line ? `${event.title} · ${event.line}` : event.title;
 }
 
+/** What stands for a piece of work in the terminal's second column: a phase by its id, a requirements stage by the mark in its circle on the plan, "R2" (Kiln Follow Your Run UI AC-JOURNEY-04). */
+const lineId = (record: PrdRecord, key: string) => activityKeyKind(key) === "requirements" ? `R${recordedStageNumber(record, key) ?? ""}` : key;
+
 function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: TerminalColors, viewAddress?: string): string {
   const columns = planColumns(record.plan ?? []);
   const where = viewAddress === undefined ? {} : { viewAddress };
@@ -763,7 +768,7 @@ function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: Termin
     case "phase":
       return formatPhaseLine(
         event.at,
-        event.phaseId,
+        lineId(record, event.phaseId),
         event.title,
         event.event === "done"
           ? { kind: "done", pushedSha: event.pushedSha ?? "", ...(event.pushes ? { pushes: event.pushes } : {}) }
@@ -774,7 +779,7 @@ function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: Termin
         colors,
       );
     case "repository_added":
-      return formatPhaseLine(event.at, event.phaseId, event.title, { kind: "added", name: event.name }, columns, colors);
+      return formatPhaseLine(event.at, lineId(record, event.phaseId), event.title, { kind: "added", name: event.name }, columns, colors);
     case "pull_request":
       return formatPhaseLine(
         event.at,

@@ -4,6 +4,7 @@
 // what the phases will wait for before the build. `withRunView` works everything else out.
 
 import { effectiveAudit, phasesBeyondInitial } from "../audit/effective-result.js";
+import { recordedAuditName } from "../audit/audit-names.js";
 import type { AuditStore } from "../audit/storage.js";
 import { finishedRequirementRows, planOrder, type RequirementBefore } from "../requirements/rows.js";
 import type { RequirementsPlan } from "../requirements/plan.js";
@@ -13,12 +14,13 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { tierView } from "./activity-models.js";
 import type { Engine } from "./engine.js";
-import { pressedWork, runState, stageNumber, type WorkItem } from "./run-state.js";
+import { recordedLeaves } from "./plan-reading.js";
+import { pressedWork, reviewWaits, runState, stageNumber, type WorkItem } from "./run-state.js";
 import type { RunFacts, SectionKey } from "./run-view.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 import { finishedTerminals, ownScope, pullRequestTerminal, reviewTerminal, runAtRest, workTerminal } from "./terminal-view.js";
 import type { WorkFacts } from "./work-cards.js";
-import { planWait, ranStageRows, sessionSteps, stepsAhead, waitingView, waivedIn, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
+import { planWait, ranStageRows, sessionSteps, stepsAhead, timingFor, waitingView, waivedIn, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
 /** A finished feedback session is no row of its own: what it applied is listed on the row before it (Kiln Requirements Stages AC-TALK-04). */
 export const shownStage = (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && stage.ran.length > 0;
@@ -87,6 +89,31 @@ export function recordedStageNumber(record: PrdRecord, key: string): number | un
     ...(!stage.pushedSha && !stage.expected && stage.task === "stage" ? { unnumbered: true as const } : {}), ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}) })), undefined);
   const row = rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === key);
   return row && stageNumber(rows, row);
+}
+
+/**
+ * Recorded work in a sentence, for a reader with only the record: a stage by its number or, without
+ * one, by its title, and work with no number of its own by what it is.
+ *
+ *   recordedWorkName(record, "req-7f3a")  // "stage 3"
+ */
+export function recordedWorkName(record: PrdRecord, key: string): string {
+  const audit = record.completionAudits?.activities.find(one => `audit-${one.activityId}` === key);
+  if (audit) return recordedAuditName(record, audit).sentence;
+  switch (activityKeyKind(key)) {
+    case "requirements": {
+      const stage = record.requirements?.stages.find(one => `req-${one.activityId}` === key);
+      if (stage && unnamedStage(record, key)) return stage.task === "feedback" ? "your feedback" : "the review";
+      const number = recordedStageNumber(record, key);
+      return number !== undefined ? `stage ${number}` : stage ? stageTitle(stage) : "the next stage";
+    }
+    case "preflight": return "preflight";
+    case "final_delivery": return "the pull request";
+    case "merge": return "the merge";
+    case "plan_push": return "the plan push";
+    case "run": return "the run";
+    default: return `phase ${key}`;
+  }
 }
 
 /** The Requirements rows once the requirements side is no longer published, or never was; undefined gives the one row, **Requirements**. */
@@ -159,7 +186,9 @@ function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]
       const agentId = session ? session.agentId ?? "claude_code" : engine.activityModel(key, { finished: false }).choice?.agentId;
       facts[engine.judgedId(key)] = {
         ...(agentId ? { agentId } : {}),
-        stage: current?.processRunning ? "running" : current && session?.runs.at(-1)?.endedAt ? "checking" : "preparing",
+        stage: current?.processRunning ? "running" : engine.finishingUp(key) ? "checking" : "preparing",
+        ...(engine.givesPlaceBack(key) ? { givesPlaceBack: true as const } : {}),
+        ...(session && !engine.takesMessages(session) ? { takesNoMessages: true as const } : {}),
         ...(session ? { activity: engine.agentActivity(session) } : {}),
         // A plan or readiness problem saved on work that is done is the next step's.
         name: ["plan", "selection"].includes(engine.record.phases[key]?.stop?.kind ?? "") ? engine.heldUpBy(key) : engine.nameInSentence(key),
@@ -200,17 +229,29 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   const added = addedBy(engine, auditStore);
   if (Object.keys(added).length) facts.addedBy = added;
   facts.sectionMs = sectionMs(engine, snapshot, added);
-  if (includeTiming) for (const row of facts.requirementRows ?? []) if (row.activityId && row.runningMs === undefined) { const { runs } = engine.sessionRuns([`req-${row.activityId}`]); if (runs.length) row.runningMs = runTiming(runs, row.startedAt!, row.finishedAt ?? new Date().toISOString()).runningMs; }
+  if (includeTiming) for (const row of facts.requirementRows ?? []) if (row.activityId && row.runningMs === undefined) {
+    const keys = [`req-${row.activityId}`];
+    if (!engine.sessionRuns(keys).runs.length) continue;
+    const timing = timingFor(engine, keys, row.startedAt, row.finishedAt)!;
+    row.runningMs = timing.runningMs;
+    // Its session page says how long it ran, as while the requirements were open (Kiln Follow Your Run UI AC-SESSION-01).
+    if (row.finishedAt) row.timing = timing;
+  }
+  // The run stops where a phase merges early and early merges aren't allowed, as the Settings tab says before the start (AC-JOURNEY-04).
+  const early = snapshot.settings.earlyMerges?.on ? [] : recordedLeaves(record.plan ?? []).filter(leaf => leaf.earlyMerge !== undefined && !leaf.closed).map(leaf => leaf.id);
+  if (early.length) facts.earlyMergeStops = early;
   const run = runState(snapshot);
   const atRest = runAtRest(engine, snapshot, run);
   const waits = pullRequestTerminal(engine, snapshot, atRest);
   facts.work = workFacts(engine, snapshot, run.work, waits);
-  const uncarded = finishedTerminals(engine, atRest, new Set(run.work.map(item => item.key)));
+  // The check for new phases after a push has no card, and the push's own session is finished work.
+  const uncarded = finishedTerminals(engine, atRest, new Set(run.work.filter(item => item.kind !== "checking" && item.kind !== "preparing").map(item => item.key)));
   // While the pull request waits, its own session's page gives what the merge's card does, and the session that wrote a waiting review what the Review tab does: neither is finished work.
   if (waits) uncarded[PR_PHASE_KEY] = waits;
   const wrote = engine.reviewHandBack();
   const review = wrote && reviewTerminal(engine);
-  if (review) uncarded[engine.judgedId(wrote.key)] = review;
+  // A feedback session after it hands the review back, and the session that wrote it stands for the same review.
+  if (review) for (const key of [engine.judgedId(wrote.key), ...run.work.filter(item => reviewWaits(snapshot, item) && engine.latestSession(engine.factsKeyOf(item.key))).map(item => item.key)]) uncarded[key] = review;
   if (Object.keys(uncarded).length) facts.sessionTerminals = uncarded;
   facts.stepsAhead = phase => stepsAhead(engine, phase);
   const together = engine.startsTogether();

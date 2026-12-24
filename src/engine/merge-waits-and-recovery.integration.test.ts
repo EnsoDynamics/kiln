@@ -126,7 +126,8 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(controlOf("reset")).toMatchObject({ available: false, reason: "A session is still running. Reset becomes available when it ends." });
     expect(buildSnapshot(h!.engine).feature.timing!.advancing).toBe("running");
     const session = h!.engine.latestSession(MERGE_KEY)!;
-    await h!.engine.stop("sigint");
+    // What the terminal prints names the merge, not a phase (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(await h!.engine.stop("sigint")).toMatchObject({ text: "Interrupted the merge session." });
     // `kiln status` with no Kiln running: nothing runs, so the merge reads interrupted, never running.
     expect(afterDeliveryText(afterDeliveryFacts(h!.reopenFromDisk().record) as Parameters<typeof afterDeliveryText>[0], false)).toBe("Merging, interrupted: resume with kiln continue.");
 

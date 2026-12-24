@@ -8,7 +8,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT } from "../home/next-step.js";
-import { mergesByItself, planNumber, pullRequestsWait, runState, settingUp, stageRow, unconfirmedPull, workNames } from "./run-state.js";
+import { mergesByItself, planNumber, pullRequestsWait, settingUp, stageRow, unconfirmedPull } from "./run-state.js";
 import { headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
 import { phasesAdded } from "./new-phases-wording.js";
 
@@ -51,6 +51,12 @@ function stageWords(snapshot: Snapshot, row: RequirementsRow): string {
  *   runWords(running).label  // "Running phase 3"
  */
 export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
+  const words = stateWords(snapshot);
+  // A run its home screen's exit holds between steps starts nothing next (Kiln Home Status and Navigation, "Its header").
+  return snapshot.exit?.heldForHome && words.kind === "implementing" && snapshot.feature.state !== "complete" ? { kind: words.kind, label: "Home screen exiting" } : words;
+}
+
+function stateWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
   const { feature } = snapshot;
   // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract").
   const acceptance = snapshot.continuation?.acceptance?.state;
@@ -59,10 +65,8 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
   // Open with Start not yet pressed carries out nothing.
   if (feature.state === "not_started") return { kind: "not_started", label: "Not started" };
   const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
-  // While phases run side by side the header's state row governs (Kiln Parallel Phases AC-PAGE-03).
+  // While phases run side by side, or a preflight stands beside one, the header's state row governs (Kiln Parallel Phases AC-PAGE-03).
   const several = snapshot.parallelHeader?.state;
-  const besidePhases = preflightWords(snapshot);
-  if (besidePhases) return besidePhases;
   if (several && feature.state !== "complete" && feature.state !== "folder_missing") return { kind: HEADER_KINDS[several.kind], label: headerLabel(several) };
   // Pause now reads Pausing, then Paused, never Needs you (Kiln Pause Now, "The Pause Now State").
   const pauseNow = snapshot.liveControl?.pauseNow;
@@ -91,21 +95,6 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
       if (snapshot.auditLoops?.position) return { kind: "implementing", label: positionText(snapshot.auditLoops.position) };
       if (current === undefined) return { kind: "implementing", label: startingWords(snapshot) };
       return { kind: "implementing", label: activityKeyKind(current) === "final_delivery" ? "Opening the pull request" : `Running ${phaseName(current, snapshot)}` };
-  }
-}
-
-/** With an unfinished preflight beside phases, the state of both together, as the marker names it (Kiln Follow Your Run UI AC-JOURNEY-04): "Running preflight and phase 3". */
-function preflightWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } | undefined {
-  if (!snapshot.preflightBeside || !snapshot.inProgress?.length || snapshot.runStops?.length || snapshot.feature.state === "folder_missing") return undefined;
-  const { state, named } = runState(snapshot);
-  const names = workNames(snapshot, named);
-  switch (state) {
-    case "running": return { kind: "implementing", label: `Running ${names}` };
-    case "pausing": return { kind: "pausing", label: `Pausing ${names}` };
-    case "paused": return { kind: "paused", label: `Paused in ${names}` };
-    case "interrupted": return { kind: "interrupted", label: "Interrupted" };
-    case "waiting": return { kind: "waiting", label: "Waiting for usage" };
-    default: return { kind: "needs_you", label: "Needs you" };
   }
 }
 

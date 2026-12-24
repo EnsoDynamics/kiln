@@ -8,7 +8,7 @@ import { progressText, statusPause, type ProgressRow } from "../control/waiver-f
 import { formatPhaseLine, terminalColors } from "../terminal-output.js";
 import type { GateState } from "./gate.js";
 import { operationLabel } from "./operation-label.js";
-import { backgroundText, LID_SENTENCE, pausedSentence, pausingRow, pausingStatusText, stoppedSentence, type PauseNowView } from "./pause-now.js";
+import { backgroundText, LID_SENTENCE, pausedSentence, pauseWaitsText, pausingRow, pausingStatusText, stoppedSentence, type PauseNowView } from "./pause-now.js";
 
 const plain = terminalColors({ isTTY: false }, {});
 const view = (change: Partial<PauseNowView>): PauseNowView => ({ phase: "pausing", activityKey: "2b", label: "phase 2b", requestedAt: "2026-11-20T15:00:00.000Z", stopped: false, running: [], cancel: { available: true }, ...change });
@@ -122,6 +122,17 @@ describe("the last thing the agent said", () => {
   it("takes the run's newest line when the attempt ended without a gate stop, and nothing when Claude said nothing", () => {
     expect(lastSaidOf(events, undefined)).toBe("Answering the checkpoint.");
     expect(lastSaidOf([], undefined)).toBeUndefined();
+  });
+});
+
+describe("what holds one phase up while the whole run pauses (Kiln Follow Your Run UI AC-PAUSE-02)", () => {
+  const view = { running: [], stopped: true };
+  it("names the process or the obstacle, and nothing while only a command runs or nothing is left", () => {
+    expect(pauseWaitsText("Phase 3", { ...view, background: [{ command: "npm run dev", pid: 48213 }] })).toBe("Phase 3 has stopped, and the pause waits for a process Claude started to end: npm run dev (process 48213). Kiln won’t stop it for you; if it’s a server that keeps running, stop it and the pause completes.");
+    expect(pauseWaitsText("Phase 3", { ...view, stopped: false, agent: "Cursor", background: [{ command: "npm run dev", pid: 7 }] })).toMatch(/^Phase 3 is still pausing, and waits for a process Cursor started to end: npm run dev \(process 7\)\./);
+    expect(pauseWaitsText("Phase 3", { ...view, obstacle: { reason: "Kiln can’t read its processes." } as never })).toBe("Phase 3 is still pausing. Kiln can’t read its processes.");
+    expect(pauseWaitsText("Phase 3", { ...view, stopped: false, running: [{ tool: "Bash", input: "npm test" }], background: [{ command: "npm run dev", pid: 7 }] })).toBeUndefined();
+    expect(pauseWaitsText("Phase 3", view)).toBeUndefined();
   });
 });
 

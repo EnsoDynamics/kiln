@@ -25,6 +25,10 @@ export interface WorkFacts {
   agentId?: AgentId;
   /** `preparing` before its session starts, `checking` after it ended, `running` between them. */
   stage: "preparing" | "running" | "checking";
+  /** A phase in a folder of its own that nothing has been started for: whatever holds the run takes its place back. */
+  givesPlaceBack?: true;
+  /** Set when its session takes no message on this agent, computer or version, so none once a restart has been resumed either. */
+  takesNoMessages?: true;
   activity?: AgentActivityFacts;
   /** The work inside a sentence: "phase 3", "the delivery audit". */
   name?: string;
@@ -150,16 +154,24 @@ const AT_REST: Partial<Record<CardItem["state"], string>> = {
   waiting: "It can’t be messaged while it waits for usage.", interrupted: "It can be messaged once Kiln has resumed it.",
 };
 
+const CODEX_TAKES_NONE = "Codex can’t be messaged while it runs.";
+
 /** Whether this work can be sent a message now, or why not, by the kind of work, where it stands and the agent. */
 function messageOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined, live: Snapshot["liveControl"]): WorkCardView["message"] {
   // A step Kiln doesn't run, before the PRD, has nobody to give feedback to.
-  if (isStage(item.kind)) return snapshot.requirements?.beforePrd ? { available: false } : { available: true, feedback: true };
-  if (item.kind === "merge") return { available: false, ...(item.state === "running" ? { reason: "The merge can’t be messaged or paused while it runs." } : {}) };
+  if (isStage(item.kind)) return snapshot.requirements?.beforePrd ? { available: false, reason: "Kiln doesn’t run this step, so there is no session to message." } : { available: true, feedback: true };
+  if (item.kind === "merge") {
+    // Its card also stands while the pull requests wait for the person and once they are merged, when no session has anything to be told.
+    const begun = snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done";
+    return { available: false, ...(item.state === "running" ? { reason: "The merge can’t be messaged or paused while it runs." } : begun ? { reason: "The merge can’t be messaged or paused." } : {}) };
+  }
   const never = item.kind === "preflight" ? "The preflight" : item.kind === "pull_request" ? "The pull request’s session" : item.kind === "plan_push" ? "The push of the plan" : undefined;
   if (never) return { available: false, reason: `${never} can’t be messaged or paused.` };
+  // Interrupted work goes on in the same session, which then takes no message either.
+  if (item.state === "interrupted" && facts?.takesNoMessages) return { available: false, reason: facts.agentId === "codex" ? CODEX_TAKES_NONE : `${facts.agentId ? AGENT_LABELS[facts.agentId] : "Its session"} can’t be messaged here.` };
   const atRest = AT_REST[item.state];
   if (atRest) return { available: false, reason: atRest };
-  if (facts?.agentId === "codex") return { available: false, reason: "Codex can’t be messaged while it runs." };
+  if (facts?.agentId === "codex") return { available: false, reason: CODEX_TAKES_NONE };
   if (facts?.stage === "preparing") return { available: false, reason: "It can be messaged once its session has started." };
   if (facts?.stage === "checking") return { available: false, reason: "Its session has ended, so it can’t be messaged." };
   // One the run's pause lets finish still reads what it is sent.
@@ -256,14 +268,38 @@ function waitOf(snapshot: Snapshot, entry: PhaseInProgressView | undefined, wait
 
 const ROW_KINDS: Partial<Record<PlanRowView["kind"], WorkKind>> = { stage: "stage", review: "review", next_stage: "stage", preflight: "preflight", phase: "phase", delivery_audit: "audit", test_audit: "audit", plan_push: "plan_push", merge: "pull_request" };
 
+/** Whether a piece of work's launch waits for the billing decision: it counts as in progress, and nothing of it runs. */
+const heldByBilling = (snapshot: Snapshot, item: WorkItem): boolean => !!besideOthers(snapshot, item.key)?.launchHeldByBilling;
+
+/** Why running work has no session that Pause now could stop: its launch waits for the billing decision, its session hasn't started, or it has ended and Kiln checks the work. */
+function noSession(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined): "billing" | "preparing" | "checking" | undefined {
+  if (item.state !== "running") return undefined;
+  if (heldByBilling(snapshot, item)) return "billing";
+  return facts && facts.stage !== "running" ? facts.stage : undefined;
+}
+const NO_SESSION = {
+  billing: () => "It waits for your billing decision, so there is nothing to stop.",
+  preparing: () => "Its session hasn’t started yet, so there is nothing to stop.",
+  checking: (kind: string) => `Its session has ended, and Kiln finishes checking the ${kind} first.`,
+};
+
+/** Whether a phase that hasn't started waits until this one, in progress, is over; a pause or an exit after what is in progress waits for all of it. */
+function waitsFor(row: PhaseView, key: string): boolean {
+  const { waits } = row;
+  if (waits?.reason === "after" || waits?.reason === "waits_to_run_alone") return waits.phases.includes(key);
+  return waits?.reason === "run_held" && (!!row.runsAlone || waits.hold === "pause_after" || waits.hold === "exit");
+}
+
 /** Pausing one phase while others are in progress: what it does to each of them. */
 function pauseAlone(snapshot: Snapshot, run: RunState, item: WorkItem, facts: WorkFacts | undefined): PauseChoice {
   if (facts?.agentId === "codex") return { available: false, label: "Pause now", line: "Codex can’t be paused part way through a phase." };
   const live = besideOthers(snapshot, item.key)?.liveControl;
-  const others = run.work.filter(one => one.key !== item.key && one.kind === "phase" && one.state === "running").map(one => one.key);
-  const waiting = snapshot.phases.filter(row => (row.waits?.reason === "after" || row.waits?.reason === "waits_to_run_alone") && row.waits.phases.includes(item.key)).map(row => row.id);
+  const others = run.work.filter(one => one.key !== item.key && one.kind === "phase" && one.state === "running" && !heldByBilling(snapshot, one)).map(one => one.key);
+  const waiting = snapshot.phases.filter(row => waitsFor(row, item.key)).map(row => row.id);
+  const none = noSession(snapshot, item, facts);
+  const reason = none ? NO_SESSION[none]("phase") : live?.reason;
   return {
-    available: !!live?.available, label: "Pause now", ...(live?.reason ? { reason: live.reason } : {}),
+    available: !none && !!live?.available, label: "Pause now", ...(reason ? { reason } : {}),
     line: [`Only phase ${item.key}.`, ...(others.length ? [`${capital(phasesWord(others))} ${others.length > 1 ? "carry" : "carries"} on.`] : []), ...(waiting.length ? [`${capital(phasesWord(waiting))} ${waiting.length > 1 ? "wait" : "waits"} for it.`] : []), ...(live?.pauses === "at_end" ? [ENDS_FIRST(`phase ${item.key}`)] : [])].join(" "),
   };
 }
@@ -275,7 +311,7 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
   const phase = rowOf(snapshot, row.key);
   const choice = row.model?.choice ?? phase?.model?.choice;
   const steps = kind === "phase" ? stepsAhead?.(row.key) : undefined;
-  const why = snapshot.restartReview ? "resume_kiln" : snapshot.feature.state === "paused" || snapshot.pause.active ? "paused" : snapshot.exit?.waiting ? "exiting" : "starting";
+  const why = snapshot.restartReview ? "resume_kiln" : snapshot.feature.state === "paused" || snapshot.pause.active ? "paused" : snapshot.exit?.holds ? "exiting" : "starting";
   return {
     key: row.key, entryKey: row.key, kind, state: "next", circle: row.circle, title: row.title,
     eyebrow: `${kind === "stage" || kind === "phase" || kind === "audit" ? placeOf(snapshot, { key: row.key, kind }) : row.title.charAt(0).toLowerCase() + row.title.slice(1)}${kind === "phase" ? tierWord(phase?.tier) : ""}`,
@@ -382,12 +418,15 @@ export function workHeading(snapshot: Snapshot, run: RunState, next: PlanRowView
     return line(waits ? `${waits}, and ${held.charAt(0).toLowerCase()}${held.slice(1)}` : held);
   }
   if (run.resumeKiln) return line(waits ?? "Nothing starts until you resume");
-  if (!work.length && next?.kind === "phase" && together.length > 1) return line(`${capital(phasesWord(together))} start ${paused ? "when you resume" : "next"}`);
+  // With no phase in progress, those that start together are named together, also once the preflight before them is done.
+  const start = next?.kind === "phase" && (!phases.length && together.length > 1 ? `${capital(phasesWord(together))} start` : `Phase ${next.key} starts`);
+  if (!work.length && start) return line(`${start} ${paused ? "when you resume" : "next"}`);
   if (!work.length) return line(next ? `${nextName(next)} ${paused ? "starts when you resume" : "starts next"}` : undefined);
   const stopping = snapshot.pause.run?.phase === "pausing" || work.some(item => item.state === "pausing") && phases.length < 2;
   if (stopping) return line("Nothing new starts while the run pauses");
   if (snapshot.pause.run || paused || phases.length < 2 && all("paused")) return line("Nothing new starts while paused");
-  if (snapshot.pause.pending || snapshot.exit?.waiting) return line("Nothing new starts");
+  // A pause that waits for a phase still to run holds nothing until that phase is done.
+  if (snapshot.pause.pending && snapshot.pause.waitsFor === undefined || snapshot.exit?.holds) return line("Nothing new starts");
   const addition = snapshot.parallelHeader?.addition;
   const running = phases.length ? phases : work.map(item => item.key);
   const once = (ids: readonly string[]) => ids.length === 1 ? "when it is done" : ids.length === 2 ? "when both are done" : "when all three are done";
@@ -395,8 +434,8 @@ export function workHeading(snapshot: Snapshot, run: RunState, next: PlanRowView
   if (addition?.kind === "runs_alone") return line(phases.includes(addition.phase) ? `Phase ${addition.phase} runs alone` : `Phase ${addition.phase} starts once ${areDone(running)}, and runs alone`);
   if (addition?.kind === "starts_when_one_finishes") return line(`Phase ${addition.phase} starts when ${phases.length === 1 ? "it" : "one"} finishes`);
   if (addition?.kind === "nothing_else") return line("Nothing else can start yet");
-  const stopped = work.filter(item => item.state === "needs_you").map(item => item.key);
-  if (next?.kind === "phase") return line(stopped.length && phases.length === 1 ? `Phase ${next.key} waits for phase ${stopped[0]}` : `Phase ${next.key} starts ${once(running)}`);
+  const stopped = work.find(item => item.state === "needs_you");
+  if (start) return line(stopped && phases.length === 1 ? `Phase ${next.key} waits for ${stopped.kind === "preflight" ? "the preflight" : workName(snapshot, stopped)}` : `${start} ${once(running)}`);
   if (next) return line(`${nextName(next)} starts ${once(running)}`);
   return line("Nothing else can start yet");
 }
@@ -408,11 +447,11 @@ const CODEX = (id: string, mergesBack = true) => `Phase ${id} is on Codex, which
 const ENDS_FIRST = (name: string) => `Kiln lost its connection to the session of ${name} and can’t stop it, so the pause takes hold once it ends by itself.`;
 
 /** What Pause now does to the one thing running, or what happens instead when Kiln can't stop it part way. */
-function pauseOne(one: WorkItem, name: string, facts: WorkFacts | undefined, live: Snapshot["liveControl"], mergesBack: boolean): string {
+function pauseOne(snapshot: Snapshot, one: WorkItem, name: string, facts: WorkFacts | undefined, live: Snapshot["liveControl"], mergesBack: boolean): string {
   const kind = nameIn(one);
+  const none = noSession(snapshot, one, facts);
+  if (none) return NO_SESSION[none](kind);
   if (facts?.agentId === "codex") return one.kind === "phase" ? CODEX(one.key, mergesBack) : `Codex can’t be paused part way, so it finishes the ${kind} first.`;
-  if (one.state === "running" && facts?.stage === "preparing") return "Its session hasn’t started yet, so there is nothing to stop.";
-  if (one.state === "running" && facts?.stage === "checking") return `Its session has ended, and Kiln finishes checking the ${kind} first.`;
   if (live?.pauses === "at_end") return ENDS_FIRST(name);
   if (!live || live.pauses === "never") return `Kiln can’t stop ${facts?.agentId ? AGENT_LABELS[facts.agentId] : "this session"} part way here, so it finishes the ${kind} first.`;
   return `Stops after the command it is running, usually within seconds. The ${kind} stays open.`;
@@ -420,15 +459,54 @@ function pauseOne(one: WorkItem, name: string, facts: WorkFacts | undefined, liv
 
 /** What Pause now does to each of several phases: what stops, if any can, and each running one that doesn't stop at once, with why. */
 function pauseEach(snapshot: Snapshot, work: readonly WorkItem[], facts: Readonly<Record<string, WorkFacts>>): string {
-  const running = work.filter(item => item.kind === "phase" && item.state === "running").map(item => item.key);
+  const running = work.filter(item => item.kind === "phase" && item.state === "running");
   if (!running.length) return "No phase is running, so there is nothing to stop.";
-  const instead = running.flatMap(id => {
-    if (facts[id]?.agentId === "codex") return [CODEX(id)];
+  const instead = running.map(item => {
+    const id = item.key;
+    const none = noSession(snapshot, item, facts[id]);
+    if (none === "billing") return `Phase ${id} waits for your billing decision, so there is nothing to stop.`;
+    if (none === "preparing") return `Phase ${id} hasn’t started its session, so there is nothing to stop, and it starts once you resume.`;
     const why = snapshot.pause.runOffer?.finishing?.find(one => one.phase === id)?.reason;
-    if (why !== undefined) return [`Phase ${id} can’t be paused part way. ${why}`];
-    return besideOthers(snapshot, id)?.liveControl?.pauses === "at_end" ? [ENDS_FIRST(`phase ${id}`)] : [];
+    if (why !== undefined && (none === "checking" || facts[id]?.agentId !== "codex")) return `Phase ${id} can’t be paused part way. ${why}`;
+    if (none === "checking") return `Phase ${id} can’t be paused part way. Its session has ended, and Kiln finishes checking it and merging it back first.`;
+    if (facts[id]?.agentId === "codex") return CODEX(id);
+    return besideOthers(snapshot, id)?.liveControl?.pauses === "at_end" ? ENDS_FIRST(`phase ${id}`) : undefined;
   });
-  return [...(instead.length < running.length ? ["Every phase stops after the command it is running, usually within seconds. The phases stay open."] : []), ...instead].join(" ");
+  const stops = instead.some(line => line === undefined);
+  return [...(stops ? ["Every phase stops after the command it is running, usually within seconds. The phases stay open."] : []), ...instead.filter(line => line !== undefined)].join(" ");
+}
+
+/**
+ * The phases in progress by what a pause after them does with each: `finish` first, or give their
+ * place back because nothing has been started for them, `decided` once the billing decision that
+ * holds their launch is made and `later` at once.
+ */
+function underPauseAfter(snapshot: Snapshot, phases: readonly WorkItem[], facts: Readonly<Record<string, WorkFacts>>): Record<"finish" | "decided" | "later", string[]> {
+  const sorted = { finish: [] as string[], decided: [] as string[], later: [] as string[] };
+  for (const item of phases) sorted[item.state !== "running" || !facts[item.key]?.givesPlaceBack ? "finish" : heldByBilling(snapshot, item) ? "decided" : "later"].push(item.key);
+  return sorted;
+}
+
+/** What the pause after what is in progress waits for, among several phases or one in a folder of its own, and what only starts once the run goes on. */
+function pauseAfterPhases(snapshot: Snapshot, phases: readonly WorkItem[], facts: Readonly<Record<string, WorkFacts>>): string {
+  const { finish, decided, later } = underPauseAfter(snapshot, phases, facts);
+  const held = phases.filter(item => finish.includes(item.key) && item.state === "running" && heldByBilling(snapshot, item)).map(item => item.key);
+  if (phases.length === 1 && finish.length) return "Lets the phase finish and merge back, then waits.";
+  return [
+    `${phases.length > 1 ? "The whole run. " : ""}${finish.length ? `Lets ${phasesWord(finish)} finish and merge back, starts nothing new, then waits.` : "Starts nothing new, then waits."}`,
+    ...(held.length ? [`${capital(phasesWord(held))} ${held.length > 1 ? "wait" : "waits"} for your billing decision first.`] : []),
+    ...(decided.length ? [`${capital(phasesWord(decided))} ${decided.length > 1 ? "wait for your billing decision first, and start" : "waits for your billing decision first, and starts"} once you resume.`] : []),
+    ...(later.length ? [`${capital(phasesWord(later))} ${later.length > 1 ? "haven’t started their sessions, so they start" : "hasn’t started its session, so it starts"} once you resume.`] : []),
+  ].join(" ");
+}
+
+/** What a pause that was chosen still waits for: the phase it names, or what is in progress, and never one that gives its place back. */
+function pausesWhen(snapshot: Snapshot, run: RunState, name: string, facts: Readonly<Record<string, WorkFacts>>): string {
+  if (snapshot.pause.waitsFor !== undefined) return `Kiln pauses when phase ${snapshot.pause.waitsFor} is done.`;
+  const { finish, decided, later } = underPauseAfter(snapshot, run.work.filter(item => item.kind === "phase"), facts);
+  if (later.length && !finish.length && !decided.length) return `Kiln pauses before ${phasesWord(later)} ${later.length > 1 ? "start their sessions" : "starts its session"}.`;
+  const until = [...(finish.length ? [`${phasesWord(finish)} ${finish.length > 1 ? "are" : "is"} done`] : []), ...(decided.length ? [`you have made the billing decision for ${phasesWord(decided)}`] : [])];
+  return `Kiln pauses when ${until.length ? until.join(" and ") : `${name} is done`}.`;
 }
 
 /** What each choice of Pause does, and where a pause that was chosen stands (AC-PAUSE-01 to AC-PAUSE-03). */
@@ -445,13 +523,13 @@ export function pauseWords(snapshot: Snapshot, run: RunState, facts: Readonly<Re
   const nowReason = several ? pause.runOffer?.reason : live?.reason;
   const now: PauseChoice = {
     available: several ? !!pause.runOffer?.available : !!live?.available, label: "Pause now",
-    line: phases.length > 1 ? pauseEach(snapshot, run.work, facts) : pauseOne(one, name, facts[one.key], live, several),
+    line: phases.length > 1 ? pauseEach(snapshot, run.work, facts) : pauseOne(snapshot, one, name, facts[one.key], live, several),
     ...(nowReason ? { reason: nowReason } : {}),
   };
   const after: PauseChoice = {
     available: pause.after?.available ?? true, label: phases.length > 1 ? "Pause after these phases" : `Pause after this ${kind}`,
-    line: phases.length > 1 ? `The whole run. Lets ${phasesWord(phases)} finish and merge back, starts nothing new, then waits.` : kind === "stage" ? "Lets the stage finish. Kiln checks and pushes its work, then waits before the next session."
-      : several ? "Lets the phase finish and merge back, then waits." : `Lets the ${kind} finish. Kiln commits, pushes and checks it, then waits.`,
+    line: phases.length > 1 || several && one.kind === "phase" ? pauseAfterPhases(snapshot, run.work.filter(item => item.kind === "phase"), facts) : kind === "stage" ? "Lets the stage finish. Kiln checks and pushes its work, then waits before the next session."
+      : `Lets the ${kind} finish. Kiln commits, pushes and checks it, then waits.`,
     ...(pause.after?.reason ? { reason: pause.after.reason } : {}),
   };
   const paused = run.work.filter(item => item.state === "paused").map(item => item.key);
@@ -460,12 +538,12 @@ export function pauseWords(snapshot: Snapshot, run: RunState, facts: Readonly<Re
     if (row.kind === "paused") return `Phase ${row.activityKey} has stopped.`;
     return row.kind === "finishing" && facts[row.activityKey]?.agentId === "codex" ? CODEX(row.activityKey) : row.text;
   })].join(" ") : undefined;
-  const moving = run.work.some(item => item.state === "running" || item.state === "pausing");
+  const moving = run.work.some(item => item.state === "running" && !heldByBilling(snapshot, item) || item.state === "pausing");
   const others = run.work.length > paused.length;
   const which = capital(phasesWord(paused)); const are = paused.length > 1 ? "are" : "is";
   return {
     scope: several ? "run" : "work", now, after,
-    ...(pause.pending ? { pending: `Kiln pauses when ${phases.length > 1 ? `${phasesWord(phases)} are` : `${name} is`} done.` } : {}),
+    ...(pause.pending ? { pending: pausesWhen(snapshot, run, name, facts) } : {}),
     ...(stopping ? { stopping } : {}),
     ...(paused.length ? { held: moving ? `Paused by you. ${which} ${are} still paused, and ${kept}.` : others ? `${which} ${are} paused by you. Nothing is running, and ${kept}.` : `Paused by you. Nothing is running, and ${kept}.` } : {}),
   };

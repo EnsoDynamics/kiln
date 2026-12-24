@@ -13,6 +13,7 @@ import { FEATURE, LAND, markComplete, parallelHarness, parallelSession, planOf }
 import { writePrdRecord } from "../state/records.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { buildSnapshot } from "./snapshot.js";
+import { STARTING } from "./terminal-view.js";
 
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.cleanup(); harness = undefined; });
@@ -144,9 +145,15 @@ describe("a run with phases in parallel", () => {
     inside.readyPlace = async (key, known) => { if (key === "1") { reached = true; await held; } return readyPlace(key, known); };
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => reached);
-    const current = buildSnapshot(h.engine).current!;
+    const snapshot = buildSnapshot(h.engine), current = snapshot.current!;
     expect(current.phaseId).toBe("1");
     expect(h.engine.current!.session).toBeUndefined();
+    // With no session yet there is none to pause, and either pause leaves the phase for later (Kiln Follow Your Run UI AC-SESSION-03, AC-PAUSE-01).
+    expect(snapshot.work).toMatchObject([{ key: "1", state: "running", terminal: { kind: "later", line: STARTING } }]);
+    expect(snapshot.pause.words).toMatchObject({
+      now: { available: false, line: "Its session hasn’t started yet, so there is nothing to stop." },
+      after: { line: "Starts nothing new, then waits. Phase 1 hasn’t started its session, so it starts once you resume." },
+    });
     expect(h.claudeCalls()).toHaveLength(0);
     expect(current.steps.at(-1)!.name).toBe("Merge back");
     expect(current.steps.map(step => step.name)).not.toContain("Push");

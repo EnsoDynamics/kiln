@@ -14,19 +14,12 @@ import type { FolderMissingView } from "./engine/folder-facts.js";
 import { recordedLeaves } from "./engine/plan-reading.js";
 import { effectiveRecordedClosed } from "./engine/waivers.js";
 import { PR_PHASE_KEY } from "./state/records.js";
-import { samePull, stageRow, workName } from "./engine/run-state.js";
+import { samePull } from "./engine/run-state.js";
 import { buildSnapshot, headerOf } from "./engine/snapshot.js";
-import { headerText } from "./engine/parallel-view.js";
+import { headerNames, headerText } from "./engine/parallel-view.js";
 import { resetClock, type TerminalColors } from "./terminal-output.js";
 
-/** A requirements stage as the run's header names it (Kiln Follow Your Run UI AC-JOURNEY-04): "stage 2", or "your feedback". */
-function stageName(engine: Engine, key: string): string {
-  const snapshot = buildSnapshot(engine);
-  const row = stageRow(snapshot, key);
-  return workName(snapshot, { key, kind: row?.task === "feedback" ? "feedback" : row?.refreshing ? "refresh" : "stage", state: "running" });
-}
-
-const phaseName = (key: string, engine?: Engine) => (engine && activityKeyKind(key) === "requirements" ? stageName(engine, key) : key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : activityKeyKind(key) === "run" ? "the run" : `phase ${key}`);
+const phaseName = (key: string, engine?: Engine) => (engine && activityKeyKind(key) === "requirements" ? engine.stageName(key) : key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : activityKeyKind(key) === "run" ? "the run" : `phase ${key}`);
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -89,6 +82,15 @@ function pullRequestsReady(pulls: { repository: string; number: number }[], labe
   return `Pull requests ${pulls.map((pull) => `${label(pull.repository)} #${pull.number}`).join(" · ")} are ready for review.`;
 }
 
+/** What needs the person while phases are in progress, as a sentence: "Phases 3 and 4 need you.", "Needs you: billing needs a decision." */
+function needsPerson(engine: Engine): string | undefined {
+  const state = headerOf(engine)?.state;
+  if (state?.kind !== "needs_you") return undefined;
+  const { runStop } = state;
+  if (runStop) return `Needs you: ${runStop.title.charAt(0).toLowerCase()}${runStop.title.slice(1)}.`;
+  return `${capitalized(headerNames(state))} ${state.phases.length + (state.preflight ? 1 : 0) > 1 ? "need" : "needs"} you.`;
+}
+
 /**
  * The ● line: what Kiln does next, then "Opened <address>" with no closing period, as drawn.
  * With no address (the browser couldn't be opened) it ends at what Kiln does next.
@@ -127,7 +129,7 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
       break;
     }
     case "plan_stop":
-      text = `${capitalized(phaseName(decision.phaseKey))} hasn’t started: the phase plan doesn’t read.`;
+      text = `${capitalized(phaseName(decision.phaseKey, engine))} hasn’t started: the phase plan doesn’t read.`;
       break;
     case "paused": {
       const next = phaseName(decision.beforePhaseKey, engine);
@@ -171,7 +173,11 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
       break;
     }
   }
-  if (engine.restartReview) text = "Interrupted. Press Resume Kiln on its page to go on, or use kiln run <path> --resume on the next launch.";
+  // Reopened, the run waits for Resume Kiln. What needs the person is said first, as the header says it (Kiln Follow Your Run UI AC-JOURNEY-04).
+  if (engine.restartReview) {
+    const stopped = needsPerson(engine) ?? (decision.kind === "plan_stop" || decision.kind === "needs_you" && engine.pauseNowPhase()?.key !== decision.phaseKey ? text : undefined);
+    text = `${stopped ?? "Interrupted."} Press Resume Kiln on its page to go on${stopped ? " with the rest" : ""}, or use kiln run <path> --resume on the next launch.`;
+  }
   const doneFirst = "doneFirst" in decision ? decision.doneFirst : undefined;
   if (doneFirst) text = `${capitalized(phaseName(doneFirst.phaseId, engine))} is done${doneFirst.byPerson ? ", finished by you" : ""}. ${text}`;
   return `${colors.red("●")} ${text}${openedAddress === undefined ? "" : ` Opened ${colors.red(openedAddress)}`}`;

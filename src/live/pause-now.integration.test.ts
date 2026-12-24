@@ -183,6 +183,9 @@ darwin("refuses Cancel once the stop is recorded, prints the paused line once at
   const text = await cli(["status"], false);
   expect(text.output).toMatch(/1\s+Return intake\s+paused/);
   expect(text.output).not.toContain("needs you");
+  // It gives the command that continues the paused conversation, as the page does (Kiln Follow Your Run UI AC-CLI-01).
+  expect(status.body.stop).toMatchObject({ terminal_command: { command: snapshot.needsYou!.resumeCommand } });
+  expect(text.output).toContain(snapshot.needsYou!.resumeCommand!);
 
   // Opening Claude on the conversation is an obstacle on the paused page, never a return to pausing.
   const registry = join(h.env.CLAUDE_CONFIG_DIR!, "sessions", "open.json");

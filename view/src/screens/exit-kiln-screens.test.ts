@@ -223,6 +223,7 @@ describe("a run its waiting home screen started (AC-EXIT-05, technical design \"
   it("once it holds, its header says Home screen exiting in place of the step it would start next", () => {
     const snapshot = withExit(runningSnapshot(), { available: false, reason: "Exit the home screen instead." });
     snapshot.home = { ...started, exiting: true, held: true };
+    snapshot.exit = { ...snapshot.exit!, heldForHome: true };
     const header = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body);
     expect(header).toContain("Home screen exiting");
     expect(header).toContain("The home screen is exiting after the current step; Keep Kiln open there carries on");

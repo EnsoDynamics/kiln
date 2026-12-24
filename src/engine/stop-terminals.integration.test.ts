@@ -154,7 +154,11 @@ describe("one phase after a restart (AC-STOP-03)", () => {
     await engine.decide({ review: true });
     const snapshot = buildSnapshot(engine);
     expect(snapshot.restart!.rows).toMatchObject([{ key: "1", action: "resume" }]);
-    expect(snapshot.work).toMatchObject([{ key: "1", state: "interrupted" }]);
+    // It takes messages again once resumed only where its agent takes them at all (AC-MESSAGE-01).
+    const reason = process.platform === "darwin" ? "It can be messaged once Kiln has resumed it." : "Claude Code can’t be messaged here.";
+    expect(snapshot.work).toMatchObject([{ key: "1", state: "interrupted", message: { available: false, reason } }]);
+    const last = engine.latestSession("1")!;
+    expect([last, { ...last, agentId: "codex" as const }, { ...last, runs: [{ ...last.runs[0]!, live: { messageContract: "unrecognised" } as never }] }].map(session => engine.takesMessages(session))).toEqual([process.platform === "darwin", false, false]);
     expect(snapshot.work![0]!.steps!.slice(0, 2).map(step => [step.name, step.state])).toEqual([["Build", "finished"], ["Deliverable review", "current"]]);
     expect(terminalOffer(engine, "1", snapshot)).toMatchObject({ kind: "reopens", lead: "Or carry it on in a terminal, then resume" });
     // The pause chosen before the restart can still be taken back while the run waits for Resume Kiln (AC-PAUSE-02).

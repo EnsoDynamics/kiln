@@ -67,8 +67,14 @@ describe("the cards", () => {
     expect(drawn(finishing, { 3: working(), 4: working() }).work![0]!.message).toEqual({ available: true });
     finishing.inProgress![0]!.liveControl = { available: false, input: { available: false } } as never;
     expect(drawn(finishing, { 3: working(), 4: working() }).work![0]!.message).toEqual({ available: false, reason: "It can’t be messaged while it pauses." });
+    // Interrupted on an agent that takes no messages, it takes none once resumed either.
+    const resumed = (agent: WorkFacts["agentId"]) => drawn(side({ 3: "interrupted" }), { 3: working(agent, { takesNoMessages: true }) }).work![0]!.message.reason;
+    expect((["codex", "claude_code"] as const).map(resumed)).toEqual(["Codex can’t be messaged while it runs.", "Claude Code can’t be messaged here."]);
+    // A merge has its reason in every state it can be in on its card, and none once nothing is left to merge.
+    const merge = (state: string, more: Partial<Snapshot> = {}) => drawn(bare({ state: "complete" }, { afterDelivery: { merge: { state, targets: [] }, pullRequests: [] } as never, ...more })).work!.find(card => card.kind === "merge")?.message;
+    expect([merge("running"), merge("waiting", { waiting: { limit: { label: "5-hour window", resetPassed: false } } as never }), merge("stopped"), merge("interrupted")]).toEqual([{ available: false, reason: "The merge can’t be messaged or paused while it runs." }, { available: false, reason: "The merge can’t be messaged or paused." }, { available: false, reason: "The merge can’t be messaged or paused." }, { available: false, reason: "The merge can’t be messaged or paused." }]);
     // A step the method puts before the PRD has nobody to give feedback to.
-    expect(drawn(requirements(stages(1, "running"), "implementing", { beforePrd: { skill: "requirements-intake" } } as never), { "req-a2": working() }).work![0]!.message).toEqual({ available: false });
+    expect(drawn(requirements(stages(1, "running"), "implementing", { beforePrd: { skill: "requirements-intake" } } as never), { "req-a2": working() }).work![0]!.message).toEqual({ available: false, reason: "Kiln doesn’t run this step, so there is no session to message." });
   });
 
   it("stand for a preflight beside the phases, in whatever state it is, with one phase too (AC-STOP-01, AC-STOP-03)", () => {
@@ -271,6 +277,27 @@ describe("pausing one phase while others run (AC-SESSION-02)", () => {
     base.inProgress![0]!.liveControl = { available: true, pauses: "at_end" } as never;
     expect(drawn(base, { 3: working(), 4: working() }).work![0]!.pauseAlone!.line).toBe("Only phase 3. Phase 4 carries on. Phases 5, 7 and 8 wait for it. Kiln lost its connection to the session of phase 3 and can’t stop it, so the pause takes hold once it ends by itself.");
   });
+
+  it("turns Pause now off with its reason while the phase has no session to stop, and lists what waits for all that is in progress (AC-PAUSE-01)", () => {
+    const base = side({ 3: "running", 4: "running" });
+    for (const entry of base.inProgress!) entry.liveControl = { available: true } as never;
+    const alone = (facts: WorkFacts, change?: (snapshot: Snapshot) => void) => { const snapshot = structuredClone(base); change?.(snapshot); return drawn(snapshot, { 3: facts, 4: working() }).work!.map(card => card.pauseAlone!); };
+    const byBilling = (snapshot: Snapshot) => { snapshot.inProgress![0]!.launchHeldByBilling = true; };
+    expect(alone(working())[0]).toEqual({ available: true, label: "Pause now", line: "Only phase 3. Phase 4 carries on." });
+    expect(alone(working("claude_code", { stage: "preparing" }))[0]).toMatchObject({ available: false, reason: "Its session hasn’t started yet, so there is nothing to stop." });
+    expect(alone(working("claude_code", { stage: "checking" }))[0]).toMatchObject({ available: false, reason: "Its session has ended, and Kiln finishes checking the phase first." });
+    // One held by billing has nothing to stop, and doesn't carry on beside another.
+    expect(alone(working("claude_code", { stage: "preparing" }), byBilling)).toMatchObject([{ available: false, reason: "It waits for your billing decision, so there is nothing to stop." }, { available: true, line: "Only phase 4." }]);
+    // A pause after what is in progress waits for all of it, and so does a phase that would run alone; the run's other holds don't.
+    const lines = alone(working(), snapshot => {
+      const waits = (id: string, more: object) => Object.assign(snapshot.phases.find(row => row.id === id)!, more);
+      waits("5", { waits: { reason: "run_held", hold: "pause_after" } });
+      waits("6", { waits: { reason: "run_held", hold: "billing" }, runsAlone: { reason: "attended" } });
+      waits("7", { waits: { reason: "run_held", hold: "billing" } });
+      waits("8", { waits: { reason: "run_held", hold: "exit" } });
+    });
+    expect(lines.map(one => one.line)).toEqual(["Only phase 3. Phase 4 carries on. Phases 5, 6 and 8 wait for it.", "Only phase 4. Phase 3 carries on. Phases 5, 6 and 8 wait for it."]);
+  });
 });
 
 describe("the heading over the cards (AC-PARALLEL-02)", () => {
@@ -286,12 +313,30 @@ describe("the heading over the cards (AC-PARALLEL-02)", () => {
     ["a pause in force", side({ 3: "paused", 4: "paused" }, undefined, { pause: run("paused", []) }), ["Two phases paused", "Nothing new starts while paused"]],
     ["phases a restart left to resume", side({ 3: "interrupted", 4: "interrupted" }, undefined, { restartReview: { phases: [{ activityKey: "3" }, { activityKey: "4" }] } as never }), ["Two phases to resume", "Nothing starts until you resume"]],
     ["a later pause set", side(two, { kind: "starts_when_one_finishes", phase: "6" }, { pause: { pending: true, active: false } }), ["Two phases in progress", "Nothing new starts"]],
+    ["a pause carried to a phase still to run", side({ 3: "running" }, undefined, { pause: { pending: true, active: false, waitsFor: "4" } }), ["One phase in progress", "Phase 4 starts when it is done"]],
+    ["the run's own exit after this step", side({ 3: "running" }, undefined, { exit: { waiting: true, holds: true } as never }), ["One phase in progress", "Nothing new starts"]],
+    ["the home screen's exit after this step", side({ 3: "running" }, undefined, { exit: { holds: true } as never }), ["One phase in progress", "Nothing new starts"]],
     ["the requirements", requirements(stages(1, "running"), "implementing"), ["Requirements in progress", "The phases start after your final review"]],
   ])("reads as the mockup with %s", (_, snapshot, line) => { expect(drawn(snapshot).line).toEqual(line); });
 
   it("names every phase that starts together once a paused run resumes", () => {
     const paused = bare({ state: "paused" }, { phases: phases(3), pause: { pending: false, active: true } });
     expect(withRunView(structuredClone(paused), { startsTogether: ["4", "5"] }).workHeading).toEqual({ heading: "Nothing is running", next: "Phases 4 and 5 start when you resume" });
+  });
+
+  it("with a preflight in progress, names every phase that starts after it, and a stopped one by what it is", () => {
+    const preflight = (state: "implementing" | "needs_you") => bare({ state, currentPhaseId: "preflight-9c1" }, { phases: phases(3), activities: [phase("preflight-9c1", state, { kind: "preflight", title: "Preflight" }), ...phases(3)], ...(state === "needs_you" ? { needsYou: { ...needsYouMessageSnapshot().needsYou!, phaseId: "preflight-9c1" } } : {}) });
+    const next = (snapshot: Snapshot, startsTogether?: string[]) => withRunView(structuredClone(snapshot), { ...(startsTogether ? { startsTogether } : {}) }).workHeading!.next;
+    expect(next(preflight("implementing"), ["4", "5"])).toBe("Phases 4 and 5 start when it is done");
+    expect(next(preflight("implementing"))).toBe("Phase 4 starts when it is done");
+    const beside = side({ 3: "paused" });
+    beside.preflightBeside = { phaseId: "preflight-9c1", key: "preflight-9c1", state: "stopped", headerState: "needs_you", needsYou: { ...needsYouMessageSnapshot().needsYou!, phaseId: "preflight-9c1" } } as never;
+    expect(next(beside)).toBe("Phase 4 waits for the preflight");
+  });
+
+  it("says the home screen's exit holds the next phase, as the run's own does", () => {
+    const held = drawn(bare({ state: "implementing" }, { phases: phases(3), exit: { holds: true } as never }));
+    expect(held.work).toMatchObject([{ key: "4", state: "next", next: "exiting" }]);
   });
 });
 
@@ -342,8 +387,34 @@ describe("a pause's words", () => {
     expect(line({ 3: "waiting", 4: "needs_you" }, {})).toBe("No phase is running, so there is nothing to stop.");
   });
 
+  it("say of a phase with no session what holds it, that it isn't stopped, and that it starts once the run goes on when it gives its place back (AC-PAUSE-01)", () => {
+    const base = side({ 3: "running", 4: "running" }, undefined, { pause: offer });
+    base.inProgress![1]!.launchHeldByBilling = true;
+    const words = (fourth: WorkFacts, third = working(), snapshot = base) => { const { now, after } = drawn(snapshot, { 3: third, 4: fourth }).words; return [now.line, after.line]; };
+    const STOPS = "Every phase stops after the command it is running, usually within seconds. The phases stay open.";
+    const preparing = working("claude_code", { stage: "preparing" });
+    expect(words(preparing)).toEqual([`${STOPS} Phase 4 waits for your billing decision, so there is nothing to stop.`, "The whole run. Lets phases 3 and 4 finish and merge back, starts nothing new, then waits. Phase 4 waits for your billing decision first."]);
+    expect(words({ ...preparing, givesPlaceBack: true })).toEqual([`${STOPS} Phase 4 waits for your billing decision, so there is nothing to stop.`, "The whole run. Lets phase 3 finish and merge back, starts nothing new, then waits. Phase 4 waits for your billing decision first, and starts once you resume."]);
+    const both = side({ 3: "running", 4: "running" }, undefined, { pause: offer });
+    const back = { ...preparing, givesPlaceBack: true as const };
+    // With none that can stop, nothing promises seconds.
+    expect(words(back, back, both)).toEqual(["Phase 3 hasn’t started its session, so there is nothing to stop, and it starts once you resume. Phase 4 hasn’t started its session, so there is nothing to stop, and it starts once you resume.", "The whole run. Starts nothing new, then waits. Phases 3 and 4 haven’t started their sessions, so they start once you resume."]);
+    expect(words(working("codex", { stage: "checking" }), working(), both)[0]).toBe(`${STOPS} Phase 4 can’t be paused part way. Its session has ended, and Kiln finishes checking it and merging it back first.`);
+    expect(drawn(side({ 3: "running" }, undefined, { pause: offer }), { 3: back }).words.after.line).toBe("Starts nothing new, then waits. Phase 3 hasn’t started its session, so it starts once you resume.");
+  });
+
   it("say what a chosen pause waits for, and what it kept (AC-PAUSE-02, AC-PAUSE-03)", () => {
-    const later = drawn(side({ 3: "running", 4: "running" }, undefined, { pause: { ...offer, pending: true } })).words;
+    // One carried through Start from the base branch names the phase it was asked for, whatever runs before it.
+    expect(drawn(side({ 3: "running" }, undefined, { pause: { ...offer, pending: true, waitsFor: "4" } })).words.pending).toBe("Kiln pauses when phase 4 is done.");
+    const both = side({ 3: "running", 4: "running" }, undefined, { pause: { ...offer, pending: true } });
+    const later = drawn(both).words;
+    // One nothing has been started for gives its place back, at once or when its billing decision is made.
+    const back = working("claude_code", { stage: "preparing", givesPlaceBack: true });
+    expect(drawn(both, { 3: working(), 4: back }).words.pending).toBe("Kiln pauses when phase 3 is done.");
+    expect(drawn(both, { 3: back, 4: back }).words.pending).toBe("Kiln pauses before phases 3 and 4 start their sessions.");
+    const deciding = side({ 3: "running", 4: "running" }, undefined, { pause: { ...offer, pending: true } });
+    deciding.inProgress![1]!.launchHeldByBilling = true;
+    expect(drawn(deciding, { 3: working(), 4: back }).words.pending).toBe("Kiln pauses when phase 3 is done and you have made the billing decision for phase 4.");
     expect(later.pending).toBe("Kiln pauses when phases 3 and 4 are done.");
     const stopping = drawn(side({ 3: "pausing", 4: "running" }, undefined, { pause: run("pausing", [{ activityKey: "3", kind: "paused", text: "" }, { activityKey: "4", kind: "finishing", text: "" }]) }), { 3: working(), 4: working("codex") }).words;
     expect(stopping.stopping).toBe("Kiln is pausing. Phase 3 has stopped. Phase 4 is on Codex, which can’t be paused part way, so it finishes and merges back first.");
@@ -351,5 +422,9 @@ describe("a pause's words", () => {
     expect(drawn(side({ 3: "paused", 4: "paused", 5: "running" })).words.held).toBe("Paused by you. Phases 3 and 4 are still paused, and both conversations are kept.");
     // Nothing runs either while the other phase waits for usage or needs the person.
     for (const other of ["waiting", "needs_you"] as const) expect(drawn(side({ 3: "paused", 4: other })).words.held).toBe("Phase 3 is paused by you. Nothing is running, and the conversation is kept.");
+    // Nor does one whose launch waits for the billing decision.
+    const billed = side({ 3: "paused", 4: "running" });
+    billed.inProgress![1]!.launchHeldByBilling = true;
+    expect(drawn(billed).words.held).toBe("Phase 3 is paused by you. Nothing is running, and the conversation is kept.");
   });
 });

@@ -17,6 +17,7 @@ import { createHarness, landingSession, pullRequestSession, readWorktreeFile, wa
 import { git } from "../test-support/git-repositories.js";
 import type { Sleep } from "../platform/sleep-readings.js";
 import { buildSnapshot } from "./snapshot.js";
+import { STARTING } from "./terminal-view.js";
 
 const REQUIRED_WORK = readFileSync(new URL("../../prompts/required-background-work.txt", import.meta.url), "utf8").trimEnd();
 /** How to ask the person something, said again to a conversation that goes on (Kiln Follow Your Run UI AC-STOP-01). */
@@ -232,6 +233,10 @@ describe("Ctrl+C while a session works", () => {
     writeFileSync(gate, "");
     await waitFor(() => sessionOf(h, "1").runs[0]!.endedAt !== undefined);
     await new Promise((resolve) => setTimeout(resolve, 300));
+    // While Kiln checks it no session is left to pause: its page and Pause both say so (Kiln Follow Your Run UI AC-SESSION-03, AC-PAUSE-01).
+    const checking = buildSnapshot(h.engine);
+    expect(checking.work).toMatchObject([{ key: "1", state: "running", terminal: { kind: "later", line: STARTING } }]);
+    expect(checking.pause.words!.now).toMatchObject({ available: false, line: "Its session has ended, and Kiln finishes checking the phase first." });
 
     const began = Date.now();
     expect(await h.engine.stop("sigint")).toEqual({ text: "Kiln stopped while checking phase 1.", grey: "kiln run checks it again." });

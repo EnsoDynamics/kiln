@@ -4,7 +4,7 @@
 // would set it going, and carries on from there when the hold lifts. Real Git, a local bare origin
 // and scripted provider sessions gated on a file, so a step is provably in flight. No paid calls.
 // The home's side, with real processes, is in src/home/home-exit.integration.test.ts.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { PRD } from "../test-support/fixture-documents.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
@@ -15,7 +15,10 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
-import { afterDeliveryView, buildSnapshot } from "./snapshot.js";
+import { afterDeliveryView, buildSnapshot, type Snapshot } from "./snapshot.js";
+import { HomeLink } from "../home/home-link.js";
+import { processStartTime } from "../platform/process-start-time.js";
+import { startFixtureController } from "../test-support/controller-server.js";
 import { runLine } from "../control/run-line.js";
 import type { Receipt } from "../control/commands.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
@@ -65,7 +68,14 @@ const phaseSessions = () => h!.claudeCalls().length;
 describe("the home's hold (AC-EXIT-04, AC-EXIT-05)", () => {
   it("lets the current phase finish, starts no next phase, reads not working, and carries on when the hold lifts", async () => {
     const run = await running(release => [gated(release, "src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218)]);
-    h!.engine.holdForHomeExit();
+    // The home that started this run says it waits to exit; the run's server holds the engine for it.
+    const home = { directory: "/work", address: "http://127.0.0.1:4790/home", name: "work", pid: process.pid, process_start_time: (await processStartTime(process.pid))! };
+    const homeLink = new HomeLink({ started: { pid: home.pid, processStartTime: home.process_start_time } });
+    homeLink.receive({ home, needs_you: 0, working: 1, exit: "waiting" });
+    const hosted = await startFixtureController({ engine: h!.engine, folderName: "customer-returns", featureName: "Customer returns", token: h!.engine.record.token, homeLink });
+    onTestFinished(async () => { homeLink.dispose(); hosted.release(); await hosted.server.close(); });
+    const header = async () => ((await (await fetch(new URL("/api/snapshot", hosted.server.address), { headers: { "X-Kiln-Token": h!.engine.record.token } })).json()) as Snapshot).header!.words;
+    expect(await header()).toBe("Running phase 1");
     // The current step still works while held: the line says held, not yet stopped.
     expect(line()).toMatchObject({ working: true, held: true });
     expect(h!.engine.heldForExit).toBe(false);
@@ -78,10 +88,13 @@ describe("the home's hold (AC-EXIT-04, AC-EXIT-05)", () => {
     expect(line()).toMatchObject({ working: false, held: true });
     expect(line().doing).toBeUndefined();
     expect(buildSnapshot(h!.engine).exit).toMatchObject({ working: false });
+    // The page's header says what holds it (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(await header()).toBe("Home screen exiting");
+    expect(line().words!.label).toBe("Home screen exiting");
     // Nothing ended: the run is open, and it never exits on its own for the home's hold.
     expect(exits).toEqual([]);
     // Keep Kiln open there: the run carries on from where it held.
-    h!.engine.liftExitHold("home");
+    homeLink.receive({ home, needs_you: 0, working: 1, exit: "open" });
     await waitFor(() => h!.engine.record.completedAt !== undefined, 60_000);
     expect(phaseSessions()).toBe(4);
     expect(line().held).toBe(false);

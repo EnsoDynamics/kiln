@@ -123,6 +123,10 @@ section to the new version.
 - Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
   while checking where the new phase belongs.
 - **Update Kiln** waits until the page can tell you which builds will keep running.
+- The terminal and `kiln status` name a requirements stage by its number, such as "stage 2", and no
+  longer by the key Kiln saves it under.
+- A pause set for the end of a phase takes hold there even when the next phase names a repository
+  Kiln can't add.
 - **Pause now** stops a background command that Antigravity CLI reported just before its
   turn ended, even if the next process scan hadn't run yet.
 - Kiln stays responsive during handback by saving progress once when it replays a Claude Code

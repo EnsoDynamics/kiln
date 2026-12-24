@@ -38,6 +38,8 @@ describe("a command for a stop, a pause, a review or a pull request", () => {
     // A whole run's stop has no card of its own.
     expect(stopAnswer(view({ work: [], runStops: [{ terminal: other }] }), null)).toEqual(other);
     expect(pausedAnswer(view({ work: [{ key: "2", state: "paused", terminal: reopens }] }))).toEqual({ answer: reopens });
+    // The one session Pause now holds is saved as a stop, and its card stands paused (AC-CLI-01).
+    expect(stopAnswer(view({ work: [{ key: "2", entryKey: "2", state: "paused", terminal: reopens }] }), "2")).toEqual(reopens);
     // After a restart, work that waited for usage waits for Resume Kiln, with its command; a run still waiting says so itself.
     const waits = [{ key: "2", state: "waiting", terminal: reopens }];
     expect(pausedAnswer(view({ restartReview: true, work: waits }))).toEqual({ answer: reopens });
@@ -67,9 +69,15 @@ describe("text-mode status", () => {
     expect(terminalText({ activity: { phase_id: "merge", title: "Merge" }, stop: fields })).toMatch(/^In a terminal, merge \(/);
     // Side by side, the stop above the phases repeats one of theirs.
     expect(terminalText({ activity: { phase_id: "4" }, stop: fields, phases_in_progress: [{ phase_id: "4", header_state: "needs_you", ...fields }, { phase_id: "5", header_state: "running", ...fields }], run_stops: [] })).toBe(`In a terminal, phase 4 (reopens its conversation):\n  ${COMMAND}`);
-    // A preflight stopped beside them has no other entry; one of the phases by its part's id has.
+    // A preflight beside them has an entry of its own; one of the phases by its part's id is said once.
     const phase5 = { phase_id: "5", key: "5a", header_state: "running", ...fields };
-    expect(terminalText({ activity: { phase_id: "preflight-1", title: "Preflight" }, stop: fields, phases_in_progress: [phase5], run_stops: [] })).toBe(`In a terminal, preflight (reopens its conversation):\n  ${COMMAND}`);
+    const beside = (state: string, more: object = {}) => terminalText({ activity: { phase_id: "preflight-1", title: "Preflight" }, stop: fields, phases_in_progress: [phase5], preflight_in_progress: { key: "preflight-1", header_state: state, ...fields }, run_stops: [], ...more });
+    const preflight = `In a terminal, the preflight (reopens its conversation):\n  ${COMMAND}`;
+    expect(beside("needs_you")).toBe(preflight);
+    // Interrupted or waiting after a restart it has no stop to repeat, and it says so beside the whole run's stops too (AC-CLI-01).
+    expect(beside("interrupted", { stop: null })).toBe(preflight);
+    expect(beside("needs_you", { run_stops: [{ title: "Billing changed", terminal_command: null, terminal_command_reason: "Nothing." }] })).toBe(`${preflight}\nIn a terminal, billing changed: Nothing.`);
+    expect(beside("running", { stop: null })).toBeUndefined();
     expect(terminalText({ activity: { phase_id: "5a" }, stop: fields, phases_in_progress: [phase5], run_stops: [] })).toBeUndefined();
     expect(terminalText({ requirements: { review: { kind: "final", ...terminalFields({ kind: "starts_new", lead: "", command: "claude", line: "" }) } }, after_delivery: fields })).toBe(`In a terminal, the final review (starts a new session):\n  claude\nIn a terminal, the pull request (reopens its conversation):\n  ${COMMAND}`);
     expect(terminalText({ stop: null, pause: { requested_at: null } })).toBeUndefined();

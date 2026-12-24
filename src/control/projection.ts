@@ -15,6 +15,7 @@ import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { agentsInPlay, everyThreshold, fallsBackWords, LEGACY_THRESHOLD_AGENTS, sharedThreshold, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
 import { phasesRunOf } from "../state/phases-run.js";
+import { recordedWorkName } from "../engine/run-facts.js";
 import { headerLine } from "../engine/run-words.js";
 import { planWaitLine, runsAloneWhy } from "../engine/parallel-view.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
@@ -27,7 +28,7 @@ import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/
 import type { ActivityChoice, ModelList } from "../models/resolver.js";
 import type { Effort } from "../state/records.js";
 import { activityKeyKind, RUN_KEY } from "../state/activity-keys.js";
-import { auditSentenceStart, recordedAuditName } from "../audit/audit-names.js";
+import { recordedAuditName } from "../audit/audit-names.js";
 import { AuditStore, hashBytes } from "../audit/storage.js";
 import { pausingStatusText } from "../live/pause-now.js";
 import { messageReceiptLabel } from "../live/target.js";
@@ -379,8 +380,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const completedKey = record.activities?.findLast(a => record.phases[a.key]?.doneAt)?.key;
   // A pending request carried through a Folder missing base-branch start names its phase (missing worktree recovery, "The Folder Check").
   const pauseKey = record.pause.activeSince ? completedKey : record.pause.requestedFor ?? view?.liveControl?.target.activityKey ?? phase;
-  const pauseAudit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === pauseKey);
-  const pauseLabel = pauseAudit ? auditSentenceStart(recordedAuditName(record, pauseAudit)) : pauseKey && activityKeyKind(pauseKey) === "preflight" ? "Preflight" : pauseKey ? `Phase ${pauseKey}` : "Activity";
+  const pauseName = pauseKey ? recordedWorkName(record, pauseKey) : "activity";
+  const pauseLabel = pauseName.charAt(0).toUpperCase() + pauseName.slice(1);
   const takeover = view?.liveControl?.takeover;
   const pauseNow = view?.liveControl?.pauseNow;
   // Under Pause now: "Pausing — …" with its running commands or processes, or "Paused."; with no projection, a launch from the paused page is starting (Kiln Pause Now, "The Pause Now State").
@@ -556,7 +557,10 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
   const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
   // A stop recorded with nothing in progress is reported as `needs_you`, as it always was; the page alone lists it here.
   const run_stops = (view?.inProgress ? view.runStops ?? [] : []).map(stop => ({ reason: stop.kind, title: stop.title, phase_id: stop.phaseId ?? null, agent: stop.billingAgentId ?? null, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null, ...terminalFields(stop.terminal, engine ? undefined : saved?.savedAt ?? "") }));
-  return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
+  // A preflight beside the phases is none of them, and it can stand stopped, interrupted or waiting while they do: it says what a terminal can do about it itself (Kiln Follow Your Run UI AC-CLI-01).
+  const beside = view?.preflightBeside;
+  const preflight_in_progress = beside ? { key: beside.key, header_state: beside.headerState, ...terminalFields(cardAnswer(view, beside.key), engine ? undefined : saved?.savedAt ?? "") } : null;
+  return { phases_run, header, phases_in_progress, preflight_in_progress, phases_waiting, run_stops };
 }
 /** The status object of a pause or a waiting delivery, with what a terminal can do about it while there is something to say. */
 function withTerminal<T extends object | null>(facts: T, waits: { answer: Parameters<typeof terminalFields>[0] } | undefined, savedAt: string | undefined): T {

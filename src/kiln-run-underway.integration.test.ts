@@ -23,6 +23,9 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { git } from "./test-support/git-repositories.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 import { readPrdRecord, writePrdRecord } from "./state/records.js";
+import { stateRoot } from "./state/state-files.js";
+import { readWork } from "./control/private-state.js";
+import { statusProjection } from "./control/projection.js";
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
 let harness: Harness | undefined;
@@ -55,13 +58,13 @@ function kilnRun(h: Harness) {
  * `kiln run` in this process until its output shows `until`, then Ctrl+C, as a person stops a
  * Kiln that would otherwise stay in the foreground. The stop's own line is the output's last.
  */
-async function kilnRunUntil(h: Harness, until: (stdout: string) => boolean, whileRunning?: (rawStdout: () => string) => Promise<void>, resumeImmediately = true, opening: BrowserOpening = { kind: "opened" }) {
+async function kilnRunUntil(h: Harness, until: (stdout: string) => boolean, whileRunning?: (rawStdout: () => string) => Promise<void>, resumeImmediately = true, opening: BrowserOpening = { kind: "opened" }, path = "docs/prds/customer-returns") {
   let stdout = "";
   let stderr = "";
   const signals = new EventEmitter();
   /** Each browser open: the address, and how many sessions had been launched by then. */
   const opened: { address: string; claudeCalls: number }[] = [];
-  const done = runKilnCommand(["run", "docs/prds/customer-returns", ...(resumeImmediately ? ["--resume"] : [])], {
+  const done = runKilnCommand(["run", path, ...(resumeImmediately ? ["--resume"] : [])], {
     cwd: h.repository,
     env: kilnEnv(h),
     stdout: { write: (text: string) => (stdout += text) },
@@ -616,6 +619,36 @@ it("rechecks terminal completion while reviewing instead of resuming the old con
     expect(h.claudeCalls()[1]!.prompt).toContain("phase-2b-store-credit.md");
     expect(again.record.phases["1"]?.doneAt).toBeDefined();
   } finally { again.close(); }
+});
+
+describe("a requirements stage in the terminal (Kiln Follow Your Run UI AC-JOURNEY-04)", () => {
+  it("is named by its number, never by the key it is saved under, in what kiln run prints, what a stop says and a pause", async () => {
+    const folder = "count-boxes", directory = `docs/prds/${folder}`;
+    const block = (name: string, body: object) => ({ result: `\`\`\`${name}\n${JSON.stringify(body)}\n\`\`\`` });
+    const plan = block("kiln-plan", { kilnPlan: 1, stages: [["prd-writing-standards", "Write the PRD", []], ["autonomous-prd-refinement", "Refine the PRD", ["prd_refined"]], ["technical-design-writing-standards", "Technical design", ["design_ready"]], ["phase-split", "Phase plan", ["requirements_finished"]]].map(([skill, title, reaches]) => ({ skill, title, reaches })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } });
+    const drafted = block("kiln-report", { kilnReport: 1, ran: [{ skill: "prd-writing-standards", title: "Write the PRD" }], finished: true, next: { kind: "requirements", skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] }, milestones: [], prdDirectory: directory });
+    harness = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [plan, { exit: 0 }] }], sessions: [], engineOptions: { stopWaitMs: 500 } });
+    const h = harness;
+    const refining = join(h.sandbox.root, "refining"), never = join(h.sandbox.root, "never");
+    writeFileSync(h.scenarioPath, JSON.stringify({ planSessions: [{ actions: [plan, { exit: 0 }] }], sessions: [
+      { actions: [{ write: { path: `${directory}/${folder}-prd.md`, content: "# PRD: Count boxes\n" } }, { commit: "draft" }, drafted, { exit: 0 }] },
+      { actions: [{ text: "Reading the PRD." }, { touch: refining }, { waitForFile: never }] }, { actions: [{ waitForFile: never }] },
+    ] }));
+    await h.engine.refreshAgents();
+    await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
+    expect(await h.engine.start()).toMatchObject({ ok: true });
+    await waitFor(() => existsSync(refining));
+    // A pause names the stage it waits for, to kiln status too.
+    expect(h.engine.pause()).toEqual({ ok: true });
+    expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).pause_status).toBe("Will pause after Stage 2 finishes. Current work continues.");
+    expect(h.engine.cancelPause()).toEqual({ ok: true });
+    expect(await h.engine.stop("sigint")).toEqual({ text: "Interrupted stage 2, Refine the PRD.", grey: "Its session and uncommitted work are kept." });
+    h.engine.close();
+    const { stdout } = await kilnRunUntil(h, out => / R2 .* resumed/.test(out), undefined, true, { kind: "opened" }, `source-material/${folder}`);
+    expect(stdout).toMatch(new RegExp(`^${time}  R2  *Refine the PRD  *resumed$`, "m"));
+    expect(stdout.trimEnd().split("\n").at(-1)).toBe("Interrupted stage 2, Refine the PRD. Its session and uncommitted work are kept.");
+    expect(stdout).not.toContain("req-");
+  });
 });
 
 describe("the line a stop prints (AC-START-09)", () => {

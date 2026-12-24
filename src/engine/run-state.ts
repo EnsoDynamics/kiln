@@ -3,7 +3,7 @@
 // and "The Header Line"). It reads the published snapshot alone: no clock, no files.
 
 import { activityKeyKind } from "../state/activity-keys.js";
-import { listed, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
+import { BEHIND_PREFLIGHT, HEADER_ORDER, listed, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
 import type { AfterDeliveryView, PhaseInProgressView, PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 
 /** What one piece of work in progress is. A `feedback` or `refresh` session belongs to the review it is for. */
@@ -27,10 +27,6 @@ export interface RunState {
   paused?: true;
 }
 
-const ORDER: readonly WorkState[] = ["needs_you", "interrupted", "running", "pausing", "paused", "waiting"];
-/** After Resume Kiln, while its preflight comes first, nothing waits for the person: Kiln goes on with the interrupted work by itself. */
-const BEHIND_PREFLIGHT: readonly WorkState[] = ["needs_you", "running", "pausing", "paused", "waiting", "interrupted"];
-
 /** Which of the two reviews a row is: Kiln's own row, or the method's entry that makes that review. */
 export const reviewOf = (row: RequirementsRow | undefined): "early" | "final" | undefined => row?.review ?? row?.addedByKiln;
 
@@ -53,7 +49,7 @@ export function stageNumber(rows: readonly RequirementsRow[], row: RequirementsR
 
 export const stageKeyOf = (row: RequirementsRow) => row.activityId ? `req-${row.activityId}` : row.key;
 /** The row of a stage by its key. `req-next` is the stage Kiln was about to start: the first the plan counts that isn't over, or the Next stage row. */
-export const stageRow = (snapshot: Snapshot, key: string): RequirementsRow | undefined => {
+export const stageRow = (snapshot: Pick<Snapshot, "requirements">, key: string): RequirementsRow | undefined => {
   const rows = snapshot.requirements?.rows ?? [];
   return rows.find(row => stageKeyOf(row) === key) ?? (key === "req-next" ? rows.find(row => row.key !== "build" && row.task !== "feedback" && row.state !== "done") : undefined);
 };
@@ -193,7 +189,7 @@ export function runState(snapshot: Snapshot): RunState {
   const stopped = work.filter(one => one.state === "needs_you");
   if (stopped.length) return { state: "needs_you", named: stopped, work, ...resumeKiln };
   if (snapshot.restartReview) return { state: "interrupted", named: pressedItems(snapshot, work), work, ...resumeKiln };
-  const state = (snapshot.preflightBeside ? BEHIND_PREFLIGHT : ORDER).find(one => work.some(item => item.state === one));
+  const state = (snapshot.preflightBeside ? BEHIND_PREFLIGHT : HEADER_ORDER).find(one => work.some(item => item.state === one));
   if (state) {
     // While the whole run is pausing or paused, every piece of work in progress is named.
     const whole = snapshot.pause?.run && (state === "pausing" || state === "paused");
@@ -222,7 +218,7 @@ export function waitingPulls(snapshot: Snapshot): { numbers: number[]; closed: b
 export const pullNumbers = (numbers: readonly number[]) => listed(numbers.map(number => `#${number}`));
 
 /** A stage's number in the plan; none while the page has no plan to number it by. */
-export const planNumber = (snapshot: Snapshot, row: RequirementsRow): number | undefined => snapshot.requirements?.plan.readAt === undefined ? undefined : stageNumber(snapshot.requirements.rows, row);
+export const planNumber = (snapshot: Pick<Snapshot, "requirements">, row: RequirementsRow): number | undefined => snapshot.requirements?.plan.readAt === undefined ? undefined : stageNumber(snapshot.requirements.rows, row);
 
 const rowOf = (snapshot: Snapshot, key: string): PhaseView | undefined => (snapshot.activities ?? snapshot.phases).find(row => row.id === key);
 
@@ -233,15 +229,20 @@ export function auditWords(row: PhaseView | undefined): string {
   return `${row.title.toLowerCase()}${loop && !row.fixing ? ` loop ${loop.number}` : ""}`;
 }
 
+/** A requirements stage in a sentence, as the header names it: "stage 2", "your feedback", "the review" made again, else its title. */
+export function stageName(snapshot: Pick<Snapshot, "requirements">, key: string): string {
+  const row = stageRow(snapshot, key);
+  if (row?.task === "feedback") return "your feedback";
+  if (row?.refreshing) return "the review";
+  const number = row && planNumber(snapshot, row);
+  return number ? `stage ${number}` : row?.key === "kiln:next" ? "the next stage" : row?.title ?? "requirements stage";
+}
+
 /** Work as the header names it: a stage by its number, a phase by its id. */
 export function workName(snapshot: Snapshot, item: WorkItem): string {
   switch (item.kind) {
     case "phase": return `phase ${item.key}`;
-    case "stage": case "review": {
-      const row = stageRow(snapshot, item.key);
-      const number = row && planNumber(snapshot, row);
-      return number ? `stage ${number}` : row?.key === "kiln:next" ? "the next stage" : row?.title ?? "requirements stage";
-    }
+    case "stage": case "review": return stageName(snapshot, item.key);
     case "feedback": return "your feedback";
     case "refresh": return "the review";
     case "audit": return auditWords(rowOf(snapshot, item.key));

@@ -13,13 +13,15 @@ import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { runKilnCommand } from "../kiln-command.js";
-import { whereItStands } from "../underway-output.js";
+import { terminalColors } from "../terminal-output.js";
+import { formatDecisionLine, whereItStands } from "../underway-output.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { startLocalServer } from "../server/local-server.js";
 import type { Receipt } from "../control/commands.js";
 import { Engine } from "./engine.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
+import { headerLine } from "./run-words.js";
 import { buildSnapshot } from "./snapshot.js";
 import { readBaseline } from "./plan-reconciliation.js";
 import { parallelStatusText } from "../control/client.js";
@@ -171,13 +173,21 @@ describe("a phase waiting for usage", () => {
   it("becomes a stop with its limit when Resume after a usage limit is turned off, each of several alike (Kiln Follow Your Run UI AC-STOP-04)", async () => {
     const account = usage();
     const { h, gate, script } = await parallelRun(["None", "None"], { engineOptions: account.options });
-    const { engine } = h;
+    let { engine } = h;
     const refused = (id: string): ScenarioSession => ({ actions: [{ touch: `${gate.path(id)}.here` }, { waitForFile: gate.path(id) }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] });
     script({ 1: [refused("1")], 2: [refused("2")] });
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1", "2");
     account.fill(); gate.open("1"); gate.open("2");
     await waitFor(() => ["1", "2"].every(id => states(engine)[id] === "waiting"));
+    // Reopened, the run waits for Resume Kiln, not for usage, on every surface (Kiln Follow Your Run UI AC-JOURNEY-04).
+    await engine.stop("sigint");
+    engine = h.reopenFromDisk();
+    const decision = await engine.decide({ review: true });
+    const reopened = buildSnapshot(engine);
+    expect([reopened.header!.words, headerLine(reopened)]).toEqual(["Interrupted", expect.objectContaining({ label: "Interrupted", subject: "Phases 1 and 2" })]);
+    expect(formatDecisionLine(decision, engine, terminalColors({}, {}))).toBe("● Interrupted. Press Resume Kiln on its page to go on, or use kiln run <path> --resume on the next launch.");
+    expect((await homeItem(h, engine)).state!.words).toMatch(/^Interrupted/);
     expect(await submit(engine, "settings", undefined, { resume_after_usage_limit: false })).toMatchObject({ state: "completed" });
     const snapshot = buildSnapshot(engine);
     expect(states(engine)).toEqual({ 1: "needs_you", 2: "needs_you" });
@@ -738,7 +748,8 @@ describe("after an interruption", () => {
     if (mode === "restart") {
       await h.engine.stop("sigint");
       h.reopenFromDisk();
-      await h.engine.decide({ review: true });
+      // The line over the reopened run says what needs the person, not only that it was interrupted (Kiln Follow Your Run UI AC-JOURNEY-04).
+      expect(formatDecisionLine(await h.engine.decide({ review: true }), h.engine, terminalColors({ isTTY: false }, {}))).toMatch(/^● Needs you: billing needs a decision\./);
     }
     const { engine } = h;
 
@@ -892,7 +903,9 @@ describe("after an interruption", () => {
     const stepsBefore = buildSnapshot(h.engine).inProgress!.find(one => one.key === "1")!.current!.steps;
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
-    await engine.decide({ review: true });
+    const decision = await engine.decide({ review: true });
+    // The terminal says what needs the person before what waits for Resume Kiln, as the header does (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(formatDecisionLine(decision, engine, terminalColors({}, {}))).toBe("● Phase 2 needs you. Press Resume Kiln on its page to go on with the rest, or use kiln run <path> --resume on the next launch.");
 
     const review = buildSnapshot(engine);
     // The interrupted card shows its steps as they stood in its latest session, and no running view or stop (AC-PAGE-01).
@@ -1173,6 +1186,8 @@ describe("after an interruption", () => {
       expect([snapshot.header!.words, snapshot.journey!.marker.words]).toEqual(["Waiting for usage", "Waiting for usage · preflight"]);
       expect(preflight!.wait).toMatchObject({ resumeNow: true, limit: { resetsAt: new Date(account.reset * 1000).toISOString() } });
       expect(preflight!.terminal).toMatchObject({ kind: "signs_in", command: "claude auth login" });
+      // `kiln status` gives the same command for it (AC-CLI-01).
+      expect(parallelFacts(engine.record, snapshot, engine, "customer-returns").preflight_in_progress).toMatchObject({ key: latest(), header_state: "waiting", terminal_command: { command: "claude auth login" } });
     }
   });
 });

@@ -39,6 +39,8 @@ export interface RunFacts {
   work?: Readonly<Record<string, WorkFacts>>;
   /** The steps a phase that hasn't started will go through, the ones it skips marked. */
   stepsAhead?: (phase: string) => WorkCardView["steps"];
+  /** The phases still to finish that merge early while early merges aren't allowed: the run stops at each. */
+  earlyMergeStops?: string[];
   /** With no phase in progress, the phases that would start together, when there is more than one. */
   startsTogether?: string[];
   /** The sessions of each activity that had more than one, oldest first, by its key. */
@@ -187,7 +189,7 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
 
 /** Whether anything holds the whole run, so no row says Next. */
 function heldRun(snapshot: Snapshot, run: RunState): boolean {
-  return snapshot.feature.state === "paused" || snapshot.pause.active || !!snapshot.pause.run || !!run.runStop || !!run.resumeKiln || !!snapshot.exit?.waiting
+  return snapshot.feature.state === "paused" || snapshot.pause.active || !!snapshot.pause.run || !!run.runStop || !!run.resumeKiln || !!snapshot.exit?.holds
     || run.work.some(item => item.state === "pausing");
 }
 
@@ -350,7 +352,7 @@ function phasesSection(reading: Reading): PlanSection {
   const push = [...(snapshot.activities ?? []), ...snapshot.phases].find(row => row.kind === "plan_push");
   if (push) {
     const pushing = reading.work.get(push.id);
-    const view: PlanRowView = { key: push.id, kind: "plan_push", circle: "P", title: push.title, state: push.state === "done" ? "done" : pushing ?? "running", pill: "", uncounted: true, ...(push.model ? { model: push.model } : {}), ...(push.timing ? { timing: push.timing } : {}), ...(push.sessionStartedAt ? { startedAt: push.sessionStartedAt, session: push.id } : {}), ...(push.doneAt ? { doneAt: push.doneAt } : {}), source: { list: "activities", id: push.id } };
+    const view: PlanRowView = { key: push.id, kind: "plan_push", circle: "P", title: push.title, state: push.state === "done" ? "done" : pushing ?? "running", pill: "", uncounted: true, ...(push.model ? { model: push.model } : {}), ...(push.timing ? { timing: push.timing } : {}), ...(push.sessionStartedAt ? { startedAt: push.sessionStartedAt, session: push.id } : {}), ...(push.executionId ? { execution: push.executionId } : {}), ...(push.doneAt ? { doneAt: push.doneAt } : {}), source: { list: "activities", id: push.id } };
     // Before the first phase it was pushed for, once their run has started; last until then.
     const at = snapshot.phases.findIndex(row => row.id === push.id);
     const after = at < 0 ? undefined : snapshot.phases.slice(at + 1).find(phaseRow);
@@ -732,7 +734,7 @@ export function startHeldBy(snapshot: Snapshot): string | undefined {
 function headerLine(reading: Reading, sections: readonly PlanSection[]): RunHeaderView {
   const { snapshot, run } = reading;
   // A run held by its home screen's Exit after the current step says so in place of the step it would start next (Kiln Home Status and Navigation, "Its header").
-  if (snapshot.home?.held && (run.state === "running" || run.state === "nothing_in_progress" && !run.paused)) return { state: run.state, words: "Home screen exiting", moves: true, beside: { value: "The home screen is exiting after the current step; Keep Kiln open there carries on" } };
+  if (snapshot.exit?.heldForHome && (run.state === "running" || run.state === "nothing_in_progress" && !run.paused)) return { state: run.state, words: runWords(snapshot).label, moves: true, beside: { value: "The home screen is exiting after the current step; Keep Kiln open there carries on" } };
   const words = runWords(snapshot).label;
   const beside = besideOf(reading, sections);
   return { state: run.state, words, moves: MOVES.has(run.state) && !run.paused, ...(beside ? { beside } : {}) };
@@ -833,6 +835,7 @@ function endedHow(snapshot: Snapshot, item: WorkItem): string {
 
 /** The pause the person chose, until it takes hold: it is the first thing that will wait for them. */
 function chosenPause({ snapshot, run }: Reading): RunHeaderView["beside"] {
+  if (snapshot.pause.waitsFor !== undefined) return { label: "Next stop for you", value: `Your pause, after phase ${snapshot.pause.waitsFor}` };
   if (!run.work.length) return undefined;
   const once = (items: readonly WorkItem[], end: string) => `Your pause, once ${workNames(snapshot, items)} ${items.length > 1 ? "are" : "is"} ${end}`;
   const ofRun = snapshot.pause.run?.phase === "pausing" ? snapshot.pause.run : undefined;
@@ -869,8 +872,10 @@ function nextStop(reading: Reading, sections: readonly PlanSection[]): RunHeader
     if (at !== "final") return ahead("final") ?? { label, value: "The final stakeholder review" };
   }
   const { rows } = planPhases(reading);
-  const attended = rows.find(row => row.attended !== undefined && row.state !== "done" && row.state !== "split" && !run.work.some(item => item.key === row.id));
-  if (attended) return { label, value: `Phase ${attended.id}, which needs you there` };
+  // The person is asked for one before it starts, and a phase that may not merge early stops when it comes to, so that one can be under way.
+  const attended = (row: PhaseView) => row.attended !== undefined && !run.work.some(item => item.key === row.id);
+  const stop = rows.find(row => row.state !== "done" && row.state !== "split" && (attended(row) || reading.facts.earlyMergeStops?.includes(row.id)));
+  if (stop) return { label, value: `Phase ${stop.id}, which ${attended(stop) ? "needs you there" : "needs your permission to merge early"}` };
   if (mergesByItself(snapshot)) return undefined;
   const audits = auditKinds(sections[2]!.rows);
   const opening = run.work.some(item => item.kind === "pull_request");

@@ -4,7 +4,8 @@ import type { SettingsTabView } from "./settings-tab.js";
 import type { ModelsTabView } from "./models-tab.js";
 import type { MergeBranch } from "./engine.js";
 import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
-import { atMergeBack, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { atMergeBack, BEHIND_PREFLIGHT, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { pressedWork } from "./run-state.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
@@ -612,6 +613,8 @@ export interface Snapshot {
    * the PRD again.
    */
   exit?: { available: boolean; reason?: string; command: string; modes: import("./engine.js").ExitMode[]; waiting?: true; working: boolean; doing?: { text: string; since?: string };
+    /** The run has finished its step and holds until the home screen that started it exits. */
+    heldForHome?: true;
     /** While an exit hold is in place: its reason, given to every control whose own effect is launching a session or setting the run going (technical design, "Exit after the current step", Controls). */
     holds?: string };
   continuation?: { preparation?: ReturnType<Engine["preparationStatus"]>; acceptance?: ReturnType<Engine["continuationAcceptance"]>; executions?: Omit<import("./continuation-state.js").ExecutionSummary, "archiveId">[]; check?: import("./completed-plan-discovery.js").CompletedPlanCheck;
@@ -962,6 +965,8 @@ export interface Snapshot {
   };
   pause: {
     pending: boolean; active: boolean;
+    /** The phase a pending pause waits for when it is one still to run, as a pause carried through Start is (Kiln Follow Your Run UI AC-PAUSE-02). */
+    waitsFor?: string;
     /** On the run's Pause card: whether its After choice, or that choice's Cancel while one is requested, is offered now, and why not. */
     after?: { available: boolean; reason?: string };
     /** In a parallel run, Pause now on the run's page is the run's: offered with the live targets it would hold. */
@@ -1197,7 +1202,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   const views = state === "final_review" && !plan.length ? [] : phaseViews(engine, state, includeTiming);
   const schedule = folderMissing ? undefined : engine.scheduleView();
   if (schedule) withScheduleLines(engine, views, schedule);
-  const header = folderMissing || !schedule && !engine.severalInProgress ? undefined : headerView(engine, plan, schedule);
+  const header = folderMissing ? undefined : headerView(engine, plan, schedule);
   const cards = billingCards(engine);
   const modelsTab = engine.modelsTab.view();
   const snapshot: Snapshot = {
@@ -1213,7 +1218,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...(record.completedAt && record.afterDelivery ? { afterDelivery: afterDeliveryView(engine) } : {}),
     mergeAgent: AGENT_NAMES[engine.forecastAgent(MERGE_KEY)],
     // Exit Kiln is in the header of every page (Kiln Home Status and Navigation AC-EXIT-01); the local server adds what the run is doing.
-    exit: { ...engine.exitView(), command: engine.reopenCommand, ...optional("holds", engine.exitHoldReason) },
+    exit: { ...engine.exitView(), command: engine.reopenCommand, ...optional("holds", engine.exitHoldReason), ...(engine.heldForExit && engine.exitHoldBy === "home" ? { heldForHome: true as const } : {}) },
     activities: withPlannedRows(engine, state, activityViews(engine, state, views, includeTiming, reads.auditStore)),
     ...(engine.requirementsOpen ? { requirements: requirementsView(engine), ...requirementsPreflight(engine, leaves) } : preflightPlanned(engine, state, documents)),
     auditLoops: auditLoopsView(engine),
@@ -1669,25 +1674,30 @@ function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[
 
 /**
  * The header while phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row while
- * more than one phase holds a place or the whole run is stopped, and with In parallel chosen the
- * maximum and the line's addition while any phase holds a place.
+ * more than one phase holds a place, a preflight stands beside one (Kiln Follow Your Run UI
+ * AC-JOURNEY-04) or the whole run is stopped, and with In parallel chosen the maximum and the
+ * line's addition while any phase holds a place.
  */
 function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedule & { alone?: string }) | undefined): HeaderView | undefined {
   const keys = engine.phasesInProgress();
-  const maximum = engine.chosenMaximum;
-  const stops = engine.wholeRunStops;
-  if (!keys.length || keys.length < 2 && maximum === undefined && !stops.length) return undefined;
+  const { chosenMaximum: maximum, wholeRunStops: stops, preflightBeside: preflight } = engine;
+  const several = keys.length > 1 || preflight !== undefined;
+  if (!schedule && !several || !keys.length || !several && maximum === undefined && !stops.length) return undefined;
   const phases = keys.map(key => ({ key, id: engine.judgedId(key), state: engine.headerPhaseState(key) }));
   let state: HeaderView["state"];
   if (stops.length) {
     const first = engine.forPhase(stops[0]!, () => needsYouView(engine, stops[0]!, "run"));
     state = { kind: "needs_you", phases: [], inProgress: keys.length, ...(first ? { runStop: { title: runStopTitle(engine, stops[0]!, first.checks), stoppedAt: first.stoppedAt } } : {}) };
-  } else if (keys.length > 1) {
-    const kind = HEADER_ORDER.find(one => phases.some(phase => phase.state === one))!;
-    const named = phases.filter(phase => phase.state === kind);
+  } else if (several) {
+    const work = [...(preflight === undefined ? [] : [{ key: preflight, id: preflight, state: engine.headerPhaseState(preflight) }]), ...phases];
+    const kind = (preflight === undefined ? HEADER_ORDER : BEHIND_PREFLIGHT).find(one => work.some(({ state: at }) => at === one))!;
+    // Reopened, the run waits for Resume Kiln, whatever the work it left was doing: only a stop comes before that.
+    const review = kind === "needs_you" ? undefined : engine.restartReview;
+    const named = review ? pressedWork(review).map(one => ({ key: one.activityKey, id: engine.judgedId(one.activityKey) })) : work.filter(one => one.state === kind);
+    const ids = named.filter(one => !isPreflightKey(one.key)).map(one => one.id);
     const stoppedAt = kind === "needs_you" ? engine.forPhase(named[0]!.key, () => needsYouView(engine, named[0]!.key))?.stoppedAt : undefined;
-    const title = named.length === 1 ? plan.find(phase => phase.id === named[0]!.id)?.title : undefined;
-    state = { kind, phases: named.map(phase => phase.id), inProgress: keys.length, ...optional("stoppedAt", stoppedAt), ...optional("title", title) };
+    const title = named.length === 1 ? plan.find(phase => phase.id === ids[0])?.title : undefined;
+    state = { kind: review ? "interrupted" : kind, phases: ids, ...(ids.length < named.length ? { preflight: true as const } : {}), inProgress: keys.length, ...optional("stoppedAt", stoppedAt), ...optional("title", title) };
   }
   return { ...optional("state", state), ...optional("maximum", maximum), ...optional("addition", maximum === undefined ? undefined : headerAddition(engine, phases, schedule, stops.length > 0)) };
 }
@@ -1697,8 +1707,7 @@ function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedu
  * Parallel Phases AC-PAGE-03, Kiln v1 AC-START-09), which says what the page's header says.
  */
 export function headerOf(engine: Engine): HeaderView | undefined {
-  const schedule = engine.scheduleView();
-  return !schedule && !engine.severalInProgress ? undefined : headerView(engine, engine.record.plan ?? [], schedule);
+  return headerView(engine, engine.record.plan ?? [], engine.scheduleView());
 }
 
 /** The first row of AC-PAGE-03's table that applies. */
@@ -2194,7 +2203,7 @@ function completeUntil(engine: Engine): string | undefined {
   return closed && Date.parse(closed) > Date.parse(record.completedAt) ? closed : record.completedAt;
 }
 
-function timingFor(engine: Engine, keys: string[], from?: string, doneAt?: string): Timing | undefined {
+export function timingFor(engine: Engine, keys: string[], from?: string, doneAt?: string): Timing | undefined {
   if (!from) return undefined;
   const { runs, running } = engine.sessionRuns(keys);
   const until = doneAt ?? new Date().toISOString();
@@ -2288,7 +2297,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     view.tier = engine.tierOf(phase.id);
     // A phase finished in an earlier execution has no facts in this one: its row reads the retained executions.
     view.model = key === undefined && view.state === "done" ? engine.earlierExecutionModel(phase.id) : rowModel(engine, key ?? phase.id, view.state === "done");
-    if (key === undefined && view.state === "done") Object.assign(view, engine.earlierExecutionWaived(phase.id), engine.earlierExecutionSession(phase.id));
+    if (key === undefined && view.state === "done") Object.assign(view, engine.earlierExecutionWaived(phase.id), engine.earlierExecutionSession(phase.id, includeTiming));
     // What the phase skipped, is skipping or will skip, and any step it ran though asked to skip (AC-SHOW-03).
     const skips = engine.rowSkips(phase.id, key, view.state === "done");
     if (skips) view.skips = skips;
@@ -3253,6 +3262,7 @@ function pauseView(engine: Engine): Snapshot["pause"] {
   const offer = engine.runPauseApplies && !run ? engine.runPauseControl() : undefined;
   return {
     pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined,
+    ...(record.pause.activeSince === undefined ? optional("waitsFor", engine.pauseWaitsFor) : {}),
     ...(offer || run ? { after: afterControl(engine, record.pause.requestedAt !== undefined ? "cancel-pause" : "request-pause") } : {}),
     ...(offer ? { runOffer: { available: offer.available, ...optional("reason", offer.reason ?? undefined), ...engine.runPauseTargetsSeen() } } : {}),
     ...optional("run", run),

@@ -10,6 +10,8 @@ export type HeaderPhaseState = "needs_you" | "interrupted" | "running" | "pausin
 
 /** The order the header picks its state in (AC-PAGE-03): the first that any phase in progress is in. */
 export const HEADER_ORDER: readonly HeaderPhaseState[] = ["needs_you", "interrupted", "running", "pausing", "paused", "waiting"];
+/** The order while an unfinished preflight comes first: nothing interrupted waits for the person then, since Kiln goes on with it by itself once the preflight is done (Kiln Follow Your Run UI AC-JOURNEY-04). */
+export const BEHIND_PREFLIGHT: readonly HeaderPhaseState[] = ["needs_you", "running", "pausing", "paused", "waiting", "interrupted"];
 
 /** Why a phase that runs alone does (AC-PAGE-04). */
 export type RunsAloneView =
@@ -53,11 +55,13 @@ export type HeaderAddition =
  * whole run is stopped with a phase holding a place.
  */
 export interface HeaderView {
-  /** The state row, while more than one phase holds a place or the whole run is stopped; otherwise today's. */
+  /** The state row, while more than one phase holds a place, a preflight stands beside one, or the whole run is stopped; otherwise today's. */
   state?: {
     kind: HeaderPhaseState;
     /** The phases in that state, in plan order. */
     phases: string[];
+    /** The unfinished preflight beside the phases is in that state too. */
+    preflight?: true;
     /** How many phases hold a place. */
     inProgress: number;
     /** The stop of the whole run the state row names, ahead of any phase's. */
@@ -77,6 +81,8 @@ export const listed = (items: readonly string[]) => items.length < 2 ? items.joi
 /** "phase 3", "phases 3 and 4". */
 export const phasesWord = (ids: readonly string[]) => `${ids.length === 1 ? "phase" : "phases"} ${listed(ids)}`;
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+/** What the state row names, the preflight first: "preflight and phases 3 and 4". */
+export const headerNames = (state: NonNullable<HeaderView["state"]>) => listed([...(state.preflight ? ["preflight"] : []), ...(state.phases.length ? [phasesWord(state.phases)] : [])]);
 
 /**
  * The state row's words (AC-PAGE-03; Kiln Follow Your Run UI AC-JOURNEY-04): Needs you and
@@ -89,16 +95,16 @@ export function headerLabel(state: NonNullable<HeaderView["state"]>): string {
   switch (state.kind) {
     case "needs_you": return "Needs you";
     case "interrupted": return "Interrupted";
-    case "running": return `Running ${phasesWord(state.phases)}`;
-    case "pausing": return `Pausing ${phasesWord(state.phases)}`;
-    case "paused": return `Paused in ${phasesWord(state.phases)}`;
+    case "running": return `Running ${headerNames(state)}`;
+    case "pausing": return `Pausing ${headerNames(state)}`;
+    case "paused": return `Paused in ${headerNames(state)}`;
     case "waiting": return "Waiting for usage";
   }
 }
 
 /**
  * What the state row names beside the pill, before the line's additions: the stop of the whole run,
- * or the phases in that state, with the one phase's title. When it stopped is the caller's, since
+ * or the phases in that state and a preflight beside them, with the one phase's title. When it stopped is the caller's, since
  * it reads the clock.
  *
  *   headerSubject({ kind: "needs_you", phases: ["3"], title: "Return labels", inProgress: 2 })  // "Phase 3 · Return labels"
@@ -106,7 +112,7 @@ export function headerLabel(state: NonNullable<HeaderView["state"]>): string {
 export function headerSubject(state: NonNullable<HeaderView["state"]>): string | undefined {
   if (state.runStop) return state.runStop.title;
   if (state.kind === "running" || state.kind === "pausing" || state.kind === "paused") return undefined;
-  return state.phases.length === 1 ? `Phase ${state.phases[0]}${state.title ? ` · ${state.title}` : ""}` : capital(phasesWord(state.phases));
+  return capital(`${headerNames(state)}${state.title ? ` · ${state.title}` : ""}`) || undefined;
 }
 
 /**
@@ -203,7 +209,7 @@ export function headerText(header: HeaderView, today: string, stopped?: string):
  */
 export function homeNeedsLine(today: string, header: { subject?: string; additions: readonly string[] } | undefined): string {
   if (!header) return today;
-  if (header.subject !== undefined) return `${[/^Phases? /.test(header.subject) ? `${header.subject} stopped` : header.subject, ...header.additions].join(" · ")}.`;
+  if (header.subject !== undefined) return `${[/^(Phases? |Preflight\b)/.test(header.subject) ? `${header.subject} stopped` : header.subject, ...header.additions].join(" · ")}.`;
   return header.additions.length ? `${today} ${capital(header.additions.join(" · "))}.` : today;
 }
 

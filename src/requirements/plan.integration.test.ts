@@ -384,6 +384,7 @@ it("with no plan, the Next stage row the latest report names shows and launches 
   expect(h.engine.record.pause.activeSince).toBeDefined();
   // The terminal names the stage as the header does, never by its key (Kiln Follow Your Run UI AC-JOURNEY-04).
   expect(whereItStands(h.engine)).toBe("paused before Refine the PRD");
+  expect((h.engine as unknown as { describeStop(): { text: string } }).describeStop().text).toBe("Kiln stopped while paused before Refine the PRD.");
   const next = () => view().rows.find(row => row.state === "next")!;
   expect(next()).toMatchObject({ key: "autonomous-prd-refinement#1", skill: "autonomous-prd-refinement", model: { from: "model_defaults", choice: { model: "fable" }, change: { available: true } } });
   // While the design span is open the stage Kiln launches next runs on Refining the design, and its row says so.

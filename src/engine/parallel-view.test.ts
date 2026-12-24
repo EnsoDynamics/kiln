@@ -28,6 +28,16 @@ describe("the header (AC-PAGE-03)", () => {
     expect(headerSubject({ kind: "running", phases: ["3", "4"], inProgress: 2 })).toBeUndefined();
   });
 
+  it("names an unfinished preflight beside the phases before them (Kiln Follow Your Run UI AC-JOURNEY-04)", () => {
+    expect(headerLabel({ kind: "running", preflight: true, phases: [], inProgress: 2 })).toBe("Running preflight");
+    expect(headerLabel({ kind: "paused", preflight: true, phases: ["3"], inProgress: 1 })).toBe("Paused in preflight and phase 3");
+    expect(headerSubject({ kind: "needs_you", preflight: true, phases: [], inProgress: 2 })).toBe("Preflight");
+    expect(headerSubject({ kind: "interrupted", preflight: true, phases: ["3", "4"], inProgress: 2 })).toBe("Preflight and phases 3 and 4");
+    // A restart that left nothing to name says the state alone.
+    expect(headerSubject({ kind: "interrupted", phases: [], inProgress: 2 })).toBeUndefined();
+    expect(homeNeedsLine("", { subject: "Preflight and phase 3", additions: ["up to 2 at once"] })).toBe("Preflight and phase 3 stopped · up to 2 at once.");
+  });
+
   it("adds the maximum and the first row of the table that applies, only with In parallel", () => {
     expect(headerAdditions({ maximum: 2, addition: { kind: "run_stopped" } })).toEqual(["up to 2 at once", "nothing new starts until it is resolved"]);
     expect(headerAdditions({ maximum: 3, addition: { kind: "wait_for_stopped", phases: ["5", "7"], stopped: "3" } })).toEqual(["up to 3 at once", "phases 5 and 7 wait for phase 3"]);
