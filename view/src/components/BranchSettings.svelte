@@ -47,7 +47,7 @@
   const adopted = $derived(planned && existing ? startRepository(snapshot.feature.repositoryName)?.worktree : undefined);
   const adoptedFolder = $derived(existing ? planned?.workspaceFolder : undefined);
   const offer = $derived(open && existing ? planned?.catchUp : undefined);
-  const baseLabel = $derived(open && existing ? "Merge into" : "Branch from, and merge into");
+  const baseLabel = $derived(existing || settings.startedOn === "existing" ? "Merge into" : "Branch from, and merge into");
   const finished = $derived(delivered(snapshot));
   const folder = $derived(folderShown(settings.workspaceFolder));
   const prdBases = $derived(settings.baseBranches?.length ? settings.baseBranches : settings.baseBranch ? [settings.baseBranch] : []);

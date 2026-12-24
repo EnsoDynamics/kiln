@@ -1,5 +1,7 @@
 # Phase 17: Models, settings, defaults, accounts and the guides hold in the states still missed
 
+**Closed:** 2026-12-24
+
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "Which Page", "Rows and When They Can Change", "Letting Kiln Merge", "What Is Saved and Who Follows It", "The Line at the Top of a Tab", "The Tab and Its Editor", "Rows That Are Over", "The Plan", "Accounts"

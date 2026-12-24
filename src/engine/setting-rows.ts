@@ -39,7 +39,7 @@ export interface SettingValues {
 /** Where the requirements stand: done before Kiln's run, or where this run is with its two reviews. */
 export type RequirementsStanding =
   | { before: true; /** An earlier run of Kiln's on the same PRD did them, so they read Done, not Done before Kiln. */ byKiln?: true }
-  | { before?: undefined; refined: boolean; /** `before`: a person did it by hand before Kiln's run. */ early: "ahead" | "here" | "working" | "before" | "passed"; final: "ahead" | "here" | "working" | "done" };
+  | { before?: undefined; refined: boolean; /** `working`: feedback is being worked in; `refreshing`: the review is made again after Recheck the documents; `before`: a person did it by hand before Kiln's run. */ early: "ahead" | "here" | "working" | "refreshing" | "before" | "passed"; final: "ahead" | "here" | "working" | "refreshing" | "done" };
 
 /** The moments the rows turn on, each read from the record (technical design, "Rows and When They Can Change"). */
 export interface SettingMoments {
@@ -116,12 +116,13 @@ export function settingRows(values: SettingValues, moments: SettingMoments): Set
     if (requirements.early === "before") return done("Done before Kiln");
     if (requirements.early === "here") return person("Waiting for you now");
     if (requirements.early === "working") return person("Working your feedback in");
+    if (requirements.early === "refreshing") return person("Refreshing the review");
     if (requirements.early === "passed") return done(values.waitAtEarlyReview ? "Done" : "Carried on without you");
     if (requirements.refined) return values.waitAtEarlyReview ? person("Waits for you after this stage") : fixed("Carries on without you");
     return { canChange: true };
   };
   const final = (): Pick<SettingRowView, "canChange" | "reason" | "mark"> => requirements.before ? done(requirements.byKiln ? "Done" : "Done before Kiln")
-    : { ahead: () => person("Always waits for you"), here: () => person("Waiting for you now"), working: () => person("Working your feedback in"), done: () => done("Done") }[requirements.final]();
+    : { ahead: () => person("Always waits for you"), here: () => person("Waiting for you now"), working: () => person("Working your feedback in"), refreshing: () => person("Refreshing the review"), done: () => done("Done") }[requirements.final]();
   // Under Merge automatically Kiln goes straight on to the merge, unless it left it to the person.
   const pull = () => open(() => moments.mergeStarted || moments.launching === "merge" ? done("Done")
     : moments.pullRequestOpen ? autoMerge && !moments.mergeHeld ? fixed(LAUNCHING.merge) : person("Waiting for you now") : undefined);

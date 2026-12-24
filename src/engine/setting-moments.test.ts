@@ -24,6 +24,14 @@ describe("the early review of a PRD begun by hand whose technical design is writ
   });
 });
 
+describe("a review that is being made again", () => {
+  const at = (kind: "early" | "final", refreshing: "feedback" | "recheck") => requirementsStanding(recordOf({ startedAt: AT, requirements: newRequirements() }), { kind, refreshing }, { designWritten: true });
+  it.each(["early", "final"] as const)("says at the %s review whether feedback is worked in or the review is refreshed after Recheck the documents (AC-SETTINGS-01)", kind => {
+    expect(at(kind, "recheck")).toMatchObject({ [kind]: "refreshing" });
+    expect(at(kind, "feedback")).toMatchObject({ [kind]: "working" });
+  });
+});
+
 describe("what an earlier run of Kiln's says of the requirements", () => {
   const stage = (reaches: string[]) => ({ activityId: "s1", key: "k", task: "stage", ran: [], reaches, startedAt: AT }) as unknown as RequirementsStage;
   const summaries = (...ids: string[]) => ({ continuation: { executions: ids.map(archiveId => ({ archiveId })) } });

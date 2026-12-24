@@ -126,6 +126,7 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
     const entry = h.engine.record.repositories[0]!;
     expect(entry).toMatchObject({ runStartCommit: handTip, baseCommit: git(h.sandbox, h.repository, "merge-base", handTip, "develop").trim() });
     expect(h.engine.record.start).toEqual({ from: "existing", bringUpToDate: true });
+    expect(buildSnapshot(h.engine).settings.startedOn).toBe("existing");
     // Phases closed on the branch count as closed before the run: Kiln's first session is Phase 3's.
     const calls = h.claudeCalls();
     expect(calls[0]!.prompt).toContain("phase-3-returns-dashboard.md");
@@ -379,16 +380,20 @@ describe("a repository the start commit's plan names that Kiln can't place (find
     git(h.sandbox, h.repository, "push", "-q", "origin", BRANCH);
     git(h.sandbox, h.repository, "checkout", "-q", "develop");
     const context = { git: h.tools.git, env: h.env };
-    const preview = await existingBranchPreview({
+    const previewNaming = (names?: string[]) => existingBranchPreview({
       git: context, gh: h.tools.gh, env: h.env, prdDirectoryFromRoot: DIRECTORY, branch: BRANCH, bringUpToDate: false,
       repositories: [{ name: "acme-shop", kind: "prd", mainCheckoutPath: h.repository, github: "acme/acme-shop", baseBranch: "develop" }],
       // The engine's own resolution, its search kept to the sandbox.
-      resolve: (phases) => resolvePlanRepositories({ git: context, env: h.env, home: h.sandbox.root, prd: { name: "acme-shop", mainCheckoutPath: h.repository, github: "acme/acme-shop" }, entries: [], phases }),
+      resolve: (phases) => resolvePlanRepositories({ git: context, env: h.env, home: h.sandbox.root, prd: { name: "acme-shop", mainCheckoutPath: h.repository, github: "acme/acme-shop" }, entries: [], phases: names ? phases.map(phase => ({ ...phase, repositories: names })) : phases }),
       baseOf: () => "", others: [],
     });
+    const preview = await previewNaming();
     expect(preview.asking?.map((row) => [row.name, row.question?.kind, row.question?.repository])).toEqual([["storefront", "where", "acme-labs/storefront"]]);
     expect(preview.fieldError).toBeUndefined();
     expect(preview.repositories.map((one) => one.name)).toEqual(["acme-shop"]);
+    // One it can't use at all is given by name, for the questions that let Kiln merge (Kiln Follow Your Run UI AC-SETTINGS-04).
+    expect(preview.unusable).toBeUndefined();
+    expect((await previewNaming(["lending-api"])).unusable).toEqual(["lending-api"]);
   });
 });
 

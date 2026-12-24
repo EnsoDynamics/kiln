@@ -13,7 +13,7 @@
   import { GROUP_HEADINGS } from "../../../src/agents/antigravity-models.js";
   import { parseCursorSpec } from "../../../src/models/cursor-choice.js";
   import { pickerHeadline, type PickerUsage } from "../lib/accounts.js";
-  import { effortWord, startingEffort, type EditorAgent, type EditorOption, type PickedModel } from "../lib/models.js";
+  import { effortWord, startingEffort, startingPick, type EditorAgent, type EditorOption, type PickedModel } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import Segments from "./Segments.svelte";
 
@@ -93,12 +93,7 @@
 
   function pickProvider(id: string) {
     search = "";
-    const next = agents.find(one => one.agentId === id);
-    const start = startOf(id);
-    // An account that doesn't offer Kiln's choice for this work starts on the first model it does.
-    const first = start ? next?.options.find(one => one.value === start.value) : id === "cursor" ? undefined : next?.options[0];
-    const chosen = first && startingEffort(first, start?.effort ?? effort);
-    onpick({ agentId: id, value: first?.value ?? "", ...(chosen ? { effort: chosen } : {}) });
+    onpick(startingPick(agents, id, startOf(id), effort) ?? { agentId: id, value: "" });
   }
   function pickModel(next: string) {
     const chosen = startingEffort(options.find(one => one.value === next), effort);

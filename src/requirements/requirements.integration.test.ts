@@ -510,11 +510,16 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   const both = [["acme-shop", "develop", true], ["returns-extra", "develop", false]];
   await waitFor(() => merges().length === 2);
   expect(merges()).toEqual(both);
-  // A plan the stages change is read again, without a restart.
+  // A plan the stages change is read again at the session's next event, without a restart. The held stand-in sends none, so the test gives one.
   const thirdDoc = join(engine.worktreePath, dir, "phase-3-part.md"), named = readFileSync(thirdDoc, "utf8");
-  writeFileSync(thirdDoc, named.replace(/\*\*Repositories:.*\n\n/, ""));
+  const rewrite = (text: string) => { writeFileSync(thirdDoc, text); (engine as unknown as { changed(): void }).changed(); };
+  rewrite(named.replace(/\*\*Repositories:.*\n\n/, ""));
   await waitFor(() => merges().length === 1);
-  writeFileSync(thirdDoc, named);
+  // One it names and Kiln can't use, having no checkout, is in the question all the same.
+  rewrite(named.replace("acme/returns-extra", "acme/returns-extra, billing"));
+  await waitFor(() => merges().length === 3);
+  expect(merges()).toContainEqual(["billing", undefined, false]);
+  rewrite(named);
   await waitFor(() => merges().length === 2);
   // So do the phases that would start on a fallback, and the accounts once the build is chosen to follow the feedback (AC-PLAN-02, AC-ACCOUNTS-02).
   const forecast = vi.spyOn(engine as unknown as { forecastDecision(key: string): unknown }, "forecastDecision").mockImplementation(() => ({ choice: { agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol" }, fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95 } }));
@@ -565,8 +570,11 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     expect(engine.record.phases["1"]?.parallel).toBeDefined();
     expect(engine.record.phases["2"]?.parallel).toBeDefined();
     expect(saysNow()).toEqual({ final: "Done", requirements: "Done", refining: "Done" });
-    // Once the build starts it names the ones set up by then; phase 3 adds the other when it starts.
-    expect(merges()).toEqual([["acme-shop", "develop", true]]);
+    // Once the build starts, early merges go to the repositories set up by then; Merge automatically still reaches the one phase 3 adds.
+    expect(engine.mergeBranches().map(one => [one.label, one.target?.baseBranch, one.setUp, one.automaticOnly])).toEqual([["acme-shop", "develop", true, undefined], ["returns-extra", "develop", false, true]]);
+    // So a question that names it for early merges is refused.
+    const automaticOnly = engine.mergeBranches().filter(one => one.automaticOnly).map(one => one.target!);
+    expect(await engine.changeSettings({ earlyMerges: true, earlyMergeTargets: automaticOnly })).toMatchObject({ ok: false, reason: expect.stringContaining("changed since the question was shown") });
   } finally {
     writeFileSync(go(1), ""); writeFileSync(go(2), "");
     rmSync(instance, { force: true }); await server.close();

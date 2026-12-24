@@ -123,6 +123,8 @@ it("continues on the branch that holds later work, in its worktree, counting the
   expect(record.startedFrom).toBe(`Started from ${LATER} at ${tip.slice(0, 7)}.`);
   expect(record.completedAt, JSON.stringify(Object.entries(record.phases).map(([key, facts]) => [key, facts.stop]))).toBeDefined();
   expect(auditPrompts(current)).toEqual(["Test"]);
+  // Its base is only merged into, since the branch was there already (Kiln Follow Your Run UI AC-SAME-01).
+  expect(buildSnapshot(current.engine).settings.startedOn).toBe("existing");
   expect((buildSnapshot(current.engine).activities ?? []).filter(row => row.byHand).map(row => row.title)).toEqual(["Delivery audit"]);
   // Its row opens a page of its own, which says who ran it in place of a session Kiln never had (AC-HAND-02).
   browser = await launchChrome(); const page = await browser.open(server!.address);

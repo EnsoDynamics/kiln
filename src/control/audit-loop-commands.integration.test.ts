@@ -216,6 +216,12 @@ it("sends continue-with-phases with its proposal and the loop limits, and refuse
 
 it("prints the loop lines and a finished run's facts only from a controller that moves on at the limits (Compatibility, AC-BOT-02)", async () => {
   await stopped();
+  // Once the pull request's session has started, kiln settings says the limits are set (Kiln Follow Your Run UI AC-GUIDE-01).
+  const setNow = "The limits are set for this run, because the pull request’s session has started. Once Kiln offers new phases, a change is for the run those start.";
+  expect((await cli(["settings", target()])).stdout).not.toContain("The limits are set");
+  h.engine.record.auditLoops!.atPullRequest = { at: "2026-11-20T01:00:00Z", deliveryLimit: 4, testLimit: 4 };
+  (h.engine as unknown as { save(): void }).save();
+  expect((await cli(["settings", target()])).stdout).toContain(`Max test audit loops: 4\n${setNow}`);
   await server!.close(); server = undefined;
   const answer = {
     state: "complete",

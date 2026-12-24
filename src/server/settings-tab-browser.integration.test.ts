@@ -176,6 +176,21 @@ it("saves the tab as the person's defaults, or goes back to them, for the tab as
   await page.waitFor(`document.querySelector("${LINE}").innerText.includes("Saved as your defaults")`);
   expect(await text(page, LINE)).toBe("Saved as your defaults. Every new PRD starts with them, except where a row says otherwise.");
   expect(server!.commands.find(one => one.includes("settings-defaults"))).toBe('POST /api/settings-defaults {"action":"save","revision":"sample-settings"}');
+  // Something that differs again, wherever it was changed, ends the line, and so does the pull request opening (AC-DEFAULTS-01).
+  const line = (moments: object, tab: object) => server!.send("snapshot", withRows(runningSnapshot(), { ...RUN, ...moments }, { resumeAfterUsageLimit: false }, tab));
+  const kept = { standing: "defaults", canSave: false, canGoBack: false, revision: "saved" } as const;
+  line({}, {});
+  await page.waitFor(`document.querySelector("${LINE}").innerText.trim() === "Saved for this PRD only."`);
+  line({}, kept);
+  await page.waitFor(`document.querySelector("${LINE}").innerText.includes("These are your defaults")`);
+  line({}, {});
+  await page.waitFor(`document.querySelector("${LINE}").innerText.trim() === "Saved for this PRD only."`);
+  await press(page, "[data-settings-tab]", "Save as my defaults");
+  await page.waitFor(`document.querySelector("${LINE}").innerText.includes("Saved as your defaults")`);
+  line({ buildOver: true, pullRequestOpen: true }, {});
+  await page.waitFor(`document.querySelector("${LINE}").innerText.includes("What this PRD ran with")`);
+  line({}, kept);
+  await page.waitFor(`document.querySelector("${LINE}").innerText.includes("These are your defaults")`);
   // The next change here is this PRD's own again.
   await press(page, "[data-setting=keep_awake]", "Keep this computer awake");
   await page.waitFor(`document.querySelector("${LINE}").innerText.trim() === "Saved for this PRD only."`);

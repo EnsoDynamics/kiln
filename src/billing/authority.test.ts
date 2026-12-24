@@ -223,3 +223,13 @@ it("reads back a state holding Antigravity CLI's account (Kiln Antigravity CLI A
   const state = { ...newBillingState("execution-one"), current: { fingerprint: "a".repeat(64), summary }, lastLaunch: { antigravity: summary } };
   expect(() => assertBillingState(state, "execution-one")).not.toThrow();
 });
+
+it("takes a reading again when a launch beside it on the same account admitted its own meanwhile", async () => {
+  const state = newBillingState("execution"); let reads = 0; let answer: () => void = () => {};
+  const a = new BillingAuthority({ state: () => state, generation: () => 0, inspect: () => { reads++; return reads === 1 ? new Promise(resolve => { answer = () => resolve(inspection("A", "subscription")); }) : Promise.resolve(inspection("A", "subscription")); }, save: () => {}, changed: () => {}, busy: () => false, cancelled: () => false, readiness: () => true, completed: () => false, now: () => at });
+  const waiting = a.refresh("/repo", {});
+  a.admitObserved(inspection("A", "subscription"), "/repo");
+  answer();
+  expect((await waiting).summary.route).toBe("subscription");
+  expect(reads).toBe(2);
+});

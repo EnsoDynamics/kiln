@@ -111,7 +111,7 @@ it("opens the rows the new phases use while they are offered, starts them on wha
   expect(engine.phasesAtOnce()).toMatchObject({ basis: "remaining", carryingOn: [] });
   expect(engine.phasesAtOnce()[2].groups.flat().sort()).toEqual(check.result!.added.map(phase => phase.id).sort());
   expect(await engine.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 2 } }, { deliveryLimit: 0 })).toEqual({ ok: true });
-  expect(engine.settingsTab.view()).toMatchObject({ standing: "own", canSave: true, canGoBack: true });
+  expect(engine.settingsTab.view()).toMatchObject({ standing: "own", canSave: true, canGoBack: true, newPhases: true });
   // Merging automatically, turned on now, is for the new phases' pull request, never the finished one.
   expect(await engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
   expect(engine.settingsTab.rows().find(row => row.key === "pull_request")).toMatchObject({ value: true });
@@ -133,6 +133,8 @@ it("opens the rows the new phases use while they are offered, starts them on wha
   // The new run has them, and its own rows to change; what the requirements ran with stays.
   expect(engine.record.settings).toMatchObject({ phasesRun: { max: 2 }, auditLoops: { deliveryLimit: 0 }, autoMerge: true });
   expect(engine.record).not.toHaveProperty("autoMergeNextRun");
+  // It runs on a new branch, whichever the finished run did, so its base branch is still named as such (AC-SAME-01).
+  expect(buildSnapshot(engine).settings.startedOn).toBe("new");
   const { args } = h.claudeCalls()[0]!;
   expect(args.slice(args.indexOf("--model"), args.indexOf("--model") + 2)[1]).toContain("sonnet");
   expect(reasons()).toMatchObject({ phases_at_once: "open", early_merges: "open", branch: "Set when the run started" });

@@ -360,7 +360,7 @@ Before every model run, Kiln shows how the next session will be billed and block
 
 ### Claude
 
-Before Start or Resume, Kiln shows billing for the next Claude run. A confirmed subscription says **Claude subscription**, with the account email directly below it. Billing follows your Claude account settings. If Claude reports that paid overflow is enabled for that same account, Kiln shows a factual notice and links to [Claude usage settings](https://claude.ai/settings/usage); it does not ask for another approval or change your spending limits. Missing overflow details do not mean paid usage is disabled.
+Before Start or Resume, Kiln shows billing for the next Claude run. The account's email stands at the top of its entry in the Accounts card, and a confirmed subscription says **Claude subscription.** Billing follows your Claude account settings. If Claude reports that paid overflow is enabled for that same account, Kiln shows a factual notice and links to [Claude usage settings](https://claude.ai/settings/usage); it does not ask for another approval or change your spending limits. Missing overflow details do not mean paid usage is disabled.
 
 An API key, authentication helper, alternate endpoint or provider setting can select access charged separately from a subscription. Kiln shows the detected source and asks you to tick **Allow separate charges for this run** before model work. The choice covers only this run of this PRD, its later phases and restarts included, while its detectable billing context stays the same. Approval and the Accounts card's Refresh never start or resume work. Once given, the approval lasts for the run and can't be cleared. A changed provider, credential source, known payer or detectable credential requires approval again; switching away invalidates the old choice.
 
@@ -372,7 +372,7 @@ These checks run before each model-consuming launch or resume, including recover
 
 ### Codex
 
-Kiln shows **ChatGPT account**, the reported account email and plan, and “Billing follows your ChatGPT account settings.” Check your [ChatGPT usage and spending settings](https://chatgpt.com/codex/settings/usage). ChatGPT sign-in does not guarantee included-only or zero-extra-cost usage: eligible work may use account or workspace credits under those settings.
+Kiln shows the reported account email and plan, and **ChatGPT plan.** Billing follows your ChatGPT account settings. Check your [ChatGPT usage and spending settings](https://chatgpt.com/codex/settings/usage). ChatGPT sign-in does not guarantee included-only or zero-extra-cost usage: eligible work may use account or workspace credits under those settings.
 
 When Codex reports attributable workspace credits, Kiln shows each reported bucket separately, as a balance or availability fact. A balance is not a dollar amount or proof that paid usage or auto-reload is enabled, and it does not mean this run is using credits. Missing, stale or unattributable optional credits add no warning or confirmation and do not prevent Start or Resume. Existing usage gauges and Codex's recovery permission, credit and administrative restrictions still apply. Kiln never buys credits, changes spending preferences or redeems usage resets.
 

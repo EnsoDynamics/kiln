@@ -13,6 +13,7 @@
   import { withCursorModels } from "../lib/models.js";
   import { modelDefaultsPath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
+  import { stillSaved } from "../lib/tab-line.js";
   import ModelsTable from "./ModelsTable.svelte";
   import TabLine from "./TabLine.svelte";
 
@@ -25,6 +26,7 @@
   const agents = $derived(withCursorModels(tab.agents, snapshot.agents));
   /** The files as the person's own press on Save as my defaults left them: any later change ends its line. */
   let savedAs = $state<string | undefined>(undefined);
+  $effect(() => { if (savedAs !== undefined && !stillSaved(tab, savedAs === tab.revision)) savedAs = undefined; });
   let pressing = $state(false);
   let problem = $state<string | undefined>(undefined);
   const defaults = $derived(modelDefaultsPath(config.base));
@@ -54,7 +56,7 @@
 <section id="models-sheet" class:card={framed} class:inset={!framed} aria-label="Models for this PRD" data-models-tab>
   <fieldset disabled={!connected}>
     {#if tab.table}
-      <TabLine tab="models" standing={tab} justSaved={savedAs === tab.revision} underway={snapshot.feature.state !== "not_started"} busy={pressing} {problem} onsave={keep} onback={goBack}>{@render open()}</TabLine>
+      <TabLine tab="models" standing={tab} justSaved={stillSaved(tab, savedAs === tab.revision)} underway={snapshot.feature.state !== "not_started"} busy={pressing} {problem} onsave={keep} onback={goBack}>{@render open()}</TabLine>
     {:else}<div class="alone">{@render open()}</div>{/if}
     {#if tab.unreadable}
       <div class="unreadable" role="alert" data-unreadable={tab.unreadable.source}>

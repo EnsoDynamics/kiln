@@ -382,6 +382,8 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.some((row) => row.question !== undefined || row.checkoutFolder === displayPath(join(f.home, "code", "archive", "billing")))).toBe(false);
     expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
+    // The questions that let Kiln merge name it all the same (Kiln Follow Your Run UI AC-SETTINGS-04).
+    expect(snapshot.settingsRows.mergeBranches.map((one) => one.label)).toContain("billing");
     // The start card says which check failed (Kiln Follow Your Run UI AC-START-07).
     expect(snapshot.settings.startCheckFailures).toEqual([expect.stringMatching(/^phase-3-returns-dashboard\.md names billing, which isn’t in /)]);
     kiln.signals.emit("SIGINT");

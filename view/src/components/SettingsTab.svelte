@@ -7,7 +7,7 @@
   import type { Snippet } from "svelte";
   import type { MergeBranch } from "../../../src/engine/engine.js";
   import { delivered } from "../../../src/engine/run-state.js";
-  import { SAVABLE_ROWS, type SettingRowKey } from "../../../src/engine/setting-rows.js";
+  import type { SettingRowKey } from "../../../src/engine/setting-rows.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { earlyMergeStops } from "../../../src/engine/start-card.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
@@ -27,6 +27,7 @@
   import SettingRow from "./SettingRow.svelte";
   import Switch from "./Switch.svelte";
   import TabLine from "./TabLine.svelte";
+  import { stillSaved } from "../lib/tab-line.js";
   import UnreadableSettings from "./UnreadableSettings.svelte";
 
   let { snapshot, connected, saving = $bindable(false), changed, onchange }: {
@@ -44,12 +45,15 @@
   const settings = $derived(snapshot.settings);
   const row = (key: SettingRowKey) => saves.row(key)!;
   const branches = $derived(tab.mergeBranches);
+  /** What early merges are asked about: once the build has started, only the repositories set up by then (AC-SETTINGS-04). */
+  const earlyBranches = $derived(branches.filter(branch => !branch.automaticOnly));
   const canRun = $derived(auditsCanRun(snapshot));
   const auto = $derived(saves.value("pull_request") === true);
   const early = $derived(saves.value("early_merges") === true);
   const stepsOff = $derived(saves.value("extra_steps") as readonly OptionalStep[]);
   const loops = $derived({ delivery: saves.value("delivery_audit_loops") as number, test: saves.value("test_audit_loops") as number });
-  const outcome = $derived(snapshot.afterDelivery?.autoMerge?.outcome);
+  /** Kiln left the finished run's merge to the person; new phases offered, the row is about the run they start. */
+  const outcome = $derived(tab.newPhases ? undefined : snapshot.afterDelivery?.autoMerge?.outcome);
   const underway = $derived(snapshot.feature.startedAt !== undefined);
 
   /** The question open under a row, before anything is saved. */
@@ -59,13 +63,13 @@
 
   const save: SettingsSaves["save"] = (key, value, change) => { savedAs = undefined; problem = undefined; asking = undefined; onchange?.(); return saves.save(key, value, change); };
 
-  const uncovered = $derived(branches.filter(branch => !branch.covered));
+  const uncovered = $derived(earlyBranches.filter(branch => !branch.covered));
   /** What the question names: every branch while early merges are off, the ones not covered yet once they are on. */
-  const askedEarly = $derived(early ? uncovered : branches);
+  const askedEarly = $derived(early ? uncovered : earlyBranches);
   const allowEarly = (named: readonly MergeBranch[]) => void save("early_merges", true, { earlyMerges: true, earlyMergeTargets: named.flatMap(branch => branch.target ? [{ repository: branch.target.repository, baseBranch: branch.target.baseBranch }] : []) });
   /** Early merges were asked for while no base branch can be read: the row says so in place of the question. */
   let earlyRefused = $state(false);
-  const nowhereToMerge = $derived(noBranchToMergeInto(branches));
+  const nowhereToMerge = $derived(noBranchToMergeInto(earlyBranches));
   function flipEarly(on: boolean) {
     if (!on) return void save("early_merges", false, { earlyMerges: false });
     earlyRefused = nowhereToMerge !== undefined;
@@ -84,10 +88,12 @@
   const setLoops = (audit: "delivery" | "test", limit: number) => void save(`${audit}_audit_loops`, limit, { auditLoops: { [`${audit}Limit`]: limit } });
 
   // Save as my defaults and Go back to my defaults, for the tab as it was drawn. Its line stands until the next change here.
-  const values = $derived(JSON.stringify(SAVABLE_ROWS.map(key => saves.value(key))));
+  const values = $derived(JSON.stringify(tab.rows.map(one => [one.key, saves.value(one.key)])));
   let savedAs = $state<string | undefined>(undefined);
   let pressing = $state(false);
   let problem = $state<string | undefined>(undefined);
+  // Whatever differs again ends it, wherever it was changed, and so does the pull request opening (AC-DEFAULTS-01).
+  $effect(() => { if (savedAs !== undefined && !stillSaved(tab, savedAs === values)) savedAs = undefined; });
   async function press(action: "save" | "go_back") {
     if (pressing) return;
     pressing = true; problem = undefined; savedAs = undefined; onchange?.();
@@ -118,7 +124,7 @@
 <section id="settings-sheet" class="card" aria-label="Settings for this PRD" data-settings-tab>
   <fieldset disabled={!connected}>
     <!-- With the person's file unreadable nothing here is their defaults: the box alone says what the tab shows. -->
-    {#if !tab.unreadable || tab.standing !== "defaults"}<TabLine tab="settings" standing={tab} justSaved={savedAs === values} {underway} busy={pressing || saves.busy} {problem} onsave={() => press("save")} onback={() => press("go_back")} />{/if}
+    {#if !tab.unreadable || tab.standing !== "defaults"}<TabLine tab="settings" standing={tab} justSaved={stillSaved(tab, savedAs === values)} {underway} busy={pressing || saves.busy} {problem} onsave={() => press("save")} onback={() => press("go_back")} />{/if}
     {#if tab.unreadable}<div class="unreadable-file"><UnreadableSettings unreadable={tab.unreadable} /></div>{/if}
 
     {@render section("Where Kiln stops for you", stopsForYou)}
@@ -162,7 +168,7 @@
   </div>
   {#if stepsOff.length}<dl class="lines" data-steps-off>{#each OPTIONAL_STEPS.filter(step => stepsOff.includes(step.id)) as step (step.key)}<dt>{step.name}</dt><dd>{offLine(step.key, canRun)}</dd>{/each}</dl>{/if}
   {#if asking === "review" && row("extra_steps").canChange}<AskFirst {...skipQuestion(canRun.delivery)} yes="Skip it" no="Keep it on" onyes={() => { if (answered("skip").save) void saveStep("deliverableReview", false); }} onno={() => (asking = undefined)} />{/if}
-  <SettingRow row={row("early_merges")} keeps beside help={earlyMergesHelp(branches)} problem={earlyRefused && nowhereToMerge ? nowhereToMerge : saves.reason("early_merges")}>
+  <SettingRow row={row("early_merges")} keeps beside help={earlyMergesHelp(earlyBranches)} problem={earlyRefused && nowhereToMerge ? nowhereToMerge : saves.reason("early_merges")}>
     <Switch label="Allow early merges" on={early} disabled={!row("early_merges").canChange || asking === "early"} onflip={flipEarly} />
   </SettingRow>
   {#if pendingLine}<p class="note" data-early-pending>{pendingLine}</p>{/if}
@@ -170,7 +176,7 @@
     <p class="note amber" data-early-uncovered>{joinAnd(uncovered.map(one => one.target ? `${one.target.baseBranch} in ${one.label}` : `${one.label}, whose base branch Kiln can’t read yet,`))} {uncovered.length === 1 ? "isn’t" : "aren’t"} covered.{#if uncovered.some(one => one.target)}{" "}<button type="button" class="link" onclick={() => (asking = "early")}>Allow early merges there too</button>{/if}</p>
   {/if}
   {#if asking === "early" && row("early_merges").canChange}
-    {@const question = mergeQuestion("early", askedEarly, branches.length > 1)}
+    {@const question = mergeQuestion("early", askedEarly, earlyBranches.length > 1)}
     <AskFirst {...question} body={`${question.body}${snapshot.feature.state === "implementing" ? " The session working now carries on without it; the next one can merge." : ""}`} onyes={() => allowEarly(askedEarly)} onno={() => (asking = undefined)} />
   {/if}
   {#if stops.length}

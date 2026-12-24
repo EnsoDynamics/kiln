@@ -10,7 +10,7 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { cursorKey, parseCursorSpec } from "../../../src/models/cursor-choice.js";
   import { changeModel, forgetSkillChoice, type CommandAnswer } from "../lib/api.js";
-  import { rowEditorAgents, rowPickerUsage, type ModelTarget, type PickedModel } from "../lib/models.js";
+  import { rowEditorAgents, rowPickerUsage, startingPick, type ModelTarget, type PickedModel } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
@@ -57,6 +57,12 @@
     if (!choice.value) { held = { choice, ticked: false }; reason = undefined; return; }
     void save({ choice, ticked: false }, [() => changeModel(config, target, asChoice(choice))]);
   }
+  // A provider picked before its models were known, or before the person signed in, starts once they are (Kiln Follow Your Run UI AC-MODELS-03).
+  $effect(() => {
+    if (!held || held.choice.value !== "" || off) return;
+    const start = startingPick(agents, held.choice.agentId, startOf(held.choice.agentId));
+    if (start) untrack(() => pick(start));
+  });
   function tick() {
     const choice = shown;
     void save({ choice, ticked: !ticked }, ticked

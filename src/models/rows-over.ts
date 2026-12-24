@@ -7,7 +7,7 @@ import { DEFAULTS_ROWS, type DefaultsRow } from "./model-rows.js";
 import type { Thresholds } from "./thresholds.js";
 
 /** One row's choices when it became over. Under One for everything that is the one model, with no fallback. */
-export interface RowOver { first: FamilyChoice; fallbacks: FamilyChoice[]; at: string }
+export interface RowOver { first: FamilyChoice; fallbacks: FamilyChoice[]; at: string; /** Kept while the session that closes the row was being launched: the row isn't over until that session runs. */ launching?: true }
 /** How models were picked once every row was over. */
 export interface AllOver { mode: ModelMode; oneModel: FamilyChoice; use: FallbackUse; thresholds: Thresholds; at: string }
 export interface ModelRowsOver { rows: Partial<Record<DefaultsRow, RowOver>>; all?: AllOver }

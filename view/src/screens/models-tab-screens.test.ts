@@ -95,8 +95,10 @@ describe("a kind of work that is over (AC-MODELS-04)", () => {
     const tab = modelsAt({ over });
     expect(rowOf(tab, "requirements")).toMatchObject({ name: "Requirements stages Done before Kiln", open: false });
     expect(rowOf(tab, "preflight")).toMatchObject({ name: "Preflight Done", open: false });
-    // It has nothing to add a fallback to.
-    expect(rowOf(tab, "requirements")!.cells.join()).not.toContain("Add a fallback");
+    // Its empty place keeps its room, and like the rest of the row can't be pressed (AC-SAME-01).
+    const open = rowOf(modelsAt({}), "requirements")!;
+    expect(rowOf(tab, "requirements")!.cells).toEqual(open.cells);
+    expect(open.cells.at(-1)).toBe("Fallback 2 Add a fallback");
     expect(rowOf(tab, "audits")).toMatchObject({ name: "Audits Delivery audit and test audit", open: true });
   });
 

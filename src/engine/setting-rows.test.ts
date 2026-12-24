@@ -63,6 +63,7 @@ describe("the rows of the Settings tab", () => {
     [{ refined: true, early: "ahead", final: "ahead" }, false, { canChange: false, reason: "Carries on without you" }],
     [{ refined: true, early: "here", final: "ahead" }, true, { canChange: false, reason: "Waiting for you now", mark: "person" }],
     [{ refined: true, early: "working", final: "ahead" }, true, { canChange: false, reason: "Working your feedback in", mark: "person" }],
+    [{ refined: true, early: "refreshing", final: "ahead" }, true, { canChange: false, reason: "Refreshing the review", mark: "person" }],
     [{ refined: true, early: "passed", final: "ahead" }, true, { canChange: false, reason: "Done", mark: "done" }],
     [{ refined: true, early: "passed", final: "ahead" }, false, { canChange: false, reason: "Carried on without you", mark: "done" }],
     [{ refined: false, early: "before", final: "ahead" }, true, { canChange: false, reason: "Done before Kiln", mark: "done" }],
@@ -74,7 +75,7 @@ describe("the rows of the Settings tab", () => {
 
   it.each<[SettingMoments["requirements"], string]>([
     [{ refined: true, early: "passed", final: "here" }, "Waiting for you now"], [{ refined: true, early: "passed", final: "working" }, "Working your feedback in"],
-    [{ refined: true, early: "passed", final: "done" }, "Done"], [{ before: true }, "Done before Kiln"], [{ before: true, byKiln: true }, "Done"],
+    [{ refined: true, early: "passed", final: "refreshing" }, "Refreshing the review"], [{ refined: true, early: "passed", final: "done" }, "Done"], [{ before: true }, "Done before Kiln"], [{ before: true, byKiln: true }, "Done"],
   ])("say where the final review stands: %j", (requirements, reason) => {
     expect(row("final_review", { requirements })).toMatchObject({ canChange: false, reason });
   });

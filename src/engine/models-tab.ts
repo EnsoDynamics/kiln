@@ -30,7 +30,7 @@ export interface ModelsTabHost {
   lists(): Lists;
   agents(): SettingsViewContext["agents"];
   claudeCodeInstalled(): boolean;
-  /** Going on would run another preflight, so the one that ran isn't the last. */
+  /** Going on in this run would run another preflight, so the one that ran isn't the last; what the Folder missing page has chosen aside. */
   preflightAhead(): boolean;
   /** Start on the Folder missing page would start the run over from the base branch, preflight included. */
   startsOver(): boolean;
@@ -189,12 +189,15 @@ export class ModelsTab {
     const closed = this.over(moments);
     // What `holdLaunching` kept stays while that launch is under way.
     const over = DEFAULTS_ROWS.filter(row => closed.includes(row) || kept[row] && launchReasons(moments.launching)[row]);
-    if (over.length === Object.keys(kept).length && over.every(row => kept[row])) return false;
+    // One whose session has run since is over now, though its choices were kept before (AC-DEFAULTS-03).
+    const ran = closed.filter(row => kept[row]?.launching);
+    for (const row of ran) delete kept[row]!.launching;
+    if (over.length === Object.keys(kept).length && over.every(row => kept[row])) return ran.length > 0;
     const inForce = this.choicesInForce();
-    if (!inForce) return false;
+    if (!inForce) return ran.length > 0;
     const next = savedRowsOver(record.modelRowsOver, over, inForce, now);
     if (next) record.modelRowsOver = next; else delete record.modelRowsOver;
-    return over.some(row => !kept[row]);
+    return ran.length > 0 || over.some(row => !kept[row]);
   }
 
   /**
@@ -209,6 +212,7 @@ export class ModelsTab {
     const inForce = held.some(row => !kept[row]) ? this.choicesInForce() : undefined;
     if (!inForce) return false;
     record.modelRowsOver = savedRowsOver(record.modelRowsOver, DEFAULTS_ROWS.filter(row => kept[row] || held.includes(row)), inForce, now)!;
+    for (const row of held) if (!kept[row]) record.modelRowsOver.rows[row]!.launching = true;
     return true;
   }
 

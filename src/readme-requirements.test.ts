@@ -516,4 +516,14 @@ describe("the guides on the new pages", () => {
     expect(terminal).toContain("what GitHub last said of each pull request");
     for (const field of ["`terminal_command`", "`reopens`", "`starts_new`", "`signs_in`", "`terminal_command_reason`", "`after_delivery.pullRequests[].github`"]) expect(guide, field).toContain(field);
   });
+
+  it("say where an account's email stands, what a ChatGPT plan is called, where \"up to 2 at once\" is, and when the limits are refused", () => {
+    expect(readme).toContain("The account's email stands at the top of its entry in the Accounts card, and a confirmed subscription says **Claude subscription.**");
+    expect(readme).toContain("Kiln shows the reported account email and plan, and **ChatGPT plan.**");
+    expect(readme).not.toMatch(/ChatGPT account\*\*|email directly below/);
+    const flat = guide.replace(/\s+/g, " ");
+    expect(flat).toContain("with \"up to 2 at once\", which the page shows on the button over the phases' cards");
+    expect(flat).toContain("Once the pull request's session has started, a change is refused; the limits can change again when the finished run offers new phases");
+    expect(flat).toContain("Once the pull request's session has started they are refused, until the finished run offers new phases.");
+  });
 });

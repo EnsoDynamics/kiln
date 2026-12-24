@@ -28,7 +28,7 @@ export interface AuditLoopsView {
   /** `byHand`: the run counted that audit from work done by hand; `used` counts Kiln's loops alone (Kiln Pick Up Work Built by Hand AC-HAND-02). */
   delivery: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean; byHand?: true };
   test: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean; byHand?: true };
-  /** `atPullRequest` is written: a change applies to a continuation. */
+  /** `atPullRequest` is written: the limits are set for this run. */
   frozen?: { at: string };
   position?: LoopPosition;
 }

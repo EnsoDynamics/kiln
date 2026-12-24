@@ -7,6 +7,10 @@ import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { saveSettingsDefaults, settingsDefaultsPath } from "../state/settings-defaults.js";
+import { modelDefaultsPath } from "../models/model-defaults.js";
+import { saveSettings } from "../models/model-defaults-edit.js";
+import { newRequirements } from "../requirements/stages.js";
+import { writeSettings } from "../test-support/model-choices.js";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import type { Engine } from "./engine.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
@@ -74,6 +78,49 @@ describe("the person's saved settings", () => {
     expect([value(second, "phases_at_once"), ...standing(second)]).toEqual([2, "defaults", false, false]);
     expect(second.record).not.toHaveProperty("ownSettings");
     expect(SAVED(path)).toEqual({ schemaVersion: 1, phasesRun: { choice: "in_parallel", atMost: 2 } });
+  });
+
+  it("are followed again, on both tabs, by a PRD not started yet once its documents put the rows that differ behind it (AC-DEFAULTS-03)", async () => {
+    const { h, second, path } = await opened();
+    const save = () => (second as unknown as { save(): void }).save();
+    second.record.requirements = newRequirements();
+    save();
+    // It has settings and models of its own; the person's defaults then change elsewhere, in rows it never touched.
+    const mine = (family: string) => saveSettings(second.settingsPaths, "this_prd", { rows: { mechanical: { first: { agentId: "claude_code", family, effort: "low" } } } }, second.modelContext.lists);
+    await second.changeSettings({ resumeAfterUsageLimit: false });
+    expect(mine("opus")).toMatchObject({ ok: true });
+    saveSettingsDefaults(path, () => undefined, { waitAtEarlyReview: false });
+    writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } }, mechanical: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+    await second.changeSettings({ resumeAfterUsageLimit: true });
+    expect(mine("sonnet")).toMatchObject({ ok: true });
+    second.modelChoicesChanged();
+    expect([standing(second)[0], second.modelsTab.view().standing]).toEqual(["own", "own"]);
+    // A technical design is there: Kiln never stops at the early review, the one setting that differed.
+    second.record.requirements.designFound = true;
+    save();
+    expect(standing(second)).toEqual(["defaults", false, false]);
+    expect(second.record).not.toHaveProperty("ownSettings");
+    // No Models row closed with it, so its own models stay, though the defaults come to match them meanwhile.
+    const held = readFileSync(modelDefaultsPath(h.env), "utf8");
+    delete second.record.requirements.designFound;
+    save();
+    writeSettings(h.env, { rows: { mechanical: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+    second.record.requirements.designFound = true;
+    save();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(existsSync(second.settingsPaths.settingsPath)).toBe(true);
+    writeFileSync(modelDefaultsPath(h.env), held);
+    // The phases are planned: no requirements stage is left to use its row.
+    delete second.record.requirements;
+    save();
+    await waitFor(() => second.modelsTab.view().standing === "defaults");
+    expect(existsSync(second.settingsPaths.settingsPath)).toBe(false);
+  });
+
+  it("name a repository Kiln can't use in the questions that let Kiln merge, without a branch (AC-SETTINGS-04)", async () => {
+    const { first } = await opened();
+    first.setNamedRows([], ["Kiln can’t set up acme/admin."], ["acme/admin"]);
+    expect(first.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toEqual([["acme-shop", "develop"], ["acme/admin", undefined]]);
   });
 
   it("never hold what is chosen on each PRD, which Go back to my defaults leaves alone but for an audit set to 0 (AC-DEFAULTS-04)", async () => {

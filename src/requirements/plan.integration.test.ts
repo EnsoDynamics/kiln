@@ -371,6 +371,19 @@ it("starts while the plan is read, says what holds, and when it can't be read sa
   h.engine.close();
 });
 
+it("keeps the model chosen for the Next stage before the start on the stage the plan then puts first (Kiln Follow Your Run UI AC-PLAN-02)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-plan-"));
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [], planSessions: [planSession(TODAY, { touch: join(signals, "reading"), waitForFile: join(signals, "release") })] });
+  await h.engine.refreshAgents();
+  await waitFor(() => existsSync(join(signals, "reading")), 20_000);
+  expect(await h.engine.changeStageModel("kiln:next", { agentId: "claude_code", model: "sonnet", effort: "high" }, false)).toEqual({ ok: true });
+  writeFileSync(join(signals, "release"), "");
+  await waitFor(() => view().rows.length > 2, 20_000);
+  expect(view().rows[0]).toMatchObject({ key: "prd-writing-standards#1", model: { from: "changed", choice: { model: "sonnet", effort: "high" } } });
+  expect(view().rows[1]!.model).toMatchObject({ from: "model_defaults" });
+  expect(h.engine.record.settings.modelChoices.stages).toEqual({ "prd-writing-standards#1": expect.objectContaining({ model: "sonnet" }) });
+});
+
 it("never waits at Start for a read of a method updated after the PRD showed its plan (AC-PLAN-05)", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-plan-"));
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder,

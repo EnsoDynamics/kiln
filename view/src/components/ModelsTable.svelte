@@ -18,7 +18,7 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { AgentId } from "../../../src/state/agent-ids.js";
   import { thresholdLine, type PickerUsage } from "../lib/accounts.js";
-  import { effortWord, familyEditorAgents, preflightHelp, type PickedModel } from "../lib/models.js";
+  import { effortWord, familyEditorAgents, preflightHelp, startingPick, type PickedModel } from "../lib/models.js";
   import { modelDefaultsSaves } from "../lib/model-defaults-saves.js";
   import { viewContext } from "../lib/view-context.js";
   import Icon from "./Icon.svelte";
@@ -76,6 +76,15 @@
   const use = $derived(setting.use ?? table.use);
   const groups = $derived(MODEL_GROUPS.map(group => ({ ...group, rows: group.rows.filter(row => mode === "recommended" || !table.rows[row].canChange) })).filter(group => group.rows.length));
   const takenBeside = (row: DefaultsRow, at: At): Record<string, string> => Object.fromEntries(PLACES.flatMap(other => { const choice = other === at ? undefined : shownIn(row, other); return choice ? [[choice.agentId, POSITION_NAMES[other]]] : []; }));
+  /**
+   * The places a row draws: Fallback 2 once Fallback 1 has a model, and an empty place also on a row
+   * that is over, where it can't be pressed (AC-SAME-01). Work that ran on the one model had none.
+   */
+  function places(row: DefaultsRow): At[] {
+    const view = table.rows[row];
+    const onOne = mode === "one_model" && !view.fallbacks.length && same(asPicked(view.first), asPicked(table.oneModel));
+    return PLACES.filter(at => at === 0 || !!shownIn(row, at) || !onOne && (at === 1 || !!shownIn(row, 1)?.value));
+  }
   const help = (row: DefaultsRow) => table.rows[row].reason ?? (row === "preflight" ? preflightHelp(snapshot) : ROW_HELP[row]);
 
   /** Saves behind any change still on its way, so two picks in a row are never written out of order. */
@@ -108,9 +117,7 @@
       const used = PLACES.flatMap(place => shownIn(row, place)?.agentId ?? []);
       const free = options.find(agent => !used.includes(agent.agentId));
       if (!free) { refused = { key: row, reason: "Install another CLI to add a fallback." }; return; }
-      const start = startOf(row)(free.agentId);
-      const first = start ?? (free.agentId === "cursor" || !free.options[0] ? undefined : { value: free.options[0].value, effort: free.options[0].defaultEffort ?? free.options[0].efforts[0] });
-      void pick(row, at, { agentId: free.agentId, value: first?.value ?? "", ...(first?.effort ? { effort: first.effort } : {}) });
+      void pick(row, at, startingPick(options, free.agentId, startOf(row)(free.agentId)) ?? { agentId: free.agentId, value: "" });
     }
     editing = { row, at };
   }
@@ -147,14 +154,13 @@
     await send("use", { fallback: { use: next } });
     delete setting.use;
   }
-  // Signed in and refreshed, Antigravity CLI's held pick starts as a new one does (Kiln Antigravity CLI AC-READY-01).
+  // A provider picked before its models were known, or before the person signed in, starts once they are, as a new pick does (AC-MODELS-03; Kiln Antigravity CLI AC-READY-01).
   $effect(() => {
     for (const [key, choice] of Object.entries(picked)) {
-      if (choice.agentId !== "antigravity" || choice.value !== "") continue;
+      if (choice.value !== "") continue;
       const [row, at] = key === "one" ? ["audits" as DefaultsRow, undefined] : [key.split(".")[0] as DefaultsRow, Number(key.split(".")[1]) as At];
-      const start = startOf(row)("antigravity");
-      if (!start) continue;
-      const next = { agentId: "antigravity", value: start.value, ...(start.effort ? { effort: start.effort } : {}) };
+      const next = startingPick(options, choice.agentId, startOf(row)(choice.agentId));
+      if (!next) continue;
       if (at === undefined) void pickOne(next); else void pick(row, at, next);
     }
   });
@@ -216,10 +222,10 @@
           <div class="wrap" data-row={row}>
             <div class="row">
               <span class="name">{ROW_NAMES[row]}<span class="help" data-row-state={view.canChange ? undefined : view.reason}>{help(row)}</span></span>
-              {#each PLACES.filter(at => at === 0 || !!shownIn(row, at) || view.canChange && (at === 1 || !!shownIn(row, 1))) as at (at)}
+              {#each places(row) as at (at)}
                 {@const choice = shownIn(row, at)}
                 {@const on = editing?.row === row && editing.at === at}
-                <button type="button" class="cell" class:on class:add={!choice} class:dim={dimmed(at)} aria-label={`${view.canChange ? "Change " : ""}${ROW_NAMES[row]}, ${POSITION_NAMES[at].toLowerCase()}${choice ? `: ${[choice.agent, choice.text, choice.effort && effortWord(choice.effort)].filter(Boolean).join(" ")}` : ": add a fallback"}`} aria-expanded={view.canChange ? on : undefined} data-at={at} disabled={!view.canChange} onclick={() => open(row, at)}>
+                <button type="button" class="cell" class:on class:add={!choice} class:dim={dimmed(at)} aria-label={`${view.canChange ? "Change " : ""}${ROW_NAMES[row]}, ${POSITION_NAMES[at].toLowerCase()}${choice ? `: ${[choice.agent, choice.text, choice.effort && effortWord(choice.effort)].filter(Boolean).join(" ")}` : view.canChange ? ": add a fallback" : ": none"}`} aria-expanded={view.canChange ? on : undefined} data-at={at} disabled={!view.canChange} onclick={() => open(row, at)}>
                   <small class="place">{POSITION_NAMES[at]}</small>
                   <span class="choice">{#if choice}<small>{choice.agent}</small><span class="model"><span>{choice.text}</span>{#if choice.effort}{" "}<span class="effort">{effortWord(choice.effort)}</span>{/if}</span>{:else}<span class="model">Add a fallback</span>{/if}</span>
                   {#if view.canChange}<span class="caret" class:up={on}><Icon name="chevron" size={11} strokeWidth={2} /></span>{/if}
@@ -236,7 +242,7 @@
                   <button type="button" class="button small solid" onclick={close}>Done</button>
                   {#if at > 0}<button type="button" class="link" onclick={() => remove(row, at)}>Remove this fallback</button>{/if}
                 </ModelEditor>
-              {/if}
+              {:else}{@render message(keyOf(row, at))}{/if}
             {/if}
           </div>
         {/each}

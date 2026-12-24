@@ -58,6 +58,8 @@ export interface ContinuationProposal {
   repositories: { name: string; shortName?: string; identity: string; path: string; baseBranch: string; baseRevision: string;
     /** A branch offer only: the branch's tip and merge base here, or the base revision for both where the repository lacks the branch. */
     startsAt?: { revision: string; mergeBase: string } }[];
+  /** The repositories the phases name that Kiln would ask about or can't use, so the offer has no base for them; for the merge question alone, outside `scopeDigest`. */
+  withoutBase?: { name: string; label: string }[];
   branchView?: BranchView;
   preparation: PreparationBinding[]; settingsDigest: string;
   /** Proposals saved before Kiln After Delivery: a digest of the main checkout's files, no longer read or written. */
@@ -96,6 +98,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
   // Each name reaches its repository first, and the reader works with Kiln's name for it (find repositories anywhere "Names").
   const reach = names.length ? await reachRecordNames(git, record, shared, candidate.plan.phases) : new Map<string, PlanReach>();
   const seen = new Set<string>();
+  const withoutBase: { name: string; label: string }[] = [];
   // Each repository in a problem by its label (find repositories anywhere AC-FOLDER-02).
   const labels = recordLabelSet(record, candidate.plan.phases);
   const shown = (name: string): string => {
@@ -110,6 +113,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
   for (const written of names) {
     const reached = reachedName(written, record.repository.name, reach.get(written));
     const closedBy = "problem" in reached ? namedClosed(written) : undefined;
+    if ("problem" in reached) { const row = reach.get(written); const about = row?.kind === "repository" ? { name: row.row.addressPath, label: labelAmong({ shortName: row.row.shortName, addressPath: row.row.addressPath }, labels) } : { name: written, label: written }; if (!withoutBase.some(one => one.name === about.name)) withoutBase.push(about); }
     if ("question" in reached && !prepared.has(written.toLowerCase()) && closedBy === undefined) continue;
     if ("problem" in reached) { if (reached.unavailable) throw new Error(`source_unavailable: ${reached.problem} Restore repository access, then check again.`); problems.push(closedBy === undefined ? reached.problem : `Phase ${closedBy}: ${reached.problem}`); continue; }
     const name = reached.name;
@@ -203,7 +207,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     const target = { repository: `github.com/${binding.repositoryIdentity}`.toLowerCase(), baseBranch: binding.baseBranch };
     return [mergeTargetKey(target), target];
   })).values()].map(target => ({ target, granted: !!pending?.authorization.grants.some(grant => mergeTargetKey(grant.target) === mergeTargetKey(target)) }));
-  const bound = { ...body, ...(onBranch ? { branchView: viewOf(onBranch) } : {}), scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
+  const bound = { ...body, ...(withoutBase.length ? { withoutBase } : {}), ...(onBranch ? { branchView: viewOf(onBranch) } : {}), scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
   for (const { target, granted } of targets) if (!granted) bound.problems.push(`${target.repository}/${target.baseBranch} needs an explicit early-merge target grant for the proposed fresh run. Earlier execution grants do not apply; existing CI/CD may run before the PRD finishes.`);
   bound.readiness = bound.problems.length ? "blocked" : "ready";
   return { ...bound, id: authorityDigest(bound) };

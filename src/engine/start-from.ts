@@ -235,6 +235,8 @@ export interface StartPreview {
   asking?: NamedRepositoryRow[];
   /** Every repository the start commit's plan names, found or asked about, with how each was found. */
   named?: NamedRepositoryRow[];
+  /** The names, as written there, of repositories whose checkout Kiln can't use. */
+  unusable?: string[];
   /** The audits run by hand that cover the work at the start commit, whatever the loop limits (Kiln Pick Up Work Built by Hand AC-HAND-01). */
   handRun?: CountedByHand[];
   previewId: string;
@@ -250,7 +252,7 @@ export interface PreviewInput {
   /** Today's repositories, the PRD's first. */
   repositories: StartRepository[];
   /** Reaches the start commit's plan's names as the start checks do (find repositories anywhere "Names"). */
-  resolve: (phases: PhasePlan["phases"]) => Promise<{ named: NamedRepositoryRow[]; problems: string[] }>;
+  resolve: (phases: PhasePlan["phases"]) => Promise<{ named: NamedRepositoryRow[]; problems: string[]; unusable?: string[] }>;
   /** The base a repository found from the start commit's plan uses. */
   baseOf: (name: string) => string;
   /** The label of a repository the start commit's plan names, given Kiln's name for it (AC-FOLDER-02). */
@@ -426,9 +428,11 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
   const selection: StartRepository[] = [...fixed];
   const asking: NamedRepositoryRow[] = [];
   let named: NamedRepositoryRow[] = [];
+  let unusable: string[] = [];
   if (plan && plan.problems.length === 0) {
     const resolved = await input.resolve(plan.phases);
     named = resolved.named;
+    unusable = resolved.unusable ?? [];
     problems.push(...resolved.problems.map(message => ({ message })));
     for (const row of resolved.named) {
       const name = row.name;
@@ -470,7 +474,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     from: "existing", branch, bringUpToDate: input.bringUpToDate, repositories,
     ...(catchUp ? { catchUp } : {}), ...(planSource ? { planSource } : {}), ...(documents ? { documents } : {}), ...(plan ? { plan } : {}),
     closedCount, ...(closedCount > 0 && open ? { startAt: { id: open.id, title: open.title } } : {}),
-    ...(workspaceFolder ? { workspaceFolder } : {}), ...(asking.length ? { asking } : {}), ...(named.length ? { named } : {}), ...(fieldErrors.length ? { fieldError: fieldErrors[0]!, fieldErrors } : {}),
+    ...(workspaceFolder ? { workspaceFolder } : {}), ...(asking.length ? { asking } : {}), ...(named.length ? { named } : {}), ...(unusable.length ? { unusable } : {}), ...(fieldErrors.length ? { fieldError: fieldErrors[0]!, fieldErrors } : {}),
   };
   return { ...preview, previewId: digestPreview(preview) };
 }

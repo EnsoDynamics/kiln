@@ -216,7 +216,8 @@ describe("recovery after a quota exit with incomplete pre-work evidence", () => 
     await claude.refreshAccount(); await h.engine.settled();
     expect(h.engine.waitingPhaseKey()).toBe("1");
     expect(h.engine.record.phases["1"]!.sessionIds).toEqual([first.sessionId]);
-    expect(h.engine.headsUp()).toBeUndefined();
+    // This attempt keeps its account; the phase after it would start on the fallback (Kiln Follow Your Run UI AC-PLAN-02).
+    expect(h.engine.headsUp()).toMatchObject({ key: "2b", forecast: { choice: { agentId: "codex" } } });
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
   });
 
@@ -231,7 +232,8 @@ describe("recovery after a quota exit with incomplete pre-work evidence", () => 
     const session = h.engine.latestSession("1")!;
     claude.reading = weekly(98);
     await claude.refreshAccount();
-    expect(h.engine.headsUp()).toBeUndefined();
+    // This attempt keeps its account; the phase after it would start on the fallback (Kiln Follow Your Run UI AC-PLAN-02).
+    expect(h.engine.headsUp()).toMatchObject({ key: "2b", forecast: { choice: { agentId: "codex" } } });
     cacheSnapshot(h.engine, inspectionSnapshot(h.engine));
     writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "high" } });
     const offline = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), session.sessionId, h.env);
@@ -797,6 +799,22 @@ describe("the heads-up on a planned audit or Preflight row (AC-FALLBACK-04)", ()
     expect(snapshot.preflight?.planned?.model).toMatchObject({ choice: { agent: "Claude Code", model: "opus", effort: "high" }, forecast: { choice: { agent: "Codex", model: "gpt-6.1-sol", effort: "low" }, threshold: 95 } });
     // The first phase carries its own beside it, before the start too (Kiln Follow Your Run UI AC-PLAN-02).
     expect(snapshot.phases.filter(one => one.model?.forecast)).toMatchObject([{ id: "1", model: { forecast: { choice: { agentId: "codex" }, threshold: 95 } } }]);
+  });
+
+  it("names the first phase while the preflight ahead of it was launched and hasn't answered (Kiln Follow Your Run UI AC-PLAN-02)", async () => {
+    const claude = new SetClaude(weekly(20));
+    const gate = join(tmpdir(), `kiln-fallback-preflight-${process.pid}-${Date.now()}`);
+    const h = await fixture([], claude, { withCodex: true, codexSkills: ["build-preflight"], harness: { preflight: true } });
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ result: "I need a decision." }, { exit: 0 }] }], preflightSessions: [{ actions: [{ waitForFile: gate }, { result: "Preflight: ready" }, { exit: 0 }] }] }));
+    writeModelDefaults(h.env, AUDITS, { enabled: true, threshold: 95 });
+    await applyChoices(h.engine);
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.claudeCalls().length === 1);
+    claude.reading = weekly(97);
+    await claude.refreshAccount();
+    expect(h.engine.headsUp()).toMatchObject({ key: "1", forecast: { choice: { agentId: "codex" } } });
+    writeFileSync(gate, "");
+    await h.engine.settled();
   });
 });
 

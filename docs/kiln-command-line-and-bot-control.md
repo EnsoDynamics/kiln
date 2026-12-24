@@ -119,7 +119,7 @@ Both flags and `kiln resume --all` need a run started with a Kiln that has them:
 
 Each loop is one audit plus the work it finds. A run makes only the loops it needs; these are the most it will make. Kiln builds whatever each audit finds, and once a kind of audit has used its last loop it runs no more audits of that kind and goes on: from the delivery audit to the test audit, and from the test audit to the pull request. It never stops to ask at a limit.
 
-`kiln settings <PRD-path>` with no flags prints every setting, including **Max delivery audit loops** and **Max test audit loops** (each 4 by default). During a run, `--delivery-audit-loops N` and `--test-audit-loops N` change them, with the command ID and status-token flags above. A limit is a whole number of 0 or more and never below the audits of that kind already run, the one under way included; a lower value is refused as `invalid_input`, naming the lowest allowed. 0 skips that audit: the run goes on as if it had passed, and `kiln status` shows it as `skipped (max 0)`. Once the pull request session has started, any limit of 0 or more is accepted. A change applies from Kiln's next decision whether to run an audit of that kind. Once the pull request session has started, a change applies only to a continuation of the run. `kiln status` prints the audit loop the run is on, such as `Delivery audit loop 2 · max 4`, then the loop counts; `--json` carries the same as `audit_loops`.
+`kiln settings <PRD-path>` with no flags prints every setting, including **Max delivery audit loops** and **Max test audit loops** (each 4 by default). During a run, `--delivery-audit-loops N` and `--test-audit-loops N` change them, with the command ID and status-token flags above. A limit is a whole number of 0 or more and never below the audits of that kind already run, the one under way included; a lower value is refused as `invalid_input`, naming the lowest allowed. 0 skips that audit: the run goes on as if it had passed, and `kiln status` shows it as `skipped (max 0)`. A change applies from Kiln's next decision whether to run an audit of that kind. Once the pull request's session has started, a change is refused; the limits can change again when the finished run offers new phases, for the run they start. `kiln status` prints the audit loop the run is on, such as `Delivery audit loop 2 · max 4`, then the loop counts; `--json` carries the same as `audit_loops`.
 
 When a test audit plans its test fixes as batches, one for each later session, `kiln status` lists each batch that has not started after the activities reached, with the state `planned`. A batch row's `fixing.batch` carries its `number`, `of`, the plan's current count, and `gaps`; its state says whether it has started or finished, and `audit_loops.position.batch` names the batch running.
 
@@ -150,7 +150,8 @@ it: "One at a time", "Up to 2 at once" or "Up to 3 at once". Two changing flags 
 
 The flags work whenever the settings control does, a requirements run's final review included, so
 a build started from a terminal with `kiln start-build` runs as chosen from its first phase. A
-change applies to the phases that haven't started. The README's
+change applies to the phases that haven't started. Once the pull request's session has started
+they are refused, until the finished run offers new phases. The README's
 [Phases in parallel](../README.md#phases-in-parallel) says what the estimate shows, that
 parallel uses more tokens, which work runs alone, the worktrees each parallel phase gets and when
 they are removed, how an account's threshold comes down 5 points for each other phase on it, and
@@ -159,7 +160,8 @@ dependency rules of 15 December 2026 may leave a dependency unlisted; run the me
 to re-check its lists before choosing more than one at once.
 
 `kiln status <PRD-path> --json` adds `phases_run` (the choice and `at_most`), `header` (the run's
-state as the page's header gives it, such as "Running phases 3 and 4" with "up to 2 at once"),
+state as the page's header gives it, such as "Running phases 3 and 4", with "up to 2 at once", which
+the page shows on the button over the phases' cards),
 `phases_in_progress[]` (each phase holding a place, reported as one phase is: its state, `activity`
 with agent, model and latest activity, steps, `live_control`, `pause_status`, `unsent_replies`, its
 stop with each check, the resume command, fresh-session instructions, recovery, whether it can go on without a fix, and

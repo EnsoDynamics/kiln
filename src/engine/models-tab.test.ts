@@ -113,8 +113,10 @@ describe("Go back to my defaults while the pull request session is being launche
     // Later saves of the record during the launch keep them, and the session running makes them what the row ran with.
     expect(tab.keepRowsOver(AT)).toBe(true);
     expect(row("standard").first.family).toBe("haiku");
+    // The session running makes the kept rows over, which is when the PRD may follow the defaults again (AC-DEFAULTS-03), once.
     Object.assign(now, { buildOver: true }); delete now.launching;
-    tab.keepRowsOver(AT);
+    expect(tab.keepRowsOver(AT)).toBe(true);
+    expect(tab.keepRowsOver(AT)).toBe(false);
     expect(row("standard")).toMatchObject({ reason: "Done", first: { family: "haiku" } });
     // A launch that ended before its session ran opens them again, on the defaults.
     Object.assign(now, { buildOver: false });

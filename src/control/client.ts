@@ -19,7 +19,7 @@ import { commandText, ControlFailure, errorFact, failed, exitFor, result, serial
 import type { CommandContext } from "../kiln-command.js";
 import { loopSettings, REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 import { stepsOn } from "../state/optional-steps.js";
-import { auditLoopsText, loopSettingInputs, optionalStepsText, SETTING_FLAGS, STEP_FLAGS, stepSettingInputs, stepsSettingLine, type AuditLoopsView } from "./loop-text.js";
+import { auditLoopsText, LIMITS_SET, loopSettingInputs, optionalStepsText, SETTING_FLAGS, STEP_FLAGS, stepSettingInputs, stepsSettingLine, type AuditLoopsView } from "./loop-text.js";
 import { accountsText } from "./accounts-text.js";
 import { githubText, terminalText } from "./terminal-facts.js";
 import { afterDeliveryText, continuationText, deliveredText } from "./delivered-facts.js";
@@ -133,10 +133,10 @@ async function inventory(env: NodeJS.ProcessEnv): Promise<Result> {
 }
 const INCOMPATIBLE_LOOPS = "This controller does not support the new audit loop limits. Restart it with updated Kiln.";
 
-/** `kiln settings`' line for the two limits; once the pull request session has started, a change applies to a continuation (AC-CHOICE-02). */
+/** `kiln settings`' line for the two limits; once the pull request's session has started they are set. */
 function loopLimitsLead(record: SavedWork["record"]): string {
   const loops = loopSettings(record.settings);
-  return `How many phases to build at once: ${phasesRunLine(record)}\n${stepsSettingLine(stepsOn(record.settings))}\nMax delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? "\nThe limits are held for the rest of this run: a change to either limit applies to a continuation of it." : ""}`;
+  return `How many phases to build at once: ${phasesRunLine(record)}\n${stepsSettingLine(stepsOn(record.settings))}\nMax delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? `\n${LIMITS_SET}` : ""}`;
 }
 
 /** How many phases to build at once, as the page's Settings tab names the choice: "One at a time", "Up to 2 at once". */

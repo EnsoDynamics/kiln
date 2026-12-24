@@ -749,6 +749,8 @@ export interface Snapshot {
     branchProblems?: string[];
     /** After Start: the commit Kiln started from and what changed since Documents found was drawn (run restart AC-FROM-06). */
     startedFrom?: string;
+    /** After Start: whether the run was started on a new branch or on one that existed, which the base branch's name turns on (Kiln Follow Your Run UI AC-SAME-01). */
+    startedOn?: "new" | "existing";
     /** Models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01): the phases carrying each tier, closed or not. */
     models: { tiers: { demanding: number; standard: number; mechanical: number; notRated: number };
       /** Why Start is unavailable for the models: an agent an activity needs isn't ready, or a choice can't be used (AC-AGENTS-01, AC-PICK-06). */
@@ -1304,7 +1306,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("earlyMerges", earlyMergesView(engine)),
       autoMerge: autoMergeView(engine, reads.auditStore),
       ...(state === "not_started" ? { ...optional("startBlockedBy", engine.startBlockedBy), ...(engine.startCheckFailures.length ? { startCheckFailures: engine.startCheckFailures } : {}), ...optional("branchProblems", engine.branchProblems) } : {}),
-      ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
+      ...(record.startedAt !== undefined ? { ...optional("startedFrom", record.startedFrom), startedOn: startedOn(record) } : {}),
       models: { tiers: tierCounts(engine), ...modelHoldsView(engine, state), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
@@ -1564,6 +1566,11 @@ function tierCounts(engine: Engine): Snapshot["settings"]["models"]["tiers"] {
     counts[tier ?? "notRated"]++;
   }
   return counts;
+}
+
+/** Whether the run was started on a branch that existed: chosen at Start, or taken up by new phases that go on from one. */
+function startedOn(record: Engine["record"]): "new" | "existing" {
+  return record.start?.from ?? (record.continuation?.currentAcceptanceId !== undefined && record.repositories.find(entry => entry.kind === "prd")?.runStartCommit !== undefined ? "existing" : "new");
 }
 
 function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {

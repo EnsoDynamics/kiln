@@ -27,6 +27,8 @@ export interface SettingsTabView extends TabStanding {
   rows: SettingRowView[];
   /** Changes with the saved settings and with this PRD's own; a save or going back names the one its page showed. */
   revision: string;
+  /** A finished run offers new phases, or they were accepted: the rows are about the run they start. */
+  newPhases?: true;
   /** The audit limits a new PRD starts with. */
   newPrdLoops: AuditLoopSettings;
   /** The saved settings can't be read: why, whether the page can replace them with Kiln's, and whether they hold this PRD's start. */
@@ -153,7 +155,7 @@ export class SettingsTab {
     const standing = settingsStanding(values, moments, different);
     // What the two buttons write turns on the file, this PRD's values and which of its rows count.
     const revision = createHash("sha256").update(JSON.stringify([read.revision, SAVABLE_ROWS.map(key => [savableValue(values, key), rows.find(row => row.key === key)?.canChange, different.includes(key)])])).digest("hex").slice(0, 16);
-    return { ...standing, ...(read.ok ? {} : { canSave: false, canGoBack: false }), rows, revision, newPrdLoops: saved.auditLoops, ...(read.ok ? {} : { unreadable: { path: read.path, reason: read.reason, canReplace: read.canReplace, holdsStart: this.follows } }) };
+    return { ...standing, ...(read.ok ? {} : { canSave: false, canGoBack: false }), rows, revision, ...(moments.newPhases ? { newPhases: true as const } : {}), newPrdLoops: saved.auditLoops, ...(read.ok ? {} : { unreadable: { path: read.path, reason: read.reason, canReplace: read.canReplace, holdsStart: this.follows } }) };
   }
 
   /**

@@ -91,6 +91,25 @@ describe("a row before and after its moment (AC-SETTINGS-01)", () => {
     for (const control of settingRow(closed, key).match(/<(button|input|select)\b[^>]*>/g) ?? []) if (!control.includes('class="info')) expect(control).toMatch(/\sdisabled/);
   });
 
+  it("describes the pull request the new phases will open, not the finished run's merge that Kiln left to the person", () => {
+    const at = (newPhases?: true) => {
+      const snapshot = rowsAt(completeSnapshot(), { ...RUN, buildOver: true, pullRequestOpen: true, mergeStarted: true, merged: true, newPhases: "offered" }, { autoMerge: true }, newPhases ? { newPhases } : {});
+      snapshot.afterDelivery = { pullRequests: [], waiting: false, offer: { kind: "all_merged", available: false }, autoMerge: { outcome: "held", at: "2026-11-27T15:00:00Z" } } as unknown as Snapshot["afterDelivery"];
+      return text(settingRow(draw(snapshot), "pull_request"));
+    };
+    expect(at()).toContain("the last audit reported a critical finding");
+    expect(at(true)).not.toContain("critical finding");
+    expect(at(true)).toContain("once its checks pass");
+  });
+
+  it("names for early merges only the repositories set up by then, though Merge automatically reaches the others too (AC-SETTINGS-04)", () => {
+    const branch = (label: string, more: object = {}) => ({ label, target: { repository: `github.com/acme/${label}`, baseBranch: label === "shop" ? "develop" : "main" }, covered: false, setUp: false, ...more });
+    const page = draw(rowsAt(runningSnapshot(), RUN, { autoMerge: true, earlyMerges: true }, { mergeBranches: [branch("shop", { setUp: true, covered: true }), branch("payments", { automaticOnly: true })] }));
+    expect(text(settingRow(page, "pull_request"))).toContain("develop in shop and main in payments");
+    expect(text(settingRow(page, "early_merges"))).toContain("Merge into develop during the build");
+    expect(page).not.toContain("data-early-uncovered");
+  });
+
   it("has nothing to choose for the final stakeholder review, which always waits", () => {
     const row = settingRow(draw(rowsAt(documentsFoundSnapshot(), { requirements: AHEAD })), "final_review");
     expect(text(row)).toBe("Final stakeholder review Once the phases are planned, before anything is built Always waits for you");

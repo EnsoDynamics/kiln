@@ -112,6 +112,8 @@ describe("a pause that is due while the step after it can't start (AC-PAUSE-02)"
     await engine.settled();
     expect(engine.record.pause.activeSince).toBeUndefined();
     expect(engine.stoppedPhaseKey()).toBe(where);
+    // A plan that can't be read stops the whole run, not the phase it would have gone on to: no account is at work on that one (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+    if (where === "2b") expect(engine.accountsContext("2b", false).subject).toMatchObject({ name: "phase 2b", inUse: false });
   });
 
   it("still comes first when Kiln opens again before it took hold", async () => {
@@ -241,6 +243,11 @@ describe("work interrupted behind a preflight that stopped (AC-SESSION-03)", () 
     const snapshot = buildSnapshot(engine);
     expect(snapshot.needsYou?.phaseId).toMatch(/^preflight-/);
     const answers = snapshot.sessionTerminals!;
+    // Both are work in progress, each on its account (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+    const agentOf = engine.agentOf.bind(engine);
+    const onCodex = vi.spyOn(engine, "agentOf").mockImplementation(key => key === "1" ? "codex" : agentOf(key));
+    expect(engine.accountsContext(snapshot.needsYou!.phaseId, false).besideOn).toEqual(["claude_code", "codex"]);
+    onCodex.mockRestore();
     // Kiln takes phase 1 up again itself, so a second session on its files is never offered; the first preflight is over.
     expect(answers["1"]).toBeUndefined();
     expect(snapshot.work!.find(card => card.key === "1")).toMatchObject({ state: "interrupted", heldBy: "preflight", terminal: { kind: "later" } });

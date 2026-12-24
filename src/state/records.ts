@@ -553,6 +553,8 @@ export interface PrdRecord {
   savingSettingsOver?: string;
   /** Merge automatically was turned on while this finished run offered new phases: it is for the run they start, never for this one's pull requests (schema 36; Kiln Follow Your Run UI AC-SETTINGS-01). */
   autoMergeNextRun?: true;
+  /** Before Start, how much of the requirements the last save found done by hand: 0 none that closes a row, 1 the design, which closes the early review, 2 all of them (Kiln Follow Your Run UI AC-DEFAULTS-03). */
+  overBeforeStart?: 0 | 1 | 2;
   /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */
   modelRowsOver?: ModelRowsOver;
 }

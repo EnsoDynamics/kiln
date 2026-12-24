@@ -182,6 +182,12 @@ section to the new version.
 - When Kiln can't read your account, the run says it keeps trying and carries on by itself, not that
   billing needs a decision.
 - After an audit adds phases, the plan shows the delivery audit that checks them.
+- Claude Code or Codex picked before Kiln has read its models starts on the model Kiln recommends once
+  they are read, where it used to stay empty.
+- A model chosen for the **Next stage** before the start is kept when the plan arrives.
+- After a pause, and while an agent hasn't answered yet, the plan and the Accounts card go by the work
+  that really comes next, a preflight included, when they say what it starts on.
+- Two phases that start at the same moment on one account both start. One of them sometimes never did.
 - Long PRD, model, tool, folder and repository names no longer push a page wider than a phone, and a
   long command or message that is cut can be opened to the whole of it.
 - On a build whose plan names repositories that aren't set up yet, as when the run began at a

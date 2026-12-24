@@ -1375,6 +1375,13 @@ it("keeps the choice of what comes next for feedback sent while the final review
   await release("first");
   expect(view()).toMatchObject({ feature: { state: "paused" }, journey: { marker: { words: "Paused · before stakeholder review" } } });
   expect(view().plan!.sections[0]!.rows.map(row => row.title)).toEqual(["phase-split", "Stakeholder review"]);
+  // So it is the next work the accounts speak of (AC-ACCOUNTS-02).
+  expect(h.engine.accountsContext(undefined, false).next?.name).toBe("final stakeholder review");
+  // Its row carries the fallback the next work starts on, and no later row does (AC-PLAN-02).
+  const forecast = vi.spyOn(h.engine as unknown as { forecastDecision(key: string): unknown }, "forecastDecision").mockImplementation(() => ({ choice: { agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol" }, fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95 } }));
+  const marks = vi.spyOn(h.engine, "fallbackThresholds", "get").mockReturnValue({ claude_code: 95, codex: 95, cursor: 95, antigravity: 95 });
+  expect(view().plan!.sections.flatMap(one => one.rows).filter(row => row.model?.forecast).map(row => row.title)).toEqual(["Stakeholder review"]);
+  forecast.mockRestore(); marks.mockRestore();
   // It stays so with one more message waiting to be worked in on the way.
   expect((await post("feedback", { text: "Count lids." })).status).toBe(202);
   expect(view()).toMatchObject({ feature: { state: "paused" }, journey: { marker: { words: "Paused · before stakeholder review" } } });

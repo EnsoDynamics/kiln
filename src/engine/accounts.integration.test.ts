@@ -283,7 +283,8 @@ describe("the accounts the next work would use say how close they are (Kiln Foll
     expect(h.engine.startedSessionOf("1")).toBeUndefined();
     // Claude Code now reads past its threshold with Codex well under its own: a new launch decision would start phase 1 on Codex.
     await applied(h, claude, weekly(97));
-    expect(h.engine.headsUp()).toBeUndefined();
+    // Phase 1's row names no fallback; the next phase's does, since phase 1 never answered (AC-PLAN-02).
+    expect(h.engine.headsUp()).toMatchObject({ key: "2b", forecast: { choice: { agentId: "codex" } } });
     expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 1", fallback: true, settled: true });
   });
 

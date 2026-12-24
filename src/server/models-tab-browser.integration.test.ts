@@ -11,21 +11,22 @@ import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import type { BrowserPage } from "../test-support/headless-chrome.js";
 import { writePrdSettings, writeSettings } from "../test-support/model-choices.js";
-import { cell, choices, editor, FALLBACK, gate, inForce, listed, marks, MODE, ONE, openCell, openModels, pick, press, pressText, release, held, search, sent, typeMark, words, type ModelsPages } from "../test-support/models-table-page.js";
+import { cell, choices, editor, FALLBACK, gate, inForce, listed, marks, MODE, ONE, openCell, openModels, pick, press, pressText, refresh, release, held, search, sent, typeMark, words, type ModelsPages } from "../test-support/models-table-page.js";
 
 let h: Harness | undefined;
 let pages: ModelsPages | undefined;
 afterEach(async () => { await pages?.close(); await h?.cleanup(); pages = undefined; h = undefined; });
 
 /** Customer returns' Models tab with Claude Code and Codex installed, and the files as `before` wrote them. */
-async function opened(before: (h: Harness) => void = () => {}) {
+async function opened(before: (h: Harness, codex: { value: Record<string, unknown>; set(value: Record<string, unknown>): void }) => void = () => {}) {
   h = await createHarness({ sessions: [] });
   const codex = installCodexMetadataFixture(h.sandbox);
   // Sol is listed first, so a start on Astra is Kiln's own choice and not the list's first.
-  codex.set({ models: [["gpt-6.2-sol", ["medium", "high", "xhigh"]], ["gpt-6.2-astra", ["medium", "high"]]], usage: { accountId: "fixture-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 12, windowDurationMins: 300 } } } } });
+  const value = { models: [["gpt-6.2-sol", ["medium", "high", "xhigh"]], ["gpt-6.2-astra", ["medium", "high"]]], usage: { accountId: "fixture-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 12, windowDurationMins: 300 } } } } };
+  codex.set(value);
   Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA });
   Object.assign(h.tools, { codex: codex.executable });
-  before(h);
+  before(h, { value, set: codex.set });
   pages = await openModels(h, "?tab=models");
   return { h, ...pages };
 }
@@ -79,12 +80,40 @@ it("changes a choice where it stands: each provider with its usage and the place
   // Every other PRD keeps the defaults: nothing was written to them.
   expect(existsSync(defaults)).toBe(false);
 
-  // Kiln already did without the requirements work: its rows keep their place, say so and open nothing.
+  // Kiln already did without the requirements work: its rows keep their place, the empty one for a fallback too, say so and open nothing (AC-SAME-01).
   for (const row of ["requirements", "refining_design"]) {
-    expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll('[data-row="${row}"] button')].map(one => one.disabled)`)).toEqual([true, true]);
+    expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll('[data-row="${row}"] button')].map(one => one.disabled)`)).toEqual([true, true, true]);
     expect(await words(page, `[data-row="${row}"] [data-row-state]`)).toBe("Done before Kiln");
   }
   expect(page.problems).toEqual([]);
+});
+
+it("holds a provider picked before its models are read, offers no Fallback 2 meanwhile, and starts it on Kiln's own choice once they are, in the table and on a plan row (AC-MODELS-02, AC-MODELS-03)", async () => {
+  let read = () => {};
+  const { h, page, own, json, open } = await opened((h, codex) => {
+    writeSettings(h.env, { rows: { demanding: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallbacks: [] } } });
+    const listed = codex.value; codex.set({ ...listed, modelsError: true }); read = () => codex.set(listed);
+  });
+  const plan = await open("?tab=plan");
+  const row = `li[data-plan-row][data-phase="1"]`;
+  await pressText(plan, "Change", row);
+  await plan.waitFor(`document.querySelector(${JSON.stringify(`${row} [data-model-editor]`)}) !== null`);
+  await pick(plan, `${row} [data-model-editor]`, "codex");
+
+  const demanding = await openCell(page, "demanding", 1);
+  expect((await editor(page, demanding)).providers.find(one => one.on)?.name).toBe("Codex");
+  expect(await page.evaluate<boolean>(`document.querySelector('${cell("demanding", 2)}') === null`)).toBe(true);
+  expect(existsSync(own)).toBe(false);
+  expect(h.engine.record.settings.modelChoices.phases).toEqual({});
+
+  read();
+  await refresh(page);
+  await waitFor(() => existsSync(own) && h.engine.record.settings.modelChoices.phases["1"] !== undefined);
+  expect(json(own).rows.demanding.fallbacks).toEqual([{ agentId: "codex", family: "astra", effort: "high" }]);
+  expect(h.engine.record.settings.modelChoices.phases["1"]).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high" });
+  await page.waitFor(`document.querySelector('${cell("demanding", 2)}') !== null`);
+  expect(page.problems).toEqual([]);
+  expect(plan.problems).toEqual([]);
 });
 
 it("gives up the choice made on the plan when the first choice its row already shows is pressed (AC-PLAN-02)", async () => {
@@ -121,6 +150,12 @@ it("makes the tab the person's defaults, which another tab and Model defaults th
   // Following them again, the PRD has no choices of its own.
   expect(existsSync(own)).toBe(false);
   expect(await ways(page)).toEqual(["Open Model defaults"]);
+  // Defaults saved from another PRD end that line: these are the person's defaults as they now stand.
+  const kept = readFileSync(defaults, "utf8");
+  writeSettings(h!.env, { fallback: { use: "threshold" } });
+  await page.waitFor(lineIs(DEFAULTS_LINE));
+  writeFileSync(defaults, kept);
+  await page.waitFor(`document.querySelector('[data-models-tab] ${FALLBACK} [aria-pressed="true"]')?.dataset.value === "everything"`);
   const other = await open("/model-defaults");
   expect(await inForce(other, FALLBACK)).toBe("everything");
   expect(await words(other, "[data-scope-line]")).toBe("Every PRD without choices of its own uses these, from the next thing it starts. Customer returns is one of them. A change saves right away.");

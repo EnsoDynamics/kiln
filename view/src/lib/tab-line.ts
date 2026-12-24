@@ -9,6 +9,9 @@ const SAVED = {
   settings: "Saved as your defaults. Every new PRD starts with them, except where a row says otherwise.",
 };
 
+/** Whether "Saved as your defaults." still holds: nothing on the tab was changed since the press, nothing differs again, and the pull request isn't open (AC-DEFAULTS-01). */
+export const stillSaved = (tab: Pick<TabStanding, "standing" | "canSave">, unchanged: boolean): boolean => unchanged && !tab.canSave && tab.standing !== "closed";
+
 /**
  * What the line reads, and whether it has the green check of a choice that was saved.
  *

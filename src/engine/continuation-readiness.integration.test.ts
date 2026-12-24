@@ -127,6 +127,8 @@ it("leaves out of a continuation a later phase's address path that Kiln would as
   expect(check.result?.proposal?.problems).toEqual([]);
   expect(check.status).toBe("available");
   expect(check.result?.proposal?.repositories.map(repo => repo.name)).toEqual(["comet-library"]);
+  // The questions that let Kiln merge still name it, without a branch (Kiln Follow Your Run UI AC-SETTINGS-04).
+  expect(h.engine.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toContainEqual(["ledger", undefined]);
 });
 it("keeps a continuation blocked on an address path Kiln would ask about when the first phase's preparation reads it (find repositories anywhere AC-ASK-07)", async () => {
   const f = await createCometContinuation(); h = f.h;

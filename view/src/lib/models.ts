@@ -161,6 +161,21 @@ export interface PickedModel { agentId: string; value: string; effort?: string }
 export interface EditorAgent { agentId: AgentId; agent: string; options: EditorOption[]; problem?: string | undefined }
 type AgentId = import("../../../src/state/records.js").AgentId;
 
+/**
+ * What picking a provider starts on (Kiln Follow Your Run UI AC-MODELS-03): Kiln's own choice for
+ * the work, or the first model of an account that has none for it. Undefined while its models
+ * aren't known, and for Cursor CLI, whose model is always the person's to pick.
+ *
+ *   startingPick(agents, "codex", { value: "astra", effort: "high" })  // { agentId: "codex", value: "astra", effort: "high" }
+ */
+export function startingPick(agents: readonly EditorAgent[], agentId: string, start: { value: string; effort?: string | undefined } | undefined, effort?: string): PickedModel | undefined {
+  const agent = agents.find(one => one.agentId === agentId);
+  const first = start ? agent?.options.find(one => one.value === start.value) : agentId === "cursor" ? undefined : agent?.options[0];
+  if (!first || agent?.problem) return undefined;
+  const chosen = startingEffort(first, start?.effort ?? effort);
+  return { agentId, value: first.value, ...(chosen ? { effort: chosen } : {}) };
+}
+
 const EFFORT_WORDS: Record<string, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max", ultra: "ultra" };
 
 /**

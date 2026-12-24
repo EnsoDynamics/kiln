@@ -296,12 +296,12 @@ Both switches ask in place, under their row, and nothing is saved until the pers
 Before the phases are planned, Kiln knows only the PRD's own repository, and **Allow early merges** agreed to then covers that one. From the moment the requirements are finished and the phases planned until the build starts, both questions also list each repository the plan names that isn't set up yet, found as the start checks find it and again whenever the plan's names change or Kiln is reopened, with the base branch Kiln would use when it adds it: `develop`, or the default branch where there is none.
 
 - With **Allow early merges** already on, its row names each listed repository that isn't covered and offers the same question for those. Agreeing saves a permission for exactly the repositories and base branches the question named, and keeps those already given.
-- A repository whose checkout or base branch Kiln can't read is named as not covered, without a branch, and isn't in what the person agrees to.
+- A repository whose checkout or base branch Kiln can't read is named as not covered, without a branch, and isn't in what the person agrees to. The same holds for one whose checkout Kiln can't use, before Start too, and for one the offered new phases name that Kiln would still ask about.
 - A repository that is later added on a base branch other than the one named isn't covered.
 - A permission from an older save that is limited to one environment counts as covering its branch, so the row never offers to widen it.
 - Once the build starts, the question for **Allow early merges** covers the repositories set up by then. A phase that needs a merge into one that isn't covered stops and asks, as today.
 
-**Merge automatically** is one permission for the run's pull requests, whichever repositories they are in. Its question names every repository the plan names, during the build too, whether or not it is set up yet, with a repository Kiln can't read shown without a branch, and its row names each base branch once the repositories are known.
+**Merge automatically** is one permission for the run's pull requests, whichever repositories they are in. Its question names every repository the plan names, during the build too, whether or not it is set up yet (`automaticOnly` marks those the early merges' question then leaves out), with a repository Kiln can't read shown without a branch, and its row names each base branch once the repositories are known.
 
 ### Phases at Once (AC-SETTINGS-02, AC-SETTINGS-03, AC-PARALLEL-01)
 
@@ -333,7 +333,7 @@ Saved settings are the early review, phases at once, each audit limit of 1 or mo
 - A row that can't is different only if it is also in the list of rows the person changed on this PRD. That list is kept with the PRD's settings, and with its own models. A row leaves it when the person sets it back to the saved value, and saving or going back empties it.
 - On the Models tab, how models are picked, the one model, the fallback setting and the thresholds count as rows. What the tab hides stays out, as today, and so does the mark of a provider the table doesn't name. Under **One for everything**, apart from that choice itself, only the one model is compared.
 
-**When a PRD follows again.** Once nothing on the tab is different, the PRD's own model file is removed, or its settings mark and list are cleared. Kiln checks after each change, save or going back on that PRD, and when a Models row becomes over. A change to the saved defaults made elsewhere doesn't set off the check. So a row that is over and wasn't changed here never keeps a PRD from following, and still shows what it ran with. `kiln model-defaults … --prd` uses the same test.
+**When a PRD follows again.** Once nothing on the tab is different, the PRD's own model file is removed, or its settings mark and list are cleared. Kiln checks after each change, save or going back on that PRD, and, for each tab, when a row of its own becomes over: for a row a launch had held, once that session runs, and before Start, once the documents alone put requirements work behind the PRD, also while Kiln was closed. A change to the saved defaults made elsewhere doesn't set off the check. So a row that is over and wasn't changed here never keeps a PRD from following, and still shows what it ran with. `kiln model-defaults … --prd` uses the same test.
 
 **Save as my defaults** writes every different row, including one that differs only because the defaults changed since, so the defaults become what the tab shows. It leaves the saved values of rows that are over and weren't changed here. The PRD follows again afterwards. **Go back to my defaults** sets every row that can still change to its saved value, and sets an audit limit of 0 to the saved number, or 4. An audit limit whose saved value is below the loops already run goes to that number of loops, the lowest allowed, so that row still counts as different. Both need the revision the page was drawn from and answer a conflict with the current values, as saving models does today. For settings, the file is written first and the PRD's record second. Before the first write the record notes the file's revision, `savingSettingsOver`. A record that still has the note when it loads was closed on during a save: if the file's revision has changed since, the file was written, and the mark and the list are cleared as the save would have. Without the note, a file that came to match the PRD changes nothing on load. For models, both files are written in today's one transaction.
 
@@ -343,7 +343,7 @@ Saved settings are the early review, phases at once, each audit limit of 1 or mo
 
 ### The Line at the Top of a Tab
 
-The snapshot gives each tab's standing as one of `defaults`, `own` or `closed`, with whether the merge has started, and whether each of the two buttons applies. While new phases are offered it is `defaults` or `own`, never `closed`. It is `own` when a row counts as different, or when a setting AC-DEFAULTS-04 lists isn't as every new PRD starts. Branch doesn't count. The two buttons follow only what can be saved, so the line can read "Saved for this PRD only." with neither button. "Saved as your defaults." is the page's answer to its own press and lasts until the next change or reload.
+The snapshot gives each tab's standing as one of `defaults`, `own` or `closed`, with whether the merge has started, and whether each of the two buttons applies. While new phases are offered it is `defaults` or `own`, never `closed`. It is `own` when a row counts as different, or when a setting AC-DEFAULTS-04 lists isn't as every new PRD starts. Branch doesn't count. The two buttons follow only what can be saved, so the line can read "Saved for this PRD only." with neither button. "Saved as your defaults." is the page's answer to its own press. It lasts until a reload, any change to the tab wherever it was made, something differing again, or the pull request opening.
 
 ## Models
 
@@ -735,6 +735,7 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `header` | State, words, the text beside them |
 | `start` | What it starts from, summary, checks, holds, Start anyway, and what comes next while feedback is worked in or a review is refreshed |
 | `settings.autoMerge.heldByCritical`, `start.earlyMergeStops` | A critical item holds the merge for the person; the phases that stop for an early merge, with the branch each names |
+| `settings.startedOn` | After Start, whether the run began on a new branch or an existing one, which the base branch's label turns on |
 | `settingsRows`, `modelsTab` | Rows as §Settings and §Models give them, the tab's standing, whether each button applies, and the revision |
 | `plan` | Four sections with rows |
 | `runStops`, `runStopLine` | The stops of the whole run, in order, each with its terminal answer; that nothing new starts and which phases carry on |
@@ -779,7 +780,8 @@ Each takes `--json` and exits as the commands beside it do. `kiln model-defaults
 | `requirements.begunBefore`, `requirements.designFound` | The PRD was written before this run started; the checks before Start found its technical design |
 | `closedBefore` | The phases already closed in the first plan this run recorded. A Start that fails clears it. A record without it reads as before |
 | A stage: `settledByHand` | The person settled it with **Resume** or **Check again** after a report Kiln couldn't accept |
-| `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks. A run that goes on after an earlier one starts with the entries of the two Requirements rows |
+| `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks. An entry saved while a launch held its row says so until that session runs. A run that goes on after an earlier one starts with the entries of the two Requirements rows |
+| `overBeforeStart` | Before Start, how far the documents put the requirements' rows behind the PRD at the last save, so a row that became over since is noticed. Start removes it |
 | A stop: `question` | The question's text, when the run whose end the stop records asked one, in a block or through its question tool. Older stops have none and show the list |
 | A stop's check run: `askedBy`, `unfinishedReason`, `nothingToGoOnWith`, `unchanged` | `person` or `kiln`; why the check couldn't finish, when it couldn't; that such a check read none of the phase plan, so there is nothing to go on with; that a finished check found the same things missing as the one before it |
 | A pull request's reading: `github` | The facts in §What GitHub Says and the last failure. For a merged pull request, of the checks, commits behind and conflicts, only the checks and their time; for one closed without merging, none of them |

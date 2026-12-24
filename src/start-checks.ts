@@ -58,6 +58,8 @@ export interface StartCheckReport {
   named: NamedRepositoryRow[];
   /** What is wrong with the repositories the phase documents name, also in `problems`: they are this checkout's plan's, so they give way to an existing branch's own. */
   repositoryProblems?: string[];
+  /** The names of those repositories, as the phase documents write them. */
+  unusableRepositories?: string[];
   /** Lines for the terminal the search and the remembered answers gave. */
   lines: string[];
   /**
@@ -298,7 +300,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
       ...(repositoryContext.said ? { said: repositoryContext.said } : {}),
       ...(repositoryContext.changing ? { changing: repositoryContext.changing } : {}),
     })
-    : { named: [], problems: [] };
+    : { named: [], problems: [], unusable: [] };
   problems.splice(repositoryProblemsAt, 0, ...resolved.problems);
   const repositories = resolved.named.flatMap((row) => (row.found ? [row.found] : []));
 
@@ -320,7 +322,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     ...(github ? { github: `${github.owner}/${github.name}` } : {}),
     repositories,
     named: resolved.named,
-    ...(resolved.problems.length ? { repositoryProblems: resolved.problems } : {}),
+    ...(resolved.problems.length ? { repositoryProblems: resolved.problems, unusableRepositories: resolved.unusable } : {}),
     lines,
     ...(uncommitted ? { uncommitted } : {}),
     ...(committed ? { committed } : {}),

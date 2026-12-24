@@ -69,11 +69,12 @@ export function requirementsStanding(record: PrdRecord, atReview: MomentFacts["a
   if (!state) return { before: true, ...(byKiln ? { byKiln: true as const } : {}) };
   const refined = prdRefined(record);
   const past = state.phase === "final_review" || state.phase === "closed" || atReview?.kind === "final";
-  const early = atReview?.kind === "early" ? atReview.refreshing ? "working" : "here"
+  const here = atReview?.refreshing === "recheck" ? "refreshing" : atReview?.refreshing ? "working" : "here";
+  const early = atReview?.kind === "early" ? here
     : record.requirementsBefore?.some(row => row.key === "kiln:early") ? "before"
     : state.earlyReviewHeld || past ? "passed"
     : designWritten ? record.startedAt === undefined || state.begunBefore || record.origin?.kind === "prd" ? "before" : "passed" : "ahead";
-  const final = state.phase === "closed" ? "done" : atReview?.kind === "final" ? atReview.refreshing ? "working" : "here" : "ahead";
+  const final = state.phase === "closed" ? "done" : atReview?.kind === "final" ? here : "ahead";
   return { refined: refined || state.earlyReviewHeld || past, early, final };
 }
 

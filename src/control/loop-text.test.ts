@@ -30,9 +30,9 @@ describe("kiln status loop lines", () => {
     expect(text).not.toMatch(/last/i);
   });
 
-  it("prints only the counts outside the closing audits, and says a change applies to a continuation once frozen", () => {
+  it("prints only the counts outside the closing audits, and says the limits are set once the pull request's session has started", () => {
     expect(auditLoopsText(view())).toBe("Audit loops: delivery 2 (max 4) · test 0 (max 4)");
-    expect(auditLoopsText(view({ frozen: { at: "2026-11-19T10:00:00.000Z" } }))).toContain("a change to either limit applies to a continuation of it");
+    expect(auditLoopsText(view({ frozen: { at: "2026-11-19T10:00:00.000Z" } }))).toContain("The limits are set for this run, because the pull request’s session has started.");
     expect(auditLoopsText(undefined)).toBeUndefined();
   });
 });

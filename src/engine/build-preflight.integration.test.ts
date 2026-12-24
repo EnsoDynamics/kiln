@@ -23,6 +23,7 @@ import { PREFLIGHT_PAUSE_REASON, PREFLIGHT_STOP_REASON, preflightSettled } from 
 import { withRunView } from "./run-view.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
 import { Engine } from "./engine.js";
+import { saveSettings, useDefaults } from "../models/model-defaults-edit.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { rowModelTarget } from "../../view/src/lib/models.js";
@@ -160,6 +161,8 @@ describe("the preflight comes before anything else the run does (AC-PREFLIGHT-01
     await waitFor(() => h.engine.record.pause.activeSince !== undefined);
     await h.engine.settled();
     expect(row()).toEqual({ canChange: true, reason: undefined });
+    // It is the next work the Accounts card speaks of, and phase 2b's own comes after it (AC-ACCOUNTS-01, AC-ACCOUNTS-02).
+    expect(h.engine.accountsContext(h.engine.current?.phaseKey, false).next?.name).toBe("the preflight");
     expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "2b", model: PREFLIGHT_PLANNED } });
     expect(await h.engine.start()).toMatchObject({ ok: true });
     await h.engine.settled();
@@ -386,6 +389,8 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
   it("one after Resume following no report, run ahead of the interrupted phase and drawn directly above its row", async () => {
     const h = await interruptedRun([noReport, ready]);
     expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "1", model: PREFLIGHT_PLANNED } });
+    // Accounts goes by the same work: the preflight comes next, not the phase it is run ahead of (AC-ACCOUNTS-02).
+    expect(h.engine.accountsContext(h.engine.stoppedPhaseKey(), false).next?.name).toBe("the preflight");
     await h.engine.start();
     await waitFor(() => (h.engine.record.preflight?.activities.length ?? 0) === 2);
     await h.engine.settled();
@@ -759,6 +764,24 @@ describe("test audit, second fixing chat: Folder missing Starts, Resume after Ma
     git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
     await deleteFolder(h);
     expect(panelOf(h).selected).toBe("base");
+    // From the base branch the whole plan runs again, so nothing of the old run is in progress; the existing branch goes on with what stopped (Kiln Follow Your Run UI AC-ACCOUNTS-01, AC-ACCOUNTS-02).
+    const accountsSay = () => { const { subject, next } = h.engine.accountsContext(h.engine.stoppedPhaseKey(), false); return { working: subject?.inUse, next: next?.name }; };
+    const preflightRow = () => h.engine.modelsTab.view().table!.rows.preflight;
+    expect(accountsSay()).toEqual({ working: false, next: "the preflight" });
+    expect(preflightRow()).toMatchObject({ canChange: true });
+    // Trying that choice changes nothing kept of the finished preflight, whatever is saved meanwhile: Go back to my defaults leaves its row alone (AC-DEFAULTS-02).
+    const ran = h.engine.record.modelRowsOver!.rows.preflight!;
+    expect(saveSettings(h.engine.settingsPaths, "this_prd", { rows: { preflight: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } }, audits: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }, h.engine.modelContext.lists)).toMatchObject({ ok: true });
+    h.engine.modelChoicesChanged();
+    expect(await h.engine.changeSettings({ keepAwake: false })).toMatchObject({ ok: true });
+    await h.engine.changeFolderPanel({ start: "branch", fields: {} });
+    expect(accountsSay()).toMatchObject({ working: true });
+    expect(preflightRow()).toMatchObject({ canChange: false, reason: "Done", first: ran.first });
+    expect(useDefaults(h.engine.settingsPaths)).toMatchObject({ ok: true });
+    h.engine.modelChoicesChanged();
+    expect(preflightRow()).toMatchObject({ canChange: false, first: ran.first });
+    await h.engine.changeFolderPanel({ start: "base", fields: {} });
+    await h.engine.refreshAgents();
     const before = h.claudeCalls().length;
     expect(await folderStart(h)).toEqual({ ok: true, status: 200 });
     await reviewContinuationSpending(h.engine);

@@ -226,7 +226,7 @@ const SCREENS: {
       "Accounts Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account Claude subscription. Details Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
     ],
     tabs: {
-      models: [`${DEFAULTS_LINE} Open Model defaults`, "Checks and delivery Preflight Done Claude Code Opus 5.5 medium Codex GPT-6.1 Sol medium Audits Delivery audit and test audit", "Use a fallback Never Near a usage limit Always"],
+      models: [`${DEFAULTS_LINE} Open Model defaults`, "Checks and delivery Preflight Done Claude Code Opus 5.5 medium Codex GPT-6.1 Sol medium Add a fallback Audits Delivery audit and test audit", "Use a fallback Never Near a usage limit Always"],
       settings: [
         "For the phases that haven’t started; phase 2b carries on. The audits and the merge aren’t counted.",
         "Extra steps in each phase Every new PRD starts with all three on Deliverable review Test hardening Refactor pass A change applies from the next phase to start. Phase 2b keeps the steps it started with.",

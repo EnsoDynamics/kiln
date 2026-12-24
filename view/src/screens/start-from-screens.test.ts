@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { settingRow, startCardOf } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
@@ -76,6 +76,15 @@ describe("Documents found, starting from a branch someone built phases on (AC-FR
     expect(text(branch(page))).toContain("Branch from, and merge into");
     expect(words).not.toContain("never rewrites");
     expect(text(startCardOf(page))).not.toContain("already built");
+  });
+});
+
+describe("the base branch's name once the run has started (Kiln Follow Your Run UI AC-SAME-01)", () => {
+  it("stays what the start read: Merge into on a branch that existed, and Branch from too on a new one", () => {
+    const at = (startedOn: "new" | "existing") => { const snapshot = runningSnapshot(); snapshot.settings.startedOn = startedOn; return text(branch(html(snapshot))); };
+    expect(at("existing")).toContain("Merge into");
+    expect(at("existing")).not.toContain("Branch from");
+    expect(at("new")).toContain("Branch from, and merge into");
   });
 });
 

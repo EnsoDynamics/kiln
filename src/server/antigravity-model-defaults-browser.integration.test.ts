@@ -140,6 +140,18 @@ it("offers nothing to pick in a row's Change while the row's own Antigravity cho
   const shown = await editor(page, beneath);
   expect(shown.providers.find(one => one.on)?.name).toBe("Antigravity CLI");
   expect([shown.models, shown.efforts]).toEqual([[], 0]);
+
+  // Picked again after another provider it is held, and saved on its start once the person signs in and refreshes (Kiln Follow Your Run UI AC-MODELS-03).
+  const model = () => buildSnapshot(a.engine).phases.find(phase => phase.id === "1")!.model!.choice!;
+  await pick(page, beneath, "claude_code");
+  await waitFor(() => model().agent === "Claude Code");
+  await pick(page, beneath, "antigravity");
+  expect(await words(page, `${beneath} [role="status"]`)).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
+  expect(model().agent).toBe("Claude Code");
+  a.agy.setFacts(a.facts({ models: MODELS }));
+  await refresh(page);
+  await waitFor(() => model().agent === "Antigravity CLI");
+  expect(await editor(page, beneath)).toMatchObject({ model: "gemini-neon", effort: "high" });
   expect(page.problems).toEqual([]);
 });
 
