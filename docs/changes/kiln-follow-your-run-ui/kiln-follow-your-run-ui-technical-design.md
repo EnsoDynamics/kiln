@@ -289,9 +289,9 @@ Before the phases are planned, Kiln knows only the PRD's own repository, and **A
 - A repository whose checkout or base branch Kiln can't read is named as not covered, without a branch, and isn't in what the person agrees to.
 - A repository that is later added on a base branch other than the one named isn't covered.
 - A permission from an older save that is limited to one environment counts as covering its branch, so the row never offers to widen it.
-- Once the build starts, the question covers the repositories set up by then. A phase that needs a merge into one that isn't covered stops and asks, as today.
+- Once the build starts, the question for **Allow early merges** covers the repositories set up by then. A phase that needs a merge into one that isn't covered stops and asks, as today.
 
-**Merge automatically** is one permission for the run's pull requests, whichever repositories they are in. Its question names the same list, with a repository Kiln can't read shown without a branch, and its row names each base branch once the repositories are known.
+**Merge automatically** is one permission for the run's pull requests, whichever repositories they are in. Its question names every repository the plan names, during the build too, whether or not it is set up yet, with a repository Kiln can't read shown without a branch, and its row names each base branch once the repositories are known.
 
 ### Phases at Once (AC-SETTINGS-02, AC-SETTINGS-03, AC-PARALLEL-01)
 

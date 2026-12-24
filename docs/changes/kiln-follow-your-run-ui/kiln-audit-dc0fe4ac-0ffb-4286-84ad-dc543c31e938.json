@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "10ae3a7e-cca7-499f-aa1e-53908a670b67",
+  "activityId": "dc0fe4ac-0ffb-4286-84ad-dc543c31e938",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The delivery audit read again, at 10436959, the 61 criteria that phases 10 to 13 could have changed; AC-MODELS-05 keeps Implemented. 21 of the 62 are fully built and 41 still have a missing part, nearly all in narrow states. The widest: a provider picked before its models are known never starts on one; Pause now or a later pause never takes hold when the next step stops; Check again can clear a stop without testing what failed, so going on without the fix is never offered; and the merge question can leave out repositories it covers. Four phases at the end of the plan build what is missing: 14 (stops, usage limits and going on without a fix), 15 (cards, pauses, session pages and the merge card), 16 (the start page, the reviews, the bar, the plan and the header) and 17 (models, settings, defaults, accounts and the guides). Three criteria were amended to match decisions the technical design states. The gaps were found by reading the code, and some were also run. The fourth and last reading round still confirmed new gaps, so a few may remain for the next delivery audit.",
+  "completionPhases": ["14", "15", "16", "17"],
+  "needsYou": [],
+  "afterDeliveryActions": ["Go through one real run on the new pages before the release, since how quickly a page reads can't be tested by a script."]
+}
