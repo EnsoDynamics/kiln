@@ -14,7 +14,7 @@ import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, 
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { prdTitle } from "../requirements/source-title.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
-import { agentResult, claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, planReadStop, readPhaseWork, type OtherPhaseWork, type PhaseWork, type WorkRead } from "./stopped-phase.js";
+import { agentResult, claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, planOrBranchRow, planReadStop, readPhaseWork, type OtherPhaseWork, type PhaseWork, type WorkRead } from "./stopped-phase.js";
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { SessionInstructions } from "./session-instructions.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
@@ -16261,7 +16261,7 @@ export class Engine {
     const read = this.unreadPlan; const stop = this.record.phases[key]?.stop;
     if (!read || !stop || key === RUN_KEY || this.record.completedAt || this.planWaiver(read)) return;
     if (!this.phaseLanes.has(key)) {
-      if (stop.planRead || !stop.checks.some(check => !check.passed && (check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) && check.facts.includes(read.problem))) return;
+      if (stop.planRead || !stop.checks.some(check => !check.passed && planOrBranchRow(check) && check.facts.includes(read.problem))) return;
       stop.planRead = true;
       this.save();
     }

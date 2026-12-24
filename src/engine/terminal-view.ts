@@ -23,7 +23,7 @@ import { reopenSentence } from "./reopen-check.js";
 import { mergesByItself, piecesInProgress, pullRequestsWait, reviewWaits, type WorkItem } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
 import { heldByOf, type HeldBy } from "./work-cards.js";
-import { failedBesidePlan, lastRecordedRun, launchFailure } from "./stopped-phase.js";
+import { failedBesidePlan, lastRecordedRun, launchFailure, planOrBranchRow } from "./stopped-phase.js";
 import { agentStanding, terminalAnswer, type AgentStanding, type TerminalAnswer, type TerminalButton, type TerminalFacts, type TerminalPurpose } from "./terminal-answer.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
 import { HOLD_CHECK, METHOD_CHECK, PLAN_CHECK, READINESS_CHECK, START_CHECK } from "./waivers.js";
@@ -288,7 +288,7 @@ export function stopTerminal(engine: Engine, key: string, wholeRun = false): Ter
     const items = held.length ? personItems(engine.stateDirectory, record).outstanding.filter(item => held.includes(item.id)) : [];
     return terminalAnswer({ purpose: open && !settlement.always ? "finish" : settlement.purpose, button, ...(open ? { conversation: open } : {}), ...(settlement.always ? { settles: true as const } : {}), ...limit,
       fresh: freshOf(engine, key, folder, { file: key, opening: settlement.opening, line: conversation && !settlement.always ? why : settlement.line,
-        text: terminalSettlePrompt({ title: settlement.title, checks: settlement.checks ?? (wholeRun && !hold && key !== RUN_KEY ? checks.filter(check => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) : checks), concerns: settlement.concerns, waiting: settlement.waiting, button, ...(items.length ? { items } : {}) }) }, key === RUN_KEY ? engine.heldBackKey() ?? key : key) });
+        text: terminalSettlePrompt({ title: settlement.title, checks: settlement.checks ?? (wholeRun && !hold && key !== RUN_KEY ? checks.filter(planOrBranchRow) : checks), concerns: settlement.concerns, waiting: settlement.waiting, button, ...(items.length ? { items } : {}) }) }, key === RUN_KEY ? engine.heldBackKey() ?? key : key) });
   }
   const preflight = engine.preflightActivity(key);
   if (preflight && stop?.kind === "preflight" && !hold) {

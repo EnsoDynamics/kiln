@@ -6,7 +6,6 @@ import type { MergeBranch } from "./engine.js";
 import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
 import { atMergeBack, BEHIND_PREFLIGHT, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { ACCOUNT_UNREAD, pressedWork, reviewOf } from "./run-state.js";
-import { CHECK_NAMES } from "./checks.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
@@ -19,7 +18,7 @@ import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { agentResult, conversationBegan, failedBesidePlan, lastRecordedRun, launchFailure, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { agentResult, conversationBegan, failedBesidePlan, lastRecordedRun, launchFailure, planOrBranchRow, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
@@ -1647,7 +1646,7 @@ function runStops(engine: Engine): RunStopView[] | undefined {
     const whole = needsYouView(engine, key, "run")!;
     // What the work itself still lacks is on its own card, and so is going on without it.
     const { markComplete, ...own } = whole;
-    const stop = whole.planRead === "beside_own" ? { ...own, checks: whole.checks.filter(check => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) } : { ...own, ...optional("markComplete", markComplete) };
+    const stop = whole.planRead === "beside_own" ? { ...own, checks: whole.checks.filter(planOrBranchRow) } : { ...own, ...optional("markComplete", markComplete) };
     return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopHeading(key, stop), found: runStopFound(stop, key === RUN_KEY && stop.checks.some(check => !check.passed && check.name === PLAN_CHECK)), terminal: stopTerminal(engine, key, true), ...optional("billingAgentId", billing?.phaseKey === key ? billing.observed.agentId : undefined) } as RunStopView;
   }));
 }

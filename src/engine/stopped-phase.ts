@@ -81,8 +81,11 @@ export function planReadStop({ stop, sessionIds }: Pick<PhaseFacts, "stop" | "se
   return !!stop && (!!stop.planRead || stop.kind === "plan" && !stop.repository && !stop.locate?.length && !sessionIds.length && stop.checks.every(check => check.name === PLAN_CHECK));
 }
 
+/** Whether a row is about the phase plan being read or the feature branch being current, which are the whole run's, whichever work met them. */
+export const planOrBranchRow = (check: CheckResult): boolean => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch;
+
 /** Whether a failed row is the unread plan itself, or only repeats its problem because nothing else could be judged without it. */
-const overThePlan = (problems: ReadonlySet<unknown>, check: CheckResult): boolean => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch || check.facts.length > 0 && check.facts.every(fact => problems.has(fact));
+const overThePlan = (problems: ReadonlySet<unknown>, check: CheckResult): boolean => planOrBranchRow(check) || check.facts.length > 0 && check.facts.every(fact => problems.has(fact));
 /**
  * What a stop lacks beside a phase plan Kiln couldn't read or a feature branch that isn't current,
  * which no session of the work's knows of (Kiln Follow Your Run UI AC-STOP-02, AC-STOP-03).
@@ -91,7 +94,7 @@ const overThePlan = (problems: ReadonlySet<unknown>, check: CheckResult): boolea
  */
 export function failedBesidePlan(checks: readonly CheckResult[]): CheckResult[] {
   const failed = checks.filter(check => !check.passed);
-  const problems = new Set<unknown>(failed.filter(check => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch).flatMap(check => check.facts));
+  const problems = new Set<unknown>(failed.filter(planOrBranchRow).flatMap(check => check.facts));
   return failed.filter(check => !overThePlan(problems, check));
 }
 
