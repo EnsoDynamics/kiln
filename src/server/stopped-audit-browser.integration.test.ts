@@ -17,6 +17,7 @@ afterAll(async () => { await chrome?.close(); });
 
 const HEADLINE = "The audit ended before its work was resolved.";
 const NOTHING = { repositories: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }], completionPhases: [], reportExists: false, nothingYet: true };
+const UNPLACED = { id: "7", title: "Carry the refund window", unplaced: { file: "phase-7-refund-window.md", problem: "phase-7-refund-window.md repeats the ID of another phase." } };
 const FAILURE: LaunchFailure = { ran: "claude", folder: "/w", sentence: "Kiln ran `claude` in the worktree, and it stopped before beginning a conversation.", error: "Reading the start time of process 74410 timed out.", at: "2026-10-17T15:44:00Z", launches: 3 };
 const neverBegan = (more: Parameters<typeof stoppedAuditSnapshot>[0] = {}) => {
   const snapshot = stoppedAuditSnapshot({ began: false, work: NOTHING, reopen: undefined as never, runAgain: { ...stoppedAuditSnapshot().needsYou!.audit!.runAgain!, startsFrom: "nothing" }, ...more }, { launchFailure: FAILURE, resumeOffered: false });
@@ -92,17 +93,19 @@ it("changes its main card with what Kiln finds, with no reload: Resume, then not
     expect(await solid(page)).toEqual([]);
 
     // An audit that hasn't started and whose choice moved off its conversation's.
-    server.send("snapshot", stoppedAuditSnapshot({ kind: "test_audit", reopen: { state: "available" }, work: { ...NOTHING, repositories: [{ name: "acme-shop", commits: [{ sha: "a", subject: "a" }, { sha: "b", subject: "b" }], uncommittedFiles: 3 }], reportExists: true, nothingYet: false } }));
+    server.send("snapshot", stoppedAuditSnapshot({ kind: "test_audit", reopen: { state: "available" }, work: { ...NOTHING, repositories: [{ name: "acme-shop", commits: [{ sha: "a", subject: "a" }, { sha: "b", subject: "b" }], uncommittedFiles: 3 }], completionPhases: [UNPLACED], reportExists: true, nothingYet: false } }));
     await page.waitFor("document.querySelector('[data-stopped-audit=run_again]')");
+    // A completion phase the plan can't place is counted, and the card says why (AC-PAGE-03).
+    inOrder(await text(page, "[data-audit-work]"), ["1 completion phase added, not in the phase plan", UNPLACED.unplaced.problem]);
     all = await text(page);
     inOrder(all, ["so work already committed is kept and not done twice.", "2 commits · 3 files not committed · report written", "Run the test audit again", "This audit hasn't started, and its model choice is no longer the one the earlier conversation ran on, so it isn't reopened.", "Mark test audit complete"]);
     // A conversation Kiln won't hand to an agent, with the command that fixes it (AC-CARRY-02 in Kiln Run Restart).
     server.send("snapshot", stoppedAuditSnapshot({ reopen: { state: "unavailable", reason: "unsafe", path: "/home/a/1.jsonl", defects: ["writable_by_others"], fixCommand: "chmod go-w /home/a/1.jsonl" } }));
     await page.waitFor("document.querySelector('[data-not-reopened]')?.innerText.includes('chmod go-w /home/a/1.jsonl')");
     // A failed launch after a conversation: its last message stands below what Kiln found.
-    server.send("snapshot", neverBegan({ reopen: { state: "unavailable", reason: "missing" }, earlierMessage: "The staging job is blocked." }));
+    server.send("snapshot", neverBegan({ reopen: { state: "unavailable", reason: "missing" }, earlierMessage: "The staging job is blocked.", earlierAgent: "Codex" }));
     await page.waitFor("document.querySelector('[data-never-began]')");
-    inOrder(await text(page), ["WHAT KILN FOUND", "LAST MESSAGE FROM CLAUDE CODE", "The staging job is blocked.", "Have Kiln run the audit again"]);
+    inOrder(await text(page), ["WHAT KILN FOUND", "LAST MESSAGE FROM CODEX", "The staging job is blocked.", "Have Kiln run the audit again"]);
 
     // A Resume interrupted before it had its prompt: when that was, above the earlier message, with Resume still there (AC-PAGE-01).
     const cut = reply(); Object.assign(cut.needsYou!, { stoppedAt: "2026-10-17T15:44:00Z", interrupted: { at: "2026-10-17T15:44:00Z", atIsLastOutput: false } });

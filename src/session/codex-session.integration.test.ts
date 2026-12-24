@@ -389,6 +389,23 @@ syncBuiltinESMExports();\n`);
     await expect(runCodexSession({ ...f.options, record, cause: "resume" })).rejects.toThrow(/ambiguous/);
     expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
   });
+  it.each([
+    ["an error of its own", { code: -32603, message: "internal error" }, undefined],
+    ["a refusal", { code: -32000, message: "Authentication required" }, "Authentication required"],
+  ])("settles a prompt Codex answers with %s, with no turn begun, as a launch that never had its work (Kiln Run It Again AC-PAGE-04)", async (_, turnStartError, refusal) => {
+    const f = fixture(); f.set({ turnStartError });
+    const run = await runCodexSession(f.options);
+    expect(run).toMatchObject({ handoff: "not_started", launchError: expect.stringContaining(turnStartError.message), codex: { cleanup: "tracked_processes_stopped" }, endedAt: expect.any(String) });
+    expect(run.codex!.dispatch).toBeUndefined(); expect(run.codex!.turnId).toBeUndefined();
+    expect(run.launchRefusal?.message).toEqual(refusal === undefined ? undefined : expect.stringContaining(refusal));
+    expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!.runs[0]).toMatchObject({ handoff: "not_started" });
+  });
+  it("keeps a prompt Codex answers with an error after announcing its turn as sent, so the work isn't started twice (Kiln Run It Again AC-PAGE-04)", async () => {
+    const f = fixture(); f.set({ turnStartError: { code: -32603, message: "internal error" }, turnBeforeStartError: true });
+    const run = await runCodexSession(f.options);
+    expect(run.codex!.dispatch).toBeDefined();
+    expect(run.handoff).not.toBe("not_started"); expect(run.launchError).toBeUndefined();
+  });
   it("reconciles a saved terminal turn and a pre-dispatch crash without starting work", async () => {
     const f = fixture(); const run = await runCodexSession(f.options);
     delete run.endedAt; delete run.codex!.terminal; writeSessionRecord(f.options.stateDirectory, f.record);

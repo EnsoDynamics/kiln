@@ -17,6 +17,7 @@ import { failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-suppo
 import { commandFolder, commandResult, FOLLOW_UP_LIMIT, refusedAction, runAntigravitySession, SAVED_CONVERSATION_UNOPENED, TurnText, type AntigravitySessionOptions } from "./antigravity-session.js";
 import { eventsOfRun, readOutputLines, sessionFiles } from "./claude-session.js";
 import { LAUNCH_STOPPED_FIRST } from "./launch-end.js";
+import { agentMessage } from "./run-verdict.js";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -237,6 +238,18 @@ describe("a session that can't start its conversation", () => {
     const f = fixture([{ turns: [[{ raw: "not json" }, { sleepFor: 200 }, { text: "ignored" }]] }]);
     const run = await f.run();
     expect(run).toMatchObject({ antigravity: { failure: { kind: "protocol", message: "Antigravity CLI wrote a message Kiln can't read." } }, result: { isError: true } });
+  });
+
+  // Kiln Run It Again AC-PAGE-01, AC-AGAIN-01: Kiln's account of the end is never taken for the agent's last message.
+  it.each<[string, AgySession["turns"], string | undefined]>([
+    ["exits in the middle of answering", [[{ text: "Which refund window applies?" }, { exit: 1 }, { sleepFor: 200 }]], "Which refund window applies?"],
+    ["writes a message Kiln can't read", [[{ text: "Which refund window applies?" }, { raw: "not json" }, { sleepFor: 200 }]], "Which refund window applies?"],
+    ["exits before it answers a follow-up", [[{ text: "Which refund window applies?" }, { permission: { name: "run_command", rawInput: { CommandLine: "git push --force" } } }], [{ exit: 1 }, { sleepFor: 200 }]], "Which refund window applies?"],
+    ["exits before it says anything", [[{ exit: 1 }, { sleepFor: 200 }]], undefined],
+  ])("keeps what the agent said when it %s", async (_how, turns, said) => {
+    const run = await fixture([{ turns }]).run();
+    expect(run.result).toMatchObject({ subtype: "antigravity_stop", isError: true });
+    expect(agentMessage(run)).toBe(said);
   });
 
   it("records a turn that ends in an error, with the error as the result", async () => {

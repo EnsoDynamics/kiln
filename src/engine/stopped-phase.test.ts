@@ -69,6 +69,9 @@ describe("which run a stopped session is described by (Kiln Run It Again AC-PAGE
     expect(cutOff([began, resume({})])).toBeUndefined();
     expect(cutOff([began, resume({ interruptedBy: "sleep" })])).toBeUndefined();
     expect(cutOff([began, resume({ interruptedBy: "sighup", handoff: "confirmed", cursor: settled })])).toBeUndefined();
+    // Kiln was killed before Codex said whether it took the message, so the page can't say the Resume had begun.
+    const ambiguous = run({ cause: "person_resume", interruptedBy: "kiln_stopped", handoff: "send_intent", codex: { reconciliation: "ambiguous" } as never });
+    expect(interruptedReopening(state(), session(state(), [run({ codex: { turnId: "t" } as never }), ambiguous], "codex"))).toBe(ambiguous);
   });
   it("counts a Cursor run whose prompt Kiln proved from the saved conversation as begun (AC-PAGE-02)", () => {
     expect(conversationBegan(state(), cursor([run({ handoff: "confirmed", control: {} as unknown as NonNullable<SessionRun["control"]>, cursor: settled })]))).toBe(true);
@@ -168,6 +171,21 @@ describe("the carry-on prompt (AC-CARRY-05)", () => {
   });
   it("names each repository's work when there are several", () => {
     expect(carryOnPrompt({ ...values, multiRepository: true, work: [...values.work, { name: "storefront", commits: [], uncommittedFiles: 0 }] })).toContain("- `storefront`:\n  - No commits\n  - No uncommitted files");
+  });
+});
+
+describe("an agent's own last message (Kiln Run It Again AC-PAGE-01, AC-AGAIN-01)", () => {
+  const asked = run({ result: { subtype: "response", isError: false, text: "Which table?" } });
+  const kilns = (subtype: string, agentText?: string) => run({ cause: "person_resume", result: { subtype, isError: true, text: "Kiln's own words.", ...(agentText === undefined ? {} : { agentText }) } });
+  it.each(["cursor_stop", "antigravity_stop"])("is never Kiln's own account of a run that ended (%s), but what the agent said in it, or before it", subtype => {
+    const directory = state();
+    expect(lastMessageLeft(session(directory, [asked, kilns(subtype)]))).toBe("Which table?");
+    expect(lastRecordedRun(session(directory, [asked, kilns(subtype)]))).toBe(asked);
+    expect(lastMessageLeft(session(directory, [asked, kilns(subtype, "Adding the table.")]))).toBe("Adding the table.");
+    expect(lastMessageLeft(session(directory, [kilns(subtype, "  ")]))).toBeUndefined();
+  });
+  it("is the error its provider answered with, when that is how the run ended", () => {
+    expect(lastMessageLeft(session(state(), [asked, run({ result: { subtype: "error_during_execution", isError: true, text: "Overloaded" } })]))).toBe("Overloaded");
   });
 });
 

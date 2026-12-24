@@ -161,6 +161,9 @@ export class TurnText {
   get result(): string | undefined { return this.current.trim() ? this.current : this.runs.at(-1); }
 }
 
+/** Kiln's own error for a call or prompt the program can no longer answer, not one Antigravity gave. */
+class ExitedBeforeAnswering extends Error { constructor() { super("Antigravity CLI exited before answering."); } }
+
 const realPath = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
 const textOf = (value: unknown): string => typeof value === "string" ? value : Array.isArray(value) ? value.map(textOf).filter(Boolean).join("\n") : value && typeof value === "object" && "text" in value && typeof value.text === "string" ? value.text : value && typeof value === "object" && "content" in value ? textOf(value.content) : "";
 const strings = (value: unknown): string[] => typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
@@ -294,7 +297,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const pending = new Map<number, { resolve(result: unknown): void; reject(error: Error & { code?: number }): void }>();
   const write = (message: object) => { if (!child.stdin!.writableEnded && !child.stdin!.destroyed) child.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`); };
   const call = (method: string, params: object, timeoutMs?: number) => new Promise<unknown>((done, fail) => {
-    if (exited) { fail(new Error("Antigravity CLI exited before answering.")); return; }
+    if (exited) { fail(new ExitedBeforeAnswering()); return; }
     const id = ++nextId;
     const timer = timeoutMs ? setTimeout(() => { pending.delete(id); fail(new Error(`Antigravity CLI didn't answer ${method} within ${timeoutMs / 1000} seconds.`)); }, timeoutMs) : undefined;
     timer?.unref();
@@ -337,6 +340,8 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     turnsOver();
   };
   let turnResult: { text?: string; isError: boolean; subtype: string } | undefined;
+  /** What Antigravity last said in a turn that has ended. */
+  let lastSaid: string | undefined;
   const fail = (kind: NonNullable<AntigravityRunFacts["failure"]>["kind"], message: string) => { facts.failure ??= { kind, message }; };
 
   // The live gate ("Pause now"): each announced action is an operation, and the gate's lock
@@ -455,6 +460,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (index !== -1) inFlight.splice(index, 1);
     const reason = error ? undefined : typeof reply?.stopReason === "string" ? reply.stopReason : "end_turn";
     const result = entry.turn.result;
+    lastSaid = result ?? lastSaid;
     const ended = () => emit({ type: "result", subtype: "success", is_error: false, session_id: session.sessionId, stop_reason: reason, ...(result === undefined ? {} : { result }) }, at);
     // The hold is read before the end is judged: a Cancel pause not yet seen frees a waiting message, which then replaces this turn.
     const pausePending = !error && reason === "end_turn" && !stopped() && cancelledAt === undefined && held();
@@ -469,9 +475,9 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (error) {
       if (stopped() || cancelledAt !== undefined) { end(); return; }
       facts.turnError = error.message;
-      end({ subtype: "error_during_execution", isError: true, text: error.message });
+      end({ subtype: error instanceof ExitedBeforeAnswering ? "antigravity_stop" : "error_during_execution", isError: true, text: error.message });
     } else if (reason === "cancelled" || stopped() || cancelledAt !== undefined) end();
-    else if (reason !== "end_turn") { facts.turnError = `Antigravity CLI ended the turn: ${reason}.`; end({ subtype: "error_during_execution", isError: true, text: result ?? facts.turnError }); }
+    else if (reason !== "end_turn") { facts.turnError = `Antigravity CLI ended the turn: ${reason}.`; end({ subtype: result === undefined ? "antigravity_stop" : "error_during_execution", isError: true, text: result ?? facts.turnError }); }
     else if (openQuestions.size > 0) {
       // The turn ended on a question nobody is here to answer: it is the session's result, and no follow-up is sent.
       facts.question = true;
@@ -675,7 +681,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const drained = closed.then(async () => {
     await observations;
     exited = true;
-    for (const [id, waiting] of pending) { pending.delete(id); waiting.reject(new Error("Antigravity CLI exited before answering.")); }
+    for (const [id, waiting] of pending) { pending.delete(id); waiting.reject(new ExitedBeforeAnswering()); }
     closeInput();
   });
 
@@ -821,6 +827,8 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     try { await closeAntigravityGate(run, alive); } catch (error) { gateFailure ??= error as Error; }
   }
   const broken = protocolFailure ?? (readFailure as Error | undefined)?.message ?? gateFailure?.message;
+  // Kept from a turn whose end no longer counts, as from one that never ended.
+  const agentText = (turnResult?.subtype === "antigravity_stop" ? undefined : turnResult?.text) ?? turn.result ?? lastSaid;
   if (broken !== undefined && !stopped()) { turnResult = undefined; fail("protocol", broken); }
 
   await o.beforeEnd?.();
@@ -835,6 +843,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   // A model, effort or mode a new conversation didn't take is handled as a refused model is: the next fallback position is tried ("Running the pick").
   if (facts.failure?.kind === "refused_setting" && !resume) run.preWorkRefusal = { kind: "selection", reason: facts.failure.message };
   else if (turnResult) run.result = turnResult;
+  if (run.result?.subtype === "antigravity_stop" && agentText !== undefined) run.result.agentText = agentText;
   if (run.result) emit({ type: "result", subtype: run.result.subtype, is_error: run.result.isError, session_id: session.sessionId, ...(run.result.text === undefined ? {} : { result: run.result.text }) }, endedAt);
   const extra = [...(failure !== undefined ? [reader.kilnLine("stderr", failure, endedAt)] : []), ...(cleanupFailure ? [reader.kilnLine("stderr", cleanupFailure, endedAt)] : [])];
   run.endedAt = endedAt;

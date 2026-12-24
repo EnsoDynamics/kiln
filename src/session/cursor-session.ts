@@ -159,16 +159,25 @@ export function cursorOwns(command: string, chatId: string): boolean {
 }
 
 /**
- * What Cursor's question tool asked, for the person. 2.x sends a list of questions.
+ * What Cursor's question tool asked, for the person, with the question alone in `asked`. 2.x sends
+ * a list of questions.
  *
- *   question({ questions: [{ question: "Which database?" }] })
+ *   new CursorQuestion({ questions: [{ question: "Which database?" }] }).message
  *   // "Cursor needs an answer. Which database? Resume the saved conversation with your answer."
  */
-function question(input?: Record<string, unknown>): string {
+class CursorQuestion extends Error {
+  readonly asked: string;
+  constructor(input?: Record<string, unknown>) {
+    const asked = questionAsked(input);
+    super("Cursor needs an answer. " + (asked ? asked + " " : "") + "Resume the saved conversation with your answer.");
+    this.asked = asked;
+  }
+}
+function questionAsked(input?: Record<string, unknown>): string {
   const content = input?.questions ?? input?.question ?? input?.prompt;
   const text = (item: unknown): string => typeof item === "string" ? item : item && typeof item === "object" && typeof (item as { question?: unknown }).question === "string" ? (item as { question: string }).question : JSON.stringify(item);
   const detail = Array.isArray(content) ? content.map(text).join(" ") : content ? text(content) : "";
-  return "Cursor needs an answer. " + (detail ? clean(detail).slice(0, 8000) + " " : "") + "Resume the saved conversation with your answer.";
+  return clean(detail).slice(0, 8000);
 }
 
 /** The last row of a saved delegate conversation, which ends with `turn_ended` once the delegate's turn is over. */
@@ -446,9 +455,13 @@ export async function runCursorSession(o: Options): Promise<void> {
   /** Cursor is still taking in an instruction until its receipt reads received: its row is saved and its generation has answered or ended. */
   const taking = () => attempted().some(input => !input.answeredAt);
   const openGate = () => { if (o.live && !run.live) run.live = o.live.create(chat); };
+  /** What Cursor last said in this run, for a run Kiln ends in its own words. */
+  let agentText: string | undefined;
   const fail = (error: Error) => {
     // Only the first problem says why a launch failed; a refusal after it is of a launch already failing.
     if (facts.failure === undefined && error instanceof LaunchRefused && !run.control!.submitted) run.launchRefusal = { kind: error.kind, message: launchErrorText(error, o.env) };
+    // The agent's own last message is the question it ended on.
+    if (facts.failure === undefined && error instanceof CursorQuestion && error.asked) agentText = error.asked;
     facts.failure ??= error.message; save();
   };
   /**
@@ -569,7 +582,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         o.output("tool", tool + " held");
         return deny(refusal);
       }
-      if (QUESTION.test(tool)) throw new Error(question(event.tool_input));
+      if (QUESTION.test(tool)) throw new CursorQuestion(event.tool_input);
       // Admission shares the gate's lock with Pause now and with an instruction's intent, so a
       // tool is either admitted before them and finishes, or refused.
       const refusal = run.live
@@ -819,6 +832,8 @@ export async function runCursorSession(o: Options): Promise<void> {
         const reason = end.detail ?? (end.status === "cancelled" ? "the turn was cancelled" : "an error");
         const refusal = end.status === "error" && cursorQuotaRefusal(reason, new Date());
         if (refusal) run.limitRefusal = refusal;
+        // The error Cursor's provider answered with is the turn's own end.
+        if (end.status === "error" && end.detail) run.result = { subtype: "error_during_execution", isError: true, text: end.detail };
         throw new Error("Cursor ended the turn: " + reason);
       }
       // The saved conversation can trail the Stop hook: the hook's copy of the final message stands in when the saved one isn't it.
@@ -880,7 +895,7 @@ export async function runCursorSession(o: Options): Promise<void> {
             if (block.type === "text" && block.text) o.output("cursor", clean(block.text));
             // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
             const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
-            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new Error(question((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined));
+            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new CursorQuestion((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined);
           }
           if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
           shownBlocks = turn.blocks.length;
@@ -946,6 +961,8 @@ export async function runCursorSession(o: Options): Promise<void> {
     try {
       if (!cursor.transcript) { const path = cursorTranscriptPath(home, chat); if (path) cursor.transcript = path; }
       const last = readTurn();
+      const said = last?.finalText?.trim() ? last.finalText : last?.blocks.findLast(block => block.type === "text" && block.text?.trim())?.text;
+      if (said) agentText ??= clean(said);
       if (last) await observeInputs(last);
     } catch { /* The attempt's own failure, or settlement below, reports an unreadable conversation. */ }
     try {
@@ -967,7 +984,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     if (run.control!.submitted) run.handoff = "confirmed";
     else if (!facts.inputAttemptedAt) { run.handoff = "not_started"; run.launchError = launchErrorText(facts.failure ?? LAUNCH_STOPPED_FIRST, o.env); }
     if (facts.failure) {
-      if (run.control!.submitted) run.result ??= { subtype: "cursor_stop", isError: true, text: facts.failure };
+      if (run.control!.submitted) run.result ??= { subtype: "cursor_stop", isError: true, text: facts.failure, ...(agentText ? { agentText } : {}) };
       o.output("stderr", facts.failure);
     }
     run.endedAt = now(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;

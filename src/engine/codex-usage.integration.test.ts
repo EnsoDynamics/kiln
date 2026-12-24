@@ -72,6 +72,18 @@ it("waits on explicit blocked permission, resumes once with the original pair, p
   expect(h.claudeCalls()).toEqual([]);
 });
 
+it("keeps the permission to go on after a limit when Codex answers the prompt with an error, so the next launch of the series can use it", async () => {
+  await setup();
+  let refused = 0;
+  h.engine.onChange(() => { if (!refused && h.engine.latestSession("1")?.runs[1]?.endedAt) { refused = dispatches().length; set({ ordinaryUsageAllowed: true, usageRefusal: false }); } });
+  await refresh({ ordinaryUsageAllowed: true, turnStartError: { code: -32603, message: "internal error" } });
+  await waitFor(() => h.engine.latestSession("1")?.runs[2]?.endedAt !== undefined); await h.engine.settled();
+  const { runs } = h.engine.latestSession("1")!;
+  expect(refused).toBe(2);
+  expect(runs[1]).toMatchObject({ cause: "limit_resume", handoff: "not_started" }); expect(runs[1]!.codex!.automaticUsageEvidence).toBeUndefined();
+  expect(runs[2]).toMatchObject({ cause: "limit_resume", handoff: "confirmed", codex: { automaticUsageEvidence: { accountId: "proof-account" }, terminal: { status: "completed" } } });
+});
+
 it("uses the switched subscription and resumes the same conversation with separate account provenance", async () => {
   await setup(); const original = h.engine.latestSession("1")!;
   await refresh({ accountId: "second-account", ordinaryUsageAllowed: true, usageRefusal: false });

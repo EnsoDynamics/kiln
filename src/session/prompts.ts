@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { UnfollowedLink } from "../engine/plan-reconciliation.js";
+import type { CompletionPhase } from "../engine/stopped-audit.js";
 import { skipList, type OptionalStep } from "../state/optional-steps.js";
 
 // src/session/ and dist/session/ both sit two levels under the package root, beside prompts/.
@@ -347,7 +348,7 @@ export interface AuditRunAgainPromptValues {
   note?: string;
   work: CarryOnPromptValues["work"];
   multiRepository: boolean;
-  completionPhases: { id: string; title: string }[];
+  completionPhases: CompletionPhase[];
   /** A delivery audit is told when no completion phase has been added; either kind is told of those that have. */
   deliveryAudit: boolean;
   reportPath: string;
@@ -363,7 +364,7 @@ export interface AuditRunAgainPromptValues {
  * conversation it says nothing of an earlier session's work or message.
  */
 export function auditRunAgainPrompt(values: AuditRunAgainPromptValues): string {
-  const phases = values.completionPhases.map(phase => `  - Phase ${phase.id}: ${phase.title}`).join("\n");
+  const phases = values.completionPhases.map(phase => phase.unplaced ? `  - \`${phase.unplaced.file}\`: ${phase.title}. Kiln can't place it in the phase plan: ${phase.unplaced.problem}` : `  - Phase ${phase.id}: ${phase.title}`).join("\n");
   const work = [
     workLines(values.work, values.multiRepository),
     ...(phases ? [`- Completion phases already added to the plan:\n${phases}`] : values.deliveryAudit ? ["- No completion phase added to the plan"] : []),

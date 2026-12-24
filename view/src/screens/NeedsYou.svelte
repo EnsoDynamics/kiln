@@ -307,7 +307,7 @@
             <a class="arrow-link" href={outputLink} onclick={(event) => routedClick(event, router, outputLink)}>Full session output · {stop.outputLineCount.toLocaleString("en-US")} {stop.outputLineCount === 1 ? "line" : "lines"}<Icon name="arrow" /></a>
           {/if}
         {/if}
-        {#if stop.audit.earlierMessage !== undefined && (stop.launchFailure || stop.finalMessage === undefined)}{@render lastMessage(stop.audit.earlierMessage)}{/if}
+        {#if stop.audit.earlierMessage !== undefined && (stop.launchFailure || stop.finalMessage === undefined)}{@render lastMessage(stop.audit.earlierMessage, stop.audit.earlierAgent)}{/if}
       </section>
       <WorkspaceNote {snapshot} />
       <CodexSessionFacts facts={stop} />
@@ -499,9 +499,9 @@
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
 
-{#snippet lastMessage(message: string)}
+{#snippet lastMessage(message: string, agent?: string)}
   <div class="message-block">
-    <span class="eyebrow">Last message from {ranOn}</span>
+    <span class="eyebrow">Last message from {agent ?? ranOn}</span>
     <div class="final">{@html finalMessageHtml(message)}</div>
   </div>
 {/snippet}

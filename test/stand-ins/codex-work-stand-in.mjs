@@ -161,12 +161,16 @@ createInterface({ input: process.stdin }).on('line', async line => {
         const consumed = record.codex?.usageRecovery?.consumed;
         if (!consumed?.fingerprint || consumed.fingerprint !== attempt.codex.automaticUsageEvidence?.fingerprint || consumed.accountId !== attempt.codex.account.accountId) throw new Error('Automatic usage permission must be durably consumed before dispatch');
       }
+      // `turnStartError`: Codex answers the prompt with this error, having begun no turn.
+      if (fixture.turnStartError && !fixture.turnBeforeStartError) { send({ id: message.id, error: fixture.turnStartError }); return; }
       turnId = `turn-${history().length + 1}`;
       const turn = { id: turnId, status: 'inProgress', items: [], itemsView: 'full' };
       writeFileSync(historyFile(), JSON.stringify([...history(), turn]));
       raw('event_msg', { type: 'task_started', turn_id: turnId });
       raw('turn_context', { turn_id: turnId, model: fixture.observedMismatch ? 'observed-other' : params.model, effort: params.effort, cwd: process.cwd() });
       send({ method: 'turn/started', params: { threadId, turn } });
+      // `turnBeforeStartError`: the turn above did begin, though the prompt is then answered with `turnStartError`.
+      if (fixture.turnStartError) { send({ id: message.id, error: fixture.turnStartError }); return; }
       if (fixture.dropDispatch) { process.exit(1); }
       result = { turn: { ...turn } };
       const finish = () => {

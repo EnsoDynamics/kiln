@@ -145,6 +145,8 @@ section to the new version.
   when the session ended just after starting it.
 - A Codex conversation whose saved file is gone no longer offers **Resume** again and again. The page
   now says Codex no longer has it and offers what works without it.
+- When a Cursor CLI or Antigravity CLI session ends early, the Needs you page shows what the agent
+  last said under **Last message**, instead of Kiln's own sentence about why the session ended.
 
 ## [1.7.1] - 2026-12-21
 

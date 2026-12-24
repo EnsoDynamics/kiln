@@ -12,8 +12,8 @@ import type { Receipt } from "../control/commands.js";
 import { createGate } from "../live/gate.js";
 import { sessionFiles } from "../session/claude-session.js";
 import { readPendingLaunch, writePendingLaunch, type PendingLaunch } from "../state/pending-launch.js";
-import { readSessionRecord, SCHEMA_VERSION, type SessionRecord, type SessionRun } from "../state/records.js";
-import { firstOfSeries, KILN_STOPPED_FIRST, lostLaunch, pendingOf, settleGoneRun } from "./saved-sessions.js";
+import { readSessionRecord, SCHEMA_VERSION, sessionStorageKey, type SessionRecord, type SessionRun } from "../state/records.js";
+import { cutOffUnsent, firstOfSeries, KILN_STOPPED_FIRST, lostLaunch, pendingOf, settleGoneRun } from "./saved-sessions.js";
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), "kiln-saved-")); });
@@ -26,9 +26,9 @@ const session = (run: Partial<SessionRun>, change: Partial<SessionRecord> = {}):
   schemaVersion: SCHEMA_VERSION, sessionId: "s-1", kind: "phase", phaseId: "1", agentId: "claude_code", model: "opus", steps: [], sleeps: [],
   runs: [{ startedAt: STARTED, cause: "launch", control: { operationId: "op-1", attemptId: "try-1", promptDigest }, ...run }], ...change,
 }) as unknown as SessionRecord;
-async function settled(record: SessionRecord, cutOff = true): Promise<SessionRun> {
-  await settleGoneRun({ stateDirectory: join(root, "state"), session: record, configFolder: join(root, "config"), cutOff });
-  return readSessionRecord(join(root, "state"), "1", record.sessionId)!.runs.at(-1)!;
+async function settled(record: SessionRecord, cutOff: boolean | "outlived" = true, stoppedAudit = false): Promise<SessionRun> {
+  await settleGoneRun({ stateDirectory: join(root, "state"), session: record, configFolder: join(root, "config"), cutOff, stoppedAudit });
+  return readSessionRecord(join(root, "state"), sessionStorageKey(record), record.sessionId)!.runs.at(-1)!;
 }
 /** What Claude Code saved of the conversation. */
 function conversation(...rows: Record<string, unknown>[]): void {
@@ -126,4 +126,31 @@ it("counts a launch that was sent but whose run was never saved as the try its i
   const receipt = { id: "op-2", attempt_id: "try-2", series_id: "series-1", launch_try: 2, updated_at: STARTED } as unknown as Receipt;
   const pending = { cause: "limit_resume", prompt: PROMPT } as unknown as PendingLaunch;
   expect(lostLaunch(receipt, session({}), pending)).toMatchObject({ cause: "limit_resume", launchTry: 2, seriesId: "series-1", handoff: "not_started", endedAt: STARTED, launchError: KILN_STOPPED_FIRST, control: { operationId: "op-2", attemptId: "try-2", promptDigest } });
+});
+
+describe("a person's Resume of an audit that Kiln was stopped in (AC-PAGE-01)", () => {
+  const audit = (run: Partial<SessionRun>, change: Partial<SessionRecord> = {}) => session({ cause: "person_resume", ...run }, { kind: "delivery_audit", activityId: "d1", ...change } as Partial<SessionRecord>);
+  it.each<[SessionRecord["kind"], boolean | "outlived"]>([["delivery_audit", true], ["test_audit", true], ["delivery_audit", "outlived"]])("was interrupted before it was sent anything (%s, %s)", async (kind, cutOff) => {
+    const run = await settled(audit({ handoff: "preparing" }, { kind }), cutOff, true);
+    expect(run).toMatchObject({ handoff: "not_started", interruptedBy: "kiln_stopped" });
+    expect(cutOffUnsent(run)).toBe(true);
+  });
+  it("was interrupted when its message may have arrived", async () => {
+    const run = await settled(audit({ handoff: "send_intent" }, { agentId: "antigravity" }), true, true);
+    expect(run).toMatchObject({ handoff: "unconfirmed_cleared", interruptedBy: "kiln_stopped" });
+    expect(cutOffUnsent(run)).toBe(false);
+  });
+  it.each<[string, SessionRecord, boolean | "outlived"]>([
+    ["the agent refused it", audit({ handoff: "not_started", launchRefusal: { kind: "reopen", message: "No conversation found" } }), true],
+    ["it couldn't be started", audit({ handoff: "not_started", spawnError: { code: "ENOENT", message: "No such file" } }), true],
+    ["its end was already recorded", audit({ handoff: "not_started", launchError: "It exited." }), false],
+    ["it worked on to its own end after Kiln had gone", audit({ handoff: "confirmed" }), "outlived"],
+    ["Kiln reopened it by itself", audit({ handoff: "preparing", cause: "resume" }), true],
+  ])("wasn't interrupted when %s", async (_why, record, cutOff) => {
+    expect((await settled(record, cutOff, true)).interruptedBy).toBeUndefined();
+  });
+  it("isn't recorded so for a step with no stopped audit's page, whose page says why the launch failed", async () => {
+    expect(await settled(audit({ handoff: "preparing" }))).toMatchObject({ handoff: "not_started", launchError: KILN_STOPPED_FIRST });
+    expect((await settled(audit({ handoff: "preparing" }))).interruptedBy).toBeUndefined();
+  });
 });

@@ -14,7 +14,7 @@ import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
 import type { StoppedAuditView } from "./stopped-audit.js";
-import { conversationBegan, interruptedReopening, lastRecordedRun, lastRunIndexThatRan, launchFailure, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { conversationBegan, interruptedReopening, reopeningCutOff, lastRecordedRun, lastRunIndexThatRan, launchFailure, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { earlierLaunches, failedUnsent, type EarlierLaunch } from "./launch-again.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
@@ -86,6 +86,7 @@ import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNE
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
 
 import { DELIVERY_TITLE, MERGE_TITLE, PLAN_PUSH_TITLE, PR_TITLE } from "./run-words.js";
+import { agentMessage } from "../session/run-verdict.js";
 export { PR_TITLE };
 
 export type FeatureState = "early_review" | "final_review" | "not_started" | "implementing" | "paused" | "needs_you" | "waiting" | "complete" | "folder_missing";
@@ -175,6 +176,8 @@ export function sessionIdentity(session: SessionRecord): SessionIdentityView {
       ...(confirmed ? { effective: { model: confirmed.model, ...optional("effort", confirmed.effort) } } : {}),
       // Why the saved conversation couldn't be opened, in `agy`'s own words (Kiln Antigravity CLI, "Whether the conversation still exists").
       ...optional("resumeError", session.antigravity?.resumeError),
+      // Why Kiln ended the session, which isn't the agent's last message.
+      ...(attempt?.result?.subtype === "antigravity_stop" ? optional("failure", attempt.result.text) : {}),
     };
   }
   const run = attempt?.codex;
@@ -1874,7 +1877,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     const lastOutput = ran?.interruptedAt === undefined && ended === undefined;
     const stoppedAt = ran?.interruptedAt ?? ended ?? (ran ? engine.runLastOutputAt(session, ranIndex) : undefined) ?? endedAt;
     const messageRun = endedOnItsOwn && (engine.stoppedPhase() === phaseKey || engine.stoppedAudit(phaseKey)) ? lastRecordedRun(session) : undefined;
-    const finalMessage = messageRun?.result?.text;
+    const finalMessage = agentMessage(messageRun);
     return {
       ...base,
       ...sessionFacts,
@@ -1902,7 +1905,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   // A stopped phase's first card gives the latest launch's last recorded final message, the one the
   // carry-on prompt carries, so a resume that couldn't spawn still shows it (AC-CASE-04).
   const messageRun = engine.stoppedPhase() === phaseKey ? lastRecordedRun(session) : run;
-  const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
+  const finalMessage = interrupted === undefined ? agentMessage(messageRun) : undefined;
   return {
     ...base,
     ...sessionFacts,
@@ -2012,12 +2015,13 @@ function launchFacts(engine: Engine, phaseKey: string): Partial<NonNullable<Snap
   const audit = engine.stoppedAudit(phaseKey);
   // Its page says such a launch ended before it began, which isn't known of one whose prompt may have been taken.
   if (audit && latest.runs.at(-1)!.handoff === "send_intent") return {};
+  if (audit && reopeningCutOff(engine.stateDirectory, latest, stop?.interrupted?.at)) return {};
   const refusedReopen = audit && engine.reopenCheck(phaseKey).reason === "reopen_failed";
   const failure = launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one), refusedReopen);
   if (!failure) return {};
   const earlier = engine.recoverySession(phaseKey);
   if (!earlier || !conversationBegan(engine.stateDirectory, earlier)) return { launchFailure: failure };
-  const message = lastRecordedRun(earlier)?.result?.text;
+  const message = agentMessage(lastRecordedRun(earlier));
   const run = earlier.runs.findLast((_, index) => runBegan(engine.stateDirectory, earlier, index))!;
   return { launchFailure: failure, conversationMessage: { ...(message ? { finalMessage: message } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: run.endedAt ?? run.startedAt } };
 }
@@ -2026,7 +2030,7 @@ function launchFacts(engine: Engine, phaseKey: string): Partial<NonNullable<Snap
 function stoppedAuditView(engine: Engine, phaseKey: string): StoppedAuditView {
   const mainCard = engine.auditCard(phaseKey);
   const latest = engine.latestSession(phaseKey)!;
-  const began = runBegan(engine.stateDirectory, latest, latest.runs.length - 1);
+  const began = runBegan(engine.stateDirectory, latest, latest.runs.length - 1) && !interruptedReopening(engine.stateDirectory, latest);
   const everBegan = engine.conversationBegan(phaseKey);
   const work = engine.auditWorkOf(phaseKey);
   const control = engine.runAuditAgainControl();
@@ -2034,7 +2038,7 @@ function stoppedAuditView(engine: Engine, phaseKey: string): StoppedAuditView {
     kind: engine.auditActivity(phaseKey)!.kind, began, mainCard,
     ...optional("work", work),
     ...(everBegan ? { reopen: engine.reopenCheck(phaseKey) } : {}),
-    ...optional("earlierMessage", !began && everBegan ? engine.earlierAuditMessage(phaseKey) : undefined),
+    ...(!began && everBegan ? engine.earlierAuditMessage(phaseKey) : {}),
     ...(mainCard === "run_again" ? { runAgain: { available: control.available, ...optional("reason", control.reason), startsFrom: everBegan ? "earlier_session" as const : "nothing" as const, runsOn: engine.auditRunsOn(phaseKey) } } : {}),
   };
 }
@@ -2079,7 +2083,7 @@ function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting"] {
   const session = engine.sessionRecord(phaseKey, wait.sessionId);
   const run = session?.runs[wait.run];
   const lines = session ? engine.outputLines(session) : [];
-  const finalMessage = run?.result?.text?.trim() ? run.result.text : undefined;
+  const finalMessage = agentMessage(run);
   return {
     phaseId: judgedKeyFor(engine.record.plan ?? [], phaseKey),
     ...(session ? sessionDetails(engine, phaseKey, session) : {}),

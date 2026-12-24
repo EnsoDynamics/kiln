@@ -17,6 +17,7 @@ import { antigravityConversationFile } from "../agents/antigravity-conversation.
 import type { LocalServer } from "../server/local-server.js";
 import { readPrdRecord, writePrdRecord, writeSessionRecord, type SessionRecord, type SessionRun } from "../state/records.js";
 import { startFixtureController } from "../test-support/controller-server.js";
+import { processStartTime } from "../platform/process-start-time.js";
 import { createHarness, pullRequestSession, waitFor, type Harness, type HarnessOptions } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { antigravityHarness } from "../test-support/antigravity-engine.js";
@@ -27,6 +28,7 @@ import { heldAcrossRestart } from "../test-support/held-instruction.js";
 import { expectLaunchedAgain, failingLaunches, instruct, killedOutright, processRunning, recordsOf, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
 import type { Receipt } from "../control/commands.js";
 import { Engine } from "./engine.js";
+import { KILN_STOPPED_FIRST } from "./saved-sessions.js";
 import { buildSnapshot } from "./snapshot.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
 
@@ -250,8 +252,10 @@ it("keeps the choice an audit had when a series on another never began, and tell
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 90_000);
 
-it("gives the audit its picked choice after Kiln was killed with it unsaved", async () => {
-  await auditRun([lost(), { noTranscript: true, actions: [{ waitForFile: "never-written" }] }]);
+it.each(["had ended", "was still running, and ends"])("gives the audit its picked choice after Kiln was killed with it unsaved, when its session %s", async when => {
+  await auditRun([lost(), { actions: [{ waitForFile: "never-written" }] }]);
+  const running = when === "had ended" ? undefined : spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  const runningSince = running && await processStartTime(running.pid!);
   const key = auditKey(audits()[0]!);
   submitTo(h.engine, "run-audit-again", { agent_id: "claude_code", model: "sonnet", effort: "low" });
   await waitFor(() => audits()[0]!.runOn !== undefined && !h.engine.commands.all().some(one => one.state === "in_progress"));
@@ -265,13 +269,20 @@ it("gives the audit its picked choice after Kiln was killed with it unsaved", as
     const record = readPrdRecord(h.stateDirectory)!;
     delete record.completionAudits!.activities[0]!.runOn;
     writePrdRecord(h.stateDirectory, record);
+    if (running) Object.assign(session.runs[0]!, { pid: running.pid, processStartTime: runningSince, handoff: "send_intent" });
     writeSessionRecord(h.stateDirectory, { ...session, auditLaunch: { runOn } });
   });
   expect(await engine.prepare()).toEqual({ ok: true });
   await engine.decide({ review: true });
+  if (running) {
+    // Whether it has its work isn't known until its process is seen to end.
+    expect(engine.record.completionAudits!.activities[0]!.runOn).toBeUndefined();
+    running.kill("SIGKILL");
+    await waitFor(() => recordsOf(engine, key).at(-1)!.runs[0]!.endedAt !== undefined && engine.record.completionAudits!.activities[0]!.runOn !== undefined);
+  }
   expect(engine.record.completionAudits!.activities[0]!.runOn).toEqual({ ...runOn, fromSession: session.sessionId });
   expect(recordsOf(engine, key).at(-1)!.auditLaunch).toBeUndefined();
-  await heldAcrossRestart(h);
+  if (!running) await heldAcrossRestart(h);
 }, 60_000);
 
 it("offers nothing that launches under a safety problem or a running session, and moves the audit to another agent when billing holds its own", async () => {
@@ -456,6 +467,12 @@ it("says how a Resume was interrupted before it had its prompt, above the earlie
   // An interruption the stop already had is older than this one.
   h.engine.record.phases[auditKey(audits()[0]!)]!.stop!.interrupted = { at: after(first!, 1), atIsLastOutput: false };
   expect(stop()).toMatchObject({ stoppedAt: at, interrupted: { at } });
+  // A reopening Kiln made by itself and was stopped in reads the same: when it was interrupted, never that it failed.
+  session.runs[1] = { startedAt: after(first!, 59), endedAt: at, cause: "resume", handoff: "not_started", launchError: KILN_STOPPED_FIRST };
+  writeSessionRecord(h.stateDirectory, session);
+  h.engine.record.phases[auditKey(audits()[0]!)]!.stop!.interrupted = { at, atIsLastOutput: false };
+  expect(stop()).toMatchObject({ stoppedAt: at, interrupted: { at }, resumeOffered: true, audit: { began: false, earlierMessage: "Which table?" } });
+  expect(stop().launchFailure).toBeUndefined();
 });
 
 it("reads an audit's unknown start again at Check again, and settles one that can be known (AC-PAGE-02)", async () => {
@@ -528,6 +545,13 @@ it("keeps the page, the earlier conversation and the audit's choice when Codex r
   expect(recordsOf(h.engine, key)).toHaveLength(2); expect(h.claudeCalls()).toHaveLength(1);
   expect(page()).toMatchObject({ mainCard: "run_again", runAgain: { runsOn: before } });
 
+  // Codex takes the settings and answers the prompt with an error, having begun no turn: the audit's own choice stays (AC-PAGE-04).
+  setCodex({ turnStartError: { code: -32000, message: "Authentication required" } });
+  await instruct(h.engine, "run-audit-again", pick); await h.engine.settled();
+  expect(recordsOf(h.engine, key)[2]!.runs).toMatchObject([{ handoff: "not_started", launchError: expect.stringContaining("Authentication required") }]);
+  expect(audits()[0]!.runOn).toBeUndefined();
+  expect(page()).toMatchObject({ began: false, mainCard: "run_again", earlierMessage: "The staging job is blocked.", earlierAgent: "Claude Code", runAgain: { available: true, runsOn: before } });
+
   // Codex is at its limit at once: that session left nothing, so the one that replaces it is told what the first one said.
   setCodex({ usageRefusal: true });
   await h.engine.changeSettings({ resumeAfterUsageLimit: false });
@@ -536,7 +560,7 @@ it("keeps the page, the earlier conversation and the audit's choice when Codex r
   // Its conversation goes too, so the page describes the refused run without calling it an interruption (AC-PAGE-01), and offers a new session.
   setCodex({ lostThreadFile: true });
   expect(await h.engine.resume({})).toMatchObject({ ok: true }); await h.engine.settled();
-  expect(recordsOf(h.engine, key)).toHaveLength(3);
+  expect(recordsOf(h.engine, key)).toHaveLength(4);
   expect(stop()).toMatchObject({ kind: "not_resumable", endedOnItsOwn: true, audit: { mainCard: "run_again" } });
   // Reopened since, and failed again: it still left nothing, so the page and the prompt keep to what the first one said (AC-AGAIN-01).
   const limited = recordsOf(h.engine, key).at(-1)!;
@@ -549,3 +573,18 @@ it("keeps the page, the earlier conversation and the audit's choice when Codex r
   expect(started()).toHaveLength(count + 1);
   expect(JSON.stringify(started().at(-1)!.params)).toContain("BEGIN EARLIER SESSION'S LAST MESSAGE\\nThe staging job is blocked.\\nEND");
 }, 90_000);
+
+it("launches on the pick though a later session of the audit never responded and its history can't be read (AC-PAGE-04, AC-AGAIN-01)", async () => {
+  const silent = { actions: [{ rawEvent: { type: "result", subtype: "success", is_error: false, result: "Still looking." } }, { exit: 0 }] };
+  await auditRun([lost(), silent, lost()]);
+  const key = auditKey(audits()[0]!);
+  await instruct(h.engine, "run-audit-again"); await h.engine.settled();
+  const unread = transcriptOf(recordsOf(h.engine, key)[1]!); rmSync(unread); mkdirSync(unread);
+  expect(page()).toMatchObject({ mainCard: "run_again", runAgain: { available: true } });
+  const receipt = await instruct(h.engine, "run-audit-again", { agent_id: "claude_code", model: "sonnet", effort: "low", message: "The export is fixed." }); await h.engine.settled();
+  expect(receipt, JSON.stringify(stop().checks)).toMatchObject({ state: "completed", effects: { session: "started" } });
+  expect(h.claudeCalls()).toHaveLength(3);
+  expect(modelOf(h.claudeCalls()[2]!.args)).toEqual({ model: "sonnet", effort: "low" });
+  expect(h.claudeCalls()[2]!.prompt).toContain("The export is fixed.");
+  expect(stop()).toMatchObject({ kind: "done_check", audit: { mainCard: "run_again", runAgain: { runsOn: { effort: "low" } } } });
+});

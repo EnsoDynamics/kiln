@@ -117,6 +117,10 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   let parentId = record.conversation?.threadId;
   let initializedWork = false;
   let admissionRefusal: SessionRun["preWorkRefusal"];
+  /** Codex told Kiln of a turn since the prompt was sent. */
+  let turnSeen = false;
+  /** Gives back the permission to go on after a usage limit that this launch took. */
+  let returnUsage: (() => void) | undefined;
   let changed!: () => void;
   let revision = 0;
   const wake = () => { revision++; changed?.(); };
@@ -153,6 +157,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
       if (decision.stop) interrupt();
       return;
     }
+    if (facts.dispatch && message.method && params.threadId === parentId && (params.turn !== undefined || params.turnId !== undefined)) turnSeen = true;
     if (message.method === "turn/started") {
       const turn = params.turn as Turn;
       if (typeof params.threadId === "string" && turn?.id) {
@@ -258,7 +263,11 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     if (rpc.failure) throw rpc.failure;
     options.checkBilling?.(billing);
     if (rpc.child.exitCode !== null || rpc.child.signalCode !== null) throw new LaunchFailed("Codex ended before Kiln sent it anything.");
-    if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
+    if (automaticRelease) {
+      const recovery = attempt ? attempt.recovery : record.codex!.usageRecovery!; const { consumed } = recovery;
+      returnUsage = () => { if (consumed) recovery.consumed = consumed; else delete recovery.consumed; delete facts.automaticUsageEvidence; attempt?.save(); };
+      facts.automaticUsageEvidence = consumeCodexUsage(recovery, automaticRelease); attempt?.save();
+    }
     facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; run.handoff = "send_intent"; save();
     const started = await rpc.call<{ turn: Turn }>("turn/start", { threadId: parentId, model: record.model, ...(record.effort ? { effort: record.effort } : {}), input: [{ type: "text", text: prompt }], clientUserMessageId: createHash("sha256").update(`${record.sessionId}:${record.runs.length}:${facts.dispatch.at}`).digest("hex") });
     run.billing = billing;
@@ -321,6 +330,8 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     }
   } catch (error) {
     facts.failure = error instanceof Error ? error.message : String(error);
+    // Codex answered the prompt with an error and began no turn, so the launch ended before it had its work.
+    if (facts.dispatch && !facts.turnId && !turnSeen && error instanceof CodexRpcError) { delete facts.dispatch; returnUsage?.(); }
     if (!facts.dispatch) {
       run.handoff = "not_started"; run.launchError = launchErrorText(error, env);
       if (error instanceof LaunchRefused || error instanceof CodexRpcError && error.refused ||

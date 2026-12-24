@@ -6,7 +6,8 @@ import { join } from "node:path";
 import type { AuditActivity, AuditKind, AuditPick, WorkSnapshot } from "../audit/contracts.js";
 import type { DecisionChoice } from "../models/launch-decision.js";
 import type { SessionRecord } from "../state/records.js";
-import { readPhasePlan } from "../plan/phase-plan.js";
+import { readPhaseDocument } from "../plan/phase-document.js";
+import { readPhasePlan, structureOf, type PhaseFile } from "../plan/phase-plan.js";
 import type { ChoiceView } from "./activity-models.js";
 import { readPhaseFiles } from "./completed-plan-sources.js";
 import type { GitContext } from "./git-reads.js";
@@ -16,10 +17,13 @@ import { readPhaseWork, type PhaseWork, type WorkRepository } from "./stopped-ph
 /** The page's main card (AC-PAGE-02): none under a safety problem, today's reply card while the conversation can be reopened, else run again. */
 export type AuditCard = "none" | "reply" | "run_again";
 
+/** A phase the audit added. `unplaced`: its document isn't in the phase plan, and why. */
+export interface CompletionPhase { id: string; title: string; unplaced?: { file: string; problem: string } }
+
 export interface AuditWork {
   repositories: PhaseWork["repositories"];
-  /** The phases on the PRD's branch that the audit's first snapshot didn't have, in the plan's order. */
-  completionPhases: { id: string; title: string }[];
+  /** The phases on the PRD's branch that the audit's first snapshot didn't have, in the plan's order, then those the plan can't place. */
+  completionPhases: CompletionPhase[];
   reportExists: boolean;
   nothingYet: boolean;
 }
@@ -43,8 +47,9 @@ export interface StoppedAuditView {
   work?: AuditWorkRead;
   /** Whether the latest conversation can be reopened; absent when none began. `available` beside `run_again` means the audit's choice moved off it. */
   reopen?: ReopenCheck;
-  /** An earlier conversation's last message, when the latest launch began none. */
+  /** An earlier conversation's last message, when the latest launch began none, and the agent that left it. */
   earlierMessage?: string;
+  earlierAgent?: string;
   runAgain?: { available: boolean; reason?: string; startsFrom: "earlier_session" | "nothing"; runsOn: ChoiceView };
 }
 
@@ -55,7 +60,7 @@ export interface AuditWorkSource {
   prdWorktree: string;
   prdDirectory: string;
   /** The audit's first snapshot; undefined before one was taken, when no session of it has run. */
-  first: Pick<WorkSnapshot, "plan"> | undefined;
+  first: Pick<WorkSnapshot, "plan" | "cancelled" | "requirements" | "repositories"> | undefined;
   /** The assigned report, relative to the PRD repository. */
   reportPath: string;
 }
@@ -75,9 +80,8 @@ export async function readAuditWork(git: GitContext, source: AuditWorkSource): P
   if ("unknown" in work) return work;
   let completionPhases: AuditWork["completionPhases"];
   try {
-    const known = new Set(source.first?.plan.map(phase => phase.id));
-    const plan = readPhasePlan(await readPhaseFiles(git, source.prdWorktree, source.prdDirectory, `refs/heads/${source.branch}`));
-    completionPhases = source.first ? plan.phases.filter(phase => !known.has(phase.id)).map(phase => ({ id: phase.id, title: phase.title })) : [];
+    const files = await readPhaseFiles(git, source.prdWorktree, source.prdDirectory, `refs/heads/${source.branch}`);
+    completionPhases = source.first ? phasesAdded(files, source.first, source.prdDirectory) : [];
   } catch { return { unknown: "Kiln couldn't read the phase plan on the PRD's branch." }; }
   let reportExists: boolean;
   try { await access(join(source.prdWorktree, source.reportPath)); reportExists = true; }
@@ -86,4 +90,31 @@ export async function readAuditWork(git: GitContext, source: AuditWorkSource): P
     reportExists = false;
   }
   return { repositories: work.repositories, completionPhases, reportExists, nothingYet: work.builtNothing && completionPhases.length === 0 && !reportExists };
+}
+
+/**
+ * The phase documents on the branch that weren't in the audit's first snapshot. One the plan can't
+ * place counts too, with why; a cancelled one doesn't, nor one the audit only renamed.
+ */
+function phasesAdded(files: PhaseFile[], first: NonNullable<AuditWorkSource["first"]>, prdDirectory: string): CompletionPhase[] {
+  const plan = readPhasePlan(files);
+  const structure = structureOf(plan);
+  const knownIds = new Set([...first.plan.map(phase => phase.id), ...(first.cancelled ?? [])]);
+  const knownFiles = first.repositories.find(one => one.repository === first.requirements.repository)?.files ?? {};
+  const documents = files.map(file => readPhaseDocument(file.fileName, file.markdown));
+  const placed: CompletionPhase[] = [], unplaced: CompletionPhase[] = [];
+  const position = (fileName: string) => { const at = structure.findIndex(phase => phase.fileName === fileName); return at === -1 ? structure.length : at; };
+  for (const document of documents.sort((a, b) => position(a.fileName) - position(b.fileName) || a.fileName.localeCompare(b.fileName))) {
+    const { fileName, idText: id, title } = document;
+    if (`${prdDirectory}/${fileName}` in knownFiles) continue;
+    const repeated = documents.some(other => other !== document && other.idText === id);
+    if (knownIds.has(id) && !repeated) continue;
+    const phase = structure.find(one => one.fileName === fileName);
+    if (phase?.cancelled ?? document.cancelled) continue;
+    if (phase && !repeated) { placed.push({ id, title }); continue; }
+    const problem = plan.problems.find(one => one.startsWith(`${fileName} has a phase id`)) ?? plan.problems.find(one => repeated ? one.includes(fileName) && one.includes("both have phase id") : one.startsWith(`${fileName} is phase `))
+      ?? `${fileName} is phase ${id}, and the phase it was split from isn't in the plan either.`;
+    unplaced.push({ id, title, unplaced: { file: fileName, problem } });
+  }
+  return [...placed, ...unplaced];
 }

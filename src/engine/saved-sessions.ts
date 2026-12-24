@@ -41,10 +41,12 @@ export const KILN_STOPPED_FIRST = "Kiln stopped before it sent this session anyt
 /**
  * Saves how a run ended whose process is gone and which no Kiln saw end: when, whether the agent had
  * its instructions, and, when it had begun its work, that Kiln's own stop is what cut it off. The
- * agent's own cleanup has been done by then. `cutOff` says the run was still under way as saved.
+ * agent's own cleanup has been done by then. `cutOff` says the run was still under way as saved, or
+ * `outlived` when its process went on past the Kiln that launched it and this one saw it end.
  * `index` names a run other than the session's latest: the one a hold owns, with one made since.
+ * `stoppedAudit`: the activity is an audit whose stop is still saved.
  */
-export async function settleGoneRun(options: { stateDirectory: string; session: SessionRecord; index?: number; configFolder: string; cutOff: boolean }): Promise<void> {
+export async function settleGoneRun(options: { stateDirectory: string; session: SessionRecord; index?: number; configFolder: string; cutOff: boolean | "outlived"; stoppedAudit?: boolean }): Promise<void> {
   const { stateDirectory, session, configFolder, cutOff } = options;
   const index = options.index ?? session.runs.length - 1; const run = session.runs[index]!;
   run.endedAt ??= run.interruptedAt ?? runLastOutputAt(stateDirectory, session, index) ?? run.startedAt;
@@ -59,10 +61,18 @@ export async function settleGoneRun(options: { stateDirectory: string; session: 
     const running = await cleanupProblem(run);
     if (running) run.cleanupUnresolved = running;
   } else if (run.handoff === "send_intent") await settleSentRun(stateDirectory, session, index, configFolder);
-  // A run that had its work was cut off; one that may not have had it is for a person to look at.
-  if (cutOff && run.handoff === "confirmed" && !run.limitRefusal) run.interruptedBy ??= "kiln_stopped";
+  // A run that had its work was cut off; one that may not have had it is for a person to look at. An
+  // audit a person resumed goes back to its page, which says the Resume was interrupted (AC-PAGE-01).
+  const interrupted = run.handoff === "confirmed" ? cutOff === true : cutOff !== false && options.stoppedAudit && run.cause === "person_resume" && !run.launchRefusal && !run.spawnError;
+  if (interrupted && !run.limitRefusal) run.interruptedBy ??= "kiln_stopped";
   writeSessionRecord(stateDirectory, session);
 }
+
+/** Whether Kiln's end cut off a person's Resume of an audit before it was known to have its message: the stop it was made from still stands. */
+export const resumeCutOff = (run: SessionRun): boolean => run.interruptedBy === "kiln_stopped" && run.cause === "person_resume" && run.handoff !== "confirmed";
+
+/** Whether a launch of Kiln's that was cut off ended with nothing sent, a person's Resume of an audit included. */
+export const cutOffUnsent = (run: SessionRun): boolean => failedUnsent(run) || run.interruptedBy === "kiln_stopped" && run.handoff === "not_started";
 
 /** Whether the agent had a prompt Kiln had begun to send, by what the agent itself saved. */
 async function settleSentRun(stateDirectory: string, session: SessionRecord, index: number, configFolder: string): Promise<void> {

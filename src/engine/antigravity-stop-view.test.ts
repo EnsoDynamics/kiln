@@ -53,6 +53,12 @@ describe("an Antigravity CLI session's identity (AC-RUN-05)", () => {
     expect(identity).not.toHaveProperty("failure");
   });
 
+  it("carries Kiln's reason for ending a run, which isn't the agent's last message, and no error the provider gave", () => {
+    const ended = (subtype: string) => sessionIdentity(session([{ ...run(facts({})), result: { subtype, isError: true, text: "Antigravity CLI exited before answering." } } as SessionRun])).failure;
+    expect(ended("antigravity_stop")).toBe("Antigravity CLI exited before answering.");
+    expect(ended("error_during_execution")).toBeUndefined();
+  });
+
   it("is the conversation the control API names for the session", () => {
     expect(providerConversationId(session([]))).toBe("5f0c2a9e");
     expect(providerConversationId(session([], { antigravity: { family: "gemini-4-neon", base: "gemini-4-neon", group: "gemini", skills: [] } } as never))).toBeUndefined();

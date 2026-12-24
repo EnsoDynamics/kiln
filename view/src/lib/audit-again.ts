@@ -27,14 +27,22 @@ export function auditWorkLine(work: StoppedAuditView["work"]): string {
   if ("unknown" in work) return work.unknown;
   if (work.nothingYet) return "Nothing yet";
   const commits = work.repositories.reduce((sum, one) => sum + one.commits.length, 0);
+  const unplaced = unplacedCount(work);
   const files = work.repositories.reduce((sum, one) => sum + one.uncommittedFiles, 0);
   return [
-    ...(work.completionPhases.length ? [`${count(work.completionPhases.length, "completion phase")} added`] : []),
+    ...(work.completionPhases.length ? [`${count(work.completionPhases.length, "completion phase")} added${unplaced ? `, ${unplaced === work.completionPhases.length ? "not" : `${unplaced} not`} in the phase plan` : ""}`] : []),
     ...(commits ? [count(commits, "commit")] : []),
     ...(files ? [`${count(files, "file")} not committed`] : []),
     work.reportExists ? "report written" : "no report",
   ].join(" · ");
 }
+
+/** The completion phases the audit added that aren't in the phase plan. */
+const unplacedCount = (work: { completionPhases: { unplaced?: unknown }[] }): number => work.completionPhases.filter(phase => phase.unplaced).length;
+
+/** Why those phases aren't in the plan, each reason once: two with one ID share theirs. */
+export const unplacedPhases = (work: StoppedAuditView["work"]): string[] =>
+  !work || "unknown" in work ? [] : [...new Set(work.completionPhases.flatMap(phase => phase.unplaced ? [phase.unplaced.problem] : []))];
 
 /** What the button does, by whether an earlier session began and what it left. */
 export function runAgainSentence(audit: Pick<StoppedAuditView, "kind" | "work" | "runAgain">): string {

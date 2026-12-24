@@ -74,6 +74,7 @@ import { kindClosed, limitFloor, limitOf, limitsInForce, loopSettings, loopsUsed
 import type { AuditLoopsView } from "../engine/loop-view.js";
 import { afterDeliveryFacts, continuationFacts, deliveredFacts } from "./delivered-facts.js";
 import { questionLabel, recordLabelSet, repositoryDetails } from "../engine/plan-repositories.js";
+import { agentMessage } from "../session/run-verdict.js";
 
 export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "run-audit-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "cancel-exit", "stop-waiting", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
 /** What each control needs on the command line: most change work under a status token and command ID; checking for new phases takes neither (AC-BOT-01); exit takes at most one of its two modes (Kiln Home Status and Navigation AC-CLI-01). */
@@ -382,7 +383,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   // `kiln handoff` reads saved sessions itself, so it is listed with its own availability, with or without a controller (AC-BOT-01).
   controls.push(handoffControl(work, history, engine, occupied));
   const last = latestActivity({ ...work, record }, history, view, cache?.last_activity, deadline);
-  const savedMessage = savedStop && savedStop[1].stop?.kind !== "not_resumable" && !savedStop[1].stop?.interrupted ? modelSession?.runs.at(-1)?.result?.text : undefined;
+  const savedMessage = savedStop && savedStop[1].stop?.kind !== "not_resumable" && !savedStop[1].stop?.interrupted ? agentMessage(modelSession?.runs.at(-1)) : undefined;
   const audit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === phase);
   const preflight = phase !== null && activityKeyKind(phase) === "preflight";
   const stage = record.requirements?.stages.find(s => `req-${s.activityId}` === phase);

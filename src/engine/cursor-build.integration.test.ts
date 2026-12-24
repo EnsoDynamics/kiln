@@ -37,6 +37,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const first = engine.latestSession("1");
   expect(first?.runs[0]?.cursor, JSON.stringify({ stop: engine.record.phases["1"]?.stop?.kind, cursor: first?.runs[0]?.cursor?.failure, result: first?.runs[0]?.result })).toMatchObject({ settled: true, terminal: true });
   expect(first?.runs[0]?.limitRefusal).toMatchObject({ agentId: "cursor" });
+  // An error Cursor itself answered with stays the result, unlike Kiln's account of an end (Kiln Run It Again AC-PAGE-01, AC-AGAIN-01).
+  expect(first?.runs[0]?.result).toMatchObject({ subtype: "error_during_execution", isError: true, text: expect.stringContaining("Usage limit reached") });
   if (mode === "automatic") {
     await waitFor(() => engine.latestSession("1")?.runs.length === 2, 30000);
     await engine.settled();
@@ -67,6 +69,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const interrupted = engine.latestSession("1")!;
   expect(interrupted.cursor?.chatId).toBe(first!.cursor!.chatId);
   expect(interrupted.runs.at(-1)).toMatchObject({ exitCode: 1, cursor: { settled: true }, result: { text: expect.stringContaining("Cursor exited before reporting a terminal result") } });
+  // Cursor said nothing in that run, so Kiln's own sentence is never shown as its last message (Kiln Run It Again AC-PAGE-01).
+  expect(buildSnapshot(engine).needsYou!.finalMessage ?? "").not.toContain("Cursor exited");
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   writeFileSync(scenario, JSON.stringify({ status: "success" }));
   expect(await engine.resume({ ...recoveryRequest(engine), note: "Finish in this conversation." })).toMatchObject({ ok: true });
@@ -520,6 +524,9 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(run, JSON.stringify(run.cursor?.failure)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining(message) } });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.phases["1"]?.stop).toBeDefined();
+  // The page and the prompt carry what Cursor said, not Kiln's account of the end (Kiln Run It Again AC-PAGE-01, AC-AGAIN-01).
+  expect(run.result!.agentText).toBe("Fixture build progress.");
+  expect(buildSnapshot(engine).needsYou!.finalMessage).toBe("Fixture build progress.");
 });
 
 // AC-RUN-02: a blocking question stops the phase with the question, never marks it complete, and sends nothing more.
@@ -530,7 +537,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await engine.settled();
   const run = engine.latestSession("1")!.runs[0]!;
-  expect(run).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor needs an answer. Which database should the import use?") } });
+  expect(run).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor needs an answer. Which database should the import use?"), agentText: "Which database should the import use?" } });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
   expect(buildSnapshot(engine).needsYou).toMatchObject({ phaseId: "1", agentId: "cursor", providerSessionId: engine.latestSession("1")!.cursor!.chatId, finalMessage: expect.stringContaining("Which database should the import use?"), resumeOffered: true });

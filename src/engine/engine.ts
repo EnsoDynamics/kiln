@@ -20,7 +20,7 @@ import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLin
 import { deliveryBlock, forYou, isCritical, waivedTagText, type ForYou } from "../audit/for-you.js";
 import { descriptionRow } from "./description-check.js";
 import { readContinuationProposal, type ContinuationProposal } from "./continuation-readiness.js";
-import { readAuditWork, type AuditCard, type AuditLaunch, type AuditWork, type AuditWorkRead } from "./stopped-audit.js";
+import { readAuditWork, type AuditCard, type AuditLaunch, type AuditWork, type AuditWorkRead, type StoppedAuditView } from "./stopped-audit.js";
 import { auditRunAgainPrompt, preparationPrompt, preparationImplementationPrompt, carryOnPrompt, freshSessionPrompt } from "../session/prompts.js";
 import { newPreparationState, preparationAttemptNeedsReconciliation, preparationDigest, preparesPhase, type PreparationReference } from "./preparation-state.js";
 import { verifyPreparation, preparationCheckpoint, reconcilePreparationAttempt, samePreparedSource, preparationTestCommand } from "./preparation-verifier.js";
@@ -85,7 +85,7 @@ import { parallelHasStarted, phasesBesideNext, schedulePhases, startedLeafIds, t
 import { Lane, processConfirmed } from "./lane.js";
 import type { HeaderPhaseState } from "./parallel-view.js";
 import { endedBeforeItBegan, failedUnsent, LAUNCH_BACKOFF_MS, launchesLeft, lastLaunchFound, leftRunning, type LaunchesUnderWay } from "./launch-again.js";
-import { firstOfSeries, launchDispatched, lostLaunch, pendingOf, processInDoubt, savedProcess, settleGoneRun, KILN_STOPPED_FIRST, UNSAVED_PROMPT, type CarriedSeries } from "./saved-sessions.js";
+import { firstOfSeries, launchDispatched, lostLaunch, pendingOf, processInDoubt, savedProcess, settleGoneRun, cutOffUnsent, resumeCutOff, KILN_STOPPED_FIRST, UNSAVED_PROMPT, type CarriedSeries } from "./saved-sessions.js";
 import { cleanupProblem, reconcileClaudeHandoff } from "../session/claude-handoff.js";
 import { launchErrorText, LaunchFailed, LaunchRefused, localFailure, unresolvedProcess, type LaunchControls } from "../session/launch-end.js";
 import { removePendingLaunch, writePendingLaunch } from "../state/pending-launch.js";
@@ -180,7 +180,7 @@ import {
   type AuditRecoveryTask,
   type PromptRepository,
 } from "../session/prompts.js";
-import { isModelResponse } from "../session/run-verdict.js";
+import { agentMessage, isModelResponse } from "../session/run-verdict.js";
 import type { OutputLine, PartialText, SessionOutputReader } from "../session/session-output.js";
 import { automaticResumeSchedule, judgeReading, limitRow, limitSentence, readingAccount, sameAccount, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
 import { activityUsageRelease, CodexLaunchCancelled, CodexUsageRecoveryUnavailable, codexUsageRelease } from "../session/codex-usage.js";
@@ -922,7 +922,9 @@ export class Engine {
       // While the PRD has its own settings, Model defaults still holds the remembered skill choices its stages use and the
       // values the Every PRD view shows, so its Cursor choices are read too.
       const defaults = [...held(inForce.read), ...(inForce.source === "prd" ? held(readModelDefaults(this.defaultsPath)) : [])];
-      return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
+      // An audit run again on another choice keeps to it, from its first launch on (Kiln Run It Again AC-PAGE-04).
+      const picked = [...[...this.auditLaunches.values()].map(launch => launch.pick), ...(this.record.completionAudits?.activities ?? []).map(audit => audit.runOn)].flatMap(pick => pick?.agentId === "cursor" ? [{ agentId: pick.agentId, model: pick.model, parameters: pick.parameters }] : []);
+      return [...values, ...picked, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
     };
     const siblingReader = (agentId: "codex" | "cursor" | "antigravity") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
     this.readers = { claude_code: claudeReader, codex: siblingReader("codex"), cursor: siblingReader("cursor"), antigravity: siblingReader("antigravity") };
@@ -1046,7 +1048,7 @@ export class Engine {
       if (since === undefined && !hold || facts.doneAt) continue;
       const run = this.latestSession(key)?.runs.at(-1);
       // What came of one with no end saved is known once its process has been looked at.
-      if (!run?.handoff || run.endedAt === undefined && run.handoff !== "confirmed" || run.handoff === "not_started") continue;
+      if (!run?.handoff || resumeCutOff(run) || run.endedAt === undefined && run.handoff !== "confirmed" || run.handoff === "not_started") continue;
       if (hold && run.startedAt >= hold.at) delete billing!.hold;
       if (since !== undefined && run.startedAt >= since) { delete facts.stop; delete facts.wait; }
     }
@@ -2597,7 +2599,7 @@ export class Engine {
     if (await this.lookAtProcess() !== "gone") { this.changed(); return; }
     // This is an observed exit, never a success or activity completion.
     run.endedAt ??= this.now().toISOString();
-    try { await settleGoneRun({ stateDirectory: this.stateDirectory, session, configFolder: claudeConfigFolder(this.environment), cutOff: false }); }
+    try { await settleGoneRun({ stateDirectory: this.stateDirectory, session, configFolder: claudeConfigFolder(this.environment), cutOff: "outlived", stoppedAudit: this.stoppedAudit(key) }); }
     catch (error) {
       // An end Kiln couldn't save isn't settled: the page says why, and the next look tries again.
       const at = current.goneAt!; delete run.endedAt; delete current.goneAt;
@@ -2606,7 +2608,8 @@ export class Engine {
     }
     this.current = undefined; this.recoveredLive = false;
     clearInterval(this.recoveredTimer); this.recoveredTimer = undefined;
-    if (failedUnsent(run) && !this.heldAttempt(key, session)) {
+    this.takeSettledAuditLaunch(key);
+    if ((cutOffUnsent(run) || resumeCutOff(run)) && !this.heldAttempt(key, session)) {
       this.settleInstructions(key);
       if (this.carriedFor(key) || this.record.phases[key]?.stop || this.record.phases[key]?.wait) {
         this.checking = true;
@@ -7222,10 +7225,11 @@ export class Engine {
     return this.record.phases[key]!.sessionIds.filter(id => this.sessionSummary(key, id)?.began).map(id => this.sessionRecord(key, id)).findLast(session => session && !refusedBeforeWork(session));
   }
 
-  /** The message the audit's earlier session left, which its page shows under a launch that never began and a new session is given. */
-  earlierAuditMessage(key: string): string | undefined {
+  /** The message the audit's earlier session left, which its page shows under a launch that never began and a new session is given, with the agent that left it. */
+  earlierAuditMessage(key: string): Pick<StoppedAuditView, "earlierMessage" | "earlierAgent"> {
     const earlier = this.earlierAuditSession(key);
-    return earlier && lastMessageLeft(earlier);
+    const earlierMessage = earlier && lastMessageLeft(earlier);
+    return earlierMessage === undefined ? {} : { earlierMessage, earlierAgent: AGENT_NAMES[earlier!.agentId ?? "claude_code"] };
   }
 
   /** How a session that runs the audit again is launched: what its prompt says around the audit's ordinary one (AC-AGAIN-01), and the note it keeps. */
@@ -7958,7 +7962,7 @@ export class Engine {
     // Its end is saved only once its process has gone (Kiln Run It Again AC-LIVE-02).
     const left = await this.probe(run);
     if (left.state !== "gone") { this.leaveProcess(session, left.state === "alive" ? unresolvedProcess(run.pid!) : processInDoubt(run, left.reason)); return; }
-    await settleGoneRun({ stateDirectory: this.stateDirectory, session, configFolder: claudeConfigFolder(this.environment), cutOff });
+    await settleGoneRun({ stateDirectory: this.stateDirectory, session, configFolder: claudeConfigFolder(this.environment), cutOff, stoppedAudit: this.stoppedAudit(sessionStorageKey(session)) });
     // Whoever asked, nothing is left to look at: what this step runs next is never judged by it.
     this.leftAlone.delete(sessionStorageKey(session));
   }
@@ -12243,7 +12247,7 @@ export class Engine {
     const given = this.feedbackGiven(stage);
     if (options.carryOn) {
       const prior = this.recoverySession(key);
-      const lastMessage = prior && lastRecordedRun(prior)?.result?.text;
+      const lastMessage = prior && agentMessage(lastRecordedRun(prior));
       prompt = carryOnPrompt({ freshSession: prompt, ...options.carryOn, ...(lastMessage ? { lastMessage } : {}), work: [], multiRepository: this.setUpRepositories.length > 1 });
     }
     await this.launchSession(key, "requirements", prompt, options);
@@ -13076,7 +13080,7 @@ export class Engine {
     else {
       const work = await this.refreshStoppedWork(key);
       const earlier = this.recoverySession(key);
-      const lastMessage = earlier && lastRecordedRun(earlier)?.result?.text;
+      const lastMessage = earlier && agentMessage(lastRecordedRun(earlier));
       prompt = carryOnPrompt({ freshSession: preparing ? this.preparationTask() : freshSessionPrompt(values, true), ...(request.note ? { note: request.note } : {}), ...(lastMessage ? { lastMessage } : {}), work: work && !("unknown" in work) ? work.repositories : [], multiRepository: this.setUpRepositories.length > 1 });
     }
     if (this.stopping) { this.checking = false; return; }
@@ -13356,7 +13360,8 @@ export class Engine {
     // A session launch waits for an addition under way, so it gets the workspace as it ends.
     await this.additionChain;
     // The launch decision reads the activity's histories first while it has no saved start; one whose start is unknown launches nothing (Kiln Phase Model Tiers, "When an Activity Starts").
-    if (this.choiceActivity(phaseKey) && !this.startedSessionOf(phaseKey) && facts.sessionIds.length && await this.readStart(phaseKey) === "unknown") { this.stopOnUnknownStart(phaseKey); return; }
+    // An audit run again on a pick has nothing started on it, and its earlier sessions were settled before the press was accepted (Kiln Run It Again AC-PAGE-04).
+    if (this.choiceActivity(phaseKey) && !this.auditLaunches.has(phaseKey) && !this.startedSessionOf(phaseKey) && facts.sessionIds.length && await this.readStart(phaseKey) === "unknown") { this.stopOnUnknownStart(phaseKey); return; }
     // A launch that didn't come through the launch checks (Start again, a carry-on) decides here (AC-FALLBACK-02).
     if (!await this.ensureDecision(phaseKey, !!options.relaunchOf)) return;
     if (options.beforeFirstResponse && this.requirementsRetryFoundResponse(phaseKey)) return;
@@ -13582,7 +13587,7 @@ export class Engine {
     const carry = async (fresh: string) => {
       if (!note) return fresh;
       const earlier = this.recoverySession(key);
-      const lastMessage = earlier && lastRecordedRun(earlier)?.result?.text;
+      const lastMessage = earlier && agentMessage(lastRecordedRun(earlier));
       return carryOnPrompt({ freshSession: fresh, note, ...(lastMessage ? { lastMessage } : {}), work: [], multiRepository: this.setUpRepositories.length > 1 });
     };
     if (audit) {

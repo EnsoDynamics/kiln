@@ -707,8 +707,12 @@ export interface SessionRun {
   claudeResults?: { count: number; cumulativeCostUsd?: number };
   /** Why a hook, not Kiln's pause, ended a Claude session that gave no final message, as its output says. */
   hookStop?: string;
-  /** `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. */
-  result?: { subtype: string; isError: boolean; text?: string; terminalReason?: string };
+  /**
+   * `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. Under `cursor_stop` and
+   * `antigravity_stop`, `text` is what Kiln says ended the run and `agentText` the agent's own last
+   * message, when it left one; read it with `agentMessage` (run-verdict.ts).
+   */
+  result?: { subtype: string; isError: boolean; text?: string; agentText?: string; terminalReason?: string };
 }
 
 export interface CodexAccountProvenance {

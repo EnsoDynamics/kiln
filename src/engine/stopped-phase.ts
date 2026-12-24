@@ -8,6 +8,8 @@ import { readOutputLines, runReportedInit } from "../session/claude-session.js";
 import type { SessionRecord, SessionRun } from "../state/records.js";
 import { runGit, type GitContext } from "./git-reads.js";
 import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
+import { KILN_STOPPED_FIRST, resumeCutOff } from "./saved-sessions.js";
+import { agentMessage } from "../session/run-verdict.js";
 
 /** A run began a conversation: Claude's stream reported `init`; for Codex, a turn was accepted or its dispatch is ambiguous. */
 export function runBegan(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
@@ -47,7 +49,16 @@ export function lastRunIndexThatRan(stateDirectory: string, session: SessionReco
 /** The latest run, when it reopened a conversation and was interrupted before it had its prompt (Kiln Run It Again AC-PAGE-01). */
 export function interruptedReopening(stateDirectory: string, session: SessionRecord): SessionRun | undefined {
   const run = session.runs.at(-1);
-  return run?.interruptedBy && endedInOwnWords(run) && !runBegan(stateDirectory, session, session.runs.length - 1) && conversationBegan(stateDirectory, session) ? run : undefined;
+  return run?.interruptedBy && endedInOwnWords(run) && (resumeCutOff(run) || !runBegan(stateDirectory, session, session.runs.length - 1)) && conversationBegan(stateDirectory, session) ? run : undefined;
+}
+
+/**
+ * Whether the stop's own interruption is that of the latest run, a reopening Kiln made by itself and
+ * was stopped in: the page says when it was interrupted, not that it failed (Kiln Run It Again AC-PAGE-01).
+ */
+export function reopeningCutOff(stateDirectory: string, session: SessionRecord, interruptedAt: string | undefined): boolean {
+  const run = session.runs.at(-1);
+  return !!run && interruptedAt !== undefined && interruptedAt >= run.startedAt && run.cause !== "launch" && (run.launchError === undefined || run.launchError === KILN_STOPPED_FIRST) && conversationBegan(stateDirectory, session);
 }
 
 /** Some run of the session began a conversation. */
@@ -62,10 +73,10 @@ export function conversationBegan(stateDirectory: string, session: SessionRecord
  * A session's last recorded final message: the one the carry-on prompt carries and a stopped
  * phase's first card shows (run restart "A Stopped Phase's Facts", Case).
  *
- *   lastRecordedRun(session)?.result?.text  // "Blocked before any code."
+ *   agentMessage(lastRecordedRun(session))  // "Blocked before any code."
  */
 export function lastRecordedRun(session: SessionRecord): SessionRun | undefined {
-  return session.runs.findLast(run => run.handoff !== "not_started" && run.result?.text?.trim());
+  return session.runs.findLast(run => run.handoff !== "not_started" && agentMessage(run) !== undefined);
 }
 
 /**
@@ -73,7 +84,7 @@ export function lastRecordedRun(session: SessionRecord): SessionRun | undefined 
  * a run refused at a usage limit ended with the limit's message, not the agent's.
  */
 export function lastMessageLeft(session: SessionRecord): string | undefined {
-  return session.runs.findLast(run => run.handoff !== "not_started" && !run.limitRefusal && run.result?.text?.trim())?.result?.text;
+  return agentMessage(session.runs.findLast(run => run.handoff !== "not_started" && !run.limitRefusal && agentMessage(run) !== undefined));
 }
 
 /** Whether a session was refused at a usage limit, or before it was admitted, and never did any work, however often it was reopened since. */

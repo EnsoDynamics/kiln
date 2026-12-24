@@ -13,6 +13,7 @@ import type { Receipt } from "../control/commands.js";
 import { readWork } from "../control/private-state.js";
 import { handoffProjection, statusProjection } from "../control/projection.js";
 import { processStartTime, type ProcessProbe } from "../platform/process-start-time.js";
+import { priorTranscript } from "../session/claude-handoff.js";
 import type { LaunchControls } from "../session/launch-end.js";
 import { readPendingLaunch } from "../state/pending-launch.js";
 import { readPrdRecord, writeSessionRecord, type PrdRecord, type SessionRun } from "../state/records.js";
@@ -595,17 +596,22 @@ describe("a launch an earlier Kiln left", () => {
 
 // The state a person's Kiln was left in on 2026-12-18, before launches counted their tries: an audit
 // whose process identity took too long to read, with no end saved and an instruction in doubt.
-it("opens an earlier Kiln's stuck audit, twice, with nothing working and every instruction settled, and Resume Kiln runs the audit", async () => {
-  launches = failingLaunches(["fails"]);
-  h = await createHarness({ ...BUILT, sessions: [], auditCycles: true, engineOptions: { launchControls: launches.controls, launchBackoffMs: LONG_WAIT } });
+/** Starts a run whose first work is a delivery audit, and gives that audit's key. */
+async function toAudit(outcomes: IdentityOutcome[], auditSessions: ScenarioSession[], engineOptions: Partial<EngineOptions> = {}, controls?: (own: LaunchControls) => LaunchControls): Promise<string> {
+  launches = failingLaunches(outcomes);
+  h = await createHarness({ ...BUILT, sessions: [], auditCycles: true, engineOptions: { launchControls: controls?.(launches.controls) ?? launches.controls, ...engineOptions } });
   h.useGithubOrigin();
   writeFileSync(join(h.repository, ".gitignore"), ".proof/\n");
   git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-qm", "test(audit): ignore transient requests"); git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
-  const audit = { actions: [{ auditReport: {} }, { result: "Audit ended." }, { exit: 0 }] };
-  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions: [audit, audit] }));
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions }));
   await start();
   await waitFor(() => (h.engine.record.completionAudits?.activities.length ?? 0) > 0, 30_000);
-  const key = auditKey(h.engine.record.completionAudits!.activities[0]!);
+  return auditKey(h.engine.record.completionAudits!.activities[0]!);
+}
+
+it("opens an earlier Kiln's stuck audit, twice, with nothing working and every instruction settled, and Resume Kiln runs the audit", async () => {
+  const audit = { actions: [{ auditReport: {} }, { result: "Audit ended." }, { exit: 0 }] };
+  const key = await toAudit(["fails"], [audit, audit], { launchBackoffMs: LONG_WAIT });
   await waitingAfter(1, () => key);
   await leftByEarlierKiln(h, key);
   for (const time of ["first", "second"]) {
@@ -624,4 +630,37 @@ it("opens an earlier Kiln's stuck audit, twice, with nothing working and every i
   await h.engine.settled();
   expect(recordsOf(h.engine, key).map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
   expect(h.engine.record.completedAt, JSON.stringify(view().needsYou)).toBeDefined();
+}, 60_000);
+
+// Kiln Run It Again AC-PAGE-01: the page says the Resume was interrupted, above what the audit last said, and nothing starts by itself.
+it.each<[string, (run: SessionRun, sessionId: string, other: Partial<SessionRun>) => void, string]>([
+  ["before it was sent anything", () => {}, "not_started"],
+  ["with its message on the way", (run, sessionId) => { run.handoff = "send_intent"; run.priorTranscript = priorTranscript(h.env.CLAUDE_CONFIG_DIR!, sessionId)!; }, "unconfirmed_cleared"],
+  ["with its message on the way to a process that outlived it", (run, sessionId, other) => { Object.assign(run, other); run.handoff = "send_intent"; run.priorTranscript = priorTranscript(h.env.CLAUDE_CONFIG_DIR!, sessionId)!; }, "unconfirmed_cleared"],
+])("goes back to a stopped audit's page when it was killed during its Resume, %s", async (when, edit, handoff) => {
+  const key = await toAudit(["ok"], [{ actions: [{ text: "Which table?" }, { result: "Which table?" }, { exit: 0 }] }], {}, slowAt(2));
+  await h.engine.settled();
+  expect(view().needsYou!.audit).toMatchObject({ began: true, mainCard: "reply" });
+  const before = view().needsYou!.checks!.map(check => check.name);
+  const resume = submitTo(h.engine, "resume");
+  await launching(2, key);
+  expect(lastRun(key)).toMatchObject({ cause: "person_resume", handoff: "preparing" });
+  const other = otherProcess(); const identity = { pid: other.pid!, processStartTime: (await processStartTime(other.pid!))! };
+  await startedAgain(await killedOutright(h, () => editRun(run => edit(run, recordsOf(h.engine, key).at(-1)!.sessionId, identity), key)));
+  if (when.endsWith("outlived it")) {
+    expect(h.engine.workingSessions).toBe(1);
+    other.kill("SIGKILL");
+    await waitFor(() => lastRun(key).endedAt !== undefined && h.engine.workingSessions === 0);
+    await h.engine.settled();
+  }
+  expect(lastRun(key)).toMatchObject({ handoff, interruptedBy: "kiln_stopped" });
+  const { needsYou } = view();
+  expect(needsYou).toMatchObject({ kind: "done_check", interrupted: { at: lastRun(key).endedAt }, resumeOffered: true, audit: { began: false, mainCard: "reply", earlierMessage: "Which table?" } });
+  expect(needsYou!.launchFailure).toBeUndefined(); expect(needsYou!.finalMessage).toBeUndefined();
+  // The stop the Resume was made from, with its own checks.
+  expect(needsYou!.checks!.map(check => check.name)).toEqual(before);
+  expect(view().restartReview).toBeUndefined();
+  expect(h.engine.commands.lookup(resume).operation).toMatchObject({ state: "failed" });
+  expectNothingUnderWay();
+  expect(launches.pids).toHaveLength(2);
 }, 60_000);

@@ -9,7 +9,7 @@
   import type { StoppedAuditView } from "../../../src/engine/stopped-audit.js";
   import { pickerUsage } from "../lib/accounts.js";
   import { previewAuditAgain, runAuditAgain, type AuditChoice } from "../lib/api.js";
-  import { auditName, auditWorkLine, notReopened, runAgainSentence } from "../lib/audit-again.js";
+  import { auditName, auditWorkLine, notReopened, runAgainSentence, unplacedPhases } from "../lib/audit-again.js";
   import { choiceLine, rowEditorAgents } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import BusyStatus from "./BusyStatus.svelte";
@@ -73,7 +73,7 @@
   <h2>Have Kiln run the audit again</h2>
   <p>{runAgainSentence(audit)}</p>
   <dl class="rows">
-    <div><dt>The audit's work so far</dt><dd data-audit-work>{auditWorkLine(audit.work)}</dd></div>
+    <div><dt>The audit's work so far</dt><dd data-audit-work>{auditWorkLine(audit.work)}{#each unplacedPhases(audit.work) as problem (problem)}<span class="unplaced">{problem}</span>{/each}</dd></div>
     <div><dt>It will run on</dt><dd class="on"><span data-runs-on>{shown ? choiceLine(shown) : preview ? "This choice can't be used" : "Checking this choice…"}</span>{#if !open}<button type="button" class="link" disabled={disabled || starting} onclick={change}>Change</button>{/if}</dd></div>
   </dl>
   {#if open}
@@ -100,6 +100,7 @@
   .rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   dt { color: var(--dim); }
   dd { margin: 0; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+  .unplaced { display: block; margin-top: 4px; font-size: 12.5px; color: var(--amber); }
   .on { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
   .link { padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .link:disabled { opacity: 0.4; cursor: not-allowed; }

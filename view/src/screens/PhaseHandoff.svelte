@@ -206,6 +206,8 @@
     {:else}<p>No final message was recorded. Review the session facts and recovery evidence below.</p>{/if}
     <div class="facts mono">{agent} · {ending ?? "Session ended"} · {clockTime(stop.stoppedAt, nowDate)}{#if stop.lastSkill} · last skill: {stop.lastSkill.name}, {earlier(stop.lastSkill.at, stop.stoppedAt)}{/if}</div>
     {#if stop.spawnError}<p class="warning">{stop.spawnError.message}</p>{/if}
+    <!-- Codex's is in its own details below; last lines already hold it. -->
+    {#if stop.failure && stop.agentId !== "codex" && stop.finalMessage !== undefined}<p class="warning" data-session-failure>{stop.failure}</p>{/if}
     {#if stop.sessionId}<a href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Full session output{#if stop.outputLineCount !== undefined} · {stop.outputLineCount} lines{/if}</a>{/if}
   </section>
   {/if}

@@ -30,6 +30,13 @@ function refused(snapshot: Snapshot, change: Partial<NonNullable<Snapshot["needs
   return snapshot;
 }
 
+it("says why Kiln ended the session beside what the agent last said, on a phase's page and on any other step's", () => {
+  const failure = "Antigravity CLI exited before answering.";
+  const ended = (snapshot: Snapshot) => { Object.assign(snapshot.needsYou!, { agentId: "antigravity", agent: "Antigravity CLI", finalMessage: "Which table?", failure }); return snapshot; };
+  const phase = text(strip(render(PhaseHandoff, { props: { snapshot: ended(handBackSnapshot()), now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body));
+  for (const page of [phase, text(needsYou(ended(needsYouMessageSnapshot())))]) { expect(page).toContain("Which table?"); expect(page.split(failure)).toHaveLength(2); }
+});
+
 describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)", () => {
   it("lists each refused action, in order, in its own block between the checks and the session's facts", () => {
     const page = needsYou(refused(needsYouCrashedSnapshot()));
