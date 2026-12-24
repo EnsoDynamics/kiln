@@ -2,23 +2,26 @@
 // preflight left, and when finished work's page gives its command (Kiln Follow Your Run UI
 // AC-PAUSE-02, AC-JOURNEY-04, AC-SESSION-03, AC-CLI-01), over real Git with scripted sessions.
 
-import { renameSync, writeFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { join } from "node:path";
+import * as auditSnapshots from "../audit/snapshots.js";
 import { readWork } from "../control/private-state.js";
 import { statusProjection } from "../control/projection.js";
 import { terminalText } from "../control/terminal-facts.js";
 import { stateRoot } from "../state/state-files.js";
 import { terminalColors } from "../terminal-output.js";
-import { createHarness, landingSession, waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { createHarness, finalPhaseRun, landingSession, waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { drivenRun, gates, parallelSession } from "../test-support/parallel-run.js";
 import { formatDecisionLine } from "../underway-output.js";
+import { writePrdRecord } from "../state/records.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 import { headerLine } from "./run-words.js";
 
 let harness: Harness | undefined;
-afterEach(async () => { await harness?.cleanup(); harness = undefined; });
+afterEach(async () => { vi.restoreAllMocks(); await harness?.cleanup(); harness = undefined; });
 const waitFor = (condition: () => boolean) => poll(condition, 60_000);
 /** Kiln's stop ends a session that waits at a gate sooner than its default half minute. */
 const STOPPED_AT_A_GATE = { stopWaitMs: 500 };
@@ -27,6 +30,13 @@ const plain = terminalColors({ isTTY: false }, {});
 const status = (h: Harness, engine: Engine) => statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine);
 const preflight = (words: string): ScenarioSession => ({ actions: [{ skill: "enso-method:build-preflight" }, { result: words }, { exit: 0 }] });
 const ITEMS = "Preflight: 1 item needs you\n\n1. Sign in to npm.";
+/** Presses once as the engine enters its own `step`, before that step does anything. */
+function pressedDuring(engine: Engine, step: "addNamedRepositories" | "launchReadiness", which: (first: never) => boolean, press: () => void) {
+  const steps = engine as unknown as Record<string, (...given: unknown[]) => Promise<unknown>>;
+  const real = steps[step]!.bind(engine);
+  let pressed = false;
+  vi.spyOn(steps, step).mockImplementation(async (...given) => { if (!pressed && which(given[0] as never)) { pressed = true; press(); } return real(...given); });
+}
 const atGate = (path: string): ScenarioSession["actions"] => [{ touch: `${path}.here` }, { waitForFile: path }];
 
 describe("a pause carried through Start from the base branch (AC-PAUSE-02)", () => {
@@ -52,9 +62,11 @@ describe("a pause carried through Start from the base branch (AC-PAUSE-02)", () 
     await h.engine.settled();
     expect(h.engine.record.pause.activeSince).toBeDefined();
     expect(h.engine.record.phases["4"]?.sessionIds ?? []).toEqual([]);
+    // What finished is named by the phase the pause was for, not by all that finished since (AC-PAUSE-03).
+    expect(buildSnapshot(h.engine).pause.requestedFor).toBe("3");
   });
 
-  it("holds before a next phase Kiln couldn't start, so that phase's stop never takes the pause's place", async () => {
+  it.each(["while the phase before it runs", "while Kiln looks for its repository"])("holds before a next phase Kiln couldn't start, so that phase's stop never takes the pause's place, chosen %s", async when => {
     const first = landingSession();
     first.actions.splice(1, 0, { bash: "cd docs/prds/customer-returns && f=phase-2b-store-credit.md && { head -n 1 $f; printf '\\n**Repositories:** lending-api\\n'; tail -n +2 $f; } > named && mv named $f" });
     harness = await createHarness({ sessions: [] });
@@ -63,12 +75,152 @@ describe("a pause carried through Start from the base branch (AC-PAUSE-02)", () 
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [first] }));
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1");
-    expect(engine.pause()).toEqual({ ok: true });
+    if (when.includes("runs")) expect(engine.pause()).toEqual({ ok: true });
+    else pressedDuring(engine, "addNamedRepositories", (leaf: { id: string }) => leaf.id === "2b", () => expect(engine.pause()).toEqual({ ok: true }));
     gate.open("1");
     await engine.settled();
     expect(engine.record.pause.activeSince).toBeDefined();
     expect(engine.record.phases["2b"]?.stop).toBeUndefined();
     expect(buildSnapshot(engine)).toMatchObject({ feature: { state: "paused" }, workHeading: { next: "Phase 2b starts when you resume" } });
+  });
+});
+
+describe("a pause that is due while the step after it can't start (AC-PAUSE-02)", () => {
+  const PHASE_2 = "docs/prds/customer-returns/phase-2b-store-credit.md";
+  /** The last work before each step, gated; `breaks` makes the next step stop the run, `where` names what it stops. */
+  it.each<[string, (h: Harness) => void, string, Parameters<typeof createHarness>[0]?]>([
+    ["GitHub can't be read before the final pull request", h => writeFileSync(h.ghStatePath, "not json"), "pr", finalPhaseRun()],
+    ["the audit can't be made ready", () => { vi.spyOn(auditSnapshots, "captureSnapshot").mockRejectedValue(new Error("git ls-tree failed.")); }, "pr", { ...finalPhaseRun(), auditCycles: true }],
+    ["the plan can't be read", h => renameSync(join(h.engine.worktreePath, PHASE_2), join(h.engine.worktreePath, `${PHASE_2}.away`)), "2b"],
+  ])("%s: the pause holds first, can be taken back, and the stop comes after it", async (_name, breaks, where, options = { sessions: [] }) => {
+    harness = await createHarness({ ...options, sessions: [] });
+    const h = harness, { engine } = h, gate = gates(h);
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [...atGate(gate.path("last"))!, ...landingSession().actions] }] }));
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("last");
+    const working = engine.current!.phaseKey;
+    expect(engine.pause()).toEqual({ ok: true });
+    // It breaks once the phase is over, so the phase's own checks pass.
+    const off = engine.onChange(() => { if (engine.record.phases[working]!.doneAt) { off(); breaks(h); } });
+    gate.open("last");
+    await engine.settled();
+    expect(engine.record.phases[working]!.doneAt).toBeDefined();
+    expect(engine.record.pause.activeSince).toBeDefined();
+    expect(engine.stoppedPhaseKey()).toBeUndefined();
+    expect(buildSnapshot(engine)).toMatchObject({ feature: { state: "paused" }, pause: { active: true } });
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await engine.settled();
+    expect(engine.record.pause.activeSince).toBeUndefined();
+    expect(engine.stoppedPhaseKey()).toBe(where);
+  });
+
+  it("still comes first when Kiln opens again before it took hold", async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness, gate = gates(h);
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [...atGate(gate.path("last"))!, ...landingSession().actions] }] }));
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("last");
+    expect(h.engine.pause()).toEqual({ ok: true });
+    gate.open("last");
+    await h.engine.settled();
+    // As the record stood between the end of phase 1 and the pause taking hold.
+    delete h.engine.record.pause.activeSince;
+    writePrdRecord(h.stateDirectory, h.engine.record);
+    renameSync(join(h.engine.worktreePath, PHASE_2), join(h.engine.worktreePath, `${PHASE_2}.away`));
+    const engine = h.reopenFromDisk();
+    expect(await engine.decide()).toMatchObject({ kind: "paused" });
+    expect(engine.stoppedPhaseKey()).toBeUndefined();
+  });
+
+  it.each(["as soon as it is next", "while its launch is checked"])("takes hold before a phase Kiln still gets ready, and says so instead of naming that phase, chosen %s (AC-PAUSE-01)", async when => {
+    harness = await createHarness({ sessions: [landingSession()] });
+    const { engine } = harness;
+    let shown: ReturnType<typeof buildSnapshot> | undefined, before: ReturnType<typeof buildSnapshot> | undefined;
+    const press = () => {
+      before = buildSnapshot(engine);
+      expect(engine.pause()).toEqual({ ok: true });
+      shown = buildSnapshot(engine);
+    };
+    if (when.includes("launch")) pressedDuring(engine, "launchReadiness", (key: string) => key === "2b", press);
+    else { const off = engine.onChange(() => { if (before || engine.current?.phaseKey !== "2b") return; press(); off(); }); }
+    await engine.start({ refinementConfirmed: true });
+    await engine.settled();
+    expect(JSON.stringify(before!.pause.words)).toContain("Starts nothing new, then waits. Phase 2b hasn’t started its session, so it starts once you resume.");
+    expect(shown!.pause).toMatchObject({ pending: true, words: { pending: "Kiln pauses before phase 2b starts its session." } });
+    expect(engine.record.pause.activeSince).toBeDefined();
+    expect(engine.record.phases["2b"]?.sessionIds ?? []).toEqual([]);
+  });
+
+  it("can be chosen for the one phase still running beside a stop of the whole run (AC-PAUSE-01)", async () => {
+    const { h, gate, script, done } = await parallelRun(["None", "1"]);
+    const { engine } = h;
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })] });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    engine.record.phases.run = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "selection", at: new Date().toISOString(), checkedAt: new Date().toISOString(), checks: [] } };
+    await waitFor(() => !engine.commands.busy);
+    expect(engine.controlView().controls.find(one => one.name === "request-pause")).toMatchObject({ available: true });
+    expect(engine.pause()).toEqual({ ok: true });
+    expect(engine.controlView().controls.find(one => one.name === "cancel-pause")).toMatchObject({ available: true });
+    gate.open("1"); await done("1");
+    await engine.settled();
+    expect(engine.record.phases["2"]?.sessionIds ?? []).toEqual([]);
+    // It is still set, and takes hold once what stopped the run is over.
+    expect(engine.record.pause).toMatchObject({ requestedAt: expect.any(String) });
+    expect(buildSnapshot(engine).pause.words!.pending).toBe("Kiln pauses once what stopped the run is settled.");
+    delete engine.record.phases.run;
+    expect(await engine.decide()).toMatchObject({ kind: "paused" });
+    expect(engine.record.pause.activeSince).toBeDefined();
+  });
+});
+
+describe("a pause after phases in folders of their own (AC-PAUSE-02)", () => {
+  /** A file of the person's that phase 1's work would land on in the PRD's worktree, which stops the run once that worktree is brought current. */
+  const inTheWay = (prd: string) => { mkdirSync(join(prd, "src"), { recursive: true }); writeFileSync(join(prd, "src/1.txt"), "mine\n"); };
+
+  it.each([["one phase", ["None", "1"], ["1"]], ["two side by side", ["None", "None", "1, 2"], ["1", "2"]]])("%s: holds when their folders can't be removed yet, and what stops the run then comes once it goes on", async (_name, dependencies, running) => {
+    const { h, prd, gate, script, done } = await parallelRun(dependencies);
+    const { engine } = h;
+    script(Object.fromEntries(running.map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])));
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached(...running);
+    expect(engine.pause()).toEqual({ ok: true });
+    inTheWay(prd);
+    for (const id of running) { gate.open(id); await done(id); }
+    await waitFor(() => engine.record.pause.activeSince !== undefined || engine.stoppedPhaseKey() !== undefined);
+    await engine.settled();
+    expect(engine.record.pause.activeSince).toBeDefined();
+    expect(engine.stoppedPhaseKey()).toBeUndefined();
+    expect(buildSnapshot(engine)).toMatchObject({ feature: { state: "paused" } });
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await engine.settled();
+    expect(engine.record.phases.run!.stop!.checks).toMatchObject([{ name: "Feature branch current", passed: false }]);
+  });
+
+  it("goes on with an interrupted phase first when Kiln opens again with a preflight due, and holds once that phase is done", async () => {
+    const { h, gate, script, done } = await parallelRun(["None", "1", "2"], { preflight: true, engineOptions: STOPPED_AT_A_GATE });
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], 2: [{ actions: atGate(gate.path("2")) }, landingSession("src/2.txt")] }, { preflightSessions: [preflight("Ready."), preflight("Ready.")] });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    gate.open("1"); await done("1");
+    await gate.reached("2");
+    expect(h.engine.pause()).toEqual({ ok: true });
+    await h.engine.stop("sigint");
+    const engine = h.reopenFromDisk();
+    await engine.refreshAgents();
+    await engine.decide({ review: true });
+    // While the preflight runs ahead of it, the pause names the phase it waits for.
+    let during: ReturnType<typeof buildSnapshot>["pause"] | undefined;
+    const off = engine.onChange(() => { if (!during && engine.current?.phaseKey.startsWith("preflight-") && engine.current.processRunning) during = buildSnapshot(engine).pause; });
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await engine.settled();
+    off();
+    expect(during).toMatchObject({ pending: true, resumes: "2", words: { pending: "Kiln pauses when phase 2 is done." } });
+    expect(engine.record.preflight!.activities).toHaveLength(2);
+    expect(engine.record.phases["2"]!.doneAt).toBeDefined();
+    expect(engine.record.pause.activeSince).toBeDefined();
+    expect(engine.record.phases["3"]?.sessionIds ?? []).toEqual([]);
   });
 });
 

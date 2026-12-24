@@ -130,9 +130,17 @@ describe("Paused before the pull request (UI-008)", () => {
     const snapshot = pausedSnapshot();
     snapshot.phases = completeSnapshot().phases.map((phase) => (phase.id === "pr" ? { id: "pr", title: "Final pull request", file: "pull request session", state: "next" as const, finishedByPerson: false } : phase));
     snapshot.feature.phasesDone = 5;
+    snapshot.pause.requestedAt = "2026-10-17T18:30:00Z";
     const words = text(strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
     expect(words).toContain("Paused before the pull request You asked Kiln to pause after phase 4. It finished at 2:46 PM, committed and pushed. Nothing is running. Resume");
     expect(text(planRow(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body, "merge"))).toMatch(/^PR Final pull request /);
+    // With nothing finished since the person asked, it says only that they asked (Kiln Follow Your Run UI AC-PAUSE-03).
+    snapshot.pause.requestedAt = "2026-10-17T19:30:00Z";
+    expect(text(strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body))).toContain("You asked Kiln to pause. Nothing is running. Resume");
+    // Before it takes hold, with nothing in progress, the card says so and the pause can still be taken back (AC-PAUSE-02).
+    snapshot.feature.state = "implementing"; snapshot.pause = { pending: true, active: false };
+    const pending = text(strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body));
+    for (const words of ["Kiln pauses before this starts, so it starts once you resume.", "Kiln pauses before anything new starts.", "Keep going instead"]) expect(pending).toContain(words);
   });
 });
 

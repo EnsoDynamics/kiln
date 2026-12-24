@@ -8,7 +8,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT } from "../home/next-step.js";
-import { mergesByItself, planNumber, pullRequestsWait, settingUp, stageRow, unconfirmedPull } from "./run-state.js";
+import { mergeHeldByExit, mergesByItself, planNumber, pullRequestsWait, settingUp, stageRow, unconfirmedPull } from "./run-state.js";
 import { headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
 import { phasesAdded } from "./new-phases-wording.js";
 
@@ -53,7 +53,7 @@ function stageWords(snapshot: Snapshot, row: RequirementsRow): string {
 export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
   const words = stateWords(snapshot);
   // A run its home screen's exit holds between steps starts nothing next (Kiln Home Status and Navigation, "Its header").
-  return snapshot.exit?.heldForHome && words.kind === "implementing" && snapshot.feature.state !== "complete" ? { kind: words.kind, label: "Home screen exiting" } : words;
+  return snapshot.exit?.heldForHome && words.kind === "implementing" && (snapshot.feature.state !== "complete" || mergeHeldByExit(snapshot)) ? { kind: words.kind, label: "Home screen exiting" } : words;
 }
 
 function stateWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {

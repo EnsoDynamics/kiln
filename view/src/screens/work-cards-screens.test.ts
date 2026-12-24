@@ -27,6 +27,12 @@ it("offers Pause once: over the cards while phases run side by side, and on the 
   expect(pauses(page(one.snapshot, one.facts))).toEqual(["Pause"]);
 });
 
+it("draws a finished run that works again as a run in progress, on the page and its settings (AC-NOW-02)", () => {
+  const { snapshot, facts } = atWork(["3"]);
+  const again: Snapshot = { ...snapshot, feature: { ...snapshot.feature, completedAt: "2026-10-17T15:00:00Z", workingAgain: true } };
+  expect(text(page(again, facts))).toBe(text(page(snapshot, facts)));
+});
+
 it("shows what the agent said and when, and its last three actions on the large card only", () => {
   const one = atWork(["3"]), two = atWork(["3", "4"]);
   const large = cardsOf(page(one.snapshot, one.facts)), compact = cardsOf(page(two.snapshot, two.facts));
@@ -100,6 +106,7 @@ it("says what interrupted work waits for when Resume Kiln alone doesn’t carry 
     const held: RunFacts = { ...facts, work: { ...facts.work, "3": { ...facts.work!["3"]!, heldBy } } };
     const cards = text(cardsOf(page(snapshot, held)));
     expect(cards).toContain(`Interrupted when Kiln stopped. ${line}`);
+    expect(cards).toContain("It can be messaged once Kiln has resumed it.");
   }
 });
 

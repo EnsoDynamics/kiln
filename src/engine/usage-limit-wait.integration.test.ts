@@ -230,7 +230,11 @@ describe("waiting out a usage limit (AC-AUTO-01, AC-AUTO-02)", () => {
     expect(shown.work).toMatchObject([{ key: "1", state: "waiting", wait: { agent: "Claude Code", resumeNow: true, limit: { label: "5-hour window" } } }]);
     expect(terminalOffer(h.engine, "1", shown)).toEqual({ kind: "signs_in", lead: "Or use another Claude Code account: sign in to it in a terminal, then press Resume now", command: "claude auth login" });
     expect(shown.phases.find((phase) => phase.id === "1")!.state).toBe("waiting");
-    expect(shown.waiting).toMatchObject({ phaseId: "1", limit: { label: "5-hour window", resetsAt: resetIso(reset), resetPassed: false }, finalMessage: "You've hit your limit" });
+    expect(shown.waiting).toMatchObject({ phaseId: "1", limit: { label: "5-hour window", resetsAt: resetIso(reset), resetPassed: false } });
+    // Claude Code's own notice is nothing the agent said, on the card or as its final message (Kiln Follow Your Run UI AC-NOW-01).
+    expect(shown.waiting!.finalMessage).toBeUndefined();
+    expect(shown.work![0]!.said?.text).not.toBe("You've hit your limit");
+    expect(h.engine.outputLines(h.engine.latestSession("1")!).find(line => line.text === "You've hit your limit")?.source).toBe("stderr");
     // How the session ended, as Needs you shows it (AC-LIMIT-04, Kiln v1 AC-STOP-02).
     expect(shown.waiting).toMatchObject({ exitCode: 1, lastSkill: { name: "implement-from-requirements" }, stoppedAt: h.engine.latestSession("1")!.runs[0]!.endedAt });
     expect(shown.waiting!.outputLineCount).toBeGreaterThan(0);
@@ -538,10 +542,10 @@ describe("Kiln's own resume refused again (AC-AUTO-05)", () => {
     const stop = h.engine.record.phases["1"]!.stop!;
     expect(stop.kind).toBe("not_resumable");
     expect(stop.limit).toBeUndefined();
-    // The refused run ended on its own, so the first card gives the latest launch's last recorded message (run restart AC-CASE-04).
+    // The refused run left only Claude Code's own notice, which isn't the agent's, so the card gives its last lines (Kiln Follow Your Run UI AC-NOW-01).
     const needsYou = buildSnapshot(h.engine).needsYou!;
-    expect(needsYou.finalMessage).toBe("You've hit your limit");
-    expect(needsYou.lastLines).toBeUndefined();
+    expect(needsYou.finalMessage).toBeUndefined();
+    expect(needsYou.lastLines?.some(line => line.text === "You've hit your limit")).toBe(true);
   });
 });
 
@@ -837,7 +841,7 @@ describe("a pending pause through a wait (AC-LIMIT-04, in part superseded by Kil
     writeFileSync(gate, "");
     await h.engine.settled();
     expect(h.engine.waitingPhaseKey()).toBe("1");
-    expect(buildSnapshot(h.engine).pause).toEqual({ pending: true, active: false, words: expect.anything() });
+    expect(buildSnapshot(h.engine).pause).toEqual({ pending: true, active: false, requestedAt: h.engine.record.pause.requestedAt, words: expect.anything() });
     // Kiln goes on by itself after the reset, so what the person chose can still be taken back (Kiln Follow Your Run UI AC-PAUSE-02).
     expect(h.engine.controlView().controls.find(control => control.name === "cancel-pause")).toMatchObject({ available: true });
     const back = what.startsWith("can be taken back");

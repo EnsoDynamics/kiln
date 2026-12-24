@@ -152,7 +152,7 @@ function sectionMs(engine: Engine, snapshot: Snapshot, added: Record<string, str
   const times: NonNullable<RunFacts["sectionMs"]> = {};
   if (startedAt === undefined) return times;
   const now = new Date().toISOString();
-  const until = snapshot.feature.completeUntil ?? snapshot.feature.completedAt ?? now;
+  const until = snapshot.feature.completeUntil ?? (snapshot.feature.workingAgain ? undefined : snapshot.feature.completedAt) ?? now;
   const keys: Partial<Record<SectionKey, string[]>> = {};
   for (const key of Object.keys(phases)) {
     const part = partOfActivity(key);

@@ -163,6 +163,7 @@ The shared parts named in AC-SAME-02 are one component each. A part takes its da
 - From 960 pixels of window width the pages have two columns, and one below that. On the start page the right column stays in place as the page scrolls, and scrolls by itself when the start card and the accounts are taller than the window, so neither hides the other. In one column the start card follows the bar and comes before the tabs, and the accounts come after them.
 - The models table and the cards change shape by the width of their own container, which is what AC-MODELS-05 asks for and what lets two cards sit side by side beside the accounts.
 - On the run page the order in one column is the bar, the cards, the accounts, the tabs.
+- Cards that stand beside each other are set closer than the large card and cut the last message at four lines, so that both show to its end at 1,280 by 900 also with a title of three lines, a strip or steps that wrap, and the notice of a phase added to the plan.
 - A shortened text carries its full text in the same control: pressing it opens the rest in place. The four kinds in AC-SAME-03 are the only uses of that control. The one exception is a last message over 8,000 characters, which the snapshot doesn't carry whole: pressing it opens the session page at that message. A stopped card's last lines of output open the same way, line by line, and when lines are left out a link opens the session page at the first one shown.
 - So that what is cut can be opened, Kiln keeps a command's label, a person's feedback in a stop's list and `gh`'s answer in a failed check whole, and only the page cuts them.
 
@@ -416,13 +417,15 @@ When a person accepts new phases whose plan must be pushed first, the push is wo
 
 A card's state is one of next, running, pausing, paused, needs you, waiting for usage, interrupted, waiting for the merge, merging and merged. The state picks what stands in the card's middle and which controls it has. The strip, the last message and the steps stand in the same place in all of them. A phase's steps are today's. A stage names its skill in their place.
 
-A preflight that runs again while phases keep their places has its own card, before theirs, from its launch until it is done: also while it needs the person, waits for usage or was interrupted. The page draws the large form for one card and the compact form when there are more. The heading over the cards (AC-PARALLEL-02) comes from the schedule.
+A preflight that runs again while phases keep their places has its own card, before theirs, from its launch until it is done: also while it needs the person, waits for usage or was interrupted. The page draws the large form for one card and the compact form when there are more. The heading over the cards (AC-PARALLEL-02) comes from the schedule. It names a preflight that comes before phases, and says that they wait for it. While the home screen's exit holds a run with nothing in progress, it says that nothing new starts.
+
+A finished run that works again, because a phase opened or its delivery has to be confirmed again, is not a delivered one: the snapshot says so (`feature.workingAgain`), and its cards, heading, plan and bar are those of a run under way.
 
 ### What the Agent Said and Is Doing
 
 Each output reader reports three facts for its live session:
 
-- **The last message**: the text of the agent's last message to the person and its time. Subagents' messages don't count.
+- **The last message**: the text of the agent's last message to the person and its time. Subagents' messages don't count, and neither does Claude Code's own notice that a limit is used up.
 - **What it is running**: a verb, a target and when it started, from the moment the agent announces it until its result arrives. With several open, it is the one open longest. With none, while its session runs, the card says the agent is thinking.
 - **The last three actions** that have ended, with their times.
 
@@ -489,6 +492,8 @@ A stage's field sends feedback, and takes several lines, as today. It is one lin
 
 When the stage is paused or needs the person, the card's own field is the note or reply that goes with **Resume**. The feedback field then stands under the card, with the feedback already sent, and sending from it resumes nothing. The Review tab does the same for a feedback session, and has no field while a review is refreshed. Text typed as feedback moves with that field and never becomes the reply. A stop for a step before the PRD has no feedback field.
 
+Work that waits for usage, was interrupted or stopped without a reply of its own says on its card that it can't be messaged, with one card or several.
+
 The session page of work that stopped has the card's reply with **Resume**, unless the card itself is shown there. What is typed is kept with the stop, so it is the same text on both pages. A stop with no **Resume** says it can't be messaged, and leads to its card for the ways to go on.
 
 ## Terminal Commands
@@ -553,7 +558,10 @@ Both choices are today's instructions, sent when chosen. The line under each com
 - A phase whose session has ended while Kiln still checks it or merges it back is still finishing: the pause names it, and hasn't taken hold until that is done.
 - A phase Kiln is still preparing has nothing to stop. It gives its place back to either pause, which doesn't wait for it, and starts once the run goes on. One whose first launch waits on a billing decision keeps its place until the person decides, so Pause after these phases waits for that decision; the phase then gives its place back too. The line under each choice says which.
 - A pause carried through **Start from the base branch** waits for the phase it was asked for (`pause.requestedFor`). Until that phase is done it holds nothing back, and the page names that phase as what the pause waits for.
-- A pause that is due takes hold before Kiln adds the repositories the next phase names, so a repository it can't add doesn't stand in its place.
+- A pause that is due takes hold in place of any stop of the next step before that step starts: over the plan and feature branch, the repositories a phase names, its place and its launch checks, an audit's snapshot, the final pull request on GitHub, and the items that hold the run before it. The stop comes only once the run goes on. Kiln still works out the next step first, so the page names it as what starts after the pause. The folders of finished phases are still removed first, and when the PRD's worktree can't be brought up to date for that, they wait too. Phases side by side finish first, and so does interrupted work Kiln goes on with, also behind a preflight. A pause that names a phase the recorded plan lacks waits until the plan is read.
+- With one phase at a time, a phase Kiln is still preparing gives its place back in the same way.
+- With one phase still running beside a stop of the whole run, the later choice acts on the run, as it does with several.
+- At a stop for a step before the PRD, **Keep going instead** still takes the pause back.
 
 ### Resume Them All (AC-PAUSE-03)
 
@@ -564,6 +572,7 @@ A new instruction hands back every phase that the run's one pause stopped, found
 - It settles when every hold has been released or refused, and its receipt lists both. Sent again with the same id, it answers with the same receipt.
 - If Kiln closes part way, the receipt is settled from the holds when it opens again: a phase whose hold is gone was resumed, and the others stay paused. Nothing is resumed a second time.
 - A phase that was paused by itself, before or after, stays paused.
+- With nothing in progress, the next card says what finished between the request (`pause.requestedAt`) and the pause, a preflight apart. When nothing did, it says only that the person asked for the pause. Until the pause takes hold, with nothing in progress, the heading, the next card and the header say that the next work starts once the person resumes.
 - A run pause ends with the first phase resumed, as today. New phases then start as places allow. With a later pause still set, none starts until a person goes on from that pause too.
 
 ## Going On Without a Fix (AC-WAIVE-01, AC-WAIVE-02)
@@ -616,6 +625,8 @@ The page is one session's saved output, read as today, with the card's strip abo
 - Earlier entries can be loaded while a session runs, as they can once it has ended.
 - Times are shown at first. The page keeps the person's choice of times and output while it is open.
 - Work with several sessions lists them, and opens the latest.
+- A stop over the plan, a repository or the agent is of no session. The page then shows the session that ran before it (`needsYou.ranBefore`), with its commits. Work that stopped before any session began has no session to read.
+- Where the page shows the work's own card, pressing a last message that was cut opens the output below at that message.
 - Tabs are the phases in progress, from the same list as the run page's cards. A phase that ends keeps its tab until the person leaves the page.
 - The snapshot carries the commits and steps of work in progress only. The page asks for those of work at rest, the merge and the push of the plan when it opens (`GET /api/work/:key/record`), and Kiln reads them from Git then: a finished phase's from the range it recorded, one built in a folder of its own from what it merged back, the merge's from its merge commits and what its session committed first, the push's from the commits it was given. They would make every snapshot larger for a page that is rarely open.
 - **Waiting for usage** counts only the time Kiln waited out a usage limit, from the end of the run it refused until the next run or while it still waits (`timing.usageMs`). A refusal that stopped the work for the person counts from there as theirs, so each wait is kept on the phase's record (`usageWaits`) with when it became such a stop. The rest of the time the work stood still was for the person or for Kiln.
@@ -642,7 +653,7 @@ When the account's entry is one shown in a single line, the line about closeness
 
 ### The Card (AC-MERGE-01, AC-MERGE-02)
 
-While the pull request waits, merges and is merged, one card stands in the same place, and its states follow the after-delivery activity as it is recorded today. The merge session reports the facts in §What the Agent Said and Is Doing like any other. Its final message is the summary shown once GitHub shows the merge. While the pull request waits for the person, the card shows the agent and model the merge would run on, which follow the Models tab until the merge starts; the plan row keeps what the pull request's own session ran on. While Kiln is about to merge by itself, the card is in state merging, never waiting for the person. When Kiln holds back an automatic merge, the card gives the reason Kiln After Delivery records.
+While the pull request waits, merges and is merged, one card stands in the same place, and its states follow the after-delivery activity as it is recorded today. The merge session reports the facts in §What the Agent Said and Is Doing like any other. Its final message is the summary shown once GitHub shows the merge. While the pull request waits for the person, the card shows the agent and model the merge would run on, which follow the Models tab until the merge starts; the plan row keeps what the pull request's own session ran on. While Kiln is about to merge by itself, the card is in state merging, never waiting for the person. When Kiln holds back an automatic merge, the card gives the reason Kiln After Delivery records. One that the home screen's exit holds is in state next, and says that Kiln is exiting. The agent and model are those the merge would launch on now, the fallback included (`afterDelivery.mergesOn`).
 
 A finished run always has this card. With no pull request it is in state merged and says that the work is already merged, with today's line for each branch.
 
@@ -722,6 +733,8 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `sessionTerminals` | The terminal answer of each piece of work that has no card, by its key: finished work, and what runs after delivery |
 | `pause.words`, `pause.runOffer.finishing`, `pause.resumeAll` | What each pause choice does and where a chosen pause stands; each phase the run's **Pause now** would let finish, with why; the run's pause **Resume them all** goes on from, with the phases it still holds |
 | `accounts` | Today's entries, each with in use, named or other, and its closeness line if it has one |
+| `afterDelivery.mergesOn` | The choice the merge would launch on, while a pull request waits and the merge hasn't started |
+| `pause.requestedAt`, `pause.requestedFor`, `pause.resumes` | When a pause was asked for, the phase it names, and interrupted work Kiln goes on with before it takes hold |
 | `afterDelivery.pullRequests[].github` | Behind, checks, when it was opened, read at, last failure, beside today's state, conflicts and merge |
 
 A last message over 8,000 characters is cut there, and pressing it opens the session page at that message.

@@ -18,6 +18,16 @@ const at = "2026-10-17T18:00:00.000Z";
 const assistant = (content: unknown[], parent: string | null = null): StreamEvent => ({ type: "assistant", parent_tool_use_id: parent, message: { model: "claude-opus-5-5", content } });
 const user = (content: unknown[], parent: string | null = null): StreamEvent => ({ type: "user", parent_tool_use_id: parent, message: { content } });
 
+describe("Claude Code's own notices (Kiln Follow Your Run UI AC-NOW-01)", () => {
+  it("never takes the notice of a used-up limit for the agent's last message, and still lists it", () => {
+    const reader = new SessionOutputReader();
+    reader.readEvent(assistant([{ type: "text", text: "The refund tests pass." }]), at);
+    const lines = reader.readEvent({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } }, at);
+    expect(lines).toMatchObject([{ source: "stderr", text: "You've hit your limit" }]);
+    expect(reader.activity.facts.lastMessage?.text).toBe("The refund tests pass.");
+  });
+});
+
 describe("SessionOutputReader on proof gate 2's real phase session", () => {
   const { reader, lines } = replay("proof-gate-2/one-real-phase-session.jsonl");
 

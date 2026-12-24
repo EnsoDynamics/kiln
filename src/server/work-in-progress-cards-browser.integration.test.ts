@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
-import { needsYouCrashedSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
+import { completeSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 import { atWork, pausedWork, targetOf } from "../test-support/work-in-progress.js";
 
@@ -46,6 +46,30 @@ describe("what the run page shows without scrolling (AC-NOW-03)", () => {
     for (const size of [[1280, 900], [1050, 1120]] as const) {
       const page = await open(server.address, size);
       await shot(page, `${name}-${size[0]}`);
+      expect(await page.evaluate(below("[data-journey]", "[data-tag=in_use] .limits", "[data-work-card] [data-said]"))).toEqual([]);
+    }
+  });
+});
+
+describe("two phases at once in the states that take the most room (AC-NOW-03)", () => {
+  const FULL = "The reviewer found one gap in the refunds, and I am closing it before the tests run again. ".repeat(6);
+  type Change = Parameters<typeof atWork>[1];
+  const titled = (title: string): Change => (entry, snapshot) => { for (const row of [...snapshot.phases, ...snapshot.activities ?? []]) if (row.id === entry.phaseId) row.title = title; };
+  it.each<[string, Change, ((work: ReturnType<typeof atWork>) => void)?]>([
+    ["full messages", undefined],
+    ["titles of two lines", titled("Refunds to the original card and to store credit")],
+    ["titles of three lines", titled("Refunds to the original card and to store credit, with the carrier’s label fee and duties left out of each")],
+    ["Codex, which only observes the steps", entry => { entry.current!.model = "GPT Astra 1"; entry.current!.steps.forEach(step => { step.state = "observed"; }); }, work => { for (const one of Object.values(work.facts.work!)) one.agentId = "codex"; }],
+    ["a long model name", entry => { entry.current!.model = "Gemini 4 Neon"; entry.current!.effort = "medium"; }, work => { for (const one of Object.values(work.facts.work!)) one.agentId = "antigravity"; }],
+    ["a phase added to the plan, with titles of three lines", titled("Refunds to the original card and to store credit, with the carrier’s label fee and duties left out of each"), work => { work.snapshot.continuation = { handback: { acceptedAt: "2026-10-17T15:00:00Z", addedPhaseIds: ["8"], remainingCount: 6 } } as never; }],
+  ])("%s", async (name, change, more) => {
+    const work = atWork(["3", "4"], change);
+    for (const one of Object.values(work.facts.work!)) one.activity!.lastMessage!.text = FULL;
+    more?.(work);
+    const server = await serve(work);
+    for (const size of [[1280, 900], [1050, 1120]] as const) {
+      const page = await open(server.address, size);
+      await shot(page, `room-${name.replaceAll(/\W+/g, "-")}-${size[0]}`);
       expect(await page.evaluate(below("[data-journey]", "[data-tag=in_use] .limits", "[data-work-card] [data-said]"))).toEqual([]);
     }
   });
@@ -138,6 +162,15 @@ describe("the message field (AC-MESSAGE-01)", () => {
   });
 });
 
+/** Phase 3 at work beside phase 4, which stopped with nothing to resume. */
+function stoppedBeside(): ReturnType<typeof atWork> {
+  const work = pausedWork("4"), stopped = work.snapshot.inProgress!.find(entry => entry.phaseId === "4")!;
+  stopped.headerState = "needs_you";
+  delete stopped.liveControl!.pauseNow;
+  delete (stopped.needsYou as { resumeOffered?: boolean }).resumeOffered;
+  return work;
+}
+
 describe("the session page (AC-SESSION-01, AC-SESSION-02)", () => {
   it("has a tab for each phase, keeps what it shows of a session from one to the next, and pauses its own phase alone", async () => {
     const server = await serve(atWork(["3", "4"]));
@@ -172,6 +205,36 @@ describe("the session page (AC-SESSION-01, AC-SESSION-02)", () => {
     await page.waitFor(`(() => { const pane = document.querySelector(".viewport").getBoundingClientRect(), entry = document.querySelector('[data-output-entry="412"]').getBoundingClientRect(); return entry.top >= pane.top - 1 && entry.bottom <= pane.bottom; })()`);
   });
 
+  it("goes to the rest of a cut message on the session page that shows the card itself, each time it is pressed (AC-SAME-03)", async () => {
+    const lines = Array.from({ length: 900 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "claude" as const, text: `entry ${index + 1}` }));
+    const work = stoppedBeside();
+    work.facts.work!["4"]!.activity!.lastMessage = { text: "A long finding. ".repeat(600), at: lines[411]!.at, line: 412 };
+    const page = await open(`${(await serve(work, { output: lines })).address}/phase/4`);
+    const shown = `(() => { const pane = document.querySelector(".viewport")?.getBoundingClientRect(), entry = document.querySelector('[data-output-entry="412"]')?.getBoundingClientRect(); return !!pane && !!entry && entry.top >= pane.top - 1 && entry.bottom <= pane.bottom; })()`;
+    await page.waitFor(`document.querySelector("[data-work-card] [data-said] [data-shortened]") && document.querySelector('[data-output-entry="900"]')`);
+    expect(await page.evaluate(shown)).toBe(false);
+    for (let press = 0; press < 2; press++) {
+      await page.click("[data-work-card] [data-said] [data-shortened]");
+      await page.waitFor(shown);
+      await page.evaluate(`document.querySelector(".viewport").scrollTop = 1e6`);
+      await page.waitFor(`!${shown}`);
+    }
+    // The other phase's page opens at the end of its own output, not where this one was asked for.
+    await page.click('[data-session-tab="3"]');
+    await page.waitFor(`location.pathname.endsWith("/phase/3") && document.querySelector('[data-output-entry="900"]')`);
+    expect(await page.evaluate(shown)).toBe(false);
+  });
+
+  it.each(["on the run page", "on its session page"])("says beside other work why a phase that stopped without Resume can't be messaged, %s (AC-MESSAGE-01)", async where => {
+    const work = stoppedBeside();
+    const server = await serve(work);
+    const page = await open(where === "on the run page" ? server.address : `${server.address}/phase/4`);
+    const card = `document.querySelector("[data-work-card][aria-label^='Phase 4 ']")`;
+    await page.waitFor(card);
+    await shot(page, `unmessaged-${where.replaceAll(" ", "-")}`);
+    expect(await page.evaluate<string>(`${card}.innerText`)).toMatch(/can’t be messaged|can’t take a message/);
+  });
+
   it("opens the conversation those words are from, when the latest session never began", async () => {
     const lines = Array.from({ length: 900 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "claude" as const, text: `entry ${index + 1}` }));
     const snapshot = needsYouCrashedSnapshot();
@@ -184,6 +247,36 @@ describe("the session page (AC-SESSION-01, AC-SESSION-02)", () => {
     await page.waitFor(`new URLSearchParams(location.search).get("session") === "earlier-session"`);
     await page.waitFor(`(() => { const pane = document.querySelector(".viewport")?.getBoundingClientRect(), entry = document.querySelector('[data-output-entry="412"]')?.getBoundingClientRect(); return !!pane && !!entry && entry.top >= pane.top - 1 && entry.bottom <= pane.bottom; })()`);
   });
+});
+
+it("shows on its session page the session and commits of work stopped over its plan (AC-SESSION-01)", async () => {
+  const lines = Array.from({ length: 900 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "claude" as const, text: `entry ${index + 1}` }));
+  const snapshot = needsYouCrashedSnapshot(), key = snapshot.needsYou!.phaseId;
+  const { agent, model, effort, steps } = snapshot.needsYou!;
+  snapshot.needsYou = { phaseId: key, kind: "plan", stoppedAt: "2026-10-17T16:58:00Z", checks: [{ name: "Phase plan reads", passed: false, facts: ["The plan names a phase that isn't there."] }], freshSessionPrompt: "", freshSessionCommand: "",
+    ranBefore: { agent, model, effort, steps, sessionId: "ran-before", startedAt: "2026-10-17T16:17:00Z", endedAt: "2026-10-17T16:40:00Z" } } as unknown as NonNullable<typeof snapshot.needsYou>;
+  snapshot.sessions = { [key]: [{ id: "ran-before", startedAt: "2026-10-17T16:17:00Z" }] };
+  const server = await serve({ snapshot } as ReturnType<typeof atWork>, { output: lines, respond: async command => ({ status: 200, body: command === `GET /api/work/${key}/record` ? { repositories: [{ name: "acme-shop", commits: [{ sha: "4be1c07aa", subject: "feat(returns): count the refund" }] }] } : { ok: true, receipts: [] } }) });
+  const page = await open(`${server.address}/phase/${key}`);
+  await page.waitFor(`document.querySelector("[data-session-commits]")?.innerText.includes("count the refund") && document.querySelector('[data-output-entry="900"]')`);
+  await shot(page, "plan-stopped-session");
+  expect(await said(page, "main")).toContain(model);
+});
+
+it.each(["once the run is delivered", "at a stop"])("wraps who waived an item and when on a phone, %s (AC-SAME-03)", async where => {
+  const waiver = { waiverId: "w1", activityKey: "pr", at: "2026-10-17T10:00:00.000Z", via: "command_line" as const, account: "alexandra-returns", by: "the-release-automation" };
+  const item = { id: "item-3", kind: "blocker" as const, words: "Blocker", problem: "The sandbox key is missing.", action: "Add it.", waiver };
+  const stopped = where === "at a stop";
+  const snapshot = stopped ? needsYouMessageSnapshot() : completeSnapshot();
+  if (stopped) {
+    snapshot.needsYou!.phaseId = "pr"; snapshot.feature.currentPhaseId = "pr";
+    snapshot.items = [{ ...item, effect: "holds" }] as unknown as NonNullable<typeof snapshot.items>;
+  } else snapshot.delivered = { loops: { delivery: { used: 1, limit: 4 }, test: { used: 1, limit: 4 } }, pullRequests: [], forYou: { items: [{ ...item, line: "Blocker: The sandbox key is missing. Add it.", listedBy: "Delivery audit", listedByActivityId: "a1" }], afterDelivery: [] } };
+  const page = await open((await serve({ snapshot } as ReturnType<typeof atWork>)).address, [390, 900]);
+  await page.waitFor(stopped ? `document.querySelector(".person-items .tag")` : `document.querySelector("#for-you, [aria-labelledby=for-you]")`);
+  await shot(page, stopped ? "waived-stop-390" : "waived-390");
+  expect(await page.evaluate<string>(`document.body.innerText`)).toContain("waived at");
+  expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
 });
 
 it("opens a long line of a stopped session's output in place (AC-SAME-03)", async () => {

@@ -188,12 +188,24 @@ export function commitsLine(count: number, latest: string | undefined): string {
   return latest ? `${count} · latest ${latest.slice(0, 7)}` : `${count}`;
 }
 
-/** The phase Paused holds after: the Done phase that finished last, when it ran in Kiln. */
-export function pausedAfter(snapshot: Snapshot): PhaseView | undefined {
-  return (snapshot.activities ?? snapshot.phases)
-    .filter((phase) => phase.id !== PR_ID && phase.state === "done" && phase.doneAt !== undefined)
-    .sort((a, b) => Date.parse(a.doneAt!) - Date.parse(b.doneAt!))
-    .at(-1);
+/**
+ * What the person paused after: the work that has finished since they chose the pause, or the one
+ * phase they chose it for (Kiln Follow Your Run UI AC-PAUSE-03). Nothing when the pause took hold
+ * before anything finished. A preflight is never what they asked for.
+ *
+ *   pausedAfter(snapshot)  // { name: "phases 3 and 4", several: true, doneAt: "2026-10-17T14:46:00Z" }
+ */
+export function pausedAfter(snapshot: Snapshot): { name: string; doneAt: string; several?: true } | undefined {
+  const { requestedAt, requestedFor } = snapshot.pause;
+  if (requestedAt === undefined) return undefined;
+  const since = (at: string | undefined): at is string => at !== undefined && Date.parse(at) >= Date.parse(requestedAt);
+  const phases = (snapshot.activities ?? snapshot.phases).filter(phase => phase.id !== PR_ID && phase.kind !== "preflight" && phase.state === "done" && since(phase.doneAt) && (requestedFor === undefined || phase.id === requestedFor));
+  const stages = requestedFor === undefined ? stageRows(snapshot).filter(row => row.state === "done" && since(row.finishedAt)) : [];
+  const doneAt = [...phases.map(phase => phase.doneAt!), ...stages.map(row => row.finishedAt!)].sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+  if (doneAt === undefined) return undefined;
+  const plain = phases.filter(phase => !namedActivity(phase.id));
+  const names = [...stages.map(row => row.title), ...(plain.length ? [phasesWord(plain.map(phase => phase.id))] : []), ...phases.filter(phase => namedActivity(phase.id)).map(phase => phaseName(phase.id, snapshot))];
+  return { name: joinAnd(names), doneAt, ...(phases.length + stages.length > 1 ? { several: true as const } : {}) };
 }
 
 /** The phase Paused starts next: the row in Next. */
@@ -202,20 +214,14 @@ export function nextPhase(snapshot: Snapshot): PhaseView | undefined {
 }
 
 /**
- * What Paused says on a run still in its requirements, where the plan's rows are stages: the stage
- * that finished before the pause and the one Start launches, by title.
+ * What Resume launches on a run paused in its requirements, where the plan's rows are stages.
  *
- *   pausedStages(snapshot)  // { after: { title: "Autonomous PRD refinement", doneAt }, next: { title: "Early stakeholder review", key: "kiln:early" } }
+ *   pausedStage(snapshot)  // { title: "Early stakeholder review", key: "kiln:early" }
  */
-export function pausedStages(snapshot: Snapshot): { after?: { title: string; doneAt?: string }; next?: { title: string; key: string } } | undefined {
+export function pausedStage(snapshot: Snapshot): { title: string; key: string } | undefined {
   if (!snapshot.requirements || snapshot.feature.phasesTotal > 0) return undefined;
-  const rows = stageRows(snapshot);
-  const after = rows.filter(row => row.state === "done").at(-1);
-  const next = rows.find(row => row.state !== "done");
-  if (!next && snapshot.requirements.afterFinalFeedback === "build") {
-    return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), next: { title: "the build", key: "build" } };
-  }
-  return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), ...(next ? { next: { title: next.title, key: next.key } } : {}) };
+  const next = stageRows(snapshot).find(row => row.state !== "done");
+  return next ? { title: next.title, key: next.key } : snapshot.requirements.afterFinalFeedback === "build" ? { title: "the build", key: "build" } : undefined;
 }
 
 /** "Phase 3", "delivery audit", "final delivery": the stopped activity mid-sentence, as the hand-back page names it. */
@@ -254,3 +260,11 @@ export function terminalLine(snapshot: Snapshot): string {
   const what = !snapshot.current || running.length > 1 ? phasesWord(running) : snapshot.current.phaseId === PR_ID ? "the pull-request session" : activityKeyKind(snapshot.current.phaseId) === "requirements" ? "the current stage" : "the current phase";
   return `Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${what}, and kiln run picks up where it left off.`;
 }
+
+/** When the next work starts, as its card says it. */
+export const NEXT_WORDS = {
+  resume_kiln: "Kiln starts this once you press Resume Kiln.",
+  exiting: "Kiln is exiting after the current step, so this starts once it is open again.",
+  pausing: "Kiln pauses before this starts, so it starts once you resume.",
+  starting: "Kiln starts this next.",
+} as const;

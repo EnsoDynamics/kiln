@@ -129,7 +129,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, onThisComputer, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, type ChoiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, startChoice, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -560,6 +560,8 @@ export interface CurrentPhase {
   commits: RepositoryCommits[];
   processRunning: boolean;
   reader?: SessionOutputReader;
+  /** A phase Kiln still gets ready in the PRD's own folder: a pause that comes now takes hold before it starts. */
+  pausesFirst?: true;
 }
 
 export type DoneFirst = { phaseId: string; byPerson: boolean };
@@ -776,6 +778,7 @@ export class Engine {
   get checking() { return this.lane.checking; } set checking(value: Lane["checking"]) { this.lane.checking = value; }
   private get driving() { return this.lane.driving; } private set driving(value: Lane["driving"]) { this.lane.driving = value; }
   private get activeCheck() { return this.lane.activeCheck; } private set activeCheck(value: Lane["activeCheck"]) { this.lane.activeCheck = value; }
+  private get decidingNext() { return !!this.lane.decidingNext; } private set decidingNext(value: boolean) { this.lane.decidingNext = value; }
   private get pendingResume() { return this.lane.pendingResume; } private set pendingResume(value: Lane["pendingResume"]) { this.lane.pendingResume = value; }
   private get requestedResume() { return this.lane.requestedResume; } private set requestedResume(value: Lane["requestedResume"]) { this.lane.requestedResume = value; }
   private get requestedLaunch() { return this.lane.requestedLaunch; } private set requestedLaunch(value: Lane["requestedLaunch"]) { this.lane.requestedLaunch = value; }
@@ -1311,14 +1314,14 @@ export class Engine {
       model: this.isUnderway && !this.record.completedAt && !this.folderMissing && !this.settingUp && !this.completedPlanReading && !journalBusy && !this.billing.busy,
     };
     // While more than one phase holds a place, the After choice acts on the run, whatever one phase's stop, wait or pause (Kiln Parallel Phases, "Pause after").
-    if (this.severalInProgress) available["request-pause"] = this.isUnderway && !this.currentlyComplete && !this.record.pause.requestedAt && !this.record.pause.activeSince && !this.runPause && !this.restartReview && !journalBusy;
+    if (this.pauseAfterIsTheRuns) available["request-pause"] = this.isUnderway && !this.currentlyComplete && !this.record.pause.requestedAt && !this.record.pause.activeSince && !this.runPause && !this.restartReview && !journalBusy;
     if (this.runPause) available["request-pause"] = false;
     // At a preflight stop only Check Preflight again and Mark complete are offered (The Preflight Stop).
     if (this.reviewStop) available["request-pause"] = false;
     const lastStage = this.record.requirements?.stages.at(-1);
     if (key && key === `req-${lastStage?.activityId}` && lastStage?.report?.next?.kind === "before_prd") {
-      // The run goes no further here, but its settings and models follow their own rows' rules (Kiln Follow Your Run UI AC-SETTINGS-01, AC-DEFAULTS-01, AC-PLAN-02).
-      for (const action of ACTIONS) if (action !== "settings" && action !== "model") available[action] = action === "reset";
+      // The run goes no further here, but a pause can still be taken back (AC-PAUSE-02), and its settings and models follow their own rows' rules (Kiln Follow Your Run UI AC-SETTINGS-01, AC-DEFAULTS-01, AC-PLAN-02).
+      for (const action of ACTIONS) if (action !== "settings" && action !== "model") available[action] = action === "reset" || action === "cancel-pause" && available[action];
     }
     const preflightStop = this.preflightStopKey() !== undefined;
     if (preflightStop) for (const name of ["reply", "resume", "carry-on", "start-again", "verify-and-advance"] as const) available[name] = false;
@@ -2520,6 +2523,11 @@ export class Engine {
   /** More than one phase holds a place: Pause after reads Pause after these phases and acts on them all. */
   get severalInProgress(): boolean { return this.phasesInProgress().length > 1; }
 
+  /** Whether Pause after acts on the run rather than on its one activity: several phases hold a place, or one still runs beside a stop of the whole run (Kiln Follow Your Run UI AC-PAUSE-01). */
+  private get pauseAfterIsTheRuns(): boolean {
+    return this.severalInProgress || this.wholeRunStops.length > 0 && this.phasesInProgress().some(key => this.headerPhaseState(key) === "running");
+  }
+
   /** The lanes whose hold a Folder missing Start from the existing branch hands back: the PRD's worktree's, and each phase the run's Pause now held. */
   private folderStartHandsBack(): Lane[] {
     const held = this.runPause?.held ?? [];
@@ -3578,6 +3586,9 @@ export class Engine {
     const figures = own && this.figuresBeside(own, [...this.phaseAgents().filter(one => one.key !== key).map(one => one.agentId), ...beside!]);
     return this.previewRoute(key, false, undefined, undefined, undefined, figures).choice.agentId;
   }
+
+  /** The choice an activity that hasn't started would launch on now, by the decision or the latest readings, as `forecastAgent` names its agent. */
+  launchesOn(key: string): ChoiceView { return choiceView(this.decisions.get(key)?.choice ?? this.previewRoute(key).choice); }
 
   /** The maximum while In parallel is chosen; undefined with One at a time. */
   get chosenMaximum(): ParallelMaximum | undefined {
@@ -5231,13 +5242,20 @@ export class Engine {
   /**
    * Removes the workspace of each parallel phase whose check passed (Kiln Parallel Phases,
    * "Removal"), once the PRD's worktree is current. It follows the record, so one a stop of Kiln
-   * cut short is finished by the next pass. False once that fast-forward is the run's stop.
+   * cut short is finished by the next pass. False once that fast-forward is the run's stop. Under a
+   * pause that comes first it stops nothing: the workspaces then wait until the run goes on.
    */
   private async removeFinishedWorkspaces(): Promise<boolean> {
     const due = this.removalsDue();
     if (!due.length) return true;
-    const origins = await this.bringRunCurrent();
-    if (!origins) return false;
+    const current = await bringCurrent(this.workspaceContext(), this.setUpRepositories, {});
+    if (!current.ok) {
+      if (this.stopping) return false;
+      if (this.pauseDue && (this.phaseLanes.size || this.pauseIsNext())) return true;
+      this.recordRunStop(current.problem.check);
+      return false;
+    }
+    const { origins } = current;
     for (const facts of due) {
       if (this.stopping) return false;
       await removeWorkspace(this.workspaceContext(), { facts, repositories: this.setUpRepositories, origins, save: () => this.save(), now: () => this.now() });
@@ -5718,7 +5736,7 @@ export class Engine {
     if (!this.isUnderway || this.currentlyComplete) return refuse("Nothing is running to pause after.");
     if (this.runPause) return refuse(RUN_PAUSING_REASON);
     // While more than one phase holds a place, Pause after these phases acts on the run: another phase's stop, wait or pause doesn't withhold it (Kiln Parallel Phases, "Pause after").
-    if (this.severalInProgress) {
+    if (this.pauseAfterIsTheRuns) {
       if (record.pause.requestedAt !== undefined) return refuse("A pause is already requested.");
       record.pause.requestedAt = this.now().toISOString();
       this.save();
@@ -10229,6 +10247,14 @@ export class Engine {
 
   /** What the engine loop does next once nothing is left to pick up. */
   private async decideNext(doneFirst: DoneFirst | undefined, startingFolder: boolean): Promise<UnderwayDecision> {
+    const paused = this.record.pause.activeSince !== undefined;
+    const decision = await this.deciding(() => this.decideNextActivity(doneFirst, startingFolder));
+    // The next step would have stopped, and the pause that was due took its place.
+    if (!paused && this.record.pause.activeSince !== undefined && decision.kind !== "paused") return { kind: "paused", beforePhaseKey: this.nextKeyFromRecordedPlan(), ...(doneFirst ? { doneFirst } : {}) };
+    return decision;
+  }
+
+  private async decideNextActivity(doneFirst: DoneFirst | undefined, startingFolder: boolean): Promise<UnderwayDecision> {
     const { record } = this;
     const withDone = <T extends object>(decision: T) => (doneFirst ? { ...decision, doneFirst } : decision);
 
@@ -10286,6 +10312,7 @@ export class Engine {
     // A write refused after a durable control write failed mid-drive ends it as a blocked controller does; restart reconciles.
     // A git or gh call Kiln's stop ended fails the drive it was part of; the stop ignores its result (AC-KEEP-02).
     this.driving = this.drive().catch((error: unknown) => { if (!refusedWhileFrozen(error) && !(this.stopping && this.abort.signal.aborted)) throw error; }).finally(() => {
+      this.decidingNext = false;
       this.driving = undefined;
       this.watchHeldReading();
       // A run that stopped or waits applies a changed Allow early merges now, so the page shows it in force.
@@ -10351,8 +10378,40 @@ export class Engine {
   /** A phase whose first launch in a workspace of its own was dispatched, in any execution. */
   private dispatched(key: string): boolean { return this.record.phases[key]?.parallel?.startedAt !== undefined; }
 
-  /** Whether anything that holds the run takes this phase's place back: it has one of its own and nothing of it has started (Kiln Parallel Phases, "Places"). */
-  givesPlaceBack(key: string): boolean { return this.phaseLanes.has(key) && !this.dispatched(key); }
+  /** Whether a pause takes this phase's place back: it has one of its own and nothing of it has started (Kiln Parallel Phases, "Places"), or Kiln still gets it ready in the PRD's own folder (Kiln Follow Your Run UI AC-PAUSE-01). */
+  givesPlaceBack(key: string): boolean { return this.phaseLanes.has(key) ? !this.dispatched(key) : this.runLane.current?.phaseKey === key && !!this.runLane.current.pausesFirst; }
+
+  /** The interrupted work Kiln goes on with next, before a pause that is set takes hold (Kiln Follow Your Run UI AC-PAUSE-02). */
+  get goesOnNext(): string | undefined { return this.runLane.pendingResume; }
+
+  private async deciding<T>(settle: () => Promise<T>): Promise<T> {
+    this.decidingNext = true;
+    try { return await settle(); } finally { this.decidingNext = false; }
+  }
+
+  /**
+   * Takes a due pause in place of a stop of the next step, which hasn't started, so that stop comes
+   * only once the run goes on (Kiln Follow Your Run UI AC-PAUSE-02). False when the stop stands.
+   */
+  private pausesInstead(key: string): boolean {
+    if (!this.decidingNext || !this.pauseIsNext()) return false;
+    this.decisions.delete(key);
+    this.giveBackPlaces();
+    this.activatePause();
+    this.changed();
+    return true;
+  }
+
+  /**
+   * Whether a pause that is due is the next thing the run does. Phases side by side finish first, so
+   * does work that was interrupted, and a request that names a phase the recorded plan lacks waits
+   * for the plan to be read.
+   */
+  private pauseIsNext(): boolean {
+    const { plan, pause: { requestedFor } } = this.record;
+    if (!this.pauseDue || this.record.pause.activeSince !== undefined || this.phaseLanes.size || this.pendingResume !== undefined || this.requestedResume !== undefined || this.interruptedBehindPreflight() !== undefined) return false;
+    return requestedFor === undefined || recordedLeaves(plan ?? []).some(leaf => leaf.id === requestedFor);
+  }
 
   /** Whether a phase's lane has nothing left to do: its phase is done, skipped or cancelled, or gave its place back. */
   private laneOver(key: string): boolean {
@@ -10714,6 +10773,7 @@ export class Engine {
     // The run works again until it reaches the next boundary, where a hold still in place stops it again.
     if (this.heldAtBoundary) { this.heldAtBoundary = false; this.changed(); }
     for (;;) {
+      this.decidingNext = false;
       if (laneKey !== undefined && this.laneOver(laneKey)) { this.endLane(this.lane); return; }
       const continuation = this.pendingContinuation();
       if (continuation && !this.commands.blocked && !this.stopping) { await this.prepareContinuation(continuation); if (this.record.executionId === continuation.completedExecutionId) return; }
@@ -10797,7 +10857,7 @@ export class Engine {
         if (!await this.removeFinishedWorkspaces()) return;
       }
       // The preflight works in the PRD's worktree, where a parallel phase may have landed since.
-      if (this.parallelStarted && record.preflight?.due && !await this.bringRunCurrent()) return;
+      if (this.parallelStarted && record.preflight?.due && !await this.deciding(() => this.bringRunCurrent())) return;
       // The preflight comes before anything else the run starts or resumes (AC-PREFLIGHT-01).
       if (!this.requirementsOpen && await this.drivePreflight() !== "go_on") return;
       if (this.stoppedPhaseKey() !== undefined) return;
@@ -10821,6 +10881,7 @@ export class Engine {
         if (verdict.kind !== "done") return;
         continue;
       }
+      this.decidingNext = true;
       let read: Awaited<ReturnType<Engine["planOrWaivedOrder"]>>; let next: Awaited<ReturnType<Engine["nextActivity"]>>; let origins: OriginTips;
       if (this.inParallel || this.phaseLanes.size) {
         const pass = await this.schedulePass();
@@ -10846,7 +10907,7 @@ export class Engine {
       this.giveBackPlaces(leaf?.id);
       // An exit hold stops before the next phase, audit or pull request session's launch checks: it adds no repository, announces nothing and records no stop.
       if (this.holdsHere()) { this.current = undefined; this.changed(); return; }
-      this.current = { phaseKey: nextKey, commits: [], processRunning: false };
+      this.current = { phaseKey: nextKey, commits: [], processRunning: false, ...(leaf ? { pausesFirst: true as const } : {}) };
       this.changed();
       // A pause that is due holds before anything of the next phase is made or checked, so no stop of a phase that hasn't started stands in its way (Kiln Follow Your Run UI AC-PAUSE-02).
       if (leaf && this.pauseDue) { this.activatePause(); return; }
@@ -10894,6 +10955,16 @@ export class Engine {
         }
       }
       if (!await this.launchReadiness(nextKey)) return;
+      // One chosen while the launch was checked takes hold before the phase starts too.
+      if (leaf && this.pauseDue) {
+        this.decisions.delete(nextKey);
+        this.giveBackPlaces();
+        this.activatePause();
+        this.changed();
+        return;
+      }
+      delete this.current.pausesFirst;
+      this.decidingNext = false;
       if (audit) {
         if ((await this.runAuditSession(audit)) !== "done") return;
         continue;
@@ -12433,17 +12504,22 @@ export class Engine {
     return verdict === "done" ? "go_on" : "stopped";
   }
 
+  /** The work the latest preflight ran ahead of (its saved `before`), while its session is still an interrupted one to go on with. */
+  private interruptedBehindPreflight(): string | undefined {
+    const before = latestPreflight(this.record)?.before;
+    if (!before || !this.laneHas(before) || this.isPhaseDone(before) || this.record.phases[before]?.stop || this.record.phases[before]?.wait) return undefined;
+    const run = this.latestSession(before)?.runs.at(-1);
+    return !run || run.endedAt !== undefined && run.interruptedBy === undefined ? undefined : before;
+  }
+
   /**
    * The interrupted session a finished preflight ran ahead of (its saved `before`), when nothing in
    * memory already holds it, as after a restart at the preflight stop: checked first, as any
    * interrupted session is, then resumed. `done`: its check passed and it was recorded done.
    */
   private async resumeAfterPreflight(): Promise<"none" | "resume" | "done" | "stopped"> {
-    const preflight = latestPreflight(this.record);
-    const before = preflight?.before;
-    if (!before || !this.record.phases[preflightKeyOf(preflight)]?.doneAt || this.pendingResume !== undefined || this.requestedResume !== undefined || !this.laneHas(before) || this.isPhaseDone(before) || this.record.phases[before]?.stop || this.record.phases[before]?.wait) return "none";
-    const run = this.latestSession(before)?.runs.at(-1);
-    if (!run || run.endedAt !== undefined && run.interruptedBy === undefined) return "none";
+    const before = this.interruptedBehindPreflight();
+    if (before === undefined || !this.record.phases[preflightKeyOf(latestPreflight(this.record)!)]?.doneAt || this.pendingResume !== undefined || this.requestedResume !== undefined) return "none";
     // Nothing of a cancelled phase resumes; the loop goes on to the next eligible leaf, which this never names.
     if (this.dropCancelled(before)) return "none";
     const verdict = await this.checkInterrupted(before);
@@ -15474,6 +15550,7 @@ export class Engine {
   }
 
   private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[], ownStep?: OwnStep): void {
+    if (this.pausesInstead(phaseKey)) return;
     // A real stop replaces the overview with its own recovery controls.
     // A stop of one phase takes only that phase out of the review, and one of the whole run leaves it standing.
     if (this.review && "lanes" in this.review) this.review.lanes.delete(phaseKey);
@@ -15874,8 +15951,8 @@ export class Engine {
     const key = this.nextKeyFromRecordedPlan();
     this.current = undefined;
     this.recordStop(key, "plan", [planCheck(read)]);
-    this.record.phases[key]!.stop!.planRead = true;
-    this.save();
+    const { stop } = this.record.phases[key] ?? {};
+    if (stop) { stop.planRead = true; this.save(); }
     return { kind: "plan_stop", phaseKey: key };
   }
 
@@ -18136,7 +18213,7 @@ export class Engine {
   /** The first leaf not closed in the recorded plan, or `pr` when every leaf there is closed. */
   nextKeyFromRecordedPlan(): string {
     const pending = this.record.completionAudits?.activities.findLast(a => !this.record.phases[auditKey(a)]?.doneAt);
-    return pending ? auditKey(pending) : recordedLeaves(this.record.plan ?? []).find((phase) => !phase.closed && !this.waiverClosed(phase.id))?.id ?? this.record.nextActivityKey ?? PR_PHASE_KEY;
+    return pending ? auditKey(pending) : recordedLeaves(this.record.plan ?? []).find((phase) => !phase.closed && !this.waiverClosed(phase.id))?.id ?? (this.record.nextActivityKey !== undefined && !this.record.phases[this.record.nextActivityKey]?.doneAt ? this.record.nextActivityKey : PR_PHASE_KEY);
   }
 
   /** The leaf a launched leaf's session is shown as: its first leaf after a split, else itself. */

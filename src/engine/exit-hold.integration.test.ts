@@ -623,6 +623,8 @@ describe("the hold before an after-delivery launch (AC-EXIT-04, AC-EXIT-05)", ()
     expect(h.engine.latestSession(MERGE_KEY)).toBeUndefined();
     expect(h.engine.record.phases[MERGE_KEY]?.stop).toBeUndefined();
     heldAndQuiet();
+    // The page reads the merge as held, not running (Kiln Follow Your Run UI AC-MERGE-01).
+    expect(buildSnapshot(h.engine).work!.find(card => card.key === MERGE_KEY)).toMatchObject({ state: "next", next: "exiting" });
     h.engine.liftExitHold("home");
     await waitFor(() => mergeCalls().length === 1, 60_000);
     await h.engine.settled();

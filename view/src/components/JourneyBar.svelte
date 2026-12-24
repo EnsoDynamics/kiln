@@ -46,7 +46,7 @@
 </section>
 
 <style>
-  .bar { display: flex; flex-direction: column; gap: 10px; padding: 18px 24px 12px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-sizing: border-box; min-width: 0; }
+  .bar { display: flex; flex-direction: column; gap: 10px; padding: 16px 24px 10px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-sizing: border-box; min-width: 0; }
   .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
   .totals { margin: 0; display: flex; flex-wrap: wrap; gap: 0 7px; font-size: 13.5px; color: var(--dim); }
   .totals b { font-weight: 600; color: var(--text); }

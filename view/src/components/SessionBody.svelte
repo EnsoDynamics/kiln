@@ -38,8 +38,8 @@
   import WaivedStatus from "./WaivedStatus.svelte";
   import WorkStrip from "./WorkStrip.svelte";
 
-  // `line`: where to open the output. `asked`: the session of this work to open, when it isn't the latest. `carded`: its own card stands above, with what the person can do about it.
-  let { snapshot, phaseId, progress, carded = false, connected, now, execution, line, asked }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined; asked?: string | undefined } = $props();
+  // `line`: where to open the output. `asked`: the session of this work to open, when it isn't the latest. `opened`: counts the presses on this page that ask for that line. `carded`: its own card stands above, with what the person can do about it.
+  let { snapshot, phaseId, progress, carded = false, connected, now, execution, line, asked, opened }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined; asked?: string | undefined; opened?: number | undefined } = $props();
   const { config, router, connection, recoveryPages } = viewContext();
   const pages = recoveryPages ?? new RecoveryPages();
   const related = $derived(relatedSessions(snapshot, phaseId));
@@ -69,23 +69,26 @@
   // An audit counted from work done by hand has no session of Kiln's: its page says who ran it, and leaves out what a session would show (Kiln Pick Up Work Built by Hand AC-HAND-02).
   const byHand = $derived(!current && !stopped && !row?.details ? row?.byHand : undefined);
   const donePill = $derived(row ? preflightPill(row) : undefined);
-  const identity = $derived(stopped ?? current ?? row?.details);
+  // A stop over the plan, a repository or the agent is of no session; the one that ran before it is what this page is about.
+  const before = $derived(stopped && "ranBefore" in stopped ? stopped.ranBefore : undefined);
+  const identity = $derived(before ?? stopped ?? current ?? row?.details);
   const session = $derived(
-    stopped
+    before ? { id: before.sessionId, model: before.model, effort: before.effort, startedAt: before.startedAt, endedAt: before.endedAt, steps: before.steps, repositories: stopped?.repositories ?? [] }
+    : stopped
       ? { id: stopped.sessionId, model: stopped.model, effort: stopped.effort, startedAt: stopped.sessionStartedAt, endedAt: stopped.sessionEndedAt, steps: stopped.steps ?? [], repositories: stopped.repositories ?? [] }
       : !current && row?.details ? { id: row.details.sessionId, model: row.details.model, effort: row.details.effort, startedAt: row.details.from, endedAt: row.details.to, steps: [], repositories: [] }
       : { id: current?.sessionId, model: current?.model, effort: current?.effort, startedAt: current?.startedAt, endedAt: undefined, steps: current?.steps ?? [], repositories: current?.repositories ?? [] },
   );
   // The latest session opens; an earlier one of the same work is a press away.
   const sessions = $derived(execution ? [] : snapshot.sessions?.[phaseId] ?? []);
-  let picked = $derived<string | undefined>(asked);
+  let picked = $derived.by<string | undefined>(() => { void opened; return asked; });
   const shownId = $derived(picked ?? session.id);
   const latest = $derived(shownId === session.id);
   const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected && latest);
   const commits = $derived(session.repositories.flatMap((repository) => repository.commits));
   const stageRow = $derived([...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? [])].find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const timing = $derived(row?.timing ?? stageRow?.timing);
-  const strip = $derived<WorkCardView["strip"]>(card?.strip ?? { ...(identity?.agent ?? row?.model?.choice?.agent ? { agent: identity?.agent ?? row?.model?.choice?.agent } : mergeRunning ? { agent: inUseAgent(snapshot)?.agent } : {}), ...(session.model ? { model: session.model } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(session.startedAt ? { startedAt: session.startedAt } : {}), ...(timing ? { timing } : {}) } as WorkCardView["strip"]);
+  const strip = $derived<WorkCardView["strip"]>(card && before ? { ...card.strip, ...(before.agent ? { agent: before.agent } : {}), model: before.model, ...(before.effort ? { effort: before.effort } : {}), ...(before.startedAt ? { startedAt: before.startedAt } : {}) } : card?.strip ?? { ...(identity?.agent ?? row?.model?.choice?.agent ? { agent: identity?.agent ?? row?.model?.choice?.agent } : mergeRunning ? { agent: inUseAgent(snapshot)?.agent } : {}), ...(session.model ? { model: session.model } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(session.startedAt ? { startedAt: session.startedAt } : {}), ...(timing ? { timing } : {}) } as WorkCardView["strip"]);
   const moving = $derived(card ? card.state === "running" || card.state === "pausing" : mergeRunning || pushRunning);
   // Finished work has the word its row on the plan has.
   const word = $derived(card ? stateWord(card.state, connected) : moving ? stateWord("running", connected) : row?.state === "done" ? donePill?.text ?? (row.waivedChecks ? "Complete" : "Done") : row?.state === "needs_you" ? "Needs you" : row?.state === "waiting" ? stateWord("waiting", connected) : "Interrupted");
@@ -156,7 +159,7 @@
   </section>
   <div class="columns">
     <div class="main">
-      {#if !byHand}{#key shownId}<SessionOutput sessionId={shownId} {live} {connected} {now} executionId={row?.executionId} at={shownId === (asked ?? session.id) ? line : undefined} doing={card?.doing} view={latest && snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} feedback={isStage && latest && session.startedAt && !execution ? (snapshot.requirements?.feedback ?? []).filter(one => one.at >= session.startedAt!) : []} foot={latest && (card || mergeRunning || pushRunning) && !carded ? foot : undefined} />{/key}{/if}
+      {#if !byHand}{#key `${shownId}|${opened}`}<SessionOutput sessionId={shownId} {live} {connected} {now} executionId={row?.executionId} at={shownId === (asked ?? session.id) ? line : undefined} doing={card?.doing} view={latest && snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} feedback={isStage && latest && session.startedAt && !execution ? (snapshot.requirements?.feedback ?? []).filter(one => one.at >= session.startedAt!) : []} foot={latest && (card || mergeRunning || pushRunning) && !carded ? foot : undefined} />{/key}{/if}
       {#if shownId}<LiveMessages sessionId={shownId} {connected} view={snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} />{/if}
       {#if row?.audit}
         <section class="card">

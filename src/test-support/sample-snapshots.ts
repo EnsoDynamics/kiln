@@ -288,7 +288,7 @@ export function pausedSnapshot(): Snapshot {
   return underway({
     feature: { ...FEATURE, state: "paused", phasesDone: 2 },
     phases: [PHASE_1, PHASE_2, PHASE_2A, { ...PHASE_2B, state: "next" }, { ...PHASE_3, state: "planned" }, PHASE_4],
-    pause: { pending: false, active: true },
+    pause: { pending: false, active: true, requestedAt: "2026-10-17T14:20:00Z" },
     // No activity is in use: the lead is the account phase 2b will run on, with the line on how to switch accounts.
     accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [{ ...accountEntry("first_choice"), subject: "2b", switchAccount: true }] },
   });
@@ -692,7 +692,7 @@ export function waitingSnapshot(): Snapshot {
       limit: { ...fiveHourLimit("2026-10-17T18:28:00Z"), automaticResume: { label: "5-hour window", at: "2026-10-17T19:41:00Z" } },
       sessionId: SESSION_2B,
       stoppedAt: "2026-10-17T18:28:00Z",
-      finalMessage: "5-hour limit reached · resets 3:40pm",
+      finalMessage: "The refund tests pass. Wiring store credit into the receipt email next.",
       exitCode: 1,
       lastSkill: { name: "implement-from-requirements", at: "2026-10-17T18:25:00Z" },
       outputLineCount: 248,
@@ -717,7 +717,7 @@ export function needsYouUsageLimitSnapshot(): Snapshot {
       kind: "done_check",
       stoppedAt: "2026-10-17T18:28:00Z",
       resumeOffered: true,
-      finalMessage: "5-hour limit reached · resets 3:40pm",
+      finalMessage: "The refund tests pass. Wiring store credit into the receipt email next.",
       exitCode: 1,
       lastSkill: { name: "implement-from-requirements", at: "2026-10-17T18:25:00Z" },
       checks: [

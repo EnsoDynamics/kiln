@@ -86,8 +86,22 @@ describe("the model and effort", () => {
 });
 
 describe("Paused", () => {
-  it("names the phase it paused after: the Done phase that finished last", () => {
-    expect(pausedAfter(pausedSnapshot())?.id).toBe("2a");
+  it("names what finished once the pause was chosen, or the one phase it was chosen for (Kiln Follow Your Run UI AC-PAUSE-03)", () => {
+    const at = (requestedAt: string | undefined, change: object = {}) => { const snapshot = pausedSnapshot(); snapshot.pause = { ...snapshot.pause, ...change }; if (requestedAt) snapshot.pause.requestedAt = requestedAt; else delete snapshot.pause.requestedAt; return pausedAfter(snapshot); };
+    expect(pausedAfter(pausedSnapshot())).toEqual({ name: "phase 2a", doneAt: "2026-10-17T14:57:00Z" });
+    // Nothing has finished since it was chosen: an earlier phase isn't what the person paused after.
+    expect(at("2026-10-17T14:58:00Z")).toBeUndefined();
+    const several = pausedSnapshot();
+    several.pause.requestedAt = "2026-10-17T14:20:00Z";
+    several.phases = several.phases.map(phase => phase.id === "2b" ? { ...phase, state: "done", doneAt: "2026-10-17T15:10:00Z" } : phase);
+    expect(pausedAfter(several)).toEqual({ name: "phases 2a and 2b", doneAt: "2026-10-17T15:10:00Z", several: true });
+    several.pause.requestedFor = "2b";
+    expect(pausedAfter(several)).toEqual({ name: "phase 2b", doneAt: "2026-10-17T15:10:00Z" });
+    // A preflight that ran before the pause took hold is never named.
+    const preflight = { id: "preflight-1", kind: "preflight" as const, title: "Preflight", file: "", state: "done" as const, doneAt: "2026-10-17T15:00:00Z", finishedByPerson: false };
+    const before = pausedSnapshot();
+    before.pause.requestedAt = "2026-10-17T14:58:00Z"; before.activities = [preflight, ...before.phases];
+    expect(pausedAfter(before)).toBeUndefined();
   });
 });
 

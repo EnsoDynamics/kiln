@@ -54,7 +54,8 @@ export const stageRow = (snapshot: Pick<Snapshot, "requirements">, key: string):
   return rows.find(row => stageKeyOf(row) === key) ?? (key === "req-next" ? rows.find(row => row.key !== "build" && row.task !== "feedback" && row.state !== "done") : undefined);
 };
 
-function kindOf(snapshot: Snapshot, key: string): WorkKind {
+/** What the work of a key is. */
+export function kindOf(snapshot: Snapshot, key: string): WorkKind {
   switch (activityKeyKind(key)) {
     case "requirements": {
       const row = stageRow(snapshot, key);
@@ -91,8 +92,8 @@ function wholeRunStop(needsYou: NonNullable<Snapshot["needsYou"]>): RunState["ru
 /** The work a plan that couldn't be read is recorded on: it hasn't started, so it is no work in progress. */
 export const heldByPlan = (snapshot: Snapshot, key: string): boolean => !!snapshot.needsYou?.planRead && snapshot.needsYou.phaseId === key;
 
-/** Whether the run is delivered, also while a push of the plan or a merge after it stops or waits, which takes the run out of Complete (Kiln Follow Your Run UI AC-JOURNEY-03). */
-export const delivered = ({ feature }: Snapshot): boolean => feature.state === "complete" || feature.completedAt !== undefined;
+/** Whether the run is delivered, also while a push of the plan or a merge after it stops or waits, which takes the run out of Complete (Kiln Follow Your Run UI AC-JOURNEY-03), and no longer once a finished run is working again (AC-NOW-02). */
+export const delivered = ({ feature }: Snapshot): boolean => feature.state === "complete" || feature.completedAt !== undefined && !feature.workingAgain;
 
 /** Whether Start was pressed and Kiln sets the run up, from finished documents or from the requirements. */
 export const settingUp = (snapshot: Snapshot): boolean => !!(snapshot.documents?.starting || snapshot.requirements?.starting);
@@ -110,11 +111,22 @@ export function mergesByItself(snapshot: Snapshot): boolean {
   return !!snapshot.settings.autoMerge?.on && (autoMerge?.outcome === undefined || autoMerge.outcome === "started") && merge?.state !== "stopped" && !waitingPulls(snapshot).closed;
 }
 
+/**
+ * Whether a merge that hasn't begun waits because Kiln exits first: one Kiln starts by itself, or one
+ * the person pressed just before (Kiln Follow Your Run UI AC-MERGE-01). It goes on once Kiln stays or
+ * is opened again, and until then nothing of it runs.
+ */
+export function mergeHeldByExit(snapshot: Snapshot): boolean {
+  const merge = snapshot.afterDelivery?.merge;
+  if (snapshot.feature.state !== "complete" || !snapshot.exit?.holds || snapshot.restartReview || snapshot.current?.phaseId === "merge") return false;
+  return merge && merge.state !== "done" ? merge.state === "running" && merge.startedAt === undefined : pullRequestsWait(snapshot) && mergesByItself(snapshot);
+}
+
 /** Whether Kiln stops at the early review once it is made: chosen, and the PRD has no technical design yet, after which Kiln never goes back to it. */
 export const stopsAtEarlyReview = ({ settings, requirements }: Snapshot): boolean => settings.waitAtEarlyReview?.value !== false && !requirements?.designWritten;
 
 /** Whether a finished run went on without a pull request Kiln could confirm (AC-WAIVE-01), rather than with all its work merged already. */
-export const unconfirmedPull = (snapshot: Snapshot): boolean => snapshot.feature.completedAt !== undefined && !snapshot.pullRequests?.length && !snapshot.mergedBranches?.length && !!snapshot.waivers?.some(waiver => activityKeyKind(waiver.activityKey) === "final_delivery");
+export const unconfirmedPull = (snapshot: Snapshot): boolean => delivered(snapshot) && !snapshot.pullRequests?.length && !snapshot.mergedBranches?.length && !!snapshot.waivers?.some(waiver => activityKeyKind(waiver.activityKey) === "final_delivery");
 
 /** What runs side by side, each with its own controls: the phases in progress, after a preflight that stands beside them (AC-STOP-01). */
 export const piecesInProgress = (snapshot: Snapshot): PhaseInProgressView[] => snapshot.inProgress?.length ? [...(snapshot.preflightBeside ? [snapshot.preflightBeside] : []), ...snapshot.inProgress] : [];
@@ -138,6 +150,7 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
     }
     if (acceptance === "preparing") return [{ key: "preparing", kind: "preparing", state: "running" }];
     if (acceptance === "blocked") return [{ key: "preparing", kind: "preparing", state: "needs_you" }];
+    if (mergeHeldByExit(snapshot)) return [];
     if (after?.merge && after.merge.state !== "done") return [item("merge", waitsAgain("merge") ? "waiting" : afterState(after.merge.state))];
     // Between the end of the build and the merge Kiln starts by itself, nothing waits for the person.
     if (pullRequestsWait(snapshot)) return [item("merge", mergesByItself(snapshot) ? "running" : "needs_you")];
@@ -198,7 +211,7 @@ export function runState(snapshot: Snapshot): RunState {
     const whole = snapshot.pause?.run && (state === "pausing" || state === "paused");
     return { state, named: whole ? work : work.filter(item => item.state === state), work };
   }
-  if (feature.state === "complete") return { state: "merged", named: [], work };
+  if (feature.state === "complete" && !mergeHeldByExit(snapshot)) return { state: "merged", named: [], work };
   return { state: "nothing_in_progress", named: [], work, ...(feature.state === "paused" ? { paused: true as const } : {}) };
 }
 

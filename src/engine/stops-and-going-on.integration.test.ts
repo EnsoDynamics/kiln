@@ -263,6 +263,18 @@ describe("a new session that couldn't start (AC-STOP-01)", () => {
     expect(engine.latestSession("pr")!.sessionId).toBe("never-began");
     expect(card(engine, "pr")).toMatchObject({ kind: "pull_request", state: "needs_you", said: { text: said } });
   });
+
+  it("keeps the session that ran before a stop over the agent on the work's own page (AC-SESSION-01)", async () => {
+    const h = harness = await createHarness(finalPhaseRun({ actions: [{ result: "I stopped." }, { exit: 0 }] }));
+    const { engine } = h;
+    await engine.start({ refinementConfirmed: true });
+    await engine.settled();
+    const ran = engine.latestSession("pr")!;
+    // The stop a session that couldn't be launched over its agent leaves.
+    (engine as unknown as { recordStop(key: string, kind: string, checks: unknown[]): void }).recordStop("pr", "selection", [{ name: "Agent selection and readiness", passed: false, facts: ["The agent isn’t ready."] }]);
+    expect(buildSnapshot(engine).needsYou).toMatchObject({ ranBefore: { sessionId: ran.sessionId, model: ran.modelDisplayName, startedAt: ran.runs[0]!.startedAt } });
+    expect(card(engine, "pr").session).toBe(true);
+  });
 });
 
 describe("after Kiln restarts (AC-STOP-03)", () => {

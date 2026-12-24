@@ -273,7 +273,7 @@ const SCREENS: {
       "Customer returns Needs you Waiting for you Phase 2b, which reached a usage limit",
       // The limit above what is missing, and a second command for another account (Kiln Follow Your Run UI AC-STOP-04).
       "Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m. It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed",
-      "Claude said last 5-hour limit reached · resets 3:40pm Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
+      "Claude said last The refund tests pass. Wiring store credit into the receipt email next. Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
       "Or finish it in a terminal, then check again cd ~/devel/acme-shop-kiln/customer-returns && claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04",
       "Or use another Claude Code account: sign in to it in a terminal, then press Resume claude auth login To fill in the other account’s email, add it: claude auth login --email <address> Check again Read the session Last checked 2:28 PM",
     ],

@@ -377,6 +377,11 @@ it("keeps an unfinished stage stopped across restart, then checks a hand-finishe
   // The run goes no further, but its settings and models follow their own rows (Kiln Follow Your Run UI AC-SETTINGS-01, AC-DEFAULTS-01, AC-PLAN-02).
   expect(reopened.controlView().controls.filter(c => c.available).map(c => c.name).sort()).toEqual(["model", "reset", "settings"]);
   expect(await reopened.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 2 } })).toEqual({ ok: true });
+  // A pause still set there can be taken back (Kiln Follow Your Run UI AC-PAUSE-02).
+  reopened.record.pause.requestedAt = new Date().toISOString();
+  expect(reopened.controlView().controls.filter(c => c.available).map(c => c.name).sort()).toEqual(["cancel-pause", "model", "reset", "settings"]);
+  expect(reopened.cancelPause()).toEqual({ ok: true });
+  expect(reopened.record.pause.requestedAt).toBeUndefined();
   const server = await startLocalServer({ engine: reopened, folderName: "initiative", featureName: "Initiative", port: 0, token: reopened.record.token });
   try {
     const chrome = await launchChrome();

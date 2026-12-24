@@ -37,7 +37,8 @@
   .body :global(p) { margin: 4px 0 0; }
   strong { color: var(--text); font-weight: 600; }
   .meta { flex: none; font-size: 12.5px; color: var(--dim); white-space: nowrap; }
-  .dismiss { flex: none; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--dim); cursor: pointer; }
+  .dismiss { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--dim); cursor: pointer; }
+  @media (max-width: 640px) { .dismiss { width: 36px; height: 36px; } }
   /* On a phone what goes with it stands under it. */
   @media (max-width: 560px) { .command-notice { flex-wrap: wrap; } .body { flex-basis: calc(100% - 80px); } .meta { order: 1; flex: 1 1 100%; box-sizing: border-box; padding: 0 0 6px 25px; white-space: normal; } }
   .dismiss:hover { color: var(--text); background: var(--line); }

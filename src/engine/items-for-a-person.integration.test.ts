@@ -86,7 +86,12 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
     // Delivery audit 1 of 1 adds a phase and lists a blocker its phase does not need; the test audit relists it by id alone.
     const current = await fixture([audit({ gap: true, items: [blocker] }), audit({ relist: true })], [landing(), pullRequestSession()]);
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 1 } })).ok).toBe(true);
+    // A pause chosen during the last audit holds before the items that would stop the run (Kiln Follow Your Run UI AC-PAUSE-02).
+    const off = current.engine.onChange(() => { if (current.engine.record.completionAudits?.activities.length !== 2 || !current.engine.current?.processRunning) return; off(); expect(current.engine.pause()).toEqual({ ok: true }); });
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    expect(current.engine.record.pause.activeSince).toBeDefined();
+    expect(current.engine.stoppedPhaseKey()).toBeUndefined();
+    expect(await current.engine.start()).toMatchObject({ ok: true }); await current.engine.settled();
     // The phase was built and the test audit ran; the hold stop is on the pull request step, before any pull request.
     expect(current.engine.record.phases["2"]?.doneAt).toBeTruthy();
     expect(current.engine.record.completionAudits!.activities.map(a => a.kind)).toEqual(["delivery_audit", "test_audit"]);

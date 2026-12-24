@@ -1,5 +1,7 @@
 # Phase 15: Cards, headings, pauses, session pages and the merge card match what Kiln does
 
+**Closed:** 2026-12-24
+
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "Layout and Phone Width", "One Card", "What the Agent Said and Is Doing", "Messages", "Pausing", "Resume Them All", "The Session Page", "The Card" (under "The Merge")

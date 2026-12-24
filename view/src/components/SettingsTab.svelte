@@ -6,6 +6,7 @@
   // check inside a phase, asks first under its own row.
   import type { Snippet } from "svelte";
   import type { MergeBranch } from "../../../src/engine/engine.js";
+  import { delivered } from "../../../src/engine/run-state.js";
   import { SAVABLE_ROWS, type SettingRowKey } from "../../../src/engine/setting-rows.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
@@ -174,7 +175,7 @@
   {#if stops.length}
     <p class="note amber" role="note" data-early-stops><strong>The run will stop at {joinAnd(stops.map(one => `Phase ${one.id}`))}.</strong>{" "}{stops.map(one => `${stops.length > 1 ? `Phase ${one.id}` : "It"} merges${one.branch ? ` into ${one.branch}` : ""} early.`).join(" ")} Turn on Allow early merges to keep it going.</p>
   {/if}
-  {#if snapshot.feature.completedAt === undefined}<DevelopmentDelivery {snapshot} {config} {connected} part="record" />{/if}
+  {#if !delivered(snapshot)}<DevelopmentDelivery {snapshot} {config} {connected} part="record" />{/if}
 {/snippet}
 
 {#snippet audits()}{@render stepper("delivery")}{@render stepper("test")}{/snippet}

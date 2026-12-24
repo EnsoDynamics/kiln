@@ -32,13 +32,15 @@ export function conversationBegan(stateDirectory: string, session: SessionRecord
 
 /**
  * A run's result in the agent's own words. Cursor CLI's and Antigravity CLI's readers save why a run
- * failed as its result, which is Kiln's sentence and never something the agent said.
+ * failed as its result, which is Kiln's sentence and never something the agent said. Nor is Claude
+ * Code's own notice of a used-up limit, the result of a run the limit refused.
  *
  *   agentResult({ result: { subtype: "cursor_stop", isError: true, text: "Cursor ended the turn: an error" }, … })  // undefined
  */
 export function agentResult(run: SessionRun | undefined): string | undefined {
   const { result } = run ?? {};
   if (!result?.text?.trim() || result.subtype === "cursor_stop" || result.subtype === "antigravity_stop") return undefined;
+  if (run!.limitRefusal && result.isError && !run!.codex && !run!.cursor && !run!.antigravity) return undefined;
   if (run!.antigravity && (result.isError && result.text === run!.antigravity.turnError || result.text === UNREAD_QUESTION)) return undefined;
   return result.text;
 }

@@ -127,7 +127,7 @@ it("pushes the current stage before Pause after holds a waiting feedback session
   expect(await engine.addFeedback("Count crates too.")).toMatchObject({ ok: true });
   writeFileSync(finish, "");
   await engine.settled();
-  expect(buildSnapshot(engine).pause).toEqual({ pending: false, active: true });
+  expect(buildSnapshot(engine).pause).toEqual({ pending: false, active: true, requestedAt: expect.any(String) });
   const pushed = git(h.sandbox, h.origin, "rev-parse", `refs/heads/${engine.record.settings.featureBranch}`).trim();
   expect(pushed).toBe(git(h.sandbox, engine.worktreePath, "rev-parse", "HEAD").trim());
   expect(view().feedback[0]).toMatchObject({ state: "waiting" });
@@ -156,7 +156,7 @@ it.each(["early", "final"] as const)("clears a pending Pause after at the %s rev
   expect(await engine.start()).toMatchObject({ ok: true });
   await waitFor(() => existsSync(started));
   expect(engine.pause()).toMatchObject({ ok: true });
-  expect(buildSnapshot(engine).pause).toEqual({ pending: true, active: false, words: expect.anything() });
+  expect(buildSnapshot(engine).pause).toEqual({ pending: true, active: false, requestedAt: expect.any(String), words: expect.anything() });
   writeFileSync(finish, "");
   await engine.settled();
   expect(engine.reviewStop).toBe(kind);

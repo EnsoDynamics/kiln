@@ -97,10 +97,10 @@
 </main>
 
 <style>
-  .prd { max-width: 1240px; margin: 0 auto; padding: 12px clamp(16px, 4vw, 32px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+  .prd { max-width: 1240px; margin: 0 auto; padding: 12px clamp(16px, 4vw, 32px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; }
   fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; padding-top: 4px; }
-  .cards, .side, .tabbed, .session { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+  .columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+  .cards, .side, .tabbed, .session { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
   .cards, .start-card { scroll-margin-top: 16px; }
   .start-card { display: flex; flex-direction: column; gap: 18px; }
   /* One column: the start card, then the tabs with the review to read, then the accounts. */

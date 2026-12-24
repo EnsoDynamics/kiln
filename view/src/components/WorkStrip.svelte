@@ -30,6 +30,11 @@
   .tight > div { flex: 1 1 auto; padding: 6px 10px; }
   .tight dt { font-size: 11px; }
   .tight dd { font-size: 13.5px; }
+  @media (min-width: 641px) {
+    .tight > div { padding: 4px 9px; }
+    .tight dt, .tight dd { line-height: 1.4; }
+    .tight dd { font-size: 13px; }
+  }
   .pairs { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pairs > div:nth-child(odd) { border-left: 0; }
   .pairs > div:nth-child(n + 3) { border-top: 1px solid var(--line); }

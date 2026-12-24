@@ -24,6 +24,10 @@
   const settles = $derived(!!live?.reviewRequired?.length || !!live?.takeover?.history && !!stop?.carryOn || !!page?.choice || !!stop?.attended || !!stop?.locate?.length);
   const carded = $derived(!execution && !!card && (card.state === "paused" ? settles : card.state === "needs_you" && (!!page?.choice || !!live?.reviewRequired?.length) || !!progress && (card.state === "needs_you" || card.state === "waiting" || !!card.launchHeld)));
 
+  // The rest of a last message its card cut short, asked for on this page: the output below opens at it.
+  let asking = $state<{ work: string; line: number; session: string | undefined; press: number }>();
+  const more = $derived(asking?.work === id ? asking : undefined);
+
   // A phase that ends keeps its tab until the person leaves the page.
   const inProgress = $derived((snapshot.work ?? []).filter(card => card.kind === "phase" && card.state !== "next").map(({ key, title, state }) => ({ key, title, state })));
   let seen = $state<{ key: string; title: string }[]>([]);
@@ -39,8 +43,8 @@
     </nav>
   {/if}
   {#key id}
-    {#if carded}<fieldset disabled={!connected}><ProgressCard snapshot={own} card={card!} {connected} {now} reading /></fieldset>{/if}
-    <SessionBody snapshot={own} phaseId={id} {execution} {progress} {carded} {connected} {now} {line} {asked} />
+    {#if carded}<fieldset disabled={!connected}><ProgressCard snapshot={own} card={card!} {connected} {now} reading onmore={(line, session) => { asking = { work: id, line, session, press: (asking?.press ?? 0) + 1 }; }} /></fieldset>{/if}
+    <SessionBody snapshot={own} phaseId={id} {execution} {progress} {carded} {connected} {now} line={more?.line ?? line} asked={more ? more.session : asked} opened={more?.press} />
   {/key}
 {/snippet}
 

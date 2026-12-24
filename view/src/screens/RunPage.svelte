@@ -3,6 +3,7 @@
   // delivered in cards above the tabs, the plan open under them, and the accounts beside them with the
   // line about Kiln's terminal. A build has it from its first step to the merge, and a requirements run
   // whenever it isn't at a review.
+  import { delivered } from "../../../src/engine/run-state.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AccountsCard from "../components/AccountsCard.svelte";
   import ExecutionHistory from "../components/ExecutionHistory.svelte";
@@ -15,7 +16,7 @@
 
   let { snapshot, config, connected, now, lastSeenAt }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now: number; lastSeenAt?: number | undefined } = $props();
   // A finished run has its earlier deliveries last of what was delivered, above the tabs.
-  const finished = $derived(snapshot.feature.completedAt !== undefined);
+  const finished = $derived(delivered(snapshot));
 </script>
 
 {#snippet runCards()}<RunCards {snapshot} {config} {connected} {now} />{/snippet}

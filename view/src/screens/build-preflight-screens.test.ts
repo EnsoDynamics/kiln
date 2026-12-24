@@ -125,7 +125,7 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
     const page = strip(renderPage({ snapshot: preflightStop(), now: RUNNING_NOW }).body);
     const card = workCard(page);
     const words = text(card);
-    expect(words).toMatch(/Preflight: 2 items need you Nothing has been built\. Settle these and check again, and Kiln starts Phase 1\. The cloud sign-in for the development account expires in 8 hours\. Run aws sso login --profile app-dev-longlived The repository's instructions .* authorizes that\. Settle them in a terminal, then check again cd \S+ && claude --resume 7c41e2d0-5b9a-4f3e-a1c8-0e6d2b9f4a17 Exit Claude there before you press Check again\. Check again Read the session Mark the preflight done anyway$/);
+    expect(words).toMatch(/Preflight: 2 items need you Nothing has been built\. Settle these and check again, and Kiln starts Phase 1\. The cloud sign-in for the development account expires in 8 hours\. Run aws sso login --profile app-dev-longlived The repository's instructions .* authorizes that\. Settle them in a terminal, then check again cd \S+ && claude --resume 7c41e2d0-5b9a-4f3e-a1c8-0e6d2b9f4a17 Exit Claude there before you press Check again\. Check again Read the session Mark the preflight done anyway The preflight can’t be messaged or paused\.$/);
     expect(card).toContain('<span class="code-inline">aws sso login --profile app-dev-longlived</span>');
     // No reply, no Resume, no line about what an earlier check found, and no last message, which is the report itself.
     expect(card).not.toContain("<textarea");

@@ -125,8 +125,12 @@ section to the new version.
 - **Update Kiln** waits until the page can tell you which builds will keep running.
 - The terminal and `kiln status` name a requirements stage by its number, such as "stage 2", and no
   longer by the key Kiln saves it under.
-- A pause set for the end of a phase takes hold there even when the next phase names a repository
-  Kiln can't add.
+- A pause set for the end of a phase takes hold there even when the next step can't start: a phase
+  whose repository Kiln can't add, a plan or GitHub it can't read, an audit it can't get ready, or
+  an item for you before the final pull request.
+- **Pause** can be chosen while one phase still runs beside a stop of the whole run.
+- Claude Code's own notice that a usage limit is reached no longer takes the place of what Claude
+  last said.
 - Feedback sent while Kiln refreshes a review, from the page or with `kiln feedback`, keeps your
   choice of what comes next, and so does a pause between the final review and the build.
 - A start on an existing branch lists every problem with that branch at once, and is no longer held

@@ -75,7 +75,7 @@
     const row = sessionRow(snapshot, route.phaseId, route.execution);
     if (row?.details || row?.byHand) return route.phaseId;
     if (snapshot.current?.phaseId === route.phaseId) return route.phaseId;
-    if (snapshot.needsYou?.phaseId === route.phaseId && snapshot.needsYou.sessionId) return route.phaseId;
+    if (snapshot.needsYou?.phaseId === route.phaseId && (snapshot.needsYou.sessionId || snapshot.needsYou.ranBefore)) return route.phaseId;
     if (snapshot.waiting?.phaseId === route.phaseId) return route.phaseId;
     return undefined;
   });
@@ -182,6 +182,6 @@
 
 <style>
   /* In the page's column, with the screen beneath starting a short gap below rather than at its usual top padding. */
-  .notices { max-width: 1240px; margin: 0 auto; padding: 14px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+  .notices { max-width: 1240px; margin: 0 auto; padding: 10px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
   .page { min-height: 100vh; }
 </style>

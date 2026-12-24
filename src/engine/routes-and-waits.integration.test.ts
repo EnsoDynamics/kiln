@@ -291,6 +291,10 @@ it.skipIf(process.platform === "win32")("goes on to the merge's next fallback wh
   const offered = buildSnapshot(engine).afterDelivery!.mergeModel!;
   expect(offered).toMatchObject({ state: "will_run_on", choice: { agentId: "codex" }, fallback: { used: true, slot: 1, forEverything: true, first: { agentId: "cursor" } } });
   expect(offered.choices!.map(one => [one.slot, one.standing])).toEqual([[0, "skipped"], [1, "used"], [2, "alternative"]]);
+  // The merge card names the agent the session starts on, not the first choice (Kiln Follow Your Run UI AC-MERGE-01).
+  const card = buildSnapshot(engine).work!.find(one => one.key === MERGE_KEY)!;
+  expect(card.strip.agent).toBe("Codex");
+  expect(JSON.stringify(card.merge)).toContain("Merge with Codex");
   const deciding = engine as unknown as { decideLaunch: (...args: unknown[]) => Promise<unknown> };
   const decide = deciding.decideLaunch.bind(deciding);
   let stalled = false;

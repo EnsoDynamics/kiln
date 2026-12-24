@@ -6,6 +6,7 @@
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import { merge as pressMerge } from "../lib/api.js";
   import type { NewPhasesCheck } from "../lib/new-phases-check.svelte.js";
+  import { NEXT_WORDS } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { atTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
@@ -51,12 +52,13 @@
       {#if check.problem}<p class="problem" role="alert">{check.problem}</p>{/if}
     {/if}
   {:else if merge.stage === "merging"}
-    {#if merge.startedByKiln}<p class="quiet" data-auto-merge-line>Merge automatically is on, so Kiln started the merge {atTime(merge.startedByKiln, new Date(now))}.</p>{/if}
+    {#if card.next === "exiting"}<p class="quiet lead" data-next="exiting">{NEXT_WORDS.exiting}</p>
+    {:else if merge.startedByKiln}<p class="quiet" data-auto-merge-line>Merge automatically is on, so Kiln started the merge {atTime(merge.startedByKiln, new Date(now))}.</p>{/if}
     <div class="row">
       {#if card.session && !reading}<a class="button watch solid" href={path} onclick={(event) => routedClick(event, router, path)}>Watch the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
       {@render links(false)}
     </div>
-    {#if card.message.reason}<p class="quiet">{card.message.reason}</p>{/if}
+    {#if card.message.reason && card.next !== "exiting"}<p class="quiet">{card.message.reason}</p>{/if}
   {:else}
     {#if merge.summary}<div class="summary" data-merge-summary><h3 class="eyebrow">The merge session’s summary</h3><p>{merge.summary}</p></div>{/if}
     {#if merge.mergedByKiln}<p class="quiet" data-auto-merge-line>{merge.mergedByKiln}</p>{/if}

@@ -441,6 +441,8 @@ export interface AfterDeliveryView {
   merge?: MergeView;
   /** What a merge of the pull request that waits would run on now: its first choice, its fallbacks and where each stands (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
   mergeModel?: ModelView;
+  /** The choice a merge launched now would run on, the fallback near a usage limit, until its session starts (Kiln Follow Your Run UI AC-MERGE-01). */
+  mergesOn?: import("./activity-models.js").ChoiceView;
   /** The same for the push of the plan Continue makes first when the plan isn't pushed. */
   planPushModel?: ModelView;
   /** The latest push of the plan (Kiln After Delivery "Interfaces"). */
@@ -592,6 +594,9 @@ export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STO
   terminal: TerminalAnswer;
 };
 const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking", "accountCheckFailed"] as const;
+/** A session that ran before a stop it didn't cause. */
+export interface SessionBefore extends SessionIdentityView { sessionId: string; model: string; effort?: Effort; startedAt?: string; endedAt?: string; steps: StepView[] }
+
 export interface Snapshot {
   /** The start card, on a page that offers a start (Kiln Follow Your Run UI AC-START-04). */
   start?: import("./start-card.js").StartCardView;
@@ -712,6 +717,8 @@ export interface Snapshot {
     phasesTotal: number;
     startedAt?: string;
     completedAt?: string;
+    /** A finished run whose delivery no longer holds, so that Kiln works on it as during the build (Kiln Follow Your Run UI AC-NOW-02). */
+    workingAgain?: true;
     /** When a finished run last became complete, when an after-delivery activity closed after `completedAt`: Complete's span ends here (Kiln After Delivery AC-MERGE-05). */
     completeUntil?: string;
     timing?: Timing;
@@ -824,6 +831,8 @@ export interface Snapshot {
   needsYou?: SessionIdentityView & {
     phaseId: string;
     kind: StopKind;
+    /** The latest session of work stopped over its plan, its repository or its agent, which no session caused: its page still shows what it did (Kiln Follow Your Run UI AC-SESSION-01). */
+    ranBefore?: SessionBefore;
     /** Kiln's own step that stopped a requirements stage, which heads the page (Kiln Home Status and Navigation AC-WHY-01); never at a billing hold. */
     ownStep?: OwnStep;
     /** Each question the stop asks about where a repository is (find repositories anywhere AC-ASK-07); the plan stop's carry `phaseFile`. */
@@ -972,6 +981,10 @@ export interface Snapshot {
     pending: boolean; active: boolean;
     /** The phase a pending pause waits for when it is one still to run, as a pause carried through Start is (Kiln Follow Your Run UI AC-PAUSE-02). */
     waitsFor?: string;
+    /** When the person chose it, and the one phase they chose it for, if they named one: what finished since is what it waited for. */
+    requestedAt?: string; requestedFor?: string;
+    /** Interrupted work Kiln goes on with next, which a pause that is set waits for though it isn't in progress yet. */
+    resumes?: string;
     /** On the run's Pause card: whether its After choice, or that choice's Cancel while one is requested, is offered now, and why not. */
     after?: { available: boolean; reason?: string };
     /** In a parallel run, Pause now on the run's page is the run's: offered with the live targets it would hold. */
@@ -1258,6 +1271,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("currentPhaseId", needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
       ...optional("startedAt", record.startedAt),
       ...optional("completedAt", record.completedAt),
+      ...(record.completedAt && !engine.finished && !openAfterDeliveryKey(record) ? { workingAgain: true as const } : {}),
       // Delivery, or an open after-delivery activity, can reopen a completed PRD and leave completedAt set; its totals keep
       // counting until it is complete again, and then end when it last became complete (time totals AC-TOTAL-03, Kiln After Delivery AC-MERGE-05).
       ...(includeTiming ? prdTimingFields(prdTiming(engine, timingFor(engine, Object.keys(record.phases), record.startedAt, completeUntil(engine))), record.startedAt) : {}),
@@ -1540,6 +1554,13 @@ function tierCounts(engine: Engine): Snapshot["settings"]["models"]["tiers"] {
 
 function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+}
+
+/** The session that ran before a stop of no session, for its page. */
+function ranBefore(engine: Engine, phaseKey: string): SessionBefore | undefined {
+  const session = sessionFor(engine, phaseKey);
+  if (!session?.runs.length) return undefined;
+  return { ...sessionIdentity(session), sessionId: session.sessionId, model: session.modelDisplayName, ...optional("effort", session.effort), ...optional("startedAt", session.runs[0]?.startedAt), ...optional("endedAt", session.runs.at(-1)?.endedAt), steps: sessionSteps(engine, phaseKey, session) };
 }
 
 function sessionFor(engine: Engine, phaseKey: string): SessionRecord | undefined {
@@ -1889,7 +1910,9 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...optional("planRead", hold || !retainedStop || !readsAsPlanStop(engine, phaseKey) ? undefined : true as const),
     ...optional("earlyMergeRequest", billing || !retainedStop || retainedStop.kind === "plan" ? undefined : earlyMergesAsked(engine, phaseKey, judged, retainedStop)),
   };
-  const session = stop.kind === "plan" || stop.kind === "selection" ? undefined : sessionFor(engine, phaseKey);
+  // A stop over the plan, a repository or the agent is of no session, but what one had done before it still shows (Kiln Follow Your Run UI AC-SESSION-01).
+  const beforeSession = stop.kind === "plan" || stop.kind === "selection";
+  const session = beforeSession ? undefined : sessionFor(engine, phaseKey);
   // Resume, reply and the terminal command read the latest conversation, or the latest launch when none began (run restart "A session record with no run").
   const recovery = session ? engine.recoverySession(phaseKey) ?? session : undefined;
   // The folder the session started in; with no session, the one the phase's next session would start in (AC-SPACE-04).
@@ -1907,7 +1930,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const originalPrompts = (ran: boolean) => workInstructions(engine, phaseKey, folder, ran);
   const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
   const freshSessionCommand = terminalSpendingReason ? "" : newSessionCommand(nextAgent, folder, nextModel);
-  if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
+  if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand, ...optional("ranBefore", beforeSession ? ranBefore(engine, phaseKey) : undefined) };
 
   const run = session.runs.at(-1);
   const sessionFacts = {
@@ -2511,6 +2534,7 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
     waiting: deliveryWaiting(record) === true,
     offer: offerView,
     ...(pullsWait && !merge ? { mergeModel: engine.activityModel(MERGE_KEY, { finished: false }) } : {}),
+    ...(pullsWait && !merge?.startedAt ? { mergesOn: engine.launchesOn(MERGE_KEY) } : {}),
     planPushModel: engine.activityModel(planPushKey("next"), { finished: false }),
     ...(merge ? { merge } : {}),
     ...optional("autoMerge", state.autoMerge),
@@ -3292,6 +3316,12 @@ function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"
   return { kind: "source_material", folder: `${origin.path}/`, ...on };
 }
 
+/** The interrupted work Kiln goes on with next, which a pause that is set waits for. */
+function resumesNext(engine: Engine): string | undefined {
+  const key = engine.goesOnNext;
+  return key === undefined || isPreflightKey(key) ? undefined : engine.judgedId(key);
+}
+
 /** The Pause card's state: today's two flags, and in a parallel run the run's Pause now and the After label (Kiln Parallel Phases, "Pausing"). */
 function pauseView(engine: Engine): Snapshot["pause"] {
   const { record } = engine;
@@ -3300,6 +3330,8 @@ function pauseView(engine: Engine): Snapshot["pause"] {
   return {
     pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined,
     ...(record.pause.activeSince === undefined ? optional("waitsFor", engine.pauseWaitsFor) : {}),
+    ...optional("requestedAt", record.pause.requestedAt), ...optional("requestedFor", record.pause.requestedFor),
+    ...optional("resumes", resumesNext(engine)),
     ...(offer || run ? { after: afterControl(engine, record.pause.requestedAt !== undefined ? "cancel-pause" : "request-pause") } : {}),
     ...(offer ? { runOffer: { available: offer.available, ...optional("reason", offer.reason ?? undefined), ...engine.runPauseTargetsSeen() } } : {}),
     ...optional("run", run),

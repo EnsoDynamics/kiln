@@ -41,6 +41,8 @@ export class Lane {
   activeCheck: string | undefined;
   /** An interrupted session `kiln run` decided to resume, once its ● line is printed. */
   pendingResume: string | undefined;
+  /** Kiln is settling what comes next, before any of it starts, when its stop yields to a pause that is due (Kiln Follow Your Run UI AC-PAUSE-02). */
+  decidingNext = false;
   /** An automatic launch or resume that reached another phase's pending billing approval. */
   launchHeldByBilling = false;
   /** Being picked up after a restart: nothing new starts until it runs again, waits again, is stopped or is done. */

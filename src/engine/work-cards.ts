@@ -12,7 +12,7 @@ import { messageBeside } from "../session/session-question.js";
 import { mergeCard, type MergeCardView } from "./merge-card.js";
 import { listed, phasesWord } from "./parallel-view.js";
 import type { PlanRowView } from "./run-view.js";
-import { auditWords, countedStages, delivered, piecesInProgress, planNumber, pressedItems, pressedWork, refreshWords, stageKeyOf, stageRow, stopOf, workName, workNames, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
+import { auditWords, countedStages, delivered, kindOf, mergeHeldByExit, piecesInProgress, planNumber, pressedItems, pressedWork, refreshWords, stageKeyOf, stageRow, stopOf, workName, workNames, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
 import type { ResumeHeldBy } from "./engine.js";
 import type { LimitView, PhaseInProgressView, PhaseView, Snapshot } from "./snapshot.js";
 import { nothingNewStarts, runStopFound, stopCard, type StopCardView } from "./stop-words.js";
@@ -95,7 +95,7 @@ export interface WorkCardView {
   /** Beside other phases: pausing this one alone, and which phases carry on and which wait for it (AC-SESSION-02). */
   pauseAlone?: PauseChoice;
   /** What the card of the next work says about when it starts. */
-  next?: "resume_kiln" | "paused" | "exiting" | "starting";
+  next?: "resume_kiln" | "paused" | "pausing" | "exiting" | "starting";
   /** What stopped work lacks and its two ways on (AC-STOP-01). */
   stop?: StopCardView;
   /** The usage limit stopped work ran into, when that is what stopped it. */
@@ -210,6 +210,8 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
   const model = current?.choice?.modelName ?? (current?.model || stop?.model || waiting?.model || choice?.modelName);
   const effort = current ? current.choice?.effort ?? current.effort : stop?.effort ?? waiting?.effort ?? choice?.effort;
   const tier = current?.tier ?? row?.tier;
+  const session = current?.startedAt ?? stop?.sessionStartedAt ?? waiting?.sessionStartedAt ?? row?.sessionStartedAt;
+  // A stage counts from when Kiln chose it, which can be before any session of it began.
   const startedAt = current?.startedAt ?? stop?.sessionStartedAt ?? waiting?.sessionStartedAt ?? stage?.startedAt ?? row?.sessionStartedAt;
   const timing = row?.timing ?? stage?.timing;
   const steps = current?.steps ?? stop?.steps ?? waiting?.steps ?? entry?.steps ?? facts?.steps;
@@ -239,7 +241,7 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
     ...(steps?.length && item.kind === "phase" ? { steps } : {}),
     ...(stage?.skill ? { skill: stage.skill } : {}),
     message: messageOf(snapshot, item, facts, live),
-    ...(startedAt || message ? { session: true as const } : {}),
+    ...(session || message || facts?.activity || stop?.ranBefore ? { session: true as const } : {}),
     ...(held ? { stop: stopCard(stop, stopContext(snapshot, item, facts, agentName)) } : {}),
     ...(checked ? { stop: { heading: `${capital(facts?.name ?? workName(snapshot, { ...item, state: "paused" }))} isn’t done yet`, ...runStopFound(checked), resume: false, checkAgain: true } } : {}),
     ...(held && stop.limit ? { limit: stop.limit } : {}),
@@ -300,9 +302,17 @@ const NO_SESSION = {
   checking: (kind: string) => `Its session has ended, and Kiln finishes checking the ${kind} first.`,
 };
 
-/** Whether a phase that hasn't started waits until this one, in progress, is over; a pause or an exit after what is in progress waits for all of it. */
-function waitsFor(row: PhaseView, key: string): boolean {
+/** Whether a pause or an exit after what is in progress is set, so that nothing new starts before all of it is over. */
+const nothingNew = (snapshot: Snapshot): boolean => snapshot.pause.pending && snapshot.pause.waitsFor === undefined || !!snapshot.exit?.holds;
+
+/** Whether a pause that was chosen takes hold before the next work starts, when nothing is in progress for it to wait for. */
+export const pausesBeforeNext = ({ pause }: Snapshot): boolean => pause.pending && pause.waitsFor === undefined && pause.resumes === undefined;
+
+/** Whether a phase that hasn't started waits until this one, in progress, is over; one that runs alone waits for all that is in progress, and a pause or an exit after it does too. */
+function waitsFor(snapshot: Snapshot, run: RunState, row: PhaseView, key: string): boolean {
   const { waits } = row;
+  // It waits for another phase in progress first, and then for the rest of them.
+  if (waits?.reason === "after" && (row.runsAlone || nothingNew(snapshot)) && run.work.some(item => item.kind === "phase" && waits.phases.includes(item.key))) return true;
   if (waits?.reason === "after" || waits?.reason === "waits_to_run_alone") return waits.phases.includes(key);
   return waits?.reason === "run_held" && (!!row.runsAlone || waits.hold === "pause_after" || waits.hold === "exit");
 }
@@ -312,7 +322,7 @@ function pauseAlone(snapshot: Snapshot, run: RunState, item: WorkItem, facts: Wo
   if (facts?.agentId === "codex") return { available: false, label: "Pause now", line: "Codex can’t be paused part way through a phase." };
   const live = besideOthers(snapshot, item.key)?.liveControl;
   const others = run.work.filter(one => one.key !== item.key && one.kind === "phase" && one.state === "running" && !heldByBilling(snapshot, one)).map(one => one.key);
-  const waiting = snapshot.phases.filter(row => waitsFor(row, item.key)).map(row => row.id);
+  const waiting = snapshot.phases.filter(row => waitsFor(snapshot, run, row, item.key)).map(row => row.id);
   const none = noSession(snapshot, item, facts);
   const reason = none ? NO_SESSION[none]("phase") : live?.reason;
   return {
@@ -328,7 +338,7 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
   const phase = rowOf(snapshot, row.key);
   const choice = row.model?.choice ?? phase?.model?.choice;
   const steps = kind === "phase" ? stepsAhead?.(row.key) : undefined;
-  const why = snapshot.restartReview ? "resume_kiln" : snapshot.feature.state === "paused" || snapshot.pause.active ? "paused" : snapshot.exit?.holds ? "exiting" : "starting";
+  const why = snapshot.restartReview ? "resume_kiln" : snapshot.feature.state === "paused" || snapshot.pause.active ? "paused" : snapshot.exit?.holds ? "exiting" : pausesBeforeNext(snapshot) ? "pausing" : "starting";
   return {
     key: row.key, entryKey: row.key, kind, state: "next", circle: row.circle, title: row.title,
     eyebrow: `${kind === "stage" || kind === "phase" || kind === "audit" ? placeOf(snapshot, { key: row.key, kind }) : row.title.charAt(0).toLowerCase() + row.title.slice(1)}${kind === "phase" ? tierWord(phase?.tier) : ""}`,
@@ -344,14 +354,15 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
  */
 function mergeCardOf(snapshot: Snapshot, item: WorkItem | undefined, facts: WorkFacts | undefined, planRow: PlanRowView | undefined): WorkCardView {
   const card = cardOf(snapshot, item ?? { key: "merge", kind: "merge", state: "done" }, facts, planRow);
-  // Until its session starts, what the Models tab has it run on now.
-  const next = snapshot.afterDelivery?.mergeModel;
-  const choice = next?.forecast?.choice ?? next?.choice;
+  // Until its session starts, what a launch would run it on now, which near a usage limit is the fallback.
+  const choice = snapshot.afterDelivery?.mergesOn;
   // `mergeAgent` is the one Kiln launches it on, never the agent in use now (Kiln Model Modes AC-ROW-01).
   const launches = (Object.keys(AGENT_NAMES) as AgentId[]).find(id => AGENT_NAMES[id] === snapshot.mergeAgent);
-  const agentId = facts?.agentId ?? choice?.agentId ?? rowOf(snapshot, "merge")?.model?.choice?.agentId ?? launches ?? "claude_code";
+  const agentId = choice?.agentId ?? facts?.agentId ?? launches ?? rowOf(snapshot, "merge")?.model?.choice?.agentId ?? "claude_code";
   const { title, waitingSince, eyebrow, merge } = mergeCard(snapshot, AGENT_SAID[agentId]);
-  return { ...card, title, eyebrow, merge,
+  // One that Kiln's exit holds back hasn't started: it is the next work.
+  const held = mergeHeldByExit(snapshot) ? { state: "next" as const, next: "exiting" as const } : {};
+  return { ...card, ...held, title, eyebrow, merge,
     strip: { ...(merge.stage === "merged" ? {} : { agent: AGENT_NAMES[agentId] }), ...card.strip, ...(choice ? { agent: choice.agent, model: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) } : {}), ...(waitingSince ? { waitingSince } : {}) } };
 }
 
@@ -424,14 +435,20 @@ export function workHeading(snapshot: Snapshot, run: RunState, next: PlanRowView
   const phases = work.filter(item => item.kind === "phase").map(item => item.key);
   const all = (state: WorkState) => work.length > 0 && work.every(item => item.state === state);
   const paused = !!snapshot.pause.run || snapshot.feature.state === "paused" || snapshot.pause.active;
+  /** Whether the next work starts only once the person resumes: a pause holds, or takes hold before it. */
+  const resumes = paused || !work.length && pausesBeforeNext(snapshot);
   const stages = work.some(item => isStage(item.kind));
   // Beside work that needs the person, what Resume Kiln goes on with is named, because the rest isn't its to resume.
   const pressed = run.resumeKiln && work.some(item => ["needs_you", "running", "pausing"].includes(item.state)) ? pressedItems(snapshot, work) : [];
   const waits = pressed.length ? `${capital(workNames(snapshot, pressed))} ${pressed.length > 1 ? "wait" : "waits"} for Resume Kiln` : undefined;
   const after = all("paused") ? " paused" : run.resumeKiln && !waits ? " to resume" : " in progress";
-  const what = !work.length ? "Nothing is running" : phases.length ? `${COUNT[phases.length] ?? phases.length} ${phases.length === 1 ? "phase" : "phases"}${after}` : stages ? `Requirements${after}` : `${capital(workName(snapshot, work[0]!))}${after}`;
+  // A preflight beside phases runs, or waits for the person, before anything else goes on.
+  const preflight = phases.length > 0 && work.some(item => item.kind === "preflight");
+  const count = `${COUNT[phases.length] ?? phases.length} ${phases.length === 1 ? "phase" : "phases"}`;
+  const what = !work.length ? "Nothing is running" : phases.length ? `${preflight ? `Preflight and ${count.toLowerCase()}` : count}${after}` : stages ? `Requirements${after}` : `${capital(workName(snapshot, work[0]!))}${after}`;
   const line = (words: string | undefined): WorkHeading => ({ heading: what, ...(words ? { next: words } : {}) });
-  if (stages || !work.length && next && ["stage", "review", "next_stage", "requirements"].includes(next.kind) && snapshot.requirements) return line(!work.length && paused ? `${nextName(next!)} starts when you resume` : "The phases start after your final review");
+  if (!work.length && !paused && !run.runStop && !run.resumeKiln && snapshot.exit?.holds) return line("Nothing new starts");
+  if (stages || !work.length && next && ["stage", "review", "next_stage", "requirements"].includes(next.kind) && snapshot.requirements) return line(!work.length && resumes ? `${nextName(next!)} starts when you resume` : "The phases start after your final review");
   if (run.runStop) {
     const held = nothingNewStarts(snapshot.runStops?.length ? snapshot.runStops.map(stop => stopOf(stop.title)) : [run.runStop]);
     return line(waits ? `${waits}, and ${held.charAt(0).toLowerCase()}${held.slice(1)}` : held);
@@ -439,13 +456,14 @@ export function workHeading(snapshot: Snapshot, run: RunState, next: PlanRowView
   if (run.resumeKiln) return line(waits ?? "Nothing starts until you resume");
   // With no phase in progress, those that start together are named together, also once the preflight before them is done.
   const start = next?.kind === "phase" && (!phases.length && together.length > 1 ? `${capital(phasesWord(together))} start` : `Phase ${next.key} starts`);
-  if (!work.length && start) return line(`${start} ${paused ? "when you resume" : "next"}`);
-  if (!work.length) return line(next ? `${nextName(next)} ${paused ? "starts when you resume" : "starts next"}` : undefined);
+  if (!work.length && start) return line(`${start} ${resumes ? "when you resume" : "next"}`);
+  if (!work.length) return line(next ? `${nextName(next)} ${resumes ? "starts when you resume" : "starts next"}` : undefined);
   const stopping = snapshot.pause.run?.phase === "pausing" || work.some(item => item.state === "pausing") && phases.length < 2;
   if (stopping) return line("Nothing new starts while the run pauses");
   if (snapshot.pause.run || paused || phases.length < 2 && all("paused")) return line("Nothing new starts while paused");
   // A pause that waits for a phase still to run holds nothing until that phase is done.
-  if (snapshot.pause.pending && snapshot.pause.waitsFor === undefined || snapshot.exit?.holds) return line("Nothing new starts");
+  if (nothingNew(snapshot)) return line("Nothing new starts");
+  if (preflight) return line(next?.kind === "phase" ? `Phase ${next.key} waits for the preflight` : "Nothing new starts until the preflight is done");
   const addition = snapshot.parallelHeader?.addition;
   const running = phases.length ? phases : work.map(item => item.key);
   const once = (ids: readonly string[]) => ids.length === 1 ? "when it is done" : ids.length === 2 ? "when both are done" : "when all three are done";
@@ -454,12 +472,13 @@ export function workHeading(snapshot: Snapshot, run: RunState, next: PlanRowView
   if (addition?.kind === "starts_when_one_finishes") return line(`Phase ${addition.phase} starts when ${phases.length === 1 ? "it" : "one"} finishes`);
   if (addition?.kind === "nothing_else") return line("Nothing else can start yet");
   const stopped = work.find(item => item.state === "needs_you");
-  if (start) return line(stopped && phases.length === 1 ? `Phase ${next.key} waits for ${stopped.kind === "preflight" ? "the preflight" : workName(snapshot, stopped)}` : `${start} ${once(running)}`);
+  if (start) return line(stopped && phases.length === 1 ? `Phase ${next.key} waits for ${workName(snapshot, stopped)}` : `${start} ${once(running)}`);
   if (next) return line(`${nextName(next)} starts ${once(running)}`);
   return line("Nothing else can start yet");
 }
 
-const nameIn = (item: WorkItem) => isStage(item.kind) ? "stage" : item.kind === "audit" ? "audit" : "phase";
+const KIND_NAMES: Partial<Record<WorkKind, string>> = { audit: "audit", pull_request: "pull request", preflight: "preflight", merge: "merge" };
+const nameIn = (item: WorkItem) => isStage(item.kind) ? "stage" : KIND_NAMES[item.kind] ?? "phase";
 /** A phase on Codex under a pause; in the PRD's own folder it has nothing to merge back into. */
 const CODEX = (id: string, mergesBack = true) => `Phase ${id} is on Codex, which can’t be paused part way, so it finishes ${mergesBack ? "and merges back " : ""}first.`;
 /** A session Kiln took over without the means to stop it (Kiln Pause Now, "Wording"). */
@@ -527,7 +546,24 @@ function pausesWhen(snapshot: Snapshot, run: RunState, name: string, facts: Read
   const { finish, decided, later } = underPauseAfter(snapshot, run.work.filter(item => item.kind === "phase"), facts);
   if (later.length && !finish.length && !decided.length) return `Kiln pauses before ${phasesWord(later)} ${later.length > 1 ? "start their sessions" : "starts its session"}.`;
   const until = [...(finish.length ? [`${phasesWord(finish)} ${finish.length > 1 ? "are" : "is"} done`] : []), ...(decided.length ? [accountUnread(snapshot) ? `${ACCOUNT_READ} for ${phasesWord(decided)}` : `you have made the billing decision for ${phasesWord(decided)}`] : [])];
-  return `Kiln pauses when ${until.length ? until.join(" and ") : `${name} is done`}.`;
+  return `Kiln pauses when ${until.length ? until.join(" and ") : `${goesOn(snapshot) ?? name} is done`}.`;
+}
+
+/** The interrupted work Kiln goes on with once what runs before it is over, which a pause that is set waits for. */
+function goesOn(snapshot: Snapshot): string | undefined {
+  const key = snapshot.pause.resumes;
+  return key === undefined ? undefined : workName(snapshot, { key, kind: kindOf(snapshot, key), state: "interrupted" });
+}
+
+/** A pause that is set while nothing is in progress: Kiln is between two pieces of work, or a stop of the whole run holds it, and the pause can still be taken back (AC-PAUSE-02). */
+function pendingAlone(snapshot: Snapshot, run: RunState): PauseWords | undefined {
+  if (!snapshot.pause.pending) return undefined;
+  const nothing = "Nothing is running, so there is nothing to stop.";
+  const next = goesOn(snapshot);
+  return {
+    scope: "run", now: { available: false, label: "Pause now", line: nothing }, after: { available: false, label: "Pause", line: "A pause is already set." },
+    pending: snapshot.pause.waitsFor !== undefined ? `Kiln pauses when phase ${snapshot.pause.waitsFor} is done.` : next ? `Kiln pauses when ${next} is done.` : run.runStop ? "Kiln pauses once what stopped the run is settled." : "Kiln pauses before anything new starts.",
+  };
 }
 
 /** What each choice of Pause does, and where a pause that was chosen stands (AC-PAUSE-01 to AC-PAUSE-03). */
@@ -537,10 +573,11 @@ export function pauseWords(snapshot: Snapshot, run: RunState, facts: Readonly<Re
   // A phase in a folder of its own is the run's to pause, and merges back when it is done, also when it is the only one.
   const several = phases.length > 1 || !!pause.runOffer || !!pause.run;
   const one = run.work.find(item => item.state !== "needs_you" && item.kind !== "preflight" && item.kind !== "pull_request") ?? run.work[0];
-  if (!one || delivered(snapshot)) return undefined;
+  if (delivered(snapshot)) return undefined;
+  if (!one) return pendingAlone(snapshot, run);
   const live = besideOthers(snapshot, one.key)?.liveControl ?? snapshot.liveControl;
   const kind = nameIn(one);
-  const name = one.kind === "phase" ? `phase ${one.key}` : `this ${kind}`;
+  const name = one.kind === "phase" ? `phase ${one.key}` : `${one.kind === "preflight" || one.kind === "pull_request" ? "the" : "this"} ${kind}`;
   const nowReason = several ? pause.runOffer?.reason : live?.reason;
   const now: PauseChoice = {
     available: several ? !!pause.runOffer?.available : !!live?.available, label: "Pause now",
@@ -549,7 +586,7 @@ export function pauseWords(snapshot: Snapshot, run: RunState, facts: Readonly<Re
   };
   const after: PauseChoice = {
     available: pause.after?.available ?? true, label: phases.length > 1 ? "Pause after these phases" : `Pause after this ${kind}`,
-    line: phases.length > 1 || several && one.kind === "phase" ? pauseAfterPhases(snapshot, run.work.filter(item => item.kind === "phase"), facts) : kind === "stage" ? "Lets the stage finish. Kiln checks and pushes its work, then waits before the next session."
+    line: phases.length > 1 || one.kind === "phase" && (several || facts[one.key]?.givesPlaceBack) ? pauseAfterPhases(snapshot, run.work.filter(item => item.kind === "phase"), facts) : kind === "stage" ? "Lets the stage finish. Kiln checks and pushes its work, then waits before the next session."
       : `Lets the ${kind} finish. Kiln commits, pushes and checks it, then waits.`,
     ...(pause.after?.reason ? { reason: pause.after.reason } : {}),
   };

@@ -49,6 +49,15 @@ describe("the pull request card after delivery", () => {
     expect(card).toMatch(new RegExp(`<a[^>]* href="${snapshot.pullRequests![0]!.url}"[^>]*>(?:(?!</a>)[\\s\\S])*#218 on GitHub`));
   });
 
+  it("says that a merge Kiln's exit holds back starts once Kiln is open again, not that it has started (Kiln Follow Your Run UI AC-MERGE-01)", () => {
+    const snapshot = mergingSnapshot({ merge: { state: "running", via: "auto" } as NonNullable<AfterDeliveryView["merge"]>, autoMerge: { at: "2026-10-17T19:02:00Z", outcome: "started" } });
+    delete snapshot.current;
+    snapshot.exit = { available: true, command: "", modes: [], working: false, holds: "The home screen is exiting." } as unknown as NonNullable<Snapshot["exit"]>;
+    const card = text(workCard(renderPage({ snapshot, connected: true, now: MERGE_NOW }).body));
+    expect(card).toContain("Kiln is exiting after the current step, so this starts once it is open again.");
+    expect(card).not.toMatch(/Kiln started the merge|can’t be messaged/);
+  });
+
   it("says beside one fact alone that GitHub didn't answer for it (Kiln Follow Your Run UI AC-MERGE-03)", () => {
     const snapshot = mergeSnapshot({ pullRequests: [openReading({ github: githubSaid({ failure: { at: "2026-10-17T20:01:00Z", problem: "HTTP 403", of: ["checks"] } }) })] });
     expect(text(workCard(renderPage({ snapshot, connected: true, now: MERGE_NOW }).body))).toMatch(/From GitHub at .+ All 6 passed Last read at .+\. GitHub didn’t answer at .+\./);

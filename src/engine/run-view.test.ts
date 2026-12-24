@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { auditLoopsView, completeSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { audits, bare, building, DONE_STAGES, HOUR, NAMES, phase, phases, requirements, stages } from "../test-support/run-states.js";
+import { mergeSnapshot, mergingSnapshot } from "../test-support/merge-samples.js";
 import type { HeaderPhaseState, PlanWaitView } from "./parallel-view.js";
 import type { PhaseView, RequirementsRow, RequirementsView, Snapshot } from "./snapshot.js";
 import { mergesByItself } from "./run-state.js";
@@ -161,6 +162,8 @@ describe("the build", () => {
     };
     expect([said({}), said({ bookkeeping: { finishedBy: "3" } as never }), said({ ownStep: { step: "push", detail: "rejected" } }), said({}, ["sessionId", "finalMessage", "exitCode", "signal"])])
       .toEqual(["Phase 3, which ended early", "Phase 3, which is done, with Kiln's record of it out of date", "Phase 3, which Kiln couldn't push", "Phase 3, which hasn't passed its checks"]);
+    // Work whose session ran before its agent couldn't be started again never reads as not started (AC-SESSION-01).
+    expect([said({ kind: "selection" }), said({ kind: "selection", ranBefore: { sessionId: "s-1", model: "Opus 5.5", steps: [] } })]).toEqual(["Phase 3, which couldn't start", "Phase 3, which couldn't go on"]);
     expect(view.marker.lastKnown).toBeUndefined();
   });
 
@@ -189,6 +192,7 @@ describe("the build", () => {
     // A pause carried to a phase still to run names that phase, whatever is in progress before it, or nothing is (AC-PAUSE-02).
     expect(beside({ "3": "running" }, { pending: true, waitsFor: "5" })).toEqual(stop("Your pause, after phase 5"));
     expect(beside({}, { pending: true, waitsFor: "5" })).toEqual(stop("Your pause, after phase 5"));
+    expect(beside({}, { pending: true })).toEqual(stop("Your pause, before anything new starts"));
     // A phase that needs them comes before any pause.
     expect(beside({ "3": "needs_you", "4": "running" }, { pending: true })!.label).toBe("Waiting for you");
     expect(drawn({ ...requirements(stages(1, "running"), "implementing"), pause: { pending: true, active: false } }).header.beside).toEqual(stop("Your pause, after stage 2"));
@@ -401,6 +405,35 @@ it("with its folder gone, needs the person and promises nothing else", () => {
 it("says the home screen's exit in place of the step it would start next", () => {
   const base = building(phases(2, ["3"]), { "3": "running" });
   expect(drawn({ ...base, exit: { available: false, command: "", modes: [], working: false, heldForHome: true } }, DONE_STAGES).header.words).toBe("Home screen exiting");
+});
+
+it("says a merge the home screen's exit holds back hasn't started, whoever asked for it (Kiln Follow Your Run UI AC-MERGE-01)", () => {
+  const exit = { available: false, command: "", modes: [], working: false, holds: "The home screen is exiting.", heldForHome: true as const };
+  const asked = mergeSnapshot({ merge: { state: "running", via: "browser", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } });
+  const auto = mergeSnapshot(); auto.settings.autoMerge = { on: true } as never;
+  for (const base of [asked, auto]) {
+    expect(drawn(base).marker.words).toBe("Now · merging #218");
+    const held = drawn({ ...base, exit });
+    expect([held.header.words, held.marker.words, held.row("merge").pill, held.sections.merge.standing]).toEqual(["Home screen exiting", "Next · merging #218", "Planned", "Not started"]);
+    expect(held.work).toMatchObject([{ key: "merge", state: "next", next: "exiting" }]);
+    expect(held.work![0]!.doing).toBeUndefined();
+  }
+  // One whose session has started is the current step, which the exit waits for; one that waits for the person is still theirs.
+  expect(drawn({ ...mergingSnapshot(), exit: { ...exit, heldForHome: undefined } as never }).work).toMatchObject([{ key: "merge", state: "running" }]);
+  expect(drawn({ ...mergeSnapshot(), exit }).work).toMatchObject([{ key: "merge", state: "needs_you" }]);
+});
+
+it("names the agent a merge would launch on now in its button, its sentence and its strip (Kiln Follow Your Run UI AC-MERGE-01)", () => {
+  const near = mergeSnapshot({ mergesOn: { agentId: "codex", agent: "Codex", model: "gpt-astra-1", modelName: "GPT Astra 1", effort: "medium" } });
+  const [card] = drawn(near, { work: { merge: { agentId: "claude_code", stage: "preparing" } } }).work!;
+  expect(card).toMatchObject({ strip: { agent: "Codex", model: "GPT Astra 1", effort: "medium" }, merge: { press: { label: "Merge with Codex" }, sentence: expect.stringContaining("Codex brings develop in") } });
+});
+
+it("takes a finished run that is working again for one still being built: its next stop, its merge row and the bar (Kiln Follow Your Run UI AC-NOW-02)", () => {
+  const during = building(phases(3, ["4"]), { "4": "running" });
+  const again = { ...during, feature: { ...during.feature, completedAt: "2026-12-14T21:40:00Z", workingAgain: true as const } };
+  const seen = (snapshot: Snapshot) => { const view = drawn(snapshot, DONE_STAGES); return [view.says, view.marker, view.percent, view.parts, view.row("merge").pill]; };
+  expect(seen(again)).toEqual(seen(during));
 });
 
 it("counts the phase Pause now lets finish as going on beside a stop of the whole run, and the one it is pausing not (AC-STOP-03)", () => {

@@ -640,7 +640,7 @@ describe("pausing between phases", () => {
     expect(snapshot.feature.state).toBe("paused");
     expect(h.engine.current).toBeUndefined();
     expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).last_activity).toMatchObject({ observed_at: h.engine.record.pause.activeSince, description: "Run paused." });
-    expect(snapshot.pause).toEqual({ pending: false, active: true });
+    expect(snapshot.pause).toEqual({ pending: false, active: true, requestedAt: expect.any(String) });
     // Nothing is part way, so kiln status says why there is no terminal command (Kiln Follow Your Run UI AC-CLI-01).
     expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).pause).toMatchObject({ activeSince: expect.any(String) as string, terminal_command: null, terminal_command_reason: "The pause holds no work that a terminal could carry on." });
     expect(snapshot.phases.find((phase) => phase.id === "2b")?.state).toBe("next");
@@ -751,7 +751,7 @@ describe("a plan that breaks after Start", () => {
     expect(h.claudeCalls()[1]!.prompt).toContain("phase-2b-store-credit.md");
   });
 
-  it("holds a pause still waiting once the plan reads again, and marks nothing Done", async () => {
+  it("holds a pause still waiting before a plan that doesn't read stops the run, and marks nothing Done (Kiln Follow Your Run UI AC-PAUSE-02)", async () => {
     harness = await createHarness({ sessions: [] });
     const h = harness;
     const release = join(h.sandbox.root, "release");
@@ -764,15 +764,15 @@ describe("a plan that breaks after Start", () => {
     const prdDirectory = join(h.engine.worktreePath, "docs", "prds", "customer-returns");
     const removed = readFileSync(join(prdDirectory, "phase-2b-store-credit.md"), "utf8");
     rmSync(join(prdDirectory, "phase-2b-store-credit.md"));
-    // As if Kiln stopped with the pause requested and not yet in effect: kiln run finds the broken plan first.
+    // As if Kiln stopped with the pause requested and not yet in effect: the pause still comes before the broken plan's stop.
     h.engine.record.pause = { requestedAt: new Date().toISOString() };
     const engine = h.reopen();
     await engine.prepare();
-    expect(await engine.decide()).toEqual({ kind: "plan_stop", phaseKey: "2b" });
+    expect(await engine.decide()).toEqual({ kind: "paused", beforePhaseKey: "2b" });
 
+    expect(engine.record.phases["2b"]?.stop).toBeUndefined();
     writeFileSync(join(prdDirectory, "phase-2b-store-credit.md"), removed);
-    await engine.checkAgain(recoveryRequest(engine, "verify"));
-    await engine.settled();
+    await engine.continue();
     expect(buildSnapshot(engine).feature.state).toBe("paused");
     expect(engine.record.phases["2b"]?.doneAt).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(1);

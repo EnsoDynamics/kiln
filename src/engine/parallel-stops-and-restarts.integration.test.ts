@@ -1182,8 +1182,8 @@ describe("after an interruption", () => {
     expect(snapshot.work!.map(card => [card.kind, card.state])).toEqual([["preflight", what === "finds items" ? "needs_you" : "waiting"], ["phase", "interrupted"]]);
     // Kiln goes on with phase 1 by itself once the preflight is over, so its page gives no command.
     expect(phase!.terminal).toMatchObject({ kind: "later" });
-    // Phase 2 waits for the interrupted phase 1, not for nothing in particular (AC-PARALLEL-02).
-    expect(snapshot.workHeading).toEqual({ heading: "One phase in progress", next: "Phase 2 waits for phase 1" });
+    // The preflight comes before all else, phase 1 included (AC-PARALLEL-02).
+    expect(snapshot.workHeading).toEqual({ heading: "Preflight and one phase in progress", next: "Nothing new starts until the preflight is done" });
     if (what === "finds items") {
       // Nothing goes on by itself until the person settles the items, so the first preflight's conversation can be opened (AC-SESSION-03).
       expect(Object.values(snapshot.sessionTerminals!)).toMatchObject([{ kind: "reopens", lead: "Go back to this conversation in a terminal" }]);

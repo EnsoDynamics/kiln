@@ -5,7 +5,7 @@
 
 import type { ModelView, TierView } from "./activity-models.js";
 import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { countedStages, delivered, heldByPlan, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stopsAtEarlyReview, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
+import { countedStages, delivered, heldByPlan, mergeHeldByExit, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stopsAtEarlyReview, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
 import { requirementsBegun, startCard } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
@@ -14,7 +14,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { runStopLine } from "./stop-words.js";
 import { ranNoSession } from "./stop-words.js";
 import { HOLD_CHECK } from "./waivers.js";
-import { pauseWords, restartView, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
+import { pausesBeforeNext, pauseWords, restartView, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
 
 export type SectionKey = "requirements" | "phases" | "audits" | "merge";
 export type RunPage = "start" | "run";
@@ -432,7 +432,7 @@ function mergeSection(reading: Reading): PlanSection {
   const waits = complete && pullRequestsWait(snapshot);
   const merged = complete && !waits && !run.work.some(item => item.kind === "merge");
   const auto = mergesByItself(snapshot);
-  const state: PlanRowState = merged ? "done" : work ? work.kind === "merge" && work.state === "running" ? "merging" : work.state : !waits ? "planned" : auto ? "merging" : "needs_you";
+  const state: PlanRowState = merged ? "done" : mergeHeldByExit(snapshot) ? "planned" : work ? work.kind === "merge" && work.state === "running" ? "merging" : work.state : !waits ? "planned" : auto ? "merging" : "needs_you";
   const base = snapshot.settings.baseBranch;
   const unconfirmed = unconfirmedPull(snapshot);
   const line = unconfirmed ? "None confirmed, and you went on without one" : pulls.length > 1 ? capital(pulls.map(one => `#${one.number} into ${one.base} in ${one.label ?? one.repository}`).join(", then "))
@@ -533,6 +533,7 @@ function standingOf(reading: Reading, one: PlanSection, all: readonly PlanSectio
       if (row.state === "needs_you") return { standing: "Waiting for you" };
       if (row.state === "merging") return { standing: "Merging" };
       if (isWork(row.state)) return { standing: run.work.some(item => item.kind === "pull_request" && item.state === "running") ? "Opening the pull request" : PILLS[row.state] };
+      if (delivered(reading.snapshot)) return { standing: "Not started" };
       return heldHere ?? { standing: auditKinds(all.find(section => section.key === "audits")!.rows).length ? "After the audits" : "After the last phase" };
     }
   }
@@ -693,6 +694,7 @@ function markerOf(reading: Reading, sections: readonly PlanSection[]): JourneyMa
   }
   if (run.runStop) return { words: `${run.runStop === "account" ? "Waiting" : "Needs you"} · ${STOP_WORDS[run.runStop]}`, state: run.state, target: target() };
   if (run.state === "nothing_in_progress") {
+    if (mergeHeldByExit(snapshot)) return { words: `Next · merging ${mergeSubject(snapshot)}`, lastKnown: `Last known: next, merging ${mergeSubject(snapshot)}`, state: run.state, target: { place: "work", key: "merge" } };
     const next = nextRow(reading, sections, run.paused);
     const name = next ? lowerName(next) : "the next step";
     return run.paused ? { words: `Paused · before ${name}`, state: run.state, target: target() } : { words: `Next · ${name}`, lastKnown: `Last known: next, ${name}`, state: run.state, target: target() };
@@ -836,6 +838,8 @@ function endedHow(snapshot: Snapshot, item: WorkItem): string {
   if (stop.bookkeeping) return "is done, with Kiln's record of it out of date";
   if (stop.ownStep) return "Kiln couldn't push";
   if (stop.limit) return "reached a usage limit";
+  // It ran a session before what stopped it.
+  if (stop.ranBefore) return "couldn't go on";
   if (stop.case === "could_not_start" || stop.launchFailure || stop.newSession || stop.kind === "plan" || stop.kind === "selection") return "couldn't start";
   if (ranNoSession(item.kind, stop)) return "hasn't passed its checks";
   return "ended early";
@@ -844,7 +848,7 @@ function endedHow(snapshot: Snapshot, item: WorkItem): string {
 /** The pause the person chose, until it takes hold: it is the first thing that will wait for them. */
 function chosenPause({ snapshot, run }: Reading): RunHeaderView["beside"] {
   if (snapshot.pause.waitsFor !== undefined) return { label: "Next stop for you", value: `Your pause, after phase ${snapshot.pause.waitsFor}` };
-  if (!run.work.length) return undefined;
+  if (!run.work.length) return pausesBeforeNext(snapshot) ? { label: "Next stop for you", value: "Your pause, before anything new starts" } : undefined;
   const once = (items: readonly WorkItem[], end: string) => `Your pause, once ${workNames(snapshot, items)} ${items.length > 1 ? "are" : "is"} ${end}`;
   const ofRun = snapshot.pause.run?.phase === "pausing" ? snapshot.pause.run : undefined;
   if (ofRun || run.work.every(item => item.state === "pausing")) {

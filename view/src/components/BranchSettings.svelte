@@ -5,6 +5,7 @@
   // date, linked documents Kiln didn't follow, and the commit it started from with what had changed
   // by then. Before the run starts each is a field, saved as it is typed or picked; from then on it
   // is the text it was fixed at.
+  import { delivered } from "../../../src/engine/run-state.js";
   import type { RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
   import { changeRepositoryLocation, changeSettings, locateRepository, type SettingsPageChange } from "../lib/api.js";
@@ -47,7 +48,7 @@
   const adoptedFolder = $derived(existing ? planned?.workspaceFolder : undefined);
   const offer = $derived(open && existing ? planned?.catchUp : undefined);
   const baseLabel = $derived(open && existing ? "Merge into" : "Branch from, and merge into");
-  const finished = $derived(snapshot.feature.completedAt !== undefined);
+  const finished = $derived(delivered(snapshot));
   const folder = $derived(folderShown(settings.workspaceFolder));
   const prdBases = $derived(settings.baseBranches?.length ? settings.baseBranches : settings.baseBranch ? [settings.baseBranch] : []);
   const basesOf = (one: RepositoryRow) => one.baseBranches?.length ? one.baseBranches : one.baseBranch ? [one.baseBranch] : [];

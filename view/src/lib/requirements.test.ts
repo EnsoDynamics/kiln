@@ -6,7 +6,7 @@ process.env.TZ = "America/New_York";
 import { expect, it } from "vitest";
 import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { activityInSentence, pausedStages, phaseOfTotal } from "./progress.js";
+import { activityInSentence, pausedAfter, pausedStage, phaseOfTotal } from "./progress.js";
 import { skillVerb, stageMark, stageOfTotal, stagePosition } from "./requirements.js";
 
 const ID = "6680a260-0000-4000-8000-000000000002";
@@ -46,11 +46,14 @@ it("says what a stage's skill did, does or will do", () => {
 
 it("names the stages a run paused in its requirements stands between", () => {
   // Paused between stages: the stage that finished and the one Start launches, by title.
-  expect(pausedStages(snapshotWith({}, "paused"))).toEqual({ after: { title: "Write the PRD", doneAt: "2026-11-27T14:38:00Z" }, next: { title: "Refine the PRD", key: "autonomous-prd-refinement#1" } });
+  const between = snapshotWith({}, "paused");
+  between.pause = { pending: false, active: true, requestedAt: "2026-11-27T14:10:00Z" };
+  expect(pausedAfter(between)).toEqual({ name: "Write the PRD", doneAt: "2026-11-27T14:38:00Z" });
+  expect(pausedStage(between)).toEqual({ title: "Refine the PRD", key: "autonomous-prd-refinement#1" });
   // Paused right before auto-starting the build after final-review feedback.
   const allDone = rows().map(r => r.key === "build" ? r : { ...r, state: "done" as const });
-  expect(pausedStages(snapshotWith({ rows: allDone, afterFinalFeedback: "build" }, "paused"))).toEqual({ after: { title: "Phase plan", doneAt: undefined }, next: { title: "the build", key: "build" } });
+  expect(pausedStage(snapshotWith({ rows: allDone, afterFinalFeedback: "build" }, "paused"))).toEqual({ title: "the build", key: "build" });
   // Once the phase plan is written the rows are phases again.
   const built = snapshotWith({}, "paused");
-  expect(pausedStages({ ...built, feature: { ...built.feature, phasesTotal: 3 } })).toBeUndefined();
+  expect(pausedStage({ ...built, feature: { ...built.feature, phasesTotal: 3 } })).toBeUndefined();
 });

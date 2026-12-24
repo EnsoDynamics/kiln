@@ -5,6 +5,7 @@
   // and one card for each piece of work, whatever state it is in, for the work that comes next, or for
   // what was delivered. During the requirements, the feedback follows. The run page has them above its tabs, and the start page on its Review tab while a review's
   // feedback is worked in or its pages are refreshed.
+  import { delivered } from "../../../src/engine/run-state.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
   import CardsHeading from "./CardsHeading.svelte";
@@ -23,7 +24,7 @@
   // The cards alone hold terminal commands, which a page that has lost Kiln doesn't offer.
   const shown = $derived(connected ? snapshot : withoutCommands(snapshot));
   // Set once the build is over, whatever its merge or the push of a new plan is doing.
-  const finished = $derived(snapshot.feature.completedAt !== undefined);
+  const finished = $derived(delivered(snapshot));
   const newPhases = new NewPhasesCheck(() => ({ config, snapshot, connected }));
   const cards = $derived(showsCards(snapshot));
   // The one thing in progress, or the next one; a finished run has its merge, with the push of a new plan above it, and a restart everything that was in progress.

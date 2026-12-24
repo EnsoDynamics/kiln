@@ -282,6 +282,31 @@ it("keeps the running draft on its original plan when the new method read finish
   expect(view().notice?.changes).toContain("New in the plan: Review and refine the design.");
 });
 
+it("keeps a pause on the page, and lets it be taken back, while Kiln reads a changed method's plan after a stage (Kiln Follow Your Run UI AC-PAUSE-02)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-plan-"));
+  const at = (name: string) => join(signals, name);
+  h = await createHarness({ folder, sourceBrief: "# Count boxes", planSessions: [planSession(TODAY), planSession(UPDATED, { touch: at("reading"), waitForFile: at("read") })],
+    sessions: [{ actions: [{ touch: at("drafting") }, { waitForFile: at("finish") }, { write: { path: prd, content: PRD } }, { commit: "draft" }, report(["prd-writing-standards"], "autonomous-prd-refinement", []), { exit: 0 }] }] });
+  hosted();
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read");
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await waitFor(() => existsSync(at("drafting")));
+  expect(h.engine.pause()).toEqual({ ok: true });
+  writeFileSync(methodSkill(), readFileSync(methodSkill(), "utf8") + "\nUpdated method.\n");
+  writeFileSync(at("finish"), "");
+  try {
+    await waitFor(() => existsSync(at("reading")));
+    const during = buildSnapshot(h.engine);
+    expect(during.requirements!.plan.status).toBe("reading");
+    expect(during.pause).toMatchObject({ pending: true, words: { pending: "Kiln pauses before anything new starts." } });
+    expect(h.engine.controlView().controls.find(one => one.name === "cancel-pause")).toMatchObject({ available: true });
+  } finally { writeFileSync(at("read"), ""); }
+  await h.engine.settled();
+  expect(h.engine.record.pause.activeSince).toBeDefined();
+  expect(h.claudeCalls()).toHaveLength(1);
+});
+
 it("shows when the installed method was updated without exposing its version (AC-PLAN-03)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession(TODAY), planSession(TODAY)], sessions: [] });
   await waitFor(() => view().plan.status === "read");

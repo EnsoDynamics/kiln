@@ -5,6 +5,7 @@
 import { STEP_NAMES, stepLabel, type StepName, type StepStart } from "../state/records.js";
 import { runsGitCommit, runsGitLanding, runsGitPush } from "./bash-command.js";
 import { toolMainInput } from "./tool-main-input.js";
+import { isLimitNotice } from "./run-verdict.js";
 import { AgentActivity, namedAction, type LineAction } from "./agent-activity.js";
 import { optionalStepOf, type OptionalStep } from "../state/optional-steps.js";
 
@@ -208,7 +209,7 @@ export class SessionOutputReader {
           else if (block.type === "tool_use") add(source, toolLineText(block), { ...under, ...this.named(block) });
           continue;
         }
-        if (block.type === "text" && block.text) add("claude", block.text);
+        if (block.type === "text" && block.text) add(isLimitNotice(event) ? "stderr" : "claude", block.text);
         else if (block.type === "tool_use") this.readTopLevelToolCall(block, at, add);
       }
       return lines;
