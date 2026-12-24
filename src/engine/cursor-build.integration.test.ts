@@ -612,7 +612,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 });
 
 // AC-MODEL-02: a substitution Cursor's session store reports, or no record of the model at all, stops the work before the prompt and names it, keeping the conversation.
-// The missing record waits out the 10 s Kiln gives the CLI to write it.
+// The missing record waits out the 10 s Kiln gives the CLI on each launch.
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
   ["reports a substituted setting", { askedModel: "composer-2.5[fast=true]" }, "Cursor started composer-2.5 with fast=true in place of the saved fast=false."],
   ["records no model", { noAskedModel: true }, "Cursor did not confirm the saved model before its prompt."],
@@ -624,12 +624,13 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await engine.settled();
   const session = engine.latestSession("1")!;
-  expect(session.runs.at(-1)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining(message) } });
+  expect(session.runs.at(-1)).toMatchObject({ exitCode: 1, handoff: "not_started", launchError: expect.stringContaining(message) });
+  expect(session.runs.at(-1)?.result).toBeUndefined();
   const chat = session.cursor!.chatId;
   expect(chat).toBeTruthy();
   expect(cursorTurns(root)).toHaveLength(0);
-  // Cursor refused it, so Kiln doesn't make the same launch again (Kiln Run It Again AC-RETRY-01).
-  expect(recordsOf(engine, "1").flatMap(one => one.runs)).toHaveLength(1);
+  // Only a recorded substitution refuses the launch (Kiln Run It Again AC-RETRY-01).
+  expect(recordsOf(engine, "1").flatMap(one => one.runs).map(run => run.launchTry)).toEqual("noAskedModel" in scenario ? [1, 2, 3] : [1]);
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(buildSnapshot(engine).phases.find(phase => phase.id === "1")?.details).toMatchObject({ agentId: "cursor", providerSessionId: chat, requested: { model: "composer-2.5[fast=false]" }, failure: expect.stringContaining(message) });
 });

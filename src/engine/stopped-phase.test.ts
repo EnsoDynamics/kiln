@@ -11,7 +11,7 @@ import { sessionFiles } from "../session/claude-session.js";
 import { auditRunAgainPrompt, carryOnPrompt, CARRY_ON_MESSAGE_LIMIT } from "../session/prompts.js";
 import { SCHEMA_VERSION, writeSessionRecord, type SessionRecord, type SessionRun } from "../state/records.js";
 import { defectWords, fixCommandFor, reopenSentence, shellWord } from "./reopen-check.js";
-import { latestConversation, latestLaunch, launchFailure, workSummary } from "./stopped-phase.js";
+import { lastRecordedRun, latestConversation, latestLaunch, launchFailure, workSummary } from "./stopped-phase.js";
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -39,6 +39,12 @@ describe("which session is the latest launch and which the latest conversation",
     began.runs.push(run({ startedAt: "2026-11-11T21:50:00Z", cause: "person_resume", pid: 3 }));
     expect(latestLaunch([began, failed, held])?.sessionId).toBe(began.sessionId);
   });
+});
+
+it("keeps the agent's response when an older Kiln saved its own launch error as a result", () => {
+  const response = run({ handoff: "confirmed", result: { subtype: "response", isError: false, text: "Which table?" } });
+  const failure = run({ handoff: "not_started", result: { subtype: "cursor_stop", isError: true, text: "No server." } });
+  expect(lastRecordedRun(session(state(), [response, failure]))).toBe(response);
 });
 
 describe("What Kiln found (AC-CASE-04)", () => {

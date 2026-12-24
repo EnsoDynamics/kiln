@@ -12,13 +12,13 @@ export const LAUNCH_BACKOFF_MS: readonly [number, number] = [5_000, 15_000];
 /**
  * Whether a launch ended before it began (AC-RETRY-01): nothing of the prompt reached the agent,
  * nothing it started is left running, and neither a person nor the agent itself is why. A usage
- * limit, a sign-in, a refused model or setting and an interruption each have an answer of their own.
+ * limit, a sign-in, a refused model or setting and a requested interruption each have an answer of their own.
  */
 export const endedBeforeItBegan = (run: SessionRun): boolean => failedUnsent(run) && leftRunning(run) === undefined;
 
 /** The same of a launch whatever it left running, which Kiln waits to see gone before it makes another ("The series"). */
 export function failedUnsent(run: SessionRun): boolean {
-  return run.endedAt !== undefined && run.handoff === "not_started" && !run.interruptedBy
+  return run.endedAt !== undefined && run.handoff === "not_started" && (!run.interruptedBy || run.interruptedBy === "sleep")
     && !run.limitRefusal && !run.preWorkRefusal && !run.launchRefusal && !run.codex?.verificationFailure && run.spawnError?.code !== "CODEX_PREFLIGHT";
 }
 
@@ -77,7 +77,10 @@ export const launchFound = (run: SessionRun): string => run.launchError ?? run.s
 export function earlierLaunches(session: SessionRecord, recordOf: (sessionId: string) => SessionRecord | undefined): EarlierLaunch[] {
   return session.runs.flatMap((run, index) => {
     if (run.handoff !== "confirmed") return [];
-    const found = index === 0 ? launchesBefore(session, recordOf) : session.runs.slice(0, index).filter(one => one.seriesId !== undefined && one.seriesId === run.seriesId && one.launchTry! < run.launchTry!);
+    // A billing hold can separate two runs of the same reopen into different series.
+    // End the search at the preceding conversation or refusal, and list each failed run once.
+    const prior = session.runs.slice(0, index);
+    const found = index === 0 ? launchesBefore(session, recordOf) : prior.slice(prior.findLastIndex(one => !failedUnsent(one)) + 1);
     return found.map(one => ({ at: one.endedAt ?? one.startedAt, found: launchFound(one) }));
   });
 }

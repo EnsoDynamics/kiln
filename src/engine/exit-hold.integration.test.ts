@@ -5,7 +5,7 @@
 // and scripted provider sessions gated on a file, so a step is provably in flight. No paid calls.
 // The home's side, with real processes, is in src/home/home-exit.integration.test.ts.
 import { afterEach, describe, expect, it } from "vitest";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { PRD } from "../test-support/fixture-documents.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { observePlan, retainBaseline } from "./plan-reconciliation.js";
@@ -582,6 +582,8 @@ describe("the hold before the next requirements stage (AC-EXIT-04, AC-EXIT-05)",
     h.engine.liftExitHold("home");
     await waitFor(() => phaseSessions() === 2 && h!.engine.current?.processRunning === true, 60_000);
     expect(h.engine.record.requirements!.stages).toHaveLength(2);
+    // Kill during the stage itself, after the agent has received its prompt.
+    await waitFor(() => existsSync(nextStarted));
     const second = h.engine.current!.phaseKey;
     expect(second).not.toBe(first);
     expect(h.engine.heldForExit).toBe(false);

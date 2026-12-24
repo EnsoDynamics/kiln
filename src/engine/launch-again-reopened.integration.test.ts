@@ -52,7 +52,14 @@ const waitingAfter = (count: number, key = "1") => waitFor(() => {
 
 describe("a conversation Kiln reopens", () => {
   it("is opened again with the same prompt and note, one receipt for the three launches, and its details list the two that failed", async () => {
-    await harness(["ok", "fails", "fails", "ok"], [asking, landingSession("src/one.txt"), ...rest]);
+    let slept = false;
+    await harness(["ok", "fails", "fails", "ok"], [asking, landingSession("src/one.txt"), ...rest], {
+      sleepReader: { next: async () => {
+        if (slept || launches.pids.length !== 2) return [];
+        slept = true;
+        return [{ at: new Date(Date.now() - 600_000).toISOString(), seconds: 600 }];
+      } },
+    });
     await start(); await h.engine.settled();
     expect(needsYou()).toMatchObject({ phaseId: "1", resumeOffered: true });
     const answered = await instruct(h.engine, "reply", { message: "The orders table." });
@@ -63,7 +70,7 @@ describe("a conversation Kiln reopens", () => {
     expect(others).toEqual([]);
     expect(session!.runs.map(run => [run.launchTry, run.handoff])).toEqual([[1, "confirmed"], [1, "not_started"], [2, "not_started"], [3, "confirmed"]]);
     for (const one of ["seriesId", "note"] as const) expect(new Set(session!.runs.slice(1).map(run => run[one])).size, one).toBe(1);
-    expect(session!.runs[1]!.note).toBe("The orders table.");
+    expect(session!.runs[1]).toMatchObject({ interruptedBy: "sleep", note: "The orders table." });
     expect(new Set(session!.runs.slice(1).map(run => run.control!.promptDigest)).size).toBe(1);
     expect(buildSnapshot(h.engine).activities!.find(one => one.id === "1")!.details!.earlierLaunches).toEqual(expectedEarlier(h.engine, "1"));
     // The agent had the reply once.
@@ -222,17 +229,22 @@ describe("the wait before the next launch", () => {
   });
 
   it("ends when billing no longer allows a launch, with the reply unsent and nothing more started", async () => {
-    await harness(["ok", "fails"], [asking], { launchBackoffMs: [1_500, 20] });
+    await harness(["ok", "fails"], [asking, asking], { launchBackoffMs: [1_500, 20] });
     await start(); await h.engine.settled();
     const id = submitTo(h.engine, "reply", { message: "The orders table." });
     await waitingAfter(2);
-    await introduceExternalBilling(h.engine);
+    const restore = await introduceExternalBilling(h.engine);
     await h.engine.commands.settled(id);
     await h.engine.settled();
     expect(h.engine.record.billing!.hold).toMatchObject({ phaseKey: "1", action: "resume" });
-    expect(receipt(id)).toMatchObject({ state: "failed", outcome: "dispatch_not_started", reply_text: "The orders table.", effects: { session: "not_started", reply: "not_sent" } });
+    expect(receipt(id)).toMatchObject({ state: "failed", outcome: "billing_hold", reason: h.engine.record.billing!.hold!.reason, reply_text: "The orders table.", effects: { session: "not_started", reply: "not_sent" } });
     expect(launches.pids).toHaveLength(2);
     expect(h.engine.commands.blocked).toBe(false);
+    await restore();
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed" });
+    await h.engine.settled();
+    expect(needsYou()?.earlierLaunches).toEqual([{ at: expect.any(String), found: expect.stringContaining(IDENTITY_FAILURE) }]);
+    expect(h.claudeCalls().filter(call => call.prompt.includes("The orders table."))).toHaveLength(0);
   });
 
   it("reads as an ordinary start, and doesn't hold up Kiln stopping", async () => {

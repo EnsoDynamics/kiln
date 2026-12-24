@@ -11,6 +11,7 @@ const session = (sessionId: string, runs: SessionRun[], after?: string, reason: 
 describe("which ended launch is made again", () => {
   it("is one whose prompt never reached the agent", () => {
     expect(endedBeforeItBegan(run())).toBe(true);
+    expect(endedBeforeItBegan(run({ interruptedBy: "sleep" }))).toBe(true);
     expect(endedBeforeItBegan(run({ spawnError: { code: "EAGAIN", message: "spawn claude EAGAIN" } }))).toBe(true);
   });
   it.each<[string, Partial<SessionRun>]>([
@@ -19,7 +20,9 @@ describe("which ended launch is made again", () => {
     ["may have had its prompt", { handoff: "send_intent" }],
     ["may have had its prompt, though nothing shows it did", { handoff: "unconfirmed_cleared" }],
     ["was saved by a Kiln that didn't record the send", { handoff: undefined as never }],
-    ["was interrupted", { interruptedBy: "sleep" }],
+    ["was interrupted by a person", { interruptedBy: "sigint" }],
+    ["was interrupted by Kiln", { interruptedBy: "kiln_stopped" }],
+    ["slept after send intent", { interruptedBy: "sleep", handoff: "send_intent" }],
     ["left a process running", { cleanupUnresolved: "Process 74410 is still running." }],
     ["reached a usage limit", { limitRefusal: { label: "5-hour" } as unknown as NonNullable<SessionRun["limitRefusal"]> }],
     ["was refused its model before any work", { preWorkRefusal: { reason: "model not offered" } as unknown as NonNullable<SessionRun["preWorkRefusal"]> }],
@@ -74,6 +77,8 @@ describe("the launches a session's details list", () => {
   it("are a reopened conversation's own runs, and stay with the run that began through later resumes", () => {
     const reopened = session("s1", [began(1, "first"), failed(1), failed(2), began(3), began(1, "later")]);
     expect(earlierLaunches(reopened, () => undefined)).toEqual(rows(1, 2));
+    const held = session("s1", [began(1, "first"), failed(1), began(1, "after billing"), began(1, "later")]);
+    expect(earlierLaunches(held, () => undefined)).toEqual(rows(1));
   });
   it("are none while no launch has begun, and none for a session that began at once", () => {
     expect(earlierLaunches(session("s2", [failed(2)], "s1"), () => session("s1", [failed(1)]))).toEqual([]);

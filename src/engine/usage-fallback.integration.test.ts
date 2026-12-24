@@ -5,7 +5,7 @@
 // to the threshold on demand, and the session the decision names runs for real on the stand-ins.
 
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -510,7 +510,9 @@ describe("a pull request session that started on the fallback (AC-FALLBACK-03)",
 describe("an audit whose skill doesn't resolve on the agent the decision named (AC-PICK-06, \"found at launch\")", () => {
   it("stops naming the decided choice, where it came from and where to change it", async () => {
     const claude = new SetClaude(weekly(20));
-    const h = await fixture([], claude, { withCodex: true });
+    const h = await fixture([], claude, { withCodex: true, missingSkills: ["delivery-audit"] });
+    // Let Codex answer from the launch folder. A missing working directory would fail the check itself.
+    mkdirSync(h.engine.sessionFolder, { recursive: true });
     // An audit that last ran on Claude Code, now decided onto Codex, where its skill can't be resolved.
     const key = "audit-a1";
     const audit = { activityId: "a1", kind: "delivery_audit", skill: { name: "delivery-audit", path: "/skills/delivery-audit/SKILL.md" } };
@@ -525,7 +527,7 @@ describe("an audit whose skill doesn't resolve on the agent the decision named (
     engine.decisions.set(key, decided);
     expect(await engine.skillForDecision(key, decided)).toBe(false);
     const facts = h.engine.record.phases[key]!.stop!.checks.flatMap(check => check.facts.map(fact => typeof fact === "string" ? fact : (fact as { text: string }).text));
-    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started\.$/)]);
+    expect(facts).toEqual([expect.stringMatching(/^Cannot resolve one enabled installed delivery-audit source in .*found 0\. This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started\.$/)]);
   });
 });
 
@@ -910,11 +912,11 @@ describe("ordered dispatch through Start", () => {
     writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 4, fallback: { use: "everything" }, rows:
       Object.fromEntries(["demanding", "standard", "mechanical", "audits", "preflight", "pull_request"].map(row => [row, spec])) }));
     await applyChoices(h.engine);
-    // From the run's setup until the first launch has ended, Codex ends whenever Kiln checks it.
+    // Break the check for the phase, after Kiln has checked for an optional preflight skill.
     const runs = () => (h.engine.record.phases["1"]?.sessionIds ?? []).flatMap(id => h.engine.sessionRecord("1", id)?.runs ?? []);
     let failing: boolean | undefined;
     h.engine.onChange(() => {
-      if (failing === undefined && h.engine.record.startedAt) { failing = true; codex!.set({ ...answering, endsAt: { check: "config/read" } }); }
+      if (failing === undefined && h.engine.current?.phaseKey === "1") { failing = true; codex!.set({ ...answering, endsAt: { check: "config/read" } }); }
       if (failing && runs()[0]?.endedAt) { failing = false; codex!.set(answering); }
     });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });

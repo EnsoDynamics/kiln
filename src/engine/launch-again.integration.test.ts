@@ -64,6 +64,26 @@ const rows = (): PhaseView[] => buildSnapshot(h.engine).activities!;
 const reported = (key: string) => (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine, true) as unknown as { session_history: { phases: { phase_key: string; conversations: { earlier_launches: unknown }[] }[] } })
   .session_history.phases.find(one => one.phase_key === key)!.conversations.map(one => one.earlier_launches);
 
+it("counts an unanswered skill check as an unsent launch, then sends only the resolved preflight", async () => {
+  h = await createHarness({ sessions: [{ actions: [{ result: "Stopped here." }, { exit: 0 }] }], preflight: true });
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ result: "Stopped here." }, { exit: 0 }] }], preflightSessions: [ready] }));
+  let lost = false;
+  h.engine.onChange(() => {
+    if (!lost && h.engine.record.startedAt) {
+      lost = true;
+      h.env.KILN_STANDIN_SKILLS_DISCONNECT = "1";
+    }
+    if (lost && h.engine.commands.all().some(receipt => receipt.launch_try === 1 && receipt.state === "failed")) delete h.env.KILN_STANDIN_SKILLS_DISCONNECT;
+  });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  const preflight = buildSnapshot(h.engine).activities!.find(one => one.kind === "preflight")!;
+  expect(preflight.preflight?.outcome, JSON.stringify([preflight, buildSnapshot(h.engine).needsYou])).toBe("ready");
+  expect(preflight.details?.earlierLaunches).toHaveLength(1);
+  expect(h.claudeCalls().filter(call => call.prompt.includes("governing PRD at"))[0]!.prompt).toContain("build-preflight/SKILL.md");
+  expect(h.claudeCalls().some(call => call.prompt.includes("{{skillPath:"))).toBe(false);
+});
+
 it("starts every kind of session of a build again, with no stop shown and each earlier launch listed", async () => {
   await run([...again, ...again, ...again, "ok", ...again, ...again], [...phases, pullRequestSession(218), merging]);
   expect(h.engine.record.completedAt, JSON.stringify(buildSnapshot(h.engine).needsYou)).toBeDefined();

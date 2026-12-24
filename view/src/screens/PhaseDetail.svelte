@@ -11,7 +11,7 @@
   // back link to the waiting screen and its pill styled as Paused is (usage-limit recovery,
   // technical design "Screens").
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
-  import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
+  import type { PhaseInProgressView, PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
   import Icon from "../components/Icon.svelte";
@@ -43,7 +43,10 @@
   const stopped = $derived(snapshot.needsYou?.phaseId === phaseId ? snapshot.needsYou : waiting);
   const current = $derived(stopped || snapshot.current?.phaseId !== phaseId ? undefined : snapshot.current);
   const isPr = $derived(phaseId === PR_ID);
-  const row = $derived((snapshot.activities ?? snapshot.phases).find((phase) => phase.id === phaseId));
+  const stageRow = $derived(snapshot.requirements?.rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
+  const row = $derived<PhaseView | undefined>((snapshot.activities ?? snapshot.phases).find((phase) => phase.id === phaseId) ??
+    (stageRow?.details ? { id: phaseId, file: "", title: stageRow.title, state: "done", finishedByPerson: false,
+      details: stageRow.details, outputLineCount: stageRow.outputLineCount ?? 0 } : undefined));
   // A merge session runs on the finished page, with no current phase (Kiln After Delivery AC-MERGE-05).
   const isMerge = $derived(row?.kind === "merge");
   const mergeRunning = $derived(isMerge && snapshot.afterDelivery?.merge?.state === "running");
@@ -82,7 +85,6 @@
   const pausingHeader = $derived(pausingState && /^(Last known: )?Pausing /.test(pausingState.label) ? pausingState : undefined);
   // The phase detail keeps an activity's fallback facts after it finishes (Kiln Phase Model Tiers AC-FALLBACK-03).
   // A requirements stage stopped or waiting keeps the fallback story its own row carries (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
-  const stageRow = $derived(snapshot.requirements?.rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const decision = $derived(row?.details?.fallback ?? row?.launchDecision?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined) ?? stageRow?.launchDecision?.fallback ?? stageRow?.model?.fallback);
   // A launch held or stopped before its session started nothing, so it has no story of where the activity began.
   const told = $derived(row?.details ?? row?.launchDecision ?? stageRow?.launchDecision);
@@ -159,12 +161,14 @@
           {/each}
         </dl>
         {#if identity}<CodexSessionFacts facts={identity} details />{/if}
-        {#if !stopped}<p class="note">If the phase stops before it’s done, Kiln hands you the command that opens this exact session.</p>{/if}
+        {#if !stopped && !stageRow?.details}<p class="note">If the phase stops before it’s done, Kiln hands you the command that opens this exact session.</p>{/if}
       </aside>
       {#if !isPr}
         <aside class="card side">
           <span class="eyebrow">Commits</span>
-          {#if !current && !stopped && row?.audit}
+          {#if stageRow?.details && stageRow.pushedSha}
+            <p class="commits-none">Pushed through <code>{stageRow.pushedSha.slice(0, 7)}</code>.</p>
+          {:else if !current && !stopped && row?.audit}
             <p class="commits-none">{row.details?.commitCount === undefined ? "See the saved session output for committed audit work." : `${row.details.commitCount} commits recorded for this audit.`}</p>
           {:else if commits.length === 0}
             <p class="commits-none">{stopped ? "None for this phase." : "None for this phase yet. The current activity has not committed changes yet."}</p>

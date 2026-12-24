@@ -5,6 +5,8 @@ import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 const FRAME_BYTES = 128 * 1024 * 1024;
 const METHODS = new Set(["initialize", "thread/read", "thread/turns/list", "thread/list"]);
 export interface HistoryRpc { call<T>(method: string, params: unknown): Promise<T> }
+export class CodexHistoryError extends Error {}
+
 export class CodexHistoryRpc implements HistoryRpc {
   private readonly child;
   private sequence = 0;
@@ -35,7 +37,7 @@ export class CodexHistoryRpc implements HistoryRpc {
           const pending = this.pending.get(message.id);
           if (!pending) return;
           clearTimeout(pending.timer); this.pending.delete(message.id);
-          if (message.error) pending.reject(new Error(`Codex history RPC failed: ${JSON.stringify(message.error)}`)); else pending.resolve(message.result);
+          if (message.error) pending.reject(new CodexHistoryError(`Codex history RPC failed: ${JSON.stringify(message.error)}`)); else pending.resolve(message.result);
         }
       } catch { this.fail(new Error("Malformed Codex history response.")); }
     });

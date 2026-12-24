@@ -365,7 +365,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     if (temporary) rmSync(temporary, { recursive: true, force: true });
     facts.failure = (error as Error).message; facts.settled = true;
     run.handoff = "not_started"; run.launchError = launchErrorText(error, o.env);
-    run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; run.endedAt = now(); run.exitCode = 1;
+    run.endedAt = now(); run.exitCode = 1;
     o.output("stderr", facts.failure); save();
     return;
   }
@@ -455,7 +455,7 @@ export async function runCursorSession(o: Options): Promise<void> {
    */
   const confirmModel = (required: boolean): boolean => {
     const asked = askedCursorModel(home, chat);
-    if (!asked) { if (required) throw new LaunchRefused("selection", "Cursor did not confirm the saved model before its prompt. Press Refresh in the Accounts card and review the selection."); return false; }
+    if (!asked) { if (required) throw new LaunchFailed("Cursor did not confirm the saved model before its prompt. Press Refresh in the Accounts card and review the selection."); return false; }
     checkAskedCursorModel(parent.selected, asked);
     modelConfirmed = true; facts.confirmedModel = asked.text;
     return true;
@@ -963,7 +963,10 @@ export async function runCursorSession(o: Options): Promise<void> {
     if (sleep) { run.interruptedBy = "sleep"; run.interruptedAt = sleep.at; delete run.limitRefusal; }
     if (run.control!.submitted) run.handoff = "confirmed";
     else if (!facts.inputAttemptedAt) { run.handoff = "not_started"; if (facts.failure) run.launchError = launchErrorText(facts.failure, o.env); }
-    if (facts.failure) { run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; o.output("stderr", facts.failure); }
+    if (facts.failure) {
+      if (run.control!.submitted) run.result ??= { subtype: "cursor_stop", isError: true, text: facts.failure };
+      o.output("stderr", facts.failure);
+    }
     run.endedAt = now(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;
     save();
     o.live?.onExit();

@@ -89,6 +89,7 @@
     if (route.screen !== "phase" || !snapshot) return undefined;
     // While phases run side by side, each has a page of its own (Kiln Parallel Phases AC-PAGE-01).
     if (showsCards(snapshot) && phaseInProgress(snapshot, route.phaseId)) return route.phaseId;
+    if (snapshot.requirements?.rows.some(row => row.details && `req-${row.activityId}` === route.phaseId)) return route.phaseId;
     if (snapshot.activities?.some(row => row.id === route.phaseId && (row.details || row.byHand))) return route.phaseId;
     if (snapshot.current?.phaseId === route.phaseId) return route.phaseId;
     if (snapshot.needsYou?.phaseId === route.phaseId && snapshot.needsYou.sessionId) return route.phaseId;

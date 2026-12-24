@@ -269,9 +269,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       run.handoff = "not_started"; run.launchError = error.message;
       // Kiln not being able to tell refuses nothing: the same check may answer the next time.
       if (error.code === "terminal_in_use") run.launchRefusal = { kind: "reopen", message: error.message };
-      run.result = { subtype: "antigravity_stop", isError: true, text: error.message };
       run.endedAt = now(); run.exitCode = 1; save();
-      appendJsonLine(files.events, { at: run.endedAt, event: { type: "result", subtype: run.result.subtype, is_error: true, session_id: session.sessionId, result: error.message } });
       saveLines([reader.kilnLine("stderr", error.message, run.endedAt)]);
       return run;
     }
@@ -765,7 +763,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
         o.checkSpending?.();
         // The gate is made as the first prompt goes, so no hold comes before the session has work to stop.
         if (o.live) { run.live = o.live.create(conversationId!); save(); watchPause(); }
-        if (exited || child.stdin!.writableEnded) throw new LaunchFailed("Antigravity CLI ended before Kiln sent it anything.");
+        if (exited || child.exitCode !== null || child.signalCode !== null || child.stdin!.writableEnded) throw new LaunchFailed("Antigravity CLI ended before Kiln sent it anything.");
         run.handoff = "send_intent"; save();
         writePrompt("launch", prompt);
         // A conversation began: the prompt is written, after its model, effort and mode were confirmed.
@@ -830,7 +828,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (interruption) { run.interruptedBy = "sleep"; run.interruptedAt = interruption.at; }
   }
   const failure = facts.failure?.message ?? (trackerFailure && !turnResult ? trackerFailure.message : undefined);
-  if (failure !== undefined) run.result = { subtype: "antigravity_stop", isError: true, text: failure };
+  if (prompted && failure !== undefined) run.result = { subtype: "antigravity_stop", isError: true, text: failure };
   // A model, effort or mode a new conversation didn't take is handled as a refused model is: the next fallback position is tried ("Running the pick").
   if (facts.failure?.kind === "refused_setting" && !resume) run.preWorkRefusal = { kind: "selection", reason: facts.failure.message };
   else if (turnResult) run.result = turnResult;

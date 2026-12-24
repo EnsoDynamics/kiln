@@ -112,6 +112,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
     }
     case 'windowsSandbox/readiness': result = { status: fixture.windowsReadiness ?? 'ready' }; break;
     case 'thread/start': case 'thread/resume': {
+      if (fixture.threadError) { send({ id: message.id, error: { code: -32603, message: fixture.threadError } }); return; }
       if (fixture.missingThread && message.method === 'thread/resume') break;
       // The launch-settings probe (waivers "Check Runs"): an ephemeral thread, never saved, with no launch intent.
       if (message.method === 'thread/start' && params.ephemeral === true) {
@@ -126,6 +127,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
       // Recorded codex-cli 0.162.1 contract: cwd is implicit, so it is omitted.
       const sandbox = { type: 'workspaceWrite', writableRoots: params.config.sandbox_workspace_write.writable_roots.filter(root => root !== params.cwd), networkAccess: true };
       result = { model: fixture.mismatch ? 'different-model' : params.model, reasoningEffort: params.config.model_reasoning_effort, modelProvider: 'openai', cwd: params.cwd, approvalPolicy: 'on-request', approvalsReviewer: fixture.badReviewer ? 'user' : 'auto_review', sandbox, instructionSources: [fixture.skill], thread: { id: threadId, sessionId: 'tree-parent', ephemeral: false, path: threadPath() } };
+      if (fixture.unreadableRoot) result.sandbox.writableRoots = [join(fixture.home, "missing")];
       if (fixture.badRoots) result.sandbox.writableRoots = [fixture.home];
       if (fixture.omitRoots) result.sandbox.writableRoots = [];
       break;
@@ -150,7 +152,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
       backgroundCleaned = true;
       if (tool && !fixture.backgroundSurvivesClean) { try { tool.kill(); } catch { /* Already gone. */ } }
       result = {}; break;
-    case 'thread/read': threadId = params.threadId; if (fixture.missingThread || !existsSync(threadPath())) break; result = { thread: { id: threadId, path: threadPath(), status: { type: 'idle' } } }; break;
+    case 'thread/read': threadId = params.threadId; if (fixture.missingThread || !existsSync(threadPath())) { send({ id: message.id, error: { code: -32600, message: 'thread not found' } }); return; } result = { thread: { id: threadId, path: threadPath(), status: { type: 'idle' } } }; break;
     case 'turn/start': {
       const record = saved();
       if (record.conversation?.threadId !== threadId || !record.runs.at(-1).codex.dispatch) throw new Error('Identity and dispatch intent must be saved before work');

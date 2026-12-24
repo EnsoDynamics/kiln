@@ -8,7 +8,7 @@ import { cursorHome } from "../session/cursor-admission.js";
 import type { ModelEntry } from "../account/model-list.js";
 import { cursorChoice, cursorKey, namedCursorModel, type CursorChoice } from "../models/cursor-choice.js";
 import { runHelper } from "../platform/helper-process.js";
-import { MetadataRpc } from "./codex-metadata-rpc.js";
+import { MetadataRpc, MetadataUnanswered } from "./codex-metadata-rpc.js";
 
 const methods = new Set(["initialize", "authenticate", "cursor/list_available_models"]);
 const refresh = "Cannot read the Cursor model catalog. Press Refresh in the Accounts card or update Cursor CLI.";
@@ -18,15 +18,19 @@ interface NativeModel { name: string; value: string; configOptions: Option[] }
 
 async function inspect(executable: string, args: string[], context: Context) {
   const result = await runHelper(executable, [...args, "--format", "json"], { ...context, timeoutMs: 15_000 });
-  if (result.exitCode !== 0) throw new Error(args[0] === "status" ? "Cursor sign-in failed. Run agent login, then press Refresh in the Accounts card." : refresh);
-  try { return JSON.parse(result.stdout); } catch { throw new Error(refresh); }
+  if (result.exitCode !== 0) {
+    if (/sign[ -]?in|login|unauthenticated/i.test(result.stderr + result.stdout)) throw new Error("Cursor sign-in failed. Run agent login, then press Refresh in the Accounts card.");
+    throw new MetadataUnanswered(refresh);
+  }
+  try { return JSON.parse(result.stdout); } catch { throw new MetadataUnanswered(refresh); }
 }
 
 async function identity(executable: string, context: Context) {
   const status = await inspect(executable, ["status"], context);
+  if (typeof status?.isAuthenticated !== "boolean") throw new MetadataUnanswered(refresh);
   if (!status.isAuthenticated || !status.userInfo?.userId) throw new Error("Sign in to Cursor with agent login, then press Refresh in the Accounts card.");
   const [about, team] = await Promise.all([inspect(executable, ["about"], context), inspect(executable, ["team", "list"], context)]);
-  if (!about.cliVersion || !Array.isArray(team.teams)) throw new Error(refresh);
+  if (!about?.cliVersion || !Array.isArray(team?.teams)) throw new MetadataUnanswered(refresh);
   const active = team.teams.filter((entry: { isActive: boolean }) => entry.isActive);
   if (active.length !== (team.teams.length ? 1 : 0)) throw new Error("Select the active Cursor team, then press Refresh in the Accounts card.");
   return { user: String(status.userInfo.userId), version: String(about.cliVersion), team: active[0]?.id ?? null };
@@ -126,7 +130,7 @@ export async function readCursorCatalog(executable: string, context: Context, re
     await rpc.call("initialize", { protocolVersion: 1, clientCapabilities: { _meta: { parameterizedModelPicker: true } }, clientInfo: { name: "kiln", version: "1" } });
     await rpc.call("authenticate", { methodId: "cursor_login" });
     const catalog = await rpc.call<{ models: unknown }>("cursor/list_available_models");
-    if (!Array.isArray(catalog?.models) || !catalog.models.every(wellFormed)) throw new Error(refresh);
+    if (!Array.isArray(catalog?.models) || !catalog.models.every(wellFormed)) throw new MetadataUnanswered(refresh);
     models = catalog.models.filter(model => namedCursorModel(model.value));
   } finally { await rpc.close(); }
   if (!sameAccount(before, await identity(executable, context))) throw new Error("Cursor account or team changed. Press Refresh in the Accounts card.");

@@ -108,7 +108,7 @@ import { readTranscript } from "../session/transcripts.js";
 import { readDeliveryHistory } from "./delivery-history.js";
 import { appendJsonLine, readJson, readJsonLines } from "../state/state-files.js";
 import { runCodexSession, reconcileCodexAttempt } from "../session/codex-session.js";
-import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
+import { CodexHistoryError, CodexHistoryRpc } from "../session/codex-history-rpc.js";
 import { recoverCodexOutput } from "../session/codex-recovery-output.js";
 import { prepareCodexLaunch } from "../session/codex-launch-profile.js";
 import { probeCodexLaunchSettings } from "../session/codex-launch-probe.js";
@@ -1414,7 +1414,7 @@ export class Engine {
   /** Whether an activity's latest session was cut off, or a launch of it Kiln was making stopped with Kiln: a restart picks either up rather than judging it. */
   cutOff(key: string): boolean {
     const run = this.latestSession(key)?.runs.at(-1);
-    return !!run && (run.endedAt === undefined || run.interruptedBy !== undefined || this.carriedFor(key) !== undefined);
+    return !!run && (run.endedAt === undefined || run.interruptedBy !== undefined && !failedUnsent(run) || this.carriedFor(key) !== undefined);
   }
 
   /** The stops of the whole run that stand while any phase holds a place, in the order they are settled: the run's own, then the billing hold's activity. */
@@ -1936,7 +1936,7 @@ export class Engine {
           // The run holds before a due preflight: nothing resumed, and the command is over (settleHeldDispatch).
           if (receipt.outcome === HELD_FOR_EXIT) { this.record.controlApplied = { operationId: receipt.id, outcome: HELD_FOR_EXIT }; this.save(); return { ok: true, outcome: HELD_FOR_EXIT }; }
           if (receipt.outcome === "phase_already_complete") { this.controlDispatch = undefined; return { ok: true, outcome: "phase_already_complete" }; }
-          if (this.controlDispatch === receipt) { this.controlDispatch = undefined; return { ok: false, code: "dispatch_not_started", reason: "The existing launch checks did not start a session. Inspect status for recovery." }; }
+          if (this.controlDispatch === receipt) { this.controlDispatch = undefined; return { ok: false, code: receipt.outcome ?? "dispatch_not_started", reason: receipt.reason ?? "The existing launch checks did not start a session. Inspect status for recovery." }; }
           if (receipt.outcome === "dispatch_unconfirmed") return { ok: false, code: receipt.outcome, reason: receipt.reason! };
           if (receipt.effects.session === "unknown") throw new Error("Dispatch outcome is uncertain.");
           if (receipt.outcome === "phase_already_complete") return { ok: true, outcome: "phase_already_complete" };
@@ -2509,7 +2509,14 @@ export class Engine {
     }
     this.current = undefined; this.recoveredLive = false;
     clearInterval(this.recoveredTimer); this.recoveredTimer = undefined;
-    this.commands.reconcileUnsettled();
+    if (failedUnsent(run) && !this.heldAttempt(key, session)) {
+      this.settleInstructions(key);
+      if (this.carriedFor(key) || this.record.phases[key]?.stop || this.record.phases[key]?.wait) {
+        this.checking = true;
+        await this.judgeAgain([this.lane]);
+        return;
+      }
+    } else this.commands.reconcileUnsettled();
     this.recordStop(key, "done_check", [{ name: "Recovered conversation", passed: false, facts: ["The prior process ended after input ownership was lost. Review the saved conversation before resuming or verifying."] }]);
     if (this.record.liveControl) await this.reconcileTakeover();
   }
@@ -2958,6 +2965,21 @@ export class Engine {
     const run = session?.runs.find((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session!, i)) === hold.target.attemptId);
     if (!session || !run) throw new OwnershipError("ownership_unknown", "The paused attempt's saved record is unavailable.");
     await this.carryOnOwnership(hold, run);
+  }
+
+  private failedTakeoverReturn(error: unknown): void {
+    this.checking = false;
+    const reason = (error as Error).message;
+    this.heldHere!.takeover.reason = reason;
+    if (this.controlDispatch) {
+      this.controlDispatch.reason = reason;
+      this.controlDispatch.outcome = error instanceof OwnershipError ? error.code : "ownership_unknown";
+      this.controlDispatch.effects.session = "not_started";
+      if (this.controlDispatch.reply_text !== null) this.controlDispatch.effects.reply = "not_sent";
+      this.finishAutomatic(this.controlDispatch);
+      this.controlDispatch = undefined;
+    }
+    this.save(); this.changed();
   }
 
   private async requireTakeoverReturn(): Promise<void> {
@@ -3880,8 +3902,8 @@ export class Engine {
       if (!passed) return { choice: toDecisionChoice(first!), launch: prior, read, problem: refusal?.reason ?? "The prior attempt requires recovery." };
       refused = passed;
     }
-    /** The fallbacks whose Codex check got no answer: what stands against them is that alone, until it is asked again. */
-    const unanswered = new Set(alternatives.filter(one => one.agentId === "codex" && (this.readers.codex.state.unanswered !== undefined || this.billing.unanswered(this.billingTarget(one.agentId, one.launchSpec ?? one.model)))).map(one => one.slot));
+    /** The fallbacks whose launch check got no answer: what stands against them is that alone, until it is asked again. */
+    const unanswered = new Set(alternatives.filter(one => this.readers[one.agentId].state.unanswered !== undefined || this.billing.unanswered(this.billingTarget(one.agentId, one.launchSpec ?? one.model))).map(one => one.slot));
     const choose = async (lastResort: boolean): Promise<RouteResult> => {
       for (;;) {
         const route = chooseRoute(plan.policy, plan.thresholds, first!, alternatives, refused);
@@ -4008,10 +4030,8 @@ export class Engine {
    * The fallback's launch checks (technical design, "The fallback's launch checks"), read for
    * this launch: the agent is ready, its model list offers the model and effort, Claude Code's
    * billing approval is given, the activity's own skill resolves on that agent, Codex's launch
-   * settings pass. The first that
-   * fails is the reason the fallback wasn't used; `unanswered` says Codex's settings check got no
-   * answer. `lastResort`: no fallback is ready, so one whose check got no answer passes, and its
-   * launch asks again.
+   * settings pass. During selection another ready choice beats an unanswered one. When no other
+   * choice is ready or a person chose one for an audit, the launch itself retries an unanswered check.
    */
   private async fallbackLaunchChecks(key: string, fallback: ResolvedChoice & { started?: true }, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind, lastResort = false): Promise<{ problem?: string; unanswered?: true; skill?: LaunchDecision["skill"] }> {
     const quick = this.fallbackReadyProblem(key, fallback, account, endsWait, kind, true, lastResort);
@@ -4022,22 +4042,30 @@ export class Engine {
     const auditKind = kind ?? this.auditActivity(key)?.kind;
     if (auditKind) {
       try { skill = await resolveAuditSkill({ ...skillOptions, kind: auditKind }); }
-      catch (error) { return { problem: (error as Error).message }; }
+      catch (error) {
+        if (error instanceof LaunchFailed) return lastResort ? {} : { problem: error.message, unanswered: true };
+        return { problem: (error as Error).message };
+      }
     } else if (isPreflightKey(key)) {
       const resolved = await resolveSkill({ ...skillOptions, name: PREFLIGHT_SKILL });
+      if (resolved.kind === "unanswered") return lastResort ? {} : { problem: resolved.message, unanswered: true };
       if (resolved.kind !== "found") return { problem: resolved.message };
       skill = resolved.skill;
     } else if (activityKeyKind(key) === "requirements") {
       // Requirements work starts from the method's entry skill, which the build's own skills don't include (AC-ROUTE-05).
       const resolved = await resolveSkill({ ...skillOptions, name: METHOD_ENTRY_SKILL, ...(key === PLAN_READ_KEY ? { cwd: this.paths.mainCheckoutPath } : {}) });
+      if (resolved.kind === "unanswered") return lastResort ? {} : { problem: resolved.message, unanswered: true };
       if (resolved.kind !== "found") return { problem: resolved.message };
     }
-    if (fallback.agentId === "codex" && !lastResort) {
+    if (fallback.agentId === "codex") {
       // The plan is read before the run's worktree exists and without assigned repositories, so its check runs in the PRD's checkout.
       const main = this.paths.mainCheckoutPath;
       const options = key === PLAN_READ_KEY ? { ...this.codexLaunchOptions(main, undefined), writableRoots: [main], repositories: [], planRead: true as const } : this.codexLaunchOptions(this.placeOf(key).folder, key);
       try { await prepareCodexLaunch({ ...options, choice }); }
-      catch (error) { return { problem: (error as Error).message, ...(error instanceof LaunchFailed ? { unanswered: true as const } : {}) }; }
+      catch (error) {
+        if (error instanceof LaunchFailed) return lastResort ? skill ? { skill } : {} : { problem: error.message, unanswered: true };
+        return { problem: (error as Error).message };
+      }
     }
     return skill ? { skill } : {};
   }
@@ -6307,7 +6335,11 @@ export class Engine {
     if (key === undefined || !this.resumeOffered(key)) return refuse("Resume isn't offered here.");
     if (this.billing.busy || this.deliveryBusy || this.checking || this.driving) return refuse("Kiln is already checking.");
     // Resume on an activity that hasn't started launches a new session, under Start again's limits (AC-PICK-07).
-    if (this.launchesNewSession(key)) { const limit = this.launchBusy() ?? this.launchRestriction(key); if (limit) return refuse(limit); }
+    if (this.launchesNewSession(key)) {
+      // A journalled Resume or reply owns the dispatch it is checking.
+      const limit = this.launchBusy(this.controlDispatch) ?? this.launchRestriction(key);
+      if (limit) return refuse(limit);
+    }
     if (body.note !== undefined && typeof body.note !== "string") return { ok: false, status: 400, reason: "The note must be text." };
     const note = (body.note ?? "").trim();
     if (note.length > NOTE_LIMIT) return { ok: false, status: 400, reason: `The note can be at most ${NOTE_LIMIT.toLocaleString("en-US")} characters.` };
@@ -6433,9 +6465,9 @@ export class Engine {
   }
 
   /** The limits both session-starting buttons share (AC-CARRY-03): a session running, or Kiln checking or dispatching. */
-  private launchBusy(): string | undefined {
+  private launchBusy(owner?: Receipt): string | undefined {
     if (this.current?.processRunning) return "A session for this PRD is running.";
-    if (this.checking || this.driving || this.settingUp || this.deliveryBusy || this.stopping || this.billing.busy || this.commands?.busy) return this.commands?.heldBack?.reason ?? "Kiln is checking or starting work. Try again when it has finished.";
+    if (this.checking || this.driving || this.settingUp || this.deliveryBusy || this.stopping || this.billing.busy || this.commands?.busy && (!owner || this.commands.active !== owner)) return this.commands?.heldBack?.reason ?? "Kiln is checking or starting work. Try again when it has finished.";
     return undefined;
   }
 
@@ -6942,7 +6974,7 @@ export class Engine {
     // Confirming what the page already showed keeps the audit's own choice, with its fallbacks.
     const shown = this.auditRunsOn(key);
     if (picked && !(shown.agentId === picked.resolved.agentId && (shown.launchSpec ?? shown.model) === (picked.resolved.launchSpec ?? picked.resolved.model) && shown.effort === picked.resolved.effort)) {
-      const checks = await this.fallbackLaunchChecks(key, picked.resolved, undefined, false);
+      const checks = await this.fallbackLaunchChecks(key, picked.resolved, undefined, false, undefined, true);
       if (checks.problem) return { problem: checks.problem };
       const decided = toDecisionChoice(picked.resolved);
       const launch: NonNullable<SessionRecord["launch"]> = { ...launchRecord({ ...picked.resolved, from: "changed", forThisAudit: true }), ...(this.record.executionId ? { executionId: this.record.executionId } : {}), decisionId: randomUUID(), settingsRevision: settingsRevision(this.settingsPaths), candidates: [{ ...decided, slot: 0 }], attemptedSlots: [0] };
@@ -6954,7 +6986,7 @@ export class Engine {
       const on = ranChoice(kept);
       await this.readForAuditChoice(key, on.agentId, true);
       await this.readAuditBilling(on.agentId, on.launchSpec ?? on.model);
-      const checks = await this.fallbackLaunchChecks(key, { ...on, started: true }, undefined, false);
+      const checks = await this.fallbackLaunchChecks(key, { ...on, started: true }, undefined, false, undefined, true);
       if (checks.problem) return { problem: checks.problem };
       return { ...(started ? {} : { decision: { choice: on, launch: kept.launch!, read: true } }), ...(checks.skill ? { skill: checks.skill } : {}) };
     }
@@ -6963,7 +6995,7 @@ export class Engine {
     await this.readAuditBilling(first.agentId, first.launchSpec ?? first.model);
     const { problem, skill: fallbackSkill, ...decision } = await this.decideLaunch(key, false);
     if (problem) return { problem };
-    const checks = fallbackSkill ? { skill: fallbackSkill } : await this.fallbackLaunchChecks(key, decision.choice, undefined, false);
+    const checks = fallbackSkill ? { skill: fallbackSkill } : await this.fallbackLaunchChecks(key, decision.choice, undefined, false, undefined, true);
     return "problem" in checks && checks.problem ? { problem: checks.problem } : { decision, ...(checks.skill ? { skill: checks.skill } : {}) };
   }
 
@@ -9647,7 +9679,7 @@ export class Engine {
       const session = this.latestSession(key); const run = session?.runs.at(-1); const last = this.lastRecord(key);
       if (session && this.heldAttempt(key, session)) continue;
       if (last && last.runs.length === 0) removePendingLaunch(this.stateDirectory, last);
-      if (!session || run?.seriesId === undefined || run.launchTry === undefined) continue;
+      if (!session || !run?.endedAt || run.seriesId === undefined || run.launchTry === undefined) continue;
       const { seriesId } = run; const first = firstOfSeries(session, seriesId, id => this.sessionRecord(key, id));
       const remove = () => removePendingLaunch(this.stateDirectory, first);
       const receipt = this.commands.all().find(one => one.id === run.control?.operationId);
@@ -10642,6 +10674,14 @@ export class Engine {
     this.save();
   }
 
+  private cancelMissingFolderLaunch(): void {
+    if (!this.requestedResume && !this.requestedLaunch) return;
+    this.requestedResume = undefined; this.requestedLaunch = undefined;
+    this.checking = false;
+    if (this.controlDispatch) { this.controlDispatch.outcome = "folder_missing"; this.controlDispatch.reason = FOLDER_MISSING_REASON; }
+    this.changed();
+  }
+
   private async drive(): Promise<void> {
     const { record } = this;
     const laneKey = this.lane.key;
@@ -10655,7 +10695,7 @@ export class Engine {
       if (this.commands.blocked || this.stopping || this.exiting || !this.isUnderway || this.currentlyComplete || this.record.billing?.hold && !this.requestedResume && !this.requestedLaunch && (laneKey === undefined ? !this.preflightUnderHold : this.heldApart(laneKey))) return;
       // A changed Allow early merges holds from here: no session is working, and the next one's prompt is not built yet (AC-PERMIT-04).
       this.applyRequestedEarlyMerges(true);
-      if (this.folderMissing) return;
+      if (this.folderMissing) { this.cancelMissingFolderLaunch(); return; }
       // A wait ended by the person's Resume now reaches the preflight only under an exit hold: there it holds as Kiln's own resume does.
       if (!this.requirementsOpen && this.requestedResume !== undefined && (this.requestedResume.cause === "limit_resume" || this.exitHold || this.requestedResume.atPreflight) && this.record.preflight?.due) {
         // An exit hold keeps the pending resume and holds before the preflight, which stays due (technical design, "Exit after the current step").
@@ -10665,13 +10705,13 @@ export class Engine {
       }
       if (this.requestedResume !== undefined) {
         // The one dispatch path: every launch and resume checks the folders first (AC-GONE-01).
-        if (!await this.folderGuard({ mayLeave: false })) return;
+        if (!await this.folderGuard({ mayLeave: false })) { this.cancelMissingFolderLaunch(); return; }
         const request = this.requestedResume;
         this.requestedResume = undefined;
         if (this.dropCancelled(request.phaseKey)) { this.checking = false; this.changed(); continue; }
         const runCount = this.phaseRunCount(request.phaseKey);
         await this.resumeSession(request.phaseKey, request);
-        if (this.phaseRunCount(request.phaseKey) === runCount) { this.current = undefined; return; }
+        if (this.phaseRunCount(request.phaseKey) === runCount) { this.current = undefined; this.checking = false; this.changed(); return; }
         if ((await this.settleSession(request.phaseKey)).kind !== "done") return;
         continue;
       }
@@ -10933,7 +10973,11 @@ export class Engine {
     if (!activity) return true;
     const again = this.auditLaunches.get(key);
     // An audit run again keeps the skill it has until a session on the new one has its work.
-    if (decided.skill && again) { again.skill = decided.skill; return true; }
+    if (again) {
+      if (decided.skill) again.skill = decided.skill;
+      else delete again.skill;
+      return true;
+    }
     if (decided.skill) { activity.skill = decided.skill; this.save(); return true; }
     const sessions = (this.record.phases[key]?.sessionIds ?? []).map(id => this.sessionRecord(key, id));
     if (!activity.skill || !sessions.some(session => session && (session.agentId ?? "claude_code") !== decided.choice.agentId)) return true;
@@ -10941,6 +10985,7 @@ export class Engine {
     try { audit!.skill = await resolveAuditSkill({ kind: audit!.kind, agent: decided.choice.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); this.save(); return true; }
     catch (error) {
       if (this.stopping) return false;
+      if (error instanceof LaunchFailed) { delete audit!.skill; this.save(); return true; }
       this.current = undefined;
       // The decision names the choice the skill didn't resolve on (AC-PICK-06); read before the stop drops it.
       this.recordStop(key, "selection", [{ name: READINESS_CHECK, passed: false, facts: [this.launchStopFact(key, (error as Error).message)] }]);
@@ -12001,7 +12046,7 @@ export class Engine {
     const origin = this.record.origin!;
     const state = this.record.requirements!;
     const work = this.record.prdDirectory ?? `${origin.title}\n${origin.files.join("\n")} at ${origin.commit}`;
-    return requirementsPrompt(stage.task, { work, worktree: this.worktreePath, branch: this.record.settings.featureBranch, skillPath: stage.skillPath ?? this.planMethod?.skillPath ?? "using-the-enso-method",
+    return requirementsPrompt(stage.task, { work, worktree: this.worktreePath, branch: this.record.settings.featureBranch, skillPath: stage.skillPath ?? pendingSkill(stage.activityId),
       holds: state.earlyReviewHeld ? "requirements_finished" : "prd_refined without a technical design, and requirements_finished",
       messages: this.feedbackGiven(stage).map(message => `Message ${message.id}:\n${message.text}`).join("\n\n") });
   }
@@ -12014,12 +12059,14 @@ export class Engine {
   private async launchRequirementStage(stage: RequirementsStage, options: Pick<SessionLaunchOptions, "started" | "relaunchOf" | "beforeFirstResponse"> & { carryOn?: { note?: string } } = {}): Promise<void> {
     const key = `req-${stage.activityId}`;
     const found = await resolveSkill({ name: "using-the-enso-method", agent: this.agentOf(key), cwd: this.sessionFolder, ...this.skillTools, env: this.options.env, signal: this.abort.signal });
-    if (found.kind !== "found") {
+    if (found.kind !== "found" && found.kind !== "unanswered") {
       this.current = undefined;
+      if (this.controlDispatch) this.controlDispatch.reason = found.message;
       this.recordStop(key, "selection", [{ name: "Installed Enso Method", passed: false, facts: [found.message] }]);
       return;
     }
-    stage.skillPath = found.skill.path;
+    if (found.kind === "found") stage.skillPath = found.skill.path;
+    else delete stage.skillPath;
     let prompt = this.requirementsStagePrompt(stage);
     const given = this.feedbackGiven(stage);
     if (options.carryOn) {
@@ -12198,6 +12245,9 @@ export class Engine {
       if (forecast.problem && plan.policy === "everything" && plan.alternatives.length) {
         // Always excludes the primary. Its optional skill cannot create a preflight
         // when none of the eligible agents has the skill installed.
+        if (plan.alternatives.some(row => this.readers[row.agentId].state.unanswered || this.billing.unanswered(this.billingTarget(row.agentId, row.launchSpec ?? row.model ?? "")))) {
+          return { kind: "unanswered", message: forecast.problem };
+        }
         if (plan.alternatives.every(row => !this.installed(row.agentId) || this.readers[row.agentId].state.optionalSkills?.buildPreflight === false)) {
           return { kind: "absent", message: "The configured fallback agents have no build-preflight skill." };
         }
@@ -12247,7 +12297,7 @@ export class Engine {
           // A sign-in or readiness problem can make discovery fail: it stops on the preflight's key as a launch check, never as no report.
           if (!await this.launchReadiness(preflightKeyOf(activity))) return "stopped";
           // A launch the decision sent to the fallback, whose skill resolves there, goes on to run (Kiln Phase Model Tiers, "Skills").
-          if (!activity.skill) {
+          if (!activity.skill && !this.decisions.get(preflightKeyOf(activity))?.launch.fallback?.used) {
             this.decisions.delete(preflightKeyOf(activity));
             this.current = undefined;
             this.finishPreflight(activity, { outcome: "no_report", reason: resolved.message });
@@ -12312,7 +12362,7 @@ export class Engine {
   }
 
   preflightPrompt(activity: PreflightActivity, folder = this.sessionFolder): string {
-    return preflightSessionPrompt({ skillName: activity.skill?.name ?? PREFLIGHT_SKILL, skillPath: activity.skill?.path ?? PREFLIGHT_SKILL, prdFile: this.pathFrom(folder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch });
+    return preflightSessionPrompt({ skillName: activity.skill?.name ?? PREFLIGHT_SKILL, skillPath: activity.skill?.path ?? pendingSkill(activity.activityId), prdFile: this.pathFrom(folder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch });
   }
 
   private emitPreflight(activity: PreflightActivity, event: "started" | "stopped" | "paused" | "done" | "interrupted" | "resumed" | "waiting", limit?: { label: string; resetsAt?: string }): void {
@@ -12328,10 +12378,10 @@ export class Engine {
     if (!await this.launchReadiness(key)) return "stopped";
     if (!activity.skill) {
       // Allocated while the skill could not be resolved, then held by a launch check: resolved again now.
-      const resolved = await this.resolvePreflightSkill();
+      const resolved = await this.resolvePreflightSkill(this.agentOf(key));
       if (this.stopping) return "stopped";
-      if (resolved.kind !== "found") { this.current = undefined; this.finishPreflight(activity, { outcome: "no_report", reason: resolved.message }); return "done"; }
-      activity.skill = resolved.skill; this.save();
+      if (resolved.kind !== "found" && resolved.kind !== "unanswered") { this.current = undefined; this.finishPreflight(activity, { outcome: "no_report", reason: resolved.message }); return "done"; }
+      if (resolved.kind === "found") { activity.skill = resolved.skill; this.save(); }
     }
     this.emitPreflight(activity, "started");
     await this.launchSession(key, "preflight", this.preflightPrompt(activity));
@@ -12351,7 +12401,7 @@ export class Engine {
     if (!await this.ensureDecision(key, !!launch.relaunchOf)) { this.checking = false; return; }
     const resolved = await this.resolvePreflightSkill(this.agentOf(key));
     if (this.stopping) { this.checking = false; return; }
-    if (resolved.kind !== "found") {
+    if (resolved.kind !== "found" && resolved.kind !== "unanswered") {
       this.checking = false;
       // No session started: a Check Preflight again receipt settles as such, and never claims the next activity's launch.
       const receipt = this.controlDispatch;
@@ -12359,7 +12409,8 @@ export class Engine {
       this.finishPreflight(activity, { outcome: "no_report", reason: resolved.message });
       return;
     }
-    activity.skill = resolved.skill;
+    if (resolved.kind === "found") activity.skill = resolved.skill;
+    else delete activity.skill;
     this.save();
     const started = () => {
       if (launch.started && !launch.started()) return false;
@@ -12411,7 +12462,8 @@ export class Engine {
   private applyPreflightReport(activity: PreflightActivity, report: PreflightReport, sessionId?: string, run?: number, waiver?: Waiver): Verdict {
     const key = preflightKeyOf(activity);
     if (report.outcome !== "items") {
-      this.finishPreflight(activity, { outcome: report.outcome, ...(sessionId ? { sessionId, run: run! } : {}) }, waiver);
+      const last = report.outcome === "no_report" ? this.latestSession(key)?.runs.at(-1) : undefined;
+      this.finishPreflight(activity, { outcome: report.outcome, ...(last && failedUnsent(last) ? { reason: lastLaunchFound(last) } : {}), ...(sessionId ? { sessionId, run: run! } : {}) }, waiver);
       return { kind: "done", judgedId: key };
     }
     activity.result = { outcome: "items", at: this.now().toISOString(), ...(sessionId ? { sessionId, run: run! } : {}), headline: report.headline, items: report.items };
@@ -12615,13 +12667,16 @@ export class Engine {
   }
 
   /** The audit skill on the Audits choice's agent; one that doesn't resolve throws an `AuditSkillUnresolved`. */
-  private async auditsSkill(kind: AuditKind): Promise<NonNullable<AuditActivity["skill"]>> {
+  private async auditsSkill(kind: AuditKind): Promise<AuditActivity["skill"]> {
     try {
       const choice = await this.decideLaunch(PLANNED_AUDITS_KEY, false, undefined, kind);
       if (choice.problem) throw new Error(choice.problem);
       if (choice.skill) return choice.skill;
       return await resolveAuditSkill({ kind, agent: choice.choice.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); }
-    catch (error) { throw new AuditSkillUnresolved((error as Error).message); }
+    catch (error) {
+      if (error instanceof LaunchFailed) return undefined;
+      throw new AuditSkillUnresolved((error as Error).message);
+    }
   }
 
   /**
@@ -12686,7 +12741,8 @@ export class Engine {
     const history = this.record.completionAudits!.activities.filter(a => a.sequence < activity.sequence && hasEffectiveResult(a) && effectiveAudit(this.stateDirectory, a)?.reportBytes);
     const previous = [history.findLast(a => a.kind === "delivery_audit"), history.findLast(a => a.kind === "test_audit")].filter((a): a is AuditActivity => !!a).sort((a, b) => a.sequence - b.sequence);
     const nextSteps = nextStepsForecast({ kind: activity.kind, fixing: activity.continuationIndex > 1, closed: closedKinds(this.record), latestTestContinues: latestTestContinues(this.gateContext) });
-    const skill = this.auditLaunches.get(`audit-${activity.activityId}`)?.skill ?? runnableSkill(activity);
+    const again = this.auditLaunches.get(auditKey(activity));
+    const skill = again ? again.skill ?? pendingAuditSkill(activity) : runnableSkill(activity);
     return auditSessionPrompt({ label: auditLabel(activity.kind), skillName: skill.name, skillPath: skill.path, executionId: this.record.executionId!, activityId: activity.activityId, round: activity.round, continuationIndex: activity.continuationIndex, reportPath: activity.reportPath, prdFile: this.pathFrom(this.sessionFolder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch, cli: `${JSON.stringify(process.execPath)} ${JSON.stringify(fileURLToPath(new URL("../cli.js", import.meta.url)))}`, deliveryAuthority: this.deliveryAuthority(), ...(previous.length ? { previous: previous.map(a => effectiveAudit(this.stateDirectory, a)!.reportBytes!).join("\n\n") } : {}), outstanding: outstandingLines(personItems(this.stateDirectory, this.record, activity.sequence).outstanding, this.record.waivers), nextSteps });
   }
 
@@ -13210,8 +13266,8 @@ export class Engine {
       writeSessionRecord(this.options.stateDirectory, session);
     }
     // A launch at the end of a wait records the refused run it follows (Kiln Phase Model Tiers, "A Wait Before the Start").
-    if (options.relaunchOf || session.relaunchOf) {
-      if (options.relaunchOf) session.relaunchOf = options.relaunchOf; else delete session.relaunchOf;
+    if (options.relaunchOf) {
+      session.relaunchOf = options.relaunchOf;
       writeSessionRecord(this.options.stateDirectory, session);
     }
     // A pull request session's block is saved before its process starts, as the block it was given (AC-LEFT-01).
@@ -13415,7 +13471,7 @@ export class Engine {
     if (!reopens && this.choiceActivity(phaseKey) && !this.startedSessionOf(phaseKey)) {
       if (this.heldHere) {
         try { await this.requireTakeoverReturn(); }
-        catch (error) { this.checking = false; this.heldHere.takeover.reason = (error as Error).message; this.save(); return; }
+        catch (error) { this.failedTakeoverReturn(error); return; }
       } else await this.stopLiveProcess(session);
       if (this.stopping) return;
       const start = await this.readStart(phaseKey);
@@ -13428,7 +13484,7 @@ export class Engine {
     try {
     if (this.heldHere) {
       try { await this.requireTakeoverReturn(); }
-      catch (error) { this.checking = false; this.heldHere.takeover.reason = (error as Error).message; this.save(); return; }
+      catch (error) { this.failedTakeoverReturn(error); return; }
     } else await this.stopLiveProcess(session);
     if (this.stopping) return;
     const place = this.placeOf(phaseKey);
@@ -13734,9 +13790,32 @@ export class Engine {
     const executable = { claude_code: claude, codex, cursor, antigravity }[session.agentId ?? "claude_code"];
     return failedUnsent(run) && launchesLeft(launchTry) && !this.stopping && !this.closed && !this.commands.blocked
       && this.record.billing?.hold?.phaseKey !== phaseKey && !this.lane.launchHeldByBilling
-      && !(run.spawnError && !(existsSync(cwd) && executable !== undefined && executableAvailable(executable, this.options.env)))
+      && existsSync(cwd) && executable !== undefined && executableAvailable(executable, this.options.env)
       // What this launch left running is waited for; anything else unsettled isn't for a launch to settle.
       && !this.codexSafetyProblems(phaseKey, false, leftRunning(run) === undefined ? undefined : session.sessionId).length;
+  }
+
+  /** Discovery without an answer belongs to the same three launches as starting the agent. */
+  private async bindLaunchSkill(key: string, session: SessionRecord, prompt: string, cwd: string): Promise<string> {
+    const stage = this.requirementsStageOf(key);
+    const audit = this.auditActivity(key);
+    const preflight = this.preflightActivity(key);
+    const activity = stage ?? audit ?? preflight;
+    if (!activity || !prompt.includes(pendingSkill(activity.activityId))) return prompt;
+    const name = audit ? runnableSkill(audit).name : stage ? METHOD_ENTRY_SKILL : PREFLIGHT_SKILL;
+    const resolved = await resolveSkill({ name, agent: session.agentId ?? "claude_code", cwd, ...this.skillTools, env: this.options.env, signal: this.abort.signal });
+    if (resolved.kind === "unanswered") throw new LaunchFailed(resolved.message);
+    if (resolved.kind !== "found") throw new LaunchRefused("selection", resolved.message);
+    if (stage) stage.skillPath = resolved.skill.path;
+    if (preflight) preflight.skill = resolved.skill;
+    if (audit) {
+      if (this.auditLaunches.has(key) || session.auditLaunch || session.startedAs === "run_again") {
+        session.auditLaunch = { ...session.auditLaunch, skill: resolved.skill };
+        writeSessionRecord(this.stateDirectory, session);
+      } else audit.skill = resolved.skill;
+    }
+    this.save();
+    return prompt.replace(pendingSkill(activity.activityId), () => resolved.skill.path);
   }
 
   private async runProcessOnce(
@@ -13765,17 +13844,23 @@ export class Engine {
     }
     this.tryWorkspaceFolder();
     let launchEnv = this.sessionEnv();
-    if (session.agentId !== "codex") {
+    const reader = this.readers[session.agentId ?? "claude_code"];
+    if (session.agentId !== "codex" && reader.state.unanswered && series.launchTry > 1) await reader.refresh(this.agentFolders(phaseKey));
+    let unanswered = session.agentId !== "codex" ? reader.state.unanswered : undefined;
+    if (session.agentId !== "codex" && !unanswered) {
       try {
         const inspection = await this.billing.refresh(cwd, launchEnv, args, true, this.sessionBillingTarget(session, cause));
         launchEnv = inspection.launchEnv;
         if (this.stopping) return;
         const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? this.billingRemedy(inspection.summary, "before continuing") : undefined);
-        if (reason) { this.holdBilling(phaseKey, session, cause, inspection.summary, reason); return; }
-        this.billingLaunch = structuredClone(inspection.summary);
-        // A check that passes clears a hold on its own phase; another phase's is for its own recheck.
-        if (this.record.billing!.hold && this.laneHas(this.record.billing!.hold.phaseKey)) delete this.record.billing!.hold;
-        this.save();
+        if (reason && (inspection.unanswered || reader.state.unanswered)) unanswered = reason;
+        else {
+          if (reason) { this.holdBilling(phaseKey, session, cause, inspection.summary, reason); return; }
+          this.billingLaunch = structuredClone(inspection.summary);
+          // A check that passes clears a hold on its own phase; another phase's is for its own recheck.
+          if (this.record.billing!.hold && this.laneHas(this.record.billing!.hold.phaseKey)) delete this.record.billing!.hold;
+          this.save();
+        }
       } catch (error) {
         if (this.stopping) return;
         const observed = this.billing.view.next ?? this.record.billing!.current?.summary;
@@ -13794,7 +13879,7 @@ export class Engine {
       if (this.pendingTell) series.tell = this.pendingTell;
     } else if (series.tell) this.pendingTell = { ...series.tell, sessionId: session.sessionId };
     prompt = series.prompt;
-    if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.sessionBillingTarget(session, cause))) {
+    if (!unanswered && session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.sessionBillingTarget(session, cause))) {
       this.holdBilling(phaseKey, session, cause, this.billingLaunch, `The billing route changed. ${this.billingRemedy(this.billingLaunch, "before resuming")}`);
       return;
     }
@@ -13835,7 +13920,7 @@ export class Engine {
           if (dispatchedControl) { dispatchedControl.effects.session = "not_started"; dispatchedControl.outcome = error instanceof OwnershipError ? error.code : "ownership_unknown"; dispatchedControl.reason = (error as Error).message; this.commands.checkpoint(dispatchedControl); }
           this.controlDispatch = undefined;
           this.returningTakeover = false;
-        } else this.heldHere.takeover.reason = (error as Error).message;
+        } else { this.failedTakeoverReturn(error); return; }
         this.save(); this.changed(); return;
       }
     }
@@ -13870,6 +13955,10 @@ export class Engine {
     try {
       await this.recheckPreparationAdmission(phaseKey, session);
       admitted = true;
+      if (unanswered) throw new LaunchFailed(unanswered);
+      if (cause === "launch" && prompt.includes("{{skillPath:")) {
+        prompt = series.prompt = await this.bindLaunchSkill(phaseKey, session, prompt, cwd);
+      }
       // A missing folder given with --add-dir is silently dropped, so the workspace folder is made first; it is outside every checkout.
       mkdirSync(this.workspaceFolder, { recursive: true });
       if (session.agentId === "codex") {
@@ -14257,6 +14346,7 @@ export class Engine {
       return;
     }
     const receipt = this.controlDispatch;
+    if (receipt) { receipt.reason = reason; if (receipt.source === "caller") receipt.outcome = "billing_hold"; }
     if (receipt?.source === "automatic" && receipt.session_id === session.sessionId && !session.runs.some(run => run.control?.operationId === receipt.id)) {
       receipt.outcome = "spending_not_started";
     }
@@ -14332,6 +14422,13 @@ export class Engine {
     save([reader.line("out", CODEX_CHILD_OUTPUT_NOTICE, this.now().toISOString())]);
     const priorRunCount = session.runs.length;
     try {
+      if (cause !== "launch" && session.codex?.resumeError) {
+        if (series.launchTry > 1) await this.readCodexAvailability(session);
+        if (session.codex.resumeError) {
+          if (session.codex.conversationUnavailable) throw new Error(session.codex.resumeError);
+          throw new LaunchFailed(session.codex.resumeError);
+        }
+      }
       await runCodexSession({
         ...this.codexLaunchOptions(cwd, current.phaseKey), ...(this.controlDispatch ? { control: { operationId: this.controlDispatch.id, attemptId: this.controlDispatch.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), record: session, stateDirectory: this.options.stateDirectory, prompt, cause, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry }, ...(note ? { note } : {}),
         ...this.automaticAttempt(current.phaseKey, session, cause),
@@ -14378,7 +14475,7 @@ export class Engine {
       });
     } catch (error) {
       if (session.runs.length !== priorRunCount) throw error;
-      if (this.stopping || error instanceof CodexUsageRecoveryUnavailable || error instanceof CodexLaunchCancelled) {
+      if (!this.stopping && (error instanceof CodexUsageRecoveryUnavailable || error instanceof CodexLaunchCancelled)) {
         this.checking = false;
         const wait = this.record.phases[current.phaseKey]?.wait;
         if (wait && error instanceof CodexUsageRecoveryUnavailable) {
@@ -14392,12 +14489,15 @@ export class Engine {
       // conversation, rather than leaking a rejected engine loop or selecting another agent.
       const at = this.now().toISOString(); const receipt = this.controlDispatch;
       const run: SessionRun = {
-        startedAt: at, endedAt: at, cause, seriesId: series.seriesId!, launchTry: series.launchTry, handoff: "not_started", launchError: launchErrorText(error, this.options.env),
+        startedAt: at, endedAt: at, cause, seriesId: series.seriesId!, launchTry: series.launchTry, handoff: "not_started",
+        launchError: this.stopping ? "Kiln stopped during the Codex launch check, before sending the prompt." : launchErrorText(error, this.options.env),
+        ...(this.stopping ? { interruptedBy: this.stopping, interruptedAt: at } : {}),
+        ...(note ? { note } : {}),
         ...(receipt ? { control: { operationId: receipt.id, attemptId: receipt.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}),
         // A check Codex answered refuses the launch, as does a conversation Kiln won't reopen as it stands; a check that got no answer may be made again.
-        ...(error instanceof LaunchFailed ? {} : { spawnError: { code: "CODEX_PREFLIGHT", message: (error as Error).message } }),
+        ...(this.stopping || error instanceof LaunchFailed ? {} : { spawnError: { code: "CODEX_PREFLIGHT", message: (error as Error).message } }),
       };
-      session.runs.push(run); save([reader.line("stderr", (error as Error).message, at)]);
+      session.runs.push(run); save([reader.line("stderr", run.launchError!, at)]);
     }
     const run = session.runs.at(-1)!;
     const sleep = sleepInterruption(session.sleeps, session.runs.length - 1, run.codex?.modelActivityAt ?? []);
@@ -14445,7 +14545,7 @@ export class Engine {
       if (!await this.folderGuard({ mayLeave: false })) { this.current = undefined; this.changed(); return { kind: "stopped" }; }
       if (this.record.billing?.hold?.phaseKey === phaseKey || this.lane.launchHeldByBilling) return { kind: "stopped" };
       const run = this.latestSession(phaseKey)?.runs.at(-1);
-      if (run?.interruptedBy !== "sleep") return this.judgeEndedSession(phaseKey, false);
+      if (run?.interruptedBy !== "sleep" || failedUnsent(run)) return this.judgeEndedSession(phaseKey, false);
       if (this.dropCancelled(phaseKey)) { this.current = undefined; this.changed(); return { kind: "done", judgedId: phaseKey }; }
       this.emitSessionEvent(phaseKey, "interrupted");
       this.interruptedKey = phaseKey;
@@ -15081,15 +15181,24 @@ export class Engine {
   private async readCodexAvailability(session: SessionRecord, hydrate = false): Promise<void> {
     if (!session.codex || !session.conversation?.threadId || !this.options.tools.codex) return;
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]);
-    const rpc = new CodexHistoryRpc(this.options.tools.codex, this.workingDirectoryOf(session), { ...this.options.env, CODEX_HOME: session.conversation.codexHome }, signal);
+    let rpc: CodexHistoryRpc | undefined;
+    let unavailable = false;
     try {
+      rpc = new CodexHistoryRpc(this.options.tools.codex, this.workingDirectoryOf(session), { ...this.options.env, CODEX_HOME: session.conversation.codexHome }, signal);
       await rpc.initialize();
       const response = await rpc.call<{ thread: { id: string; path?: string | null } }>("thread/read", { threadId: session.conversation.threadId, includeTurns: false });
-      if (response.thread.id !== session.conversation.threadId) throw new Error("Saved Codex conversation identity differs.");
+      if (response.thread.id !== session.conversation.threadId) {
+        unavailable = true;
+        throw new Error("Saved Codex conversation identity differs.");
+      }
       // Codex answers that read from its own index after the conversation's file has gone, and only a
       // read of its turns says so. The path can't: Codex names one it has since compressed.
       await rpc.call("thread/turns/list", { threadId: session.conversation.threadId, cursor: null, limit: 1, itemsView: "summary" })
-        .catch((error: unknown) => { if (CODEX_CONVERSATION_GONE.test((error as Error).message)) throw new Error("Codex no longer has this conversation's file."); });
+        .catch((error: unknown) => {
+          if (!(error instanceof CodexHistoryError) || !CODEX_CONVERSATION_GONE.test(error.message)) throw error;
+          unavailable = true;
+          throw new Error("Codex no longer has this conversation's file.");
+        });
       session.codex.conversationUnavailable = false;
       delete session.codex.resumeError;
       if (hydrate) {
@@ -15105,9 +15214,10 @@ export class Engine {
         } catch (error) { session.codex.historyError = `Saved Codex output could not be fully refreshed: ${(error as Error).message}`; }
       }
     } catch (error) {
-      session.codex.conversationUnavailable = true;
+      // A disconnected history server tells us nothing about whether the conversation still exists.
+      session.codex.conversationUnavailable = unavailable || error instanceof CodexHistoryError && CODEX_CONVERSATION_GONE.test(error.message);
       session.codex.resumeError = `Codex conversation cannot be opened: ${(error as Error).message}`;
-    } finally { await rpc.close(); }
+    } finally { await rpc?.close(); }
     writeSessionRecord(this.options.stateDirectory, session);
   }
 
@@ -18307,7 +18417,7 @@ function stopLimit(refusal: LimitRefusal): StopLimit {
 }
 
 /** Codex's own words for a conversation in its index whose file is gone. */
-const CODEX_CONVERSATION_GONE = /missing source rollout|no rollout found/;
+const CODEX_CONVERSATION_GONE = /missing source rollout|no rollout found|thread (?:not found|does not exist)|unknown thread|no thread found/i;
 /** A finished check whose plan problem holds Resume back, reported as check_unavailable as before. */
 class ResumeHeld extends CompletionCheckUnavailable {}
 /** A catch-up before a session at a stop that could not happen; nothing starts (run restart AC-CURRENT-01). */
@@ -18329,10 +18439,15 @@ function ranChoice(session: SessionRecord): DecisionChoice {
   return { ...(session.cursor ? { launchSpec: session.cursor.launchSpec, parameters: parseCursorSpec(session.cursor.launchSpec)!.parameters } : {}), agentId: session.agentId ?? "claude_code", model: session.model, modelName: session.modelDisplayName, ...(session.effort ? { effort: session.effort } : {}) };
 }
 
-/** An audit that runs a session always resolved its skill; only one completed at once under a waived readiness problem has none. */
-function runnableSkill(activity: AuditActivity): NonNullable<AuditActivity["skill"]> {
-  if (!activity.skill) throw new Error(`Audit ${activity.activityId} has no resolved skill; it was completed under a waiver and never runs.`);
-  return activity.skill;
+/** An unanswered lookup leaves this slot in the saved prompt until a launch binds the installed path. */
+function pendingSkill(activityId: string): string { return `{{skillPath:${activityId}}}`; }
+
+function runnableSkill(activity: AuditActivity): { name: string; path: string } {
+  return activity.skill ?? pendingAuditSkill(activity);
+}
+
+function pendingAuditSkill(activity: AuditActivity): { name: string; path: string } {
+  return { name: activity.kind === "delivery_audit" ? "delivery-audit" : "test-audit", path: pendingSkill(activity.activityId) };
 }
 
 function refuse(reason: string): CommandResult {

@@ -206,6 +206,26 @@ it("never sends a person's reply it was killed in the middle of launching: its s
 });
 
 describe("killed during a launch, before the agent had anything", () => {
+  it("resumes an adopted launch only after the unsent process ends", async () => {
+    const other = otherProcess(); const started = await processStartTime(other.pid!);
+    // Older records lack the handoff and start time. The probe can identify the test's own process.
+    await harness([], [landingSession("src/one.txt"), asking], { controls: slowAt(1), engineOptions: {
+      probeProcess: run => savedProcess(run.pid === other.pid ? { pid: other.pid!, processStartTime: started! } : run),
+    } });
+    await start(); await launching(1);
+    const engine = await killedOutright(h, () => editRun(run => { run.pid = other.pid!; delete run.handoff; delete run.processStartTime; }));
+    await startedAgain(engine, true);
+    expect(engine.workingSessions, JSON.stringify(view().needsYou)).toBe(1);
+    expect(lastRun().endedAt).toBeUndefined();
+    other.kill("SIGKILL");
+    await phaseOneDone();
+    await engine.settled();
+    expect(recordsOf(engine, "1").flatMap(record => record.runs)).toMatchObject([
+      { handoff: "not_started", launchTry: 1 }, { handoff: "confirmed", launchTry: 2 },
+    ]);
+    expectNothingUnderWay();
+  });
+
   it("shows the stop at once when that was the third launch, with nothing left to review", async () => {
     await harness(["fails", "fails"], [landingSession("src/one.txt"), ...rest], { controls: slowAt(3) });
     await start(); await launching(3);

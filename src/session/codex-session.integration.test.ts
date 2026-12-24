@@ -31,6 +31,22 @@ describe("durable protected Codex attempts", () => {
     expect(f.calls().filter(call => /^(thread|turn)\//.test(call.method ?? ""))).toEqual([]);
     expect(launches.pids.map(processRunning)).toEqual([false]);
   });
+  it.each([["Internal server error", true], ["Model provider connection refused", true], ["The requested model is unavailable on this account.", false], ["You do not have access to this model", false], ["Model is not supported for this account", false]] as const)("classifies a thread creation error before dispatch: %s", async (threadError, retry) => {
+    const f = fixture();
+    f.set({ threadError });
+    const run = await runCodexSession(f.options);
+    expect(run).toMatchObject({ handoff: "not_started", launchError: expect.stringContaining(threadError), endedAt: expect.any(String) });
+    expect(endedBeforeItBegan(run)).toBe(retry);
+    expect(f.calls().filter(call => call.method === "turn/start")).toEqual([]);
+  });
+  it("keeps a local failure to read a protected root distinct from a settings refusal", async () => {
+    const f = fixture();
+    f.set({ unreadableRoot: true });
+    const run = await runCodexSession(f.options);
+    expect(run.launchError).toContain("ENOENT");
+    expect(endedBeforeItBegan(run)).toBe(true);
+    expect(f.calls().filter(call => call.method === "turn/start")).toEqual([]);
+  });
   it("ends as one to launch again when the work server is lost before the prompt, in a new conversation and a reopened one (Kiln Run It Again AC-RETRY-01)", async () => {
     const f = fixture(); const fresh = fixture(); const admitBilling: NonNullable<typeof f.options.admitBilling> = billing => billing;
     // The new conversation exists by then: its server ends at the read between opening it and the prompt.
@@ -54,7 +70,7 @@ describe("durable protected Codex attempts", () => {
     const f = fixture(); const spawnPiped = helperProcess.spawnPiped;
     // A spawn that throws, as with too many files open, can't be brought about for the work server alone.
     vi.spyOn(helperProcess, "spawnPiped").mockImplementation((executable, args, options) => {
-      if (options.env.KILN_CODEX_PROCESS_OWNER) throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
+      if (args.some(arg => arg.startsWith("shell_environment_policy.set.KILN_CODEX_PROCESS_OWNER="))) throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
       return spawnPiped(executable, args, options);
     });
     const run = await runCodexSession({ ...f.options, control: { operationId: "op-1", attemptId: "try-1", promptDigest: "digest" }, series: { seriesId: "try-1", launchTry: 1 } });

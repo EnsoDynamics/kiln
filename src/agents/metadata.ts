@@ -1,3 +1,4 @@
+import { MetadataUnanswered } from "./codex-metadata-rpc.js";
 import { cursorSkills } from "./cursor-skills.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { readCursorCatalog } from "./cursor-catalog.js";
@@ -273,6 +274,7 @@ export class AgentInfo {
       if (state.agentId === "cursor") {
         this.cursorGeneration++;
         this.cursorGroups.clear();
+        const previousModels = state.models;
         state.models = undefined;
         try {
           state.modelListError = undefined;
@@ -285,6 +287,7 @@ export class AgentInfo {
           });
           if (state !== this.state || this.abort.signal.aborted) return;
           state.models = models;
+          state.unanswered = undefined;
           state.modelListError = undefined;
           const installed = cursorSkills(cwds, this.options.env);
           state.blockers = METHOD_SKILLS.filter(name => installed.get(name)?.size !== 1).map(name => `Enable exactly one installed ${name} skill for Cursor in the assigned workspace.`);
@@ -294,7 +297,8 @@ export class AgentInfo {
           state.auditSkills = { delivery_audit: installed.get("delivery-audit")?.size === 1, test_audit: installed.get("test-audit")?.size === 1 };
         } catch (error) {
           if (state !== this.state || this.abort.signal.aborted) return;
-          state.models = undefined;
+          state.unanswered = error instanceof MetadataUnanswered ? error.message : undefined;
+          state.models = state.unanswered ? previousModels : undefined;
           state.modelListError = error instanceof Error ? error.message : "Cursor's model catalog couldn't be read. Press Refresh in the Accounts card.";
           state.blockers = [state.modelListError];
         }
@@ -320,6 +324,13 @@ export class AgentInfo {
         this.updateClaude();
         const skills = await Promise.all(cwds.map(async cwd => ({ cwd, result: await readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal }) })));
         if (this.state !== state || this.abort.signal.aborted) return;
+        const missing = skills.find(({ result }) => !result.ok);
+        state.unanswered = undefined;
+        if (missing && !state.blockers.length && skills.every(({ result }) => !result.ok || METHOD_SKILLS.every(name => listsOneSkill(result.skills, name)))) {
+          state.unanswered = `Could not inspect enabled Claude Code skills in ${missing.cwd}. Press Refresh in the Accounts card.`;
+          state.blockers.push(state.unanswered);
+          return;
+        }
         state.auditSkills = auditSkills(skills.map(({ result }) => result.ok ? result.skills : []));
         state.entrySkill = entrySkill(skills.map(({ result }) => result.ok ? result.skills : undefined));
         state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(({ result }) => result.ok && listsOneSkill(result.skills, "build-preflight")) };
@@ -381,9 +392,11 @@ export class AgentInfo {
     if (state !== this.state || this.abort.signal.aborted) return;
     this.antigravityReading = reading;
     state.account = reading.installed ? antigravityAccountOf(reading) : undefined;
-    state.models = reading.models;
+    state.unanswered = reading.failed && !reading.signedOut ? reading.problem : undefined;
+    state.models = reading.models ?? (state.unanswered ? state.models : undefined);
     state.modelListError = reading.models ? undefined : reading.signedOut ? ANTIGRAVITY_NOT_SIGNED_IN : reading.problem ?? "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card.";
     state.blockers = reading.models ? [] : [state.modelListError!];
+    if (state.unanswered) return;
     if (!reading.models) { state.auditSkills = { delivery_audit: false, test_audit: false }; state.optionalSkills = { buildPreflight: false }; state.entrySkill = undefined; return; }
     // Settings Kiln couldn't read are a failed check too: an account that still reads as personal would otherwise start with Tool Permission unchecked.
     if (!reading.config) state.blockers.push(SETTINGS_UNREAD);
@@ -394,6 +407,10 @@ export class AgentInfo {
     for (const { cwd, skills } of lists) {
       if (!skills) { state.blockers.push(`Kiln couldn't read the skills Antigravity CLI loads in ${cwd}. Press Refresh in the Accounts card.`); continue; }
       for (const required of METHOD_SKILLS) if (!listsOneSkill(skills.map(skill => skill.name), required)) state.blockers.push(missingSkillProblem(required, cwd));
+    }
+    if (state.blockers.length && state.blockers.every(reason => reason === SETTINGS_UNREAD || reason.startsWith("Kiln couldn't read the skills"))) {
+      state.unanswered = state.blockers[0];
+      if (names.some(list => !list)) return;
     }
     state.auditSkills = auditSkills(names.map(list => list ?? []));
     state.entrySkill = entrySkill(names);
@@ -432,6 +449,7 @@ export class AgentInfo {
       else for (const required of METHOD_SKILLS) if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code.`);
     }
     const readinessBlocker = state.blockers.join(" ");
+    state.unanswered = !auth.error && readinessBlocker && state.blockers.length === skills.filter(({ result }) => !result.ok).length ? readinessBlocker : undefined;
     const blockers = state.blockers.length;
     if (auth.error) state.blockers.push(auth.error);
     const previous = state.account;

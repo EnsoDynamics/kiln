@@ -4,6 +4,20 @@ import { codexWindowsJob } from "../platform/codex-windows-job.js";
 import { outputDrained } from "./child-end.js";
 
 const METHODS = new Set(["initialize", "account/read", "account/rateLimits/read", "thread/start", "thread/resume", "thread/read", "thread/turns/list", "thread/list", "thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "turn/start", "turn/interrupt"]);
+/** An answered RPC error is not necessarily a refusal. Only an explicit denial rules out another launch. */
+export class CodexRpcError extends Error {
+  constructor(readonly detail: unknown) { super(`Codex RPC: ${JSON.stringify(detail)}`); }
+  get refused(): boolean {
+    const error = this.detail as { code?: number; message?: string };
+    const message = error?.message ?? "";
+    if ([401, 403, 429].includes(error?.code ?? 0) ||
+        /unauthori[sz]ed|authentication required|sign in|forbidden|access denied|(?:do not|don't) have access to|not authori[sz]ed|usage limit|quota exceeded/i.test(message)) return true;
+    if (/connection refused/i.test(message)) return false;
+    return /(?:invalid|unsupported|unknown|unavailable|unrecognized) (?:model|reasoning|effort|setting|sandbox)/i.test(message) ||
+      /(?:model|effort|sandbox|setting|provider|reasoning).{0,80}(?:not (?:supported|allowed|available|found)|unavailable (?:on|for) (?:this|your) account|invalid|denied|refused|unsupported)/i.test(message);
+  }
+}
+
 export interface CodexMessage { id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown }
 
 /** Only verified client request contracts receive a response. No authority is auto-granted. */
@@ -62,7 +76,7 @@ export class CodexWorkRpc {
           const pending = this.pending.get(value.id);
           if (!pending) return;
           this.pending.delete(value.id); clearTimeout(pending.timer);
-          if (value.error !== undefined) pending.reject(new Error(`Codex RPC: ${JSON.stringify(value.error)}`));
+          if (value.error !== undefined) pending.reject(new CodexRpcError(value.error));
           else pending.resolve(value.result);
         }
       } catch (error) { this.fail(error instanceof Error ? error : new Error(String(error))); }

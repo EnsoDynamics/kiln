@@ -110,6 +110,7 @@ if (!isSession && args[0] === "-p" && args[1] === "/usage") {
 if (!isSession && args.includes("--input-format")) {
   const skillsRead = args.includes("--setting-sources=user,project,local");
   logHelper(skillsRead ? "skills" : "models");
+  if (skillsRead && process.env.KILN_STANDIN_SKILLS_DISCONNECT) process.exit(1);
   const metadataWait = skillsRead ? process.env.KILN_STANDIN_SKILLS_WAIT : process.env.KILN_STANDIN_MODELS_WAIT;
   while (metadataWait && !existsSync(metadataWait)) await new Promise(resolve => setTimeout(resolve, 25));
   const modelsPath = process.env.KILN_STANDIN_MODELS;

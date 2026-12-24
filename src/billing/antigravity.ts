@@ -109,6 +109,7 @@ export function inspectAntigravityReading(reading: AntigravityReading | undefine
   // A reading that fails or can't identify the account never stops a conversation under way. No one signed in, or no usable `agy`,
   // does, and so does a Cloud sign-in whose license Kiln couldn't read: it may be a Cloud project, billed for each request (AC-BILL-02).
   const unavailable = (reason: string, continues: boolean): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason,
+    ...(reading?.failed || reading?.installed && !reading.signedOut && !reading.tooOld && !reading.config ? { unanswered: true } : {}),
     ...(continues ? { canContinueSubscription: true, continuation: continuationTerms(reading) } : {}) });
   if (!reading) return unavailable(ANTIGRAVITY_UNREAD, true);
   const problem = antigravityAccountProblem(reading, env);

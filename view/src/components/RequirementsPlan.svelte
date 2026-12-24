@@ -11,6 +11,7 @@
   import { reviewRow, rowFacts, rowLook, skillVerb, stageCount, stageMark, stageRows, stopTag } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
   import { planReadRouteText } from "../lib/models.js";
+  import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { instructionLock, viewContext } from "../lib/view-context.js";
   import PhaseCircle from "./PhaseCircle.svelte";
   import Pill from "./Pill.svelte";
@@ -22,7 +23,7 @@
   let ticking = $state(Date.now());
   $effect(() => { if (given !== undefined) return; const timer = setInterval(() => (ticking = Date.now()), 1000); return () => clearInterval(timer); });
   const now = $derived(given ?? ticking);
-  const { config } = viewContext();
+  const { config, router } = viewContext();
   const requirements = $derived(snapshot.requirements!);
   const plan = $derived(requirements.plan);
   const ranOn = $derived(planReadRouteText({ ...plan, agent: plan.ranOnAgent }, plan.status));
@@ -117,6 +118,10 @@
         <PhaseCircle id={stageMark(snapshot, row)} tone={look.circle} />
         <span class="names">
           <span class="title-line"><span class="title" class:quiet={row.state === "planned"}>{row.title}</span>{#if tag}<span class="tag you">{tag}</span>{/if}</span>
+          {#if row.details}
+            {@const link = phasePath(config.base, `req-${row.activityId}`)}
+            <a href={link} onclick={(event) => routedClick(event, router, link)}>Details</a>
+          {/if}
           {#if row.key === "build"}
             <span class="what">{snapshot.feature.state === "final_review" ? "You start it from this screen." : "Phases appear once the phase plan is written. You start it from the final review."}</span>
           {:else if row.skill}

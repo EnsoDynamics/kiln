@@ -190,10 +190,41 @@ it("launches a phase on Codex again after its workspace folder couldn't be made"
   const runs = () => (h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : []).flatMap(one => one.runs);
   let freed = false;
   h.engine.onChange(() => { if (!freed && runs()[0]?.endedAt) { freed = true; rmSync(blocked); } });
-  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  const start = await h.engine.start({ refinementConfirmed: true });
+  expect(start, JSON.stringify(start)).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou)).toMatchObject([{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("ENOTDIR") }, { launchTry: 2, handoff: "confirmed" }]);
 }, 60_000);
+
+it("ends an automatic launch stopped during the Codex check and can start again without reusing its receipt", async () => {
+  await onCodex([]);
+  const engine = h.engine;
+  let stopping: Promise<unknown> | undefined;
+  engine.onChange(() => {
+    if (!stopping && engine.commands.all().some(one => one.stage === "dispatching" && one.phase_key === "1")) {
+      stopping = Promise.resolve().then(() => engine.stop("sigint"));
+    }
+  });
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(stopping).toBeDefined();
+  await stopping;
+  const receipt = engine.commands.all().at(-1)!;
+  const ended = recordsOf(engine, "1")[0]!.runs[0];
+  expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+  const next = h.reopenFromDisk();
+  expect(await next.prepare()).toEqual({ ok: true });
+  await next.decide({ resume: true });
+  await next.continue();
+  await next.settled();
+  expect(ended).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", interruptedBy: "sigint", control: { attemptId: receipt.attempt_id } });
+  expect(receipt).toMatchObject({ state: "failed", outcome: "dispatch_not_started", reason: ended!.launchError });
+  expect(receipt.reason).toMatch(/stopped/i);
+  expect(next.commands.blocked).toBe(false);
+  // An explicit interruption stays stopped until a person starts it again.
+  expect(buildSnapshot(next).feature.state).toBe("needs_you");
+  expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+});
 
 it("launches again after Codex's check got no answer, its server couldn't start or it was lost before the prompt, but not after a refusal", async () => {
   await onCodex([]);
@@ -202,7 +233,7 @@ it("launches again after Codex's check got no answer, its server couldn't start 
   const spawnPiped = helperProcess.spawnPiped; let starts = 0;
   // Only the work server's first start fails, which no setting of the computer's could do alone.
   vi.spyOn(helperProcess, "spawnPiped").mockImplementation((executable, args, options) => {
-    if (options.env.KILN_CODEX_PROCESS_OWNER && ++starts === 1) throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
+    if (args.some(arg => arg.startsWith("shell_environment_policy.set.KILN_CODEX_PROCESS_OWNER=")) && ++starts === 1) throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
     return spawnPiped(executable, args, options);
   });
   // From the run's setup until its first launch has ended, Codex ends whenever Kiln checks it.
@@ -211,7 +242,8 @@ it("launches again after Codex's check got no answer, its server couldn't start 
     if (lostLaunch === 0 && h.engine.record.startedAt) { lostLaunch = 1; fixture.set({ ...ready, endsAt: { check: "model/list" } }); }
     if (lostLaunch > 0 && runs()[lostLaunch - 1]?.endedAt) { lostLaunch = -1; fixture.set(ready); }
   });
-  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  const start = await h.engine.start({ refinementConfirmed: true });
+  expect(start, JSON.stringify(start)).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou)).toMatchObject([
     { launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("Kiln's check of Codex before the launch got no answer.") },
@@ -225,13 +257,18 @@ it("launches again after Codex's check got no answer, its server couldn't start 
   expect(await instruct(h.engine, "reply", { message: "The orders table." })).toMatchObject({ state: "completed", outcome: "session_resumed", effects: { session: "resumed", reply: "submitted" } });
   await h.engine.settled();
   expect(runs().slice(3)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("disconnected"), codex: { cleanup: "tracked_processes_stopped" } }, { launchTry: 2, handoff: "confirmed" }]);
+  // A disconnected history server has not told Kiln that the conversation is gone.
+  lostLaunch = 6; fixture.set({ ...ready, endsAt: { check: "thread/read" } });
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+  await h.engine.settled();
+  expect(runs().slice(5)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("conversation cannot be opened") }, { launchTry: 2, handoff: "confirmed" }]);
   // Codex's own answer refuses the launch, which is made once and gives the instruction its reason.
   fixture.set({ ...ready, signedOut: true });
   expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed", reason: expect.stringMatching(/sign in/i), effects: { session: "not_started" } });
   await h.engine.settled();
   expect(h.engine.commands.blocked).toBe(false);
-  expect(runs().filter(run => run.launchTry! > 1)).toHaveLength(3);
-  expect(fixture.calls().filter(call => call.method === "turn/start")).toHaveLength(2);
+  expect(runs().filter(run => run.launchTry! > 1)).toHaveLength(4);
+  expect(fixture.calls().filter(call => call.method === "turn/start")).toHaveLength(3);
 }, 60_000);
 
 it("launches a phase on Antigravity again, and a reply that reopens its conversation, each once Kiln can tell that nothing is left running", async () => {

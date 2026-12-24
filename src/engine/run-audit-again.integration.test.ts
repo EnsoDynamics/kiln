@@ -176,6 +176,23 @@ it("runs each stopped audit again on its own choice, keeps the loop count, and l
   expect(h.engine.record.completedAt).toBeDefined();
 }, 90_000);
 
+it("keeps a Run again instruction through an unanswered audit skill check", async () => {
+  await auditRun([lost(), lost()]);
+  const key = auditKey(audits()[0]!);
+  h.env.KILN_STANDIN_SKILLS_DISCONNECT = "1";
+  h.engine.onChange(() => {
+    if (h.engine.commands.all().some(one => one.instruction.action === "run-audit-again" && one.launch_try === 1)) delete h.env.KILN_STANDIN_SKILLS_DISCONNECT;
+  });
+  const result = await instruct(h.engine, "run-audit-again", { message: "Check the chair count." });
+  expect(result, JSON.stringify(result)).toMatchObject({ state: "completed", effects: { session: "started" } });
+  await h.engine.settled();
+  const resumed = recordsOf(h.engine, key).slice(1);
+  expect(resumed.map(one => one.runs[0]?.handoff)).toEqual(["not_started", "confirmed"]);
+  expect(h.claudeCalls()[1]!.prompt).toContain("delivery-audit/SKILL.md");
+  expect(h.claudeCalls()[1]!.prompt).toContain("Check the chair count.");
+  expect(h.claudeCalls()[1]!.prompt).not.toContain("{{skillPath:");
+});
+
 it("keeps the choice an audit had when a series on another never began, and tells the page so", async () => {
   const failing: IdentityOutcome[] = ["fails", "fails", "fails"];
   const launches = failingLaunches([...failing, ...failing, "fails", "ok"]);

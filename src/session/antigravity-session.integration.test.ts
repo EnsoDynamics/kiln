@@ -195,7 +195,7 @@ describe("a session that can't start its conversation", () => {
   it("is the not-signed-in failure when session/new answers authentication required, and writes no prompt (AC-READY-01)", async () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], { acpNotSignedIn: true });
     const run = await f.run();
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "not_signed_in", message: ANTIGRAVITY_NOT_SIGNED_IN } }, result: { isError: true, text: ANTIGRAVITY_NOT_SIGNED_IN }, launchRefusal: { kind: "access" } });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "not_signed_in", message: ANTIGRAVITY_NOT_SIGNED_IN } }, launchError: ANTIGRAVITY_NOT_SIGNED_IN, launchRefusal: { kind: "access" } });
     expect(run.antigravity!.promptedAt).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
   });
@@ -216,7 +216,7 @@ describe("a session that can't start its conversation", () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], facts as AgyFacts);
     const run = await f.run();
     // It is a refusal before any work, so a run with fallbacks moves to its next position as for a refused model.
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "refused_setting", message } }, result: { subtype: "antigravity_stop", isError: true, text: message }, preWorkRefusal: { kind: "selection", reason: message }, launchRefusal: { kind: "selection" } });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "refused_setting", message } }, launchError: message, preWorkRefusal: { kind: "selection", reason: message }, launchRefusal: { kind: "selection" } });
     expect(run.antigravity!.confirmed).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
     // The conversation it opened is still saved before anything else.
@@ -256,7 +256,7 @@ describe("resuming", () => {
     await f.run();
     f.agy.setFacts({ refuseConfig: "model" });
     const run = await f.run({ prompt: "Carry on." });
-    expect(run).toMatchObject({ cause: "resume", exitCode: 1, antigravity: { failure: { kind: "refused_setting" } }, result: { subtype: "antigravity_stop", isError: true } });
+    expect(run).toMatchObject({ cause: "resume", exitCode: 1, antigravity: { failure: { kind: "refused_setting" } }, launchError: expect.any(String) });
     expect(run.preWorkRefusal).toBeUndefined();
     expect(run.antigravity!.promptedAt).toBeUndefined();
     expect(f.agy.prompts()).toHaveLength(1);
@@ -268,7 +268,8 @@ describe("resuming", () => {
     const conversation = f.session.antigravity!.conversationId;
     f.agy.setFacts({ acpNotSignedIn: true });
     const run = await f.run({ prompt: "Carry on." });
-    expect(run).toMatchObject({ antigravity: { failure: { kind: "not_signed_in" } }, result: { text: ANTIGRAVITY_NOT_SIGNED_IN } });
+    expect(run).toMatchObject({ antigravity: { failure: { kind: "not_signed_in" } }, launchError: ANTIGRAVITY_NOT_SIGNED_IN });
+    expect(run.result).toBeUndefined();
     expect(f.session.antigravity).toMatchObject({ conversationId: conversation });
     expect(f.session.antigravity!.resumeError).toBeUndefined();
   });
@@ -278,7 +279,7 @@ describe("resuming", () => {
     await f.run();
     rmSync(f.agy.conversationPath(f.session.antigravity!.conversationId!));
     const run = await f.run({ prompt: "Carry on." });
-    expect(run).toMatchObject({ antigravity: { failure: { kind: "conversation", message: SAVED_CONVERSATION_UNOPENED } }, result: { isError: true, text: SAVED_CONVERSATION_UNOPENED } });
+    expect(run).toMatchObject({ antigravity: { failure: { kind: "conversation", message: SAVED_CONVERSATION_UNOPENED } }, launchError: SAVED_CONVERSATION_UNOPENED });
     expect(f.session.antigravity!.resumeError).toBe("Internal error: use session/load to open this conversation");
     expect(f.agy.prompts()).toHaveLength(1);
   });

@@ -41,7 +41,7 @@ export function conversationBegan(stateDirectory: string, session: SessionRecord
  *   lastRecordedRun(session)?.result?.text  // "Blocked before any code."
  */
 export function lastRecordedRun(session: SessionRecord): SessionRun | undefined {
-  return session.runs.findLast(run => run.result?.text?.trim());
+  return session.runs.findLast(run => run.handoff !== "not_started" && run.result?.text?.trim());
 }
 
 /** The session whose latest run started last; a record with no run is never the latest launch. */
@@ -124,7 +124,7 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   if (!run || runBegan(stateDirectory, session, runIndex)) return undefined;
   const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : session.agentId === "antigravity" ? "agy" : "claude";
   // On a conversation that had begun, an interruption, a usage limit and Claude Code refusing to reopen it each have words of their own.
-  if (conversationBegan(stateDirectory, session) && (run.interruptedBy || run.limitRefusal || ran === "claude" && !refusedReopen && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
+  if (conversationBegan(stateDirectory, session) && (run.interruptedBy && !(run.interruptedBy === "sleep" && run.handoff === "not_started") || run.limitRefusal || ran === "claude" && !refusedReopen && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
   const where = folder === worktreePath ? "the worktree" : folder;
   const lastLines = () => {
     const lines = outputLines(session).slice(-10).map(line => line.text);
