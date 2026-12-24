@@ -844,6 +844,13 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     available = false;
     reason = `This activity hasn't started, and its model choice is no longer the one this conversation ran on, so it isn't reopened. Start a fresh ${AGENT_NAMES[movedTo]} session with the instructions below.`;
   }
+  // A stopped audit's page and this command offer the same thing: no conversation its main card says can't be gone on with (Kiln Run It Again AC-PAGE-06).
+  // With Kiln not running, a card that says so only because the audit's choice had moved is judged by the choice as it stands now, above.
+  const audit = currentStop?.audit;
+  if (available && audit && audit.mainCard !== "reply" && (engine || audit.mainCard === "none" || audit.reopen?.state !== "available")) {
+    available = false;
+    reason = audit.mainCard === "none" ? "Kiln can't confirm this audit's conversation is safe to go on with. Open Kiln to see what it found." : "This audit has no conversation to go on with. Open Kiln to run the audit again.";
+  }
   const historyAvailable = available;
   const resumeEnv = session.conversation?.codexHome ? { ...env, CODEX_HOME: session.conversation.codexHome } : env;
   const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine, session);

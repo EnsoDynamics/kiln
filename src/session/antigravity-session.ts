@@ -809,7 +809,12 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   await tracker.close();
   // A command still running as a pause releases the conversation is named before it is stopped ("What cancelling interrupts").
   const alive = new Set<string>();
-  if (run.live) for (const action of ledger.actions) if (action.process && await isProcessLive(action.process.pid, action.process.startTime)) alive.add(action.key);
+  if (run.live) for (const action of ledger.actions) if (action.process && await isProcessLive(action.process.pid, action.process.startTime)) {
+    alive.add(action.key);
+    // The program can end before the ownership scan has seen its last command, which nothing ties to it afterwards.
+    const { pid: left, startTime } = action.process; const owned = facts.ownedProcesses ??= [];
+    if (!owned.some(one => one.pid === left && one.startTime === startTime)) owned.push({ pid: left, startTime });
+  }
   // Everything the program started is stopped when the attempt ends, so a daemon never outlives it ("What the session leaves running").
   let cleanupFailure: string | undefined;
   try { await stopCodexOwnedProcesses(run); } catch (error) { cleanupFailure = facts.cleanupFailure = (error as Error).message; }

@@ -125,6 +125,11 @@ section to the new version.
   including starting a session again that ended before the agent had its instructions.
 - **Exit Kiln** and `kiln exit` are no longer refused, or left waiting, because Kiln can't tell
   whether another instruction finished.
+- When Kiln can't resume a session because its conversation has gone, the Needs you page describes the
+  session's latest run instead of an older one, and no longer says Kiln was interrupted when the
+  session had ended at a usage limit.
+- **Pause now** on an Antigravity CLI session no longer leaves a command running that it says was stopped,
+  when the session ended just after starting it.
 - A Codex conversation whose saved file is gone no longer offers **Resume** again and again. The page
   now says Codex no longer has it and offers what works without it.
 

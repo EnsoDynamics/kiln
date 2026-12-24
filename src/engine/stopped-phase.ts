@@ -13,7 +13,8 @@ import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
 export function runBegan(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
   const run = session.runs[runIndex];
   if (!run) return false;
-  if (session.agentId === "cursor") return !!run.control?.submitted;
+  // Cursor: Kiln saw it take the prompt, or proved so later from its saved conversation (`settleGoneRun`).
+  if (session.agentId === "cursor") return !!run.control?.submitted || run.handoff === "confirmed" && !!run.cursor?.settled;
   // Antigravity CLI: its first prompt was written, after its model, effort and mode were confirmed.
   if (session.agentId === "antigravity") return !!run.antigravity?.promptedAt;
   if (session.agentId === "codex") return !!run.codex?.turnId || run.codex?.reconciliation === "ambiguous";
@@ -24,6 +25,29 @@ export function runBegan(stateDirectory: string, session: SessionRecord, runInde
 export function reopenFailed(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
   const run = session.runs[runIndex]!;
   return !runBegan(stateDirectory, session, runIndex) && !(run.handoff === "not_started" && !run.launchRefusal);
+}
+
+/** An interruption or a usage limit ended the run, which its page says in words of its own; a launch the computer's sleep cut off before Kiln sent anything is a failed launch like any other. */
+function endedInOwnWords(run: SessionRun): boolean {
+  return !!run.interruptedBy && !(run.interruptedBy === "sleep" && run.handoff === "not_started") || !!run.limitRefusal;
+}
+
+/**
+ * The run a session that couldn't be resumed is described by: its latest, leaving out reopenings
+ * that failed. Kiln records such a stop both after a reopening that failed and, when it finds the
+ * conversation gone first, with no run added.
+ *
+ *   // [launch, resume that failed] → 0; [launch, resume the terminal's closing cut off] → 1
+ */
+export function lastRunIndexThatRan(stateDirectory: string, session: SessionRecord): number {
+  const index = session.runs.findLastIndex((run, at) => run.cause === "launch" || runBegan(stateDirectory, session, at) || endedInOwnWords(run));
+  return index === -1 ? session.runs.length - 1 : index;
+}
+
+/** The latest run, when it reopened a conversation and was interrupted before it had its prompt (Kiln Run It Again AC-PAGE-01). */
+export function interruptedReopening(stateDirectory: string, session: SessionRecord): SessionRun | undefined {
+  const run = session.runs.at(-1);
+  return run?.interruptedBy && endedInOwnWords(run) && !runBegan(stateDirectory, session, session.runs.length - 1) && conversationBegan(stateDirectory, session) ? run : undefined;
 }
 
 /** Some run of the session began a conversation. */
@@ -42,6 +66,19 @@ export function conversationBegan(stateDirectory: string, session: SessionRecord
  */
 export function lastRecordedRun(session: SessionRecord): SessionRun | undefined {
   return session.runs.findLast(run => run.handoff !== "not_started" && run.result?.text?.trim());
+}
+
+/**
+ * A session's last message of its own, for the audit session after it (Kiln Run It Again AC-AGAIN-01):
+ * a run refused at a usage limit ended with the limit's message, not the agent's.
+ */
+export function lastMessageLeft(session: SessionRecord): string | undefined {
+  return session.runs.findLast(run => run.handoff !== "not_started" && !run.limitRefusal && run.result?.text?.trim())?.result?.text;
+}
+
+/** Whether a session was refused at a usage limit, or before it was admitted, and never did any work, however often it was reopened since. */
+export function refusedBeforeWork(session: SessionRecord): boolean {
+  return session.firstResponseAt === undefined && session.runs.some(run => run.limitRefusal || run.preWorkRefusal);
 }
 
 /** The session whose latest run started last; a record with no run is never the latest launch. */
@@ -124,7 +161,7 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   if (!run || runBegan(stateDirectory, session, runIndex)) return undefined;
   const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : session.agentId === "antigravity" ? "agy" : "claude";
   // On a conversation that had begun, an interruption, a usage limit and Claude Code refusing to reopen it each have words of their own.
-  if (conversationBegan(stateDirectory, session) && (run.interruptedBy && !(run.interruptedBy === "sleep" && run.handoff === "not_started") || run.limitRefusal || ran === "claude" && !refusedReopen && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
+  if (conversationBegan(stateDirectory, session) && (endedInOwnWords(run) || ran === "claude" && !refusedReopen && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
   const where = folder === worktreePath ? "the worktree" : folder;
   const lastLines = () => {
     const lines = outputLines(session).slice(-10).map(line => line.text);

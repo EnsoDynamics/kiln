@@ -712,9 +712,9 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
   }
   if (stop.kind === "not_resumable") {
     const when = clockTime(stop.stoppedAt, now, { afterWord: true });
-    // After the person's Resume nothing need have been interrupted (usage-limit recovery AC-RESUME-04).
-    const line = stop.pressedResume
-      ? `Kiln couldn’t resume this session when you pressed Resume. ${stop.stoppedAtIsLastOutput ? "Its last output was" : "It had stopped"} at ${when}. These are the last lines it wrote.`
+    // After the person's Resume, or at the end of a usage limit, nothing need have been interrupted (usage-limit recovery AC-RESUME-04).
+    const line = stop.pressedResume || stop.endedOnItsOwn
+      ? `Kiln couldn’t resume this session${stop.pressedResume ? " when you pressed Resume" : ""}. ${stop.stoppedAtIsLastOutput ? "Its last output was" : "It had stopped"} at ${when}. ${stop.finalMessage === undefined ? "These are the last lines it wrote." : "This is how the session ended."}`
       : `Kiln was interrupted ${stop.stoppedAtIsLastOutput ? "" : `at ${when} `}while this session was working, and couldn’t resume it.${stop.stoppedAtIsLastOutput ? ` Its last output was at ${when}.` : ""} These are the last lines it wrote.`;
     return {
       ...copy,

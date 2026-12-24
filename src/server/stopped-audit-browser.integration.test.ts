@@ -104,6 +104,14 @@ it("changes its main card with what Kiln finds, with no reload: Resume, then not
     await page.waitFor("document.querySelector('[data-never-began]')");
     inOrder(await text(page), ["WHAT KILN FOUND", "LAST MESSAGE FROM CLAUDE CODE", "The staging job is blocked.", "Have Kiln run the audit again"]);
 
+    // A Resume interrupted before it had its prompt: when that was, above the earlier message, with Resume still there (AC-PAGE-01).
+    const cut = reply(); Object.assign(cut.needsYou!, { stoppedAt: "2026-10-17T15:44:00Z", interrupted: { at: "2026-10-17T15:44:00Z", atIsLastOutput: false } });
+    delete cut.needsYou!.finalMessage; Object.assign(cut.needsYou!.audit!, { began: false, earlierMessage: "Which staging job?" });
+    server.send("snapshot", cut);
+    await page.waitFor("document.querySelector('[data-stopped-audit=reply]')?.innerText.includes('Which staging job?')");
+    inOrder(await text(page), ["Kiln was interrupted at 11:44 AM while this session was working", "LAST MESSAGE FROM CLAUDE CODE", "Which staging job?", "Reply and continue in Kiln", "Resume"]);
+    expect(await page.evaluate("document.querySelector('[data-never-began]') === null")).toBe(true);
+
     // A session with no last message shows its last lines, and once a check has run Mark complete is offered, never solid (AC-PAGE-05).
     const silent = stoppedAuditSnapshot({}, { markComplete: markCompleteOfferSample(), lastLines: [{ sequence: 1, time: "2026-10-17T15:43:00Z", kind: "text", text: "Reading the staging job." }] as never });
     delete silent.needsYou!.finalMessage; server.send("snapshot", silent);

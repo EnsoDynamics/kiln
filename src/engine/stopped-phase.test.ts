@@ -11,7 +11,7 @@ import { sessionFiles } from "../session/claude-session.js";
 import { auditRunAgainPrompt, carryOnPrompt, CARRY_ON_MESSAGE_LIMIT } from "../session/prompts.js";
 import { SCHEMA_VERSION, writeSessionRecord, type SessionRecord, type SessionRun } from "../state/records.js";
 import { defectWords, fixCommandFor, reopenSentence, shellWord } from "./reopen-check.js";
-import { lastRecordedRun, latestConversation, latestLaunch, launchFailure, workSummary } from "./stopped-phase.js";
+import { conversationBegan, interruptedReopening, lastMessageLeft, lastRecordedRun, lastRunIndexThatRan, latestConversation, latestLaunch, launchFailure, refusedBeforeWork, workSummary } from "./stopped-phase.js";
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -45,6 +45,52 @@ it("keeps the agent's response when an older Kiln saved its own launch error as 
   const response = run({ handoff: "confirmed", result: { subtype: "response", isError: false, text: "Which table?" } });
   const failure = run({ handoff: "not_started", result: { subtype: "cursor_stop", isError: true, text: "No server." } });
   expect(lastRecordedRun(session(state(), [response, failure]))).toBe(response);
+});
+
+describe("which run a stopped session is described by (Kiln Run It Again AC-PAGE-01)", () => {
+  const settled = { settled: true } as unknown as NonNullable<SessionRun["cursor"]>;
+  const began = run({ endedAt: "x", handoff: "confirmed", control: { submitted: true } as unknown as NonNullable<SessionRun["control"]> });
+  const resume = (fields: Partial<SessionRun>) => run({ cause: "resume", pid: 5, endedAt: "y", handoff: "not_started", ...fields });
+  const cursor = (runs: SessionRun[]): SessionRecord => ({ ...session(state(), []), agentId: "cursor", runs });
+  it("is the latest, leaving out reopenings that failed", () => {
+    const index = (runs: SessionRun[]) => lastRunIndexThatRan(state(), cursor(runs));
+    expect(index([began])).toBe(0);
+    expect(index([began, resume({})])).toBe(0);
+    expect(index([began, resume({}), resume({ interruptedBy: "sleep" })])).toBe(0);
+    expect(index([began, resume({ interruptedBy: "sighup" })])).toBe(1);
+    expect(index([began, resume({ handoff: "confirmed", cursor: settled }), resume({})])).toBe(1);
+    expect(index([began, resume({ limitRefusal: { label: "5-hour" } as unknown as NonNullable<SessionRun["limitRefusal"]> })])).toBe(1);
+  });
+  it("names a reopening interrupted before it had its prompt, and no other", () => {
+    const cutOff = (runs: SessionRun[]) => interruptedReopening(state(), cursor(runs));
+    const interrupted = resume({ interruptedBy: "sighup", interruptedAt: "y" });
+    expect(cutOff([began, interrupted])).toBe(interrupted);
+    expect(cutOff([interrupted])).toBeUndefined();
+    expect(cutOff([began, resume({})])).toBeUndefined();
+    expect(cutOff([began, resume({ interruptedBy: "sleep" })])).toBeUndefined();
+    expect(cutOff([began, resume({ interruptedBy: "sighup", handoff: "confirmed", cursor: settled })])).toBeUndefined();
+  });
+  it("counts a Cursor run whose prompt Kiln proved from the saved conversation as begun (AC-PAGE-02)", () => {
+    expect(conversationBegan(state(), cursor([run({ handoff: "confirmed", control: {} as unknown as NonNullable<SessionRun["control"]>, cursor: settled })]))).toBe(true);
+    expect(conversationBegan(state(), cursor([run({ handoff: "send_intent", control: {} as unknown as NonNullable<SessionRun["control"]> })]))).toBe(false);
+  });
+});
+
+describe("what a session left the audit after it (Kiln Run It Again AC-AGAIN-01)", () => {
+  const limit = { limitRefusal: { label: "5-hour" } as unknown as NonNullable<SessionRun["limitRefusal"]>, handoff: "confirmed" as const, result: { subtype: "success", isError: true, text: "You've hit your limit" } };
+  const record = (runs: SessionRun[], firstResponseAt?: string) => ({ runs, ...(firstResponseAt ? { firstResponseAt } : {}) }) as unknown as SessionRecord;
+  it("is nothing for one refused at a usage limit before any work, though it was reopened since", () => {
+    expect(refusedBeforeWork(record([run(limit)]))).toBe(true);
+    expect(refusedBeforeWork(record([run(limit), run({ cause: "person_resume", handoff: "not_started" })]))).toBe(true);
+    expect(refusedBeforeWork(record([run({ preWorkRefusal: { kind: "quota", reason: "limit" } })]))).toBe(true);
+    expect(refusedBeforeWork(record([run(limit)], "2026-11-11T21:32:00Z"))).toBe(false);
+    expect(refusedBeforeWork(record([run({ handoff: "confirmed" })]))).toBe(false);
+  });
+  it("is its own last message, never the limit's", () => {
+    const answered = run({ handoff: "confirmed", result: { subtype: "success", isError: false, text: "Which table?" } });
+    expect(lastMessageLeft(record([answered, run(limit)]))).toBe("Which table?");
+    expect(lastMessageLeft(record([run(limit)]))).toBeUndefined();
+  });
 });
 
 describe("What Kiln found (AC-CASE-04)", () => {

@@ -14,7 +14,7 @@ import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
 import type { StoppedAuditView } from "./stopped-audit.js";
-import { conversationBegan, lastRecordedRun, launchFailure, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { conversationBegan, interruptedReopening, lastRecordedRun, lastRunIndexThatRan, launchFailure, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { earlierLaunches, failedUnsent, type EarlierLaunch } from "./launch-again.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
@@ -773,6 +773,8 @@ export interface Snapshot {
     stoppedAtIsLastOutput?: true;
     /** A `not_resumable` stop left by the person's Resume, not by Kiln resuming an interruption (usage-limit recovery AC-RESUME-04). */
     pressedResume?: true;
+    /** At a `not_resumable` stop, the session had ended by itself, at a usage limit for example: nothing interrupted it. */
+    endedOnItsOwn?: true;
     finalMessage?: string;
     /** The actions Antigravity CLI asked permission for in this stop's session, which Kiln refused; never on a preflight's stop (Kiln Antigravity CLI AC-RUN-03). */
     refusedActions?: RefusedAction[];
@@ -1834,7 +1836,9 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
   // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
   const permitted = resumeBillingPermits(engine, recovery!);
-  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
+  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available"
+    // A stopped audit's terminal steps go by its main card, so they never open a conversation it says never began (Kiln Run It Again AC-PAGE-06).
+    && (!engine.stoppedAudit(phaseKey) || engine.auditCard(phaseKey) === "reply") && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);
   const resumeInTerminal = (endedOnItsOwn: boolean, time: string) => ({
@@ -1850,16 +1854,18 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   });
   if (stop.kind === "not_resumable") {
     // In place of AC-STOP-02's list: when the session was interrupted, its last lines, and the
-    // fresh session with no resume command (AC-KEEP-05). The interrupted run is the one before the failed resume.
+    // fresh session with no resume command (AC-KEEP-05). The interrupted run is the one before the failed
+    // resume, or the latest when Kiln found the conversation gone before it launched anything (Kiln Run It Again AC-PAGE-01).
     // After the person's Resume (usage-limit recovery AC-RESUME-04) that run may have ended on its own: then it stopped at its end.
-    const interruptedIndex = session.runs.length - 2;
-    const interrupted = session.runs[interruptedIndex];
-    const pressedResume = run?.cause === "person_resume";
-    const ended = pressedResume && interrupted?.interruptedAt === undefined ? interrupted?.endedAt : undefined;
-    const lastOutput = interrupted?.interruptedAt === undefined && ended === undefined;
-    const stoppedAt = interrupted?.interruptedAt ?? ended ?? (interrupted ? engine.runLastOutputAt(session, interruptedIndex) : undefined) ?? endedAt;
-    // The run before the failed resume ended on its own unless Kiln was resuming an interruption, or one was recorded.
-    const endedOnItsOwn = run?.cause !== "resume" && interrupted?.interruptedAt === undefined;
+    const ranIndex = lastRunIndexThatRan(engine.stateDirectory, session);
+    const ran = session.runs[ranIndex];
+    const failedResume = session.runs[ranIndex + 1];
+    const pressedResume = failedResume !== undefined && run?.cause === "person_resume";
+    // It ended on its own unless an interruption was recorded, no end was, or Kiln was resuming an interruption it hadn't recorded.
+    const endedOnItsOwn = ran?.endedAt !== undefined && ran.interruptedAt === undefined && ran.interruptedBy === undefined && failedResume?.cause !== "resume";
+    const ended = endedOnItsOwn ? ran.endedAt : undefined;
+    const lastOutput = ran?.interruptedAt === undefined && ended === undefined;
+    const stoppedAt = ran?.interruptedAt ?? ended ?? (ran ? engine.runLastOutputAt(session, ranIndex) : undefined) ?? endedAt;
     const messageRun = endedOnItsOwn && (engine.stoppedPhase() === phaseKey || engine.stoppedAudit(phaseKey)) ? lastRecordedRun(session) : undefined;
     const finalMessage = messageRun?.result?.text;
     return {
@@ -1868,11 +1874,12 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
       stoppedAt,
       ...(lastOutput ? { stoppedAtIsLastOutput: true as const } : {}),
       ...(pressedResume ? { pressedResume: true as const } : {}),
+      ...(endedOnItsOwn ? { endedOnItsOwn: true as const } : {}),
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
       ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : { finalMessage }),
       // A stopped audit whose conversation can be reopened after all leads with Resume, and its terminal steps with it (Kiln Run It Again AC-PAGE-06).
-      ...(resumable && engine.stoppedAudit(phaseKey) && engine.auditCard(phaseKey) === "reply" ? resumeInTerminal(endedOnItsOwn, stoppedAt) : {}),
+      ...(resumable && engine.stoppedAudit(phaseKey) ? resumeInTerminal(endedOnItsOwn, stoppedAt) : {}),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
@@ -1882,7 +1889,9 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     };
   }
   // An interrupted session Kiln stopped instead of resuming shows when it was interrupted and its last lines (AC-OUTSIDE-04).
-  const interrupted = stop.interrupted;
+  // So does a stopped audit whose Resume was interrupted before it had its prompt (Kiln Run It Again AC-PAGE-01).
+  const cutOff = engine.stoppedAudit(phaseKey) ? interruptedReopening(engine.stateDirectory, session) : undefined;
+  const interrupted = cutOff ? { at: cutOff.interruptedAt ?? endedAt, atIsLastOutput: cutOff.interruptedAt === undefined } : stop.interrupted;
   // A stopped phase's first card gives the latest launch's last recorded final message, the one the
   // carry-on prompt carries, so a resume that couldn't spawn still shows it (AC-CASE-04).
   const messageRun = engine.stoppedPhase() === phaseKey ? lastRecordedRun(session) : run;
@@ -1900,7 +1909,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
     ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
-    ...(resumable ? resumeInTerminal(interrupted === undefined, interrupted?.at ?? endedAt) : {}),
+    ...(resumable ? resumeInTerminal(stop.interrupted === undefined, stop.interrupted?.at ?? endedAt) : {}),
     ...optional("terminalSpendingReason", terminalSpendingReason),
     freshSessionPrompt: prompts(everStarted),
     freshSessionCommand,
@@ -2018,7 +2027,7 @@ function stoppedAuditView(engine: Engine, phaseKey: string): StoppedAuditView {
     kind: engine.auditActivity(phaseKey)!.kind, began, mainCard,
     ...optional("work", work),
     ...(everBegan ? { reopen: engine.reopenCheck(phaseKey) } : {}),
-    ...optional("earlierMessage", !began && everBegan ? lastRecordedRun(engine.recoverySession(phaseKey)!)?.result?.text : undefined),
+    ...optional("earlierMessage", !began && everBegan ? engine.earlierAuditMessage(phaseKey) : undefined),
     ...(mainCard === "run_again" ? { runAgain: { available: control.available, ...optional("reason", control.reason), startsFrom: everBegan ? "earlier_session" as const : "nothing" as const, runsOn: engine.auditRunsOn(phaseKey) } } : {}),
   };
 }

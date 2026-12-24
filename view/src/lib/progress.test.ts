@@ -230,6 +230,8 @@ describe("the Needs you screen's copy", () => {
       firstStep: "fresh",
       freshLink: false,
     });
+    // One that ended by itself, at a usage limit for example, wasn't interrupted (Kiln Run It Again AC-PAGE-01).
+    expect(copyOf({ kind: "not_resumable", stoppedAt: "2026-10-17T15:30:00Z", endedOnItsOwn: true, finalMessage: "You've hit your limit" }).line).toBe("Kiln couldn’t resume this session. It had stopped at 11:30 AM. This is how the session ended.");
     expect(copyOf({ kind: "not_resumable", stoppedAt: "2026-10-17T15:30:00Z", stoppedAtIsLastOutput: true }).line).toBe(
       "Kiln was interrupted while this session was working, and couldn’t resume it. Its last output was at 11:30 AM. These are the last lines it wrote.",
     );

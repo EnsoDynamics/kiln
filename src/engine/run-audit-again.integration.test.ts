@@ -3,17 +3,22 @@
 // engine, journal, local server, Git and processes against the stand-in Claude Code; no paid model calls.
 
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import type { AuditResult } from "../audit/contracts.js";
 import { AuditStore } from "../audit/storage.js";
 import { auditKey } from "../audit/workflow.js";
+import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
+import { antigravityConversationFile } from "../agents/antigravity-conversation.js";
 import type { LocalServer } from "../server/local-server.js";
-import { readPrdRecord, writePrdRecord, writeSessionRecord } from "../state/records.js";
+import { readPrdRecord, writePrdRecord, writeSessionRecord, type SessionRecord, type SessionRun } from "../state/records.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, pullRequestSession, waitFor, type Harness, type HarnessOptions } from "../test-support/engine-harness.js";
+import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { antigravityHarness } from "../test-support/antigravity-engine.js";
 import type { AgyStandIn } from "../test-support/agy-stand-in.js";
 import { introduceExternalBilling } from "../test-support/model-choices.js";
@@ -21,10 +26,14 @@ import { git } from "../test-support/git-repositories.js";
 import { heldAcrossRestart } from "../test-support/held-instruction.js";
 import { expectLaunchedAgain, failingLaunches, instruct, killedOutright, processRunning, recordsOf, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
 import type { Receipt } from "../control/commands.js";
+import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
+import { prdTreeAtHead } from "./worktree-setup.js";
 
 let h: Harness; let server: LocalServer | undefined; let release: (() => void) | undefined;
-afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await h.cleanup(); });
+let codex: ReturnType<typeof codexWorkFixture> | undefined;
+const setCodex = (value: Record<string, unknown>) => codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, ordinaryUsageAllowed: true, ...value });
+afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await h.cleanup(); await codex?.sandbox.cleanup(); codex = undefined; });
 
 const directory = "docs/prds/proof";
 const files = {
@@ -37,19 +46,37 @@ const files = {
 const passes = (behavior: Record<string, unknown> = {}) => ({ actions: [{ auditReport: behavior }, { result: "Audit ended." }, { exit: 0 }] });
 /** An audit session that ends with no report and whose conversation Claude Code didn't keep. */
 const lost = (actions: Record<string, unknown>[] = [], message = "The staging job is blocked.") => ({ noTranscript: true, actions: [...actions, { result: message }, { exit: 0 }] });
-/** With `agySessions`, Antigravity is installed too, though nothing in the run needs it. */
-async function auditRun(auditSessions: unknown[], engineOptions: HarnessOptions["engineOptions"] = {}, agySessions?: Parameters<typeof antigravityHarness>[0]): Promise<AgyStandIn | undefined> {
+/** With `agySessions`, Antigravity is installed too, though nothing in the run needs it; with `withCodex`, Codex. */
+async function auditRun(auditSessions: unknown[], engineOptions: HarnessOptions["engineOptions"] = {}, agySessions?: Parameters<typeof antigravityHarness>[0], withCodex = false): Promise<AgyStandIn | undefined> {
   const made = agySessions && await antigravityHarness(agySessions, {}, { folder: "proof", files, auditCycles: true, choose: false });
   h = made?.h ?? await createHarness({ folder: "proof", files, sessions: [], auditCycles: true, engineOptions });
+  if (withCodex) {
+    codex = codexWorkFixture();
+    Object.assign(h.tools, { codex: codex.options.executable }); codex.configureEnvironment(h.env); setCodex({});
+    const { paths, record } = h.engine; h.engine.close();
+    const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, paths.prdDirectoryFromRoot);
+    h.engine = new Engine({ prdTree: prdTree!, paths, record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: async () => [] }, onTerminal: event => h.events.push(event) });
+  }
   h.useGithubOrigin();
   writeFileSync(join(h.repository, ".gitignore"), ".proof/\n"); git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-m", "test(audit): ignore transient requests"); git(h.sandbox, h.repository, "push", "origin", "develop");
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions }));
   const hosted = await startFixtureController({ engine: h.engine, folderName: "proof", featureName: "Audit value", token: h.engine.record.token });
   server = hosted.server; release = hosted.release;
-  if (made) await h.engine.refreshAgents();
+  if (made || withCodex) await h.engine.refreshAgents();
   expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await h.engine.settled();
   return made?.agy;
+}
+function without<T extends object, K extends keyof T>(value: T, ...keys: K[]): Omit<T, K> {
+  const copy = { ...value }; for (const key of keys) delete copy[key];
+  return copy;
+}
+/** A time some seconds after a run ended: which run an event belongs to goes by time. */
+const after = (run: SessionRun, seconds: number) => new Date(Date.parse(run.endedAt!) + seconds * 1000).toISOString();
+/** Claude Code's saved conversation of a session. */
+function transcriptOf(session: SessionRecord): string {
+  const projects = join(h.env.CLAUDE_CONFIG_DIR!, "projects");
+  return join(projects, readdirSync(projects, { recursive: true }).map(String).find(one => one.endsWith(`${session.sessionId}.jsonl`))!);
 }
 const audits = () => h.engine.record.completionAudits!.activities;
 const stop = () => buildSnapshot(h.engine).needsYou!;
@@ -129,6 +156,7 @@ it("starts one new session of a stopped delivery audit, told what the earlier on
   const last = recordsOf(h.engine, key).at(-1)!; Object.assign(last.runs.at(-1)!, { handoff: "send_intent", deliveryUnresolved: "Claude Code may have received the prompt." }); writeSessionRecord(h.stateDirectory, last);
   expect(page()).toMatchObject({ began: false, mainCard: "none" });
   expect(stop().launchFailure).toBeUndefined();
+  expect((await cli(["handoff"])).body.data).toMatchObject({ resumable: false, resume_command: null, reason: expect.stringContaining("is safe to go on with") });
 }, 60_000);
 
 it("runs each stopped audit again on its own choice, keeps the loop count, and leaves the Audits choice to the audits after it", async () => {
@@ -299,7 +327,7 @@ it("goes on from a report the earlier session's work left since the stop, withou
   expect(page()).toMatchObject({ mainCard: "reply", reopen: { state: "available" } });
   // Stopped because its conversation couldn't be reopened, it has only a fresh session to give a terminal, until Check again finds the conversation back (AC-PAGE-06).
   const session = recordsOf(h.engine, auditKey(audits()[0]!))[0]!;
-  const projects = join(h.env.CLAUDE_CONFIG_DIR!, "projects"); const kept = join(projects, readdirSync(projects, { recursive: true }).map(String).find(one => one.endsWith(`${session.sessionId}.jsonl`))!);
+  const kept = transcriptOf(session);
   h.engine.record.phases[auditKey(audits()[0]!)]!.stop!.kind = "not_resumable"; renameSync(kept, `${kept}.away`);
   expect(stop()).toMatchObject({ kind: "not_resumable", audit: { mainCard: "run_again" } }); expect(stop().resumeCommand).toBeUndefined();
   renameSync(`${kept}.away`, kept);
@@ -387,3 +415,137 @@ it("gives the session that replaces one refused at a usage limit everything the 
   }
   expect(audits()[0]!.acceptedResult).toBeDefined();
 });
+
+it("describes the session by the run that ended last, whichever agent ran it and whether or not Kiln launched it again (AC-PAGE-01)", async () => {
+  // Refused at a usage limit partway, then its conversation goes as Kiln resumes it: Kiln finds that before it launches anything.
+  await auditRun([{ actions: [{ text: "Reading the plan." }, { refuse: { rateLimitType: "five_hour" } }, { exit: 1 }] }]);
+  const key = auditKey(audits()[0]!);
+  expect(h.engine.waitingPhaseKey()).toBe(key);
+  const session = recordsOf(h.engine, key)[0]!; const [first] = session.runs;
+  const kept = transcriptOf(session); const refresh = h.engine.billing.refresh.bind(h.engine.billing);
+  vi.spyOn(h.engine.billing, "refresh").mockImplementation(async (...args) => { const reading = await refresh(...args); rmSync(kept, { force: true }); return reading; });
+  expect(await h.engine.resume({})).toMatchObject({ ok: true }); await h.engine.settled();
+  expect(recordsOf(h.engine, key)[0]!.runs).toHaveLength(1);
+  expect(stop()).toMatchObject({ kind: "not_resumable", stoppedAt: first!.endedAt, endedOnItsOwn: true, finalMessage: first!.result!.text, audit: { mainCard: "run_again" } });
+  expect(stop().stoppedAtIsLastOutput).toBeUndefined();
+
+  // Its later run was interrupted, and the conversation had gone by the time Kiln came back to it.
+  const cut = after(first!, 60);
+  const interrupted: SessionRun = { startedAt: after(first!, 30), endedAt: cut, interruptedAt: cut, interruptedBy: "sighup", cause: "person_resume", pid: 4242, handoff: "confirmed" };
+  const answered = { ...without(first!, "limitRefusal"), result: { subtype: "response", isError: false, text: "Which table?" } };
+  const settled = { settled: true, terminal: true, inputAttemptedAt: first!.startedAt } as NonNullable<SessionRun["cursor"]>;
+  const agents: [string, Partial<SessionRecord>, Partial<SessionRun>][] = [
+    ["Cursor CLI", { agentId: "cursor", cursor: { chatId: "chat", launchSpec: "composer-2[]" } as unknown as NonNullable<SessionRecord["cursor"]> }, { cursor: settled }],
+    ["Antigravity CLI", { agentId: "antigravity", antigravity: { conversationId: "gone" } as NonNullable<SessionRecord["antigravity"]> }, { antigravity: { promptedAt: first!.startedAt, cleanup: "tracked_processes_stopped" } as unknown as NonNullable<SessionRun["antigravity"]> }],
+  ];
+  for (const [name, agent, facts] of agents) {
+    writeSessionRecord(h.stateDirectory, { ...without(session, "initModel"), ...agent, runs: [{ ...answered, ...facts, handoff: "confirmed" }, { ...interrupted, ...facts }] });
+    expect(stop(), name).toMatchObject({ kind: "not_resumable", stoppedAt: interrupted.interruptedAt });
+    for (const absent of ["endedOnItsOwn", "pressedResume", "stoppedAtIsLastOutput", "finalMessage"] as const) expect(stop()[absent], `${name} ${absent}`).toBeUndefined();
+  }
+}, 60_000);
+
+it("says how a Resume was interrupted before it had its prompt, above the earlier message, with Resume still there (AC-PAGE-01)", async () => {
+  await auditRun([{ actions: [{ result: "Which table?" }, { exit: 0 }] }]);
+  const session = recordsOf(h.engine, auditKey(audits()[0]!))[0]!;
+  const [first] = session.runs; const at = after(first!, 60);
+  session.runs.push({ startedAt: after(first!, 59), endedAt: at, interruptedAt: at, interruptedBy: "sighup", cause: "person_resume", pid: 4242, handoff: "not_started" });
+  writeSessionRecord(h.stateDirectory, session);
+  expect(stop()).toMatchObject({ kind: "done_check", stoppedAt: at, interrupted: { at, atIsLastOutput: false }, resumeOffered: true, resumeCommand: expect.stringContaining("--resume"), audit: { began: false, mainCard: "reply", earlierMessage: "Which table?" } });
+  expect(stop().launchFailure).toBeUndefined(); expect(stop().finalMessage).toBeUndefined();
+  // An interruption the stop already had is older than this one.
+  h.engine.record.phases[auditKey(audits()[0]!)]!.stop!.interrupted = { at: after(first!, 1), atIsLastOutput: false };
+  expect(stop()).toMatchObject({ stoppedAt: at, interrupted: { at } });
+});
+
+it("reads an audit's unknown start again at Check again, and settles one that can be known (AC-PAGE-02)", async () => {
+  const silent = { actions: [{ rawEvent: { type: "result", subtype: "success", is_error: false, result: "Still looking." } }, { exit: 0 }] };
+  await auditRun([silent], {}, undefined, true);
+  const key = auditKey(audits()[0]!); const saved = recordsOf(h.engine, key)[0]!; const session = without(saved, "initModel");
+  // Its conversation moved to Codex, whose history can't be read, then whose file has gone.
+  const thread = { agentId: "codex", conversation: { threadId: "gone", codexHome: codex!.home }, codex: { launchIntent: { version: "x", cwd: "", writableRoots: [], repositories: [], skills: [] }, originalAccount: { at: saved.createdAt } } } as unknown as Partial<SessionRecord>;
+  const ran = { ...saved.runs[0]!, handoff: "confirmed", codex: { intentAt: saved.createdAt, dispatch: { at: saved.createdAt }, turnId: "turn-1", requested: { model: "m" }, account: { at: saved.createdAt }, profile: { version: "x", cwd: "", writableRoots: [], repositories: [], skills: [] }, humanRequests: [], modelActivityAt: [], terminal: { status: "completed" }, cleanup: "tracked_processes_stopped", reconciliation: "settled" } } as unknown as SessionRun;
+  writeSessionRecord(h.stateDirectory, { ...session, ...thread, runs: [ran] });
+  mkdirSync(join(codex!.home, "sessions"), { recursive: true }); writeFileSync(join(codex!.home, "sessions", "gone.jsonl"), "");
+  h.engine.unknownStarts.set(key, "Codex didn't answer.");
+  setCodex({ lostThreadFile: true });
+  await (h.engine as unknown as { refreshCodexConversations(key: string): Promise<void> }).refreshCodexConversations(key);
+  expect(page()).toMatchObject({ mainCard: "run_again", runAgain: { available: false, reason: "Kiln can't tell whether this audit has started. Codex didn't answer." } });
+  await instruct(h.engine, "check-again"); await h.engine.settled();
+  expect(page()).toMatchObject({ mainCard: "run_again", runAgain: { available: true } });
+  // Codex and Antigravity save their conversation's ID before its first prompt: with none sent there is no conversation for a terminal to open (AC-PAGE-06).
+  setCodex({});
+  const neverBegan = { ...saved.runs[0]!, handoff: "not_started" as const }; delete neverBegan.result;
+  // The audit's choice is the one each ran on, so only what began decides.
+  const matches = vi.spyOn(h.engine, "reopenMatchesChoice").mockReturnValue(true);
+  const unsent = without(ran.codex!, "turnId", "dispatch");
+  const conversation = antigravityConversationFile(h.env, "saved"); mkdirSync(dirname(conversation), { recursive: true }); writeFileSync(conversation, "");
+  for (const [name, agent] of [
+    ["Codex", { ...thread, runs: [{ ...neverBegan, codex: unsent }] }],
+    ["Antigravity CLI", { agentId: "antigravity", antigravity: { conversationId: "saved" }, runs: [{ ...neverBegan, antigravity: { cleanup: "tracked_processes_stopped" } }] }],
+  ] as unknown as [string, Partial<SessionRecord>][]) {
+    writeSessionRecord(h.stateDirectory, { ...session, ...agent });
+    expect(h.engine.reopenCheck(key), name).toEqual({ state: "available" });
+    expect(stop(), name).toMatchObject({ kind: "done_check", resumeOffered: false, audit: { began: false, mainCard: "run_again" }, freshSessionPrompt: expect.stringContaining("delivery-audit") });
+    expect(stop().resumeCommand, name).toBeUndefined();
+    // Each agent still has it, and `kiln handoff` offers it no more than the page does.
+    h.env.PATH = `${dirname(codex!.options.executable!)}${delimiter}${h.env.PATH}`;
+    // So it is once Kiln has closed, from the page it saved last (with no rows, which leaves the choice out of it here too).
+    const withheld = { resumable: false, resume_command: null, reason: expect.stringContaining("no conversation to go on with") };
+    expect((await cli(["handoff"])).body.data, name).toMatchObject(withheld);
+    cacheSnapshot(h.engine, { ...inspectionSnapshot(h.engine), activities: [], phases: [] });
+    expect((await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), session.sessionId, h.env)).data, name).toMatchObject(withheld);
+  }
+  matches.mockRestore();
+  // A Cursor attempt whose work Kiln accounted for has settled, though its turn's end was never seen.
+  const cursor = (settled: boolean) => writeSessionRecord(h.stateDirectory, { ...session, agentId: "cursor", runs: [{ ...saved.runs[0]!, handoff: "confirmed", cursor: { inputAttemptedAt: saved.createdAt, settled } as NonNullable<SessionRun["cursor"]> }] });
+  cursor(false); expect(await h.engine.readStart(key)).toBe("unknown");
+  cursor(true); expect(await h.engine.readStart(key)).toBe("not_started"); expect(h.engine.unknownStarts.has(key)).toBe(false);
+}, 60_000);
+
+it("keeps the choice an audit had when Kiln can't show a session on another had its prompt (AC-PAGE-04)", async () => {
+  await auditRun([{ noTranscript: true, actions: [{ rawEvent: { type: "result", subtype: "success", is_error: false, result: "Still looking." } }, { exit: 0 }] }, lost()]);
+  const key = auditKey(audits()[0]!); const before = page().runAgain!.runsOn;
+  await instruct(h.engine, "run-audit-again", { agent_id: "claude_code", model: "sonnet", effort: "low" }); await h.engine.settled();
+  const picked = recordsOf(h.engine, key)[1]!;
+  const session = without(picked, "firstResponseAt", "initModel"); delete h.engine.record.phases[key]!.startedSessionId; delete audits()[0]!.runOn;
+  session.runs = [{ ...without(session.runs[0]!, "result"), handoff: "unconfirmed_cleared", interruptedBy: "sighup" }];
+  writeSessionRecord(h.stateDirectory, session);
+  expect(page().runAgain!.runsOn).toEqual(before);
+});
+
+it("keeps the page, the earlier conversation and the audit's choice when Codex refuses the settings picked, and passes a Codex usage limit by for the message really left", async () => {
+  await auditRun([lost(), passes(), passes()], {}, undefined, true);
+  const key = auditKey(audits()[0]!); const before = page().runAgain!.runsOn;
+  const pick = { agent_id: "codex", model: "gpt-6.1-sol", effort: "high" };
+  setCodex({ mismatch: true });
+  await instruct(h.engine, "run-audit-again", pick); await h.engine.settled();
+  const refusedRecord = recordsOf(h.engine, key)[1]!;
+  expect(refusedRecord).toMatchObject({ agentId: "codex", startedAs: "run_again" });
+  expect(stop()).toMatchObject({ kind: "done_check", launchFailure: { ran: "codex" }, audit: { began: false, mainCard: "run_again", earlierMessage: "The staging job is blocked.", runAgain: { available: true, startsFrom: "earlier_session", runsOn: before } } });
+  expect(stop().checks[0]).toMatchObject({ name: "Codex launch settings", passed: false, facts: [expect.stringContaining("This launch was on Codex")] });
+  await instruct(h.engine, "check-again"); await h.engine.settled();
+  expect(recordsOf(h.engine, key)).toHaveLength(2); expect(h.claudeCalls()).toHaveLength(1);
+  expect(page()).toMatchObject({ mainCard: "run_again", runAgain: { runsOn: before } });
+
+  // Codex is at its limit at once: that session left nothing, so the one that replaces it is told what the first one said.
+  setCodex({ usageRefusal: true });
+  await h.engine.changeSettings({ resumeAfterUsageLimit: false });
+  await instruct(h.engine, "run-audit-again", pick); await h.engine.settled();
+  expect(recordsOf(h.engine, key).at(-1)!.runs[0]!.limitRefusal).toMatchObject({ agentId: "codex" });
+  // Its conversation goes too, so the page describes the refused run without calling it an interruption (AC-PAGE-01), and offers a new session.
+  setCodex({ lostThreadFile: true });
+  expect(await h.engine.resume({})).toMatchObject({ ok: true }); await h.engine.settled();
+  expect(recordsOf(h.engine, key)).toHaveLength(3);
+  expect(stop()).toMatchObject({ kind: "not_resumable", endedOnItsOwn: true, audit: { mainCard: "run_again" } });
+  // Reopened since, and failed again: it still left nothing, so the page and the prompt keep to what the first one said (AC-AGAIN-01).
+  const limited = recordsOf(h.engine, key).at(-1)!;
+  limited.runs.push({ startedAt: after(limited.runs.at(-1)!, 1), endedAt: after(limited.runs.at(-1)!, 2), cause: "person_resume", handoff: "not_started", launchError: "Codex didn't start." });
+  writeSessionRecord(h.stateDirectory, limited);
+  expect(page()).toMatchObject({ began: false, earlierMessage: "The staging job is blocked." });
+  const started = () => codex!.calls().filter(call => call.method === "turn/start");
+  const count = started().length;
+  await instruct(h.engine, "run-audit-again", { ...pick, message: "The limit has lifted." }); await h.engine.settled();
+  expect(started()).toHaveLength(count + 1);
+  expect(JSON.stringify(started().at(-1)!.params)).toContain("BEGIN EARLIER SESSION'S LAST MESSAGE\\nThe staging job is blocked.\\nEND");
+}, 90_000);

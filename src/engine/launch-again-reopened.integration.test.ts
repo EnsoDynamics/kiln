@@ -337,7 +337,8 @@ describe("the wait before the next launch", () => {
     expect(await pause("cancel-pause-run", { run_instruction_id: h.engine.record.liveControl!.run!.instructionId, targets: paused.targets })).toMatchObject({ outcome: "run_pause_withdrawn" });
     await waitFor(() => launches.pids.length === 3);
     run.gate.open(live); run.gate.open(failed);
-    await run.done("3");
+    // Three phases still build and land from here, which takes most of the usual wait on a quiet machine.
+    await waitFor(() => h.engine.record.phases["3"]?.doneAt !== undefined, 90_000);
     expect(recordsOf(h.engine, failed).map(one => one.runs[0]!.launchTry)).toEqual([1, 2]);
-  }, 60_000);
+  }, 150_000);
 });

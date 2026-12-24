@@ -13,7 +13,7 @@ import { inspectSource } from "../requirements/source.js";
 import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
-import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, reopenFailed, type WorkRead } from "./stopped-phase.js";
+import { claudeReopenCheck, conversationBegan as sessionBegan, lastMessageLeft, lastRecordedRun, readPhaseWork, refusedBeforeWork, reopenFailed, type WorkRead } from "./stopped-phase.js";
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
@@ -130,7 +130,7 @@ import { configuredFallbacks, resolveModel, startChoice, type ActivityChoice, ty
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate, type RouteResult } from "../models/ordered-route.js";
 import { everyThreshold, thresholdsWithPhases, type Thresholds } from "../models/thresholds.js";
 import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
-import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
+import { claudeHistoryStart, CODEX_CONVERSATION_GONE, codexHistoryStart } from "../models/history-start.js";
 import { executableAvailable } from "../platform/helper-process.js";
 // The engine: works out where a feature stands, picks the next phase, runs its session, runs
 // the done check, and owns Kiln's record (technical design, "Workload Type and Starting Point",
@@ -3652,12 +3652,13 @@ export class Engine {
 
   /**
    * A stopped audit's latest attempt that was sent its prompt, as its runs that were left it: a
-   * launch that never began says nothing of what the audit goes on with (Kiln Run It Again AC-PAGE-04).
+   * launch that never began, or that is known not to have had its prompt, says nothing of what the
+   * audit goes on with (Kiln Run It Again AC-PAGE-04).
    */
   private latestSentAttempt(key: string): SessionRecord | undefined {
     for (const id of [...this.record.phases[key]!.sessionIds].reverse()) {
       const session = this.sessionRecord(key, id);
-      const runs = session?.runs.filter(run => run.handoff !== "not_started");
+      const runs = session?.runs.filter(run => run.handoff !== "not_started" && run.handoff !== "unconfirmed_cleared");
       if (runs?.length) return { ...session!, runs };
     }
     return undefined;
@@ -5875,6 +5876,8 @@ export class Engine {
     } finally {
       // A stopped audit's page also shows its work and whether what it runs on can launch, read again whatever the check found (Kiln Run It Again AC-PAGE-02, AC-PAGE-03).
       if (this.stoppedAudit(key) && !this.stopping) {
+        // An audit whose start was unknown can be known by now, and until it is nothing can run it again.
+        if (!this.startedSessionOf(key)) await this.readStart(key);
         await this.refreshStoppedAuditWork(key);
         if (this.auditCard(key) === "run_again") await this.readForAuditChoice(key, this.auditRunsOn(key).agentId as AgentId, true);
       }
@@ -7093,12 +7096,22 @@ export class Engine {
     } finally { this.auditLaunches.delete(key); }
   }
 
+  /** The latest session that left something of the audit's: one refused at a usage limit before any work left only the limit's message. */
+  private earlierAuditSession(key: string): SessionRecord | undefined {
+    return this.record.phases[key]!.sessionIds.filter(id => this.sessionSummary(key, id)?.began).map(id => this.sessionRecord(key, id)).findLast(session => session && !refusedBeforeWork(session));
+  }
+
+  /** The message the audit's earlier session left, which its page shows under a launch that never began and a new session is given. */
+  earlierAuditMessage(key: string): string | undefined {
+    const earlier = this.earlierAuditSession(key);
+    return earlier && lastMessageLeft(earlier);
+  }
+
   /** How a session that runs the audit again is launched: what its prompt says around the audit's ordinary one (AC-AGAIN-01), and the note it keeps. */
   private auditAgainOptions(key: string, work: AuditWork, note: string | undefined) {
     const audit = this.auditActivity(key)!;
-    // A session refused at a usage limit before any work left nothing of the audit's: its last message is the limit's.
-    const earlier = this.record.phases[key]!.sessionIds.filter(id => this.sessionSummary(key, id)?.began).map(id => this.sessionRecord(key, id)).findLast(session => session && !session.runs.at(-1)?.preWorkRefusal);
-    const lastMessage = earlier && lastRecordedRun(earlier)?.result?.text;
+    const earlier = this.earlierAuditSession(key);
+    const lastMessage = earlier && lastMessageLeft(earlier);
     const refusal = this.lastAuditRefusal(audit);
     const aroundAudit = (auditSession: string) => auditRunAgainPrompt({
       auditSession, earlierSession: earlier !== undefined, work: work.repositories, multiRepository: this.setUpRepositories.length > 1, completionPhases: work.completionPhases,
@@ -10964,6 +10977,8 @@ export class Engine {
   private launchStopFact(key: string, message: string, launched?: SessionRecord): string {
     if (!this.choiceActivity(key)) return message;
     const named = (choice: { agentId?: AgentId | undefined; modelName?: string | undefined; modelDisplayName?: string | undefined; effort?: string | undefined }) => [AGENT_NAMES[choice.agentId ?? "claude_code"], choice.modelName ?? choice.modelDisplayName, choice.effort].filter(Boolean).join(" · ");
+    // A stopped audit can run again on another choice than it started on, picked on its page (Kiln Run It Again AC-PAGE-04).
+    if (launched?.startedAs === "run_again") return `${message} This launch was on ${named({ agentId: launched.agentId, modelDisplayName: launched.modelDisplayName, effort: launched.effort })}.`;
     // A started activity names what it started on, and no place to change it ("A choice that can't be used").
     const started = this.startedSessionOf(key);
     if (started) return `${message} It started on ${named(started)}, which it finishes on.`;
@@ -13332,7 +13347,7 @@ export class Engine {
       if (session.agentId === "antigravity") continue;
       if (session.agentId === "cursor") {
         const attempt = session.runs.findLast(run => run.handoff !== "not_started")?.cursor;
-        if (attempt?.inputAttemptedAt && !attempt.terminal) unreadable ??= "Cursor input may have been delivered. Inspect the saved conversation before starting another session.";
+        if (attempt?.inputAttemptedAt && !attempt.terminal && !attempt.settled) unreadable ??= "Cursor input may have been delivered. Inspect the saved conversation before starting another session.";
         if (!attempt?.settled) unreadable ??= "Cursor work has not settled. Inspect its conversation and delegates.";
         continue;
       }
@@ -14677,10 +14692,13 @@ export class Engine {
       const session = this.latestSession(phaseKey);
       const runIndex = (session?.runs.length ?? 0) - 1;
       const run = session?.runs[runIndex];
-      if (run?.cause === "launch" && session?.runs.length === 1 && run.codex?.verificationFailure && codexNotDispatched(run)) {
+      const refusedSettings = run?.cause === "launch" && session?.runs.length === 1 && run.codex?.verificationFailure && codexNotDispatched(run)
+        ? [{ name: "Codex launch settings", passed: false, facts: [this.launchStopFact(phaseKey, run.codex.verificationFailure, session)] }] : [];
+      // An audit being run again keeps its page, its earlier conversation and the choice it had (Kiln Run It Again AC-PAGE-04).
+      if (refusedSettings.length && session!.startedAs !== "run_again") {
         // A rejected first launch has no materialized provider history to audit.
         // This also handles a restart after an older Kiln left it implementing.
-        this.recordStop(phaseKey, "selection", [{ name: "Codex launch settings", passed: false, facts: [this.launchStopFact(phaseKey, run.codex.verificationFailure, session)] }]);
+        this.recordStop(phaseKey, "selection", refusedSettings);
         return { kind: "stopped" };
       }
       const notResumable = session !== undefined && run !== undefined && run.cause !== "launch" && run.pid !== undefined && (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity" ? this.transcriptMissing(session) : reopenFailed(this.options.stateDirectory, session, runIndex));
@@ -14720,7 +14738,7 @@ export class Engine {
       }
       if (!outcome.unavailable && session?.agentId === "antigravity") await this.readAntigravityLimit(session, runIndex, "not_done");
       if (!outcome.unavailable && !notResumable && run?.limitRefusal !== undefined) return this.settleRefused(phaseKey, session!, runIndex, outcome.checks);
-      this.recordStop(phaseKey, notResumable ? "not_resumable" : "done_check", outcome.checks);
+      this.recordStop(phaseKey, notResumable ? "not_resumable" : "done_check", [...refusedSettings, ...outcome.checks]);
       return { kind: "stopped" };
     } finally {
       if (!this.stopping) {
@@ -18437,8 +18455,6 @@ function stopLimit(refusal: LimitRefusal): StopLimit {
   };
 }
 
-/** Codex's own words for a conversation in its index whose file is gone. */
-const CODEX_CONVERSATION_GONE = /missing source rollout|no rollout found|thread (?:not found|does not exist)|unknown thread|no thread found/i;
 /** A finished check whose plan problem holds Resume back, reported as check_unavailable as before. */
 class ResumeHeld extends CompletionCheckUnavailable {}
 /** A catch-up before a session at a stop that could not happen; nothing starts (run restart AC-CURRENT-01). */
