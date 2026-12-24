@@ -11,8 +11,8 @@
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
-  // `progress`: the phase in progress the page is about, while phases run side by side. `line`: where to open its output.
-  let { snapshot, phaseId, execution, line, progress, connected, now, lastSeenAt }: { snapshot: Snapshot; phaseId: string; execution?: string | undefined; line?: number | undefined; progress?: PhaseInProgressView | undefined; connected: boolean; now: number; lastSeenAt?: number | undefined } = $props();
+  // `progress`: the phase in progress the page is about, while phases run side by side. `line`: where to open its output. `session`: an earlier session of the work to open in place of the latest.
+  let { snapshot, phaseId, execution, line, session: asked, progress, connected, now, lastSeenAt }: { snapshot: Snapshot; phaseId: string; execution?: string | undefined; line?: number | undefined; session?: string | undefined; progress?: PhaseInProgressView | undefined; connected: boolean; now: number; lastSeenAt?: number | undefined } = $props();
   const { config, router, recoveryPages } = viewContext();
   const id = $derived(progress?.phaseId ?? phaseId);
   const own = $derived.by(() => { const shown = progress ? phaseSnapshot(snapshot, progress) : snapshot; return connected ? shown : withoutCommands(shown); });
@@ -40,7 +40,7 @@
   {/if}
   {#key id}
     {#if carded}<fieldset disabled={!connected}><ProgressCard snapshot={own} card={card!} {connected} {now} reading /></fieldset>{/if}
-    <SessionBody snapshot={own} phaseId={id} {execution} {progress} {carded} {connected} {now} {line} />
+    <SessionBody snapshot={own} phaseId={id} {execution} {progress} {carded} {connected} {now} {line} {asked} />
   {/key}
 {/snippet}
 

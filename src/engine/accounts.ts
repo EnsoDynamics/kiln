@@ -55,6 +55,8 @@ export interface AccountsContext {
    * on is In use, those lead, and the subject is the next activity, which tags the rest.
    */
   several?: true;
+  /** While a preflight works beside phases: every agent it and they are on, each In use. */
+  besideOn?: AgentId[];
   /** With `rule`: the figure the next activity would meet on each agent, beside the phases on it that it needn't wait for (AC-THRESH-02). */
   nextMeets?: Thresholds;
   /** With `several`: each phase in progress that started on a fallback because a limit was at or above the figure it met. */
@@ -153,7 +155,7 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
   const lead = groups.find(group => group.agentId === leadAgent);
   if (lead && context.paused) lead.entries[0]!.switchAccount = true;
   const named = new Set([...context.named, ...(subject?.positions ?? []).map(position => position.agentId)]);
-  const inUse = (agentId: AgentId) => context.several ? !!phasesOn[agentId] : agentId === (subject?.agentId ?? context.last);
+  const inUse = (agentId: AgentId) => context.besideOn?.includes(agentId) || (context.several ? !!phasesOn[agentId] : agentId === (subject?.agentId ?? context.last));
   for (const group of groups) for (const entry of group.entries) {
     entry.shown = inUse(group.agentId) ? "in_use" : named.has(group.agentId) ? "named" : "other";
     const falls = fallsTo(context, group.agentId);
@@ -201,6 +203,13 @@ function handedOver(group: { agentId: AgentId; limits: ShownLimit[] }, handed: {
  * and any agent holding that place gives it up.
  */
 function placesOf(context: AccountsContext): Map<AgentId, Place> {
+  const places = placesForSubject(context);
+  // A preflight beside phases and each of those phases is work in progress, so each one's account is In use.
+  for (const agentId of context.besideOn ?? []) places.set(agentId, { tag: "in_use" });
+  return places;
+}
+
+function placesForSubject(context: AccountsContext): Map<AgentId, Place> {
   const places = new Map<AgentId, Place>();
   const subject = context.subject;
   if (!subject) {

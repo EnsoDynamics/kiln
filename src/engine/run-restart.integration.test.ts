@@ -196,7 +196,7 @@ describe("carrying on when the conversation can't be reopened (AC-CARRY-01, AC-C
     const stop = buildSnapshot(h.engine).needsYou!;
     // The latest launch is the failed carry-on; the latest conversation, which resume and the target read, is the earlier one.
     expect(stop.launchFailure).toMatchObject({ sentence: expect.stringContaining("before beginning a conversation") });
-    expect(stop.conversationMessage).toMatchObject({ finalMessage: "Blocked before any code." });
+    expect(stop.conversationMessage).toMatchObject({ finalMessage: "Blocked before any code.", sessionId: earlier.sessionId, line: h.engine.outputLines(earlier).length });
     expect(h.engine.phaseRecoveryTarget()!.sessionId).toBe(earlier.sessionId);
     expect(stop).toMatchObject({ case: "built_nothing", carryOn: { available: true }, resumeOffered: false, nothingToCheck: true });
     expect(stop.reopen).toMatchObject({ state: "unavailable", reason: "missing" });

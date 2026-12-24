@@ -172,11 +172,12 @@ function sectionMs(engine: Engine, snapshot: Snapshot, added: Record<string, str
 /** The phases planned while the final review is ahead or its feedback is worked in, which the snapshot lists only at that review. */
 function plannedPhases(engine: Engine): PhaseView[] | undefined {
   if (!engine.plannedPhases?.ok) return undefined;
+  const headsUps = new Map(engine.headsUps().map(one => [one.key, one.forecast]));
   return engine.shownPlan.map(phase => {
     const base = { id: phase.id, title: phase.title, file: phase.file, finishedByPerson: false, ...(phase.attended ? { attended: phase.attended } : {}), ...(engine.multiRepository && phase.repositories.length ? { repositories: phase.repositories } : {}) };
     if (phase.splitInto !== undefined) return { ...base, state: "split" as const, splitInto: phase.splitInto };
     const model = engine.activityModel(phase.id, { finished: phase.closed });
-    return { ...base, state: phase.closed ? "done" as const : "planned" as const, tier: tierView(phase), model: phase.closed ? model : { ...model, ...engine.modelControls(phase.id, `Phase ${phase.id}`, model) } };
+    return { ...base, state: phase.closed ? "done" as const : "planned" as const, tier: tierView(phase), model: phase.closed ? model : { ...model, ...engine.modelControls(phase.id, `Phase ${phase.id}`, model), ...(headsUps.has(phase.id) ? { forecast: headsUps.get(phase.id)! } : {}) } };
   });
 }
 

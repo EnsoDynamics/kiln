@@ -1,0 +1,51 @@
+// Where a run stands for its settings and models, read from its record (Kiln Follow Your Run UI
+// AC-SETTINGS-01, AC-MODELS-04): the reviews of a PRD a person began, what an earlier run says of the
+// requirements, and a merge Kiln opened that waits for the person.
+
+import { describe, expect, it } from "vitest";
+import type { ExecutionSummary } from "./continuation-state.js";
+import { newRequirements, type RequirementsStage } from "../requirements/stages.js";
+import type { PrdRecord } from "../state/records.js";
+import { earlierRequirements, requirementsStanding, settingMoments, type MomentFacts } from "./setting-moments.js";
+
+const AT = "2026-12-20T10:00:00Z";
+const recordOf = (more: object) => ({ phases: {}, settings: {}, repositories: [], ...more }) as unknown as PrdRecord;
+const FACTS: MomentFacts = { pullRequestRan: true, mergeRan: false, settingUp: false, cloud: false } as MomentFacts;
+
+describe("the early review of a PRD begun by hand whose technical design is written", () => {
+  const begun = { ...newRequirements(), begunBefore: true };
+  const early = (record: object, designWritten = true) => { const standing = requirementsStanding(recordOf(record), undefined, { designWritten }); return "early" in standing ? standing.early : undefined; };
+  it("is over, as Kiln never stops there, and still ahead without the design", () => {
+    expect(early({ requirements: begun })).toBe("before");
+    expect(early({ requirements: begun, startedAt: AT })).toBe("before");
+    expect(early({ requirements: begun, startedAt: AT }, false)).toBe("ahead");
+    // A design Kiln wrote itself in this run: the review was passed here, not before Kiln.
+    expect(early({ requirements: newRequirements(), startedAt: AT })).toBe("passed");
+  });
+});
+
+describe("what an earlier run of Kiln's says of the requirements", () => {
+  const stage = (reaches: string[]) => ({ activityId: "s1", key: "k", task: "stage", ran: [], reaches, startedAt: AT }) as unknown as RequirementsStage;
+  const summaries = (...ids: string[]) => ({ continuation: { executions: ids.map(archiveId => ({ archiveId })) } });
+  const archive = (runs: Record<string, object>) => (summary: ExecutionSummary) => { const run = runs[summary.archiveId]; if (!run) throw new Error("unreadable"); return recordOf(run); };
+
+  it("is the latest one that ran stages, a run that can't be read passed over, and nothing for a run with its own", () => {
+    const byHand = { requirements: { ...newRequirements(), begunBefore: true, stages: [stage(["requirements_finished"])] } };
+    const all = { requirements: { ...newRequirements(), stages: [stage(["design_ready"])] } };
+    expect(earlierRequirements(recordOf(summaries("a", "b")), archive({ a: byHand, b: {} }))).toEqual({ designBefore: true });
+    expect(earlierRequirements(recordOf(summaries("a", "b")), archive({ a: byHand, b: all }))).toEqual({ designBefore: false });
+    expect(earlierRequirements(recordOf(summaries("a", "gone")), archive({ a: all }))).toEqual({ designBefore: false });
+    expect(earlierRequirements(recordOf(summaries("a")), archive({ a: {} }))).toBeUndefined();
+    expect(earlierRequirements(recordOf({ ...summaries("a"), requirements: newRequirements() }), archive({ a: all }))).toBeUndefined();
+  });
+});
+
+describe("a merge that waits for the person under Merge automatically", () => {
+  const merge = { afterDelivery: { sequence: 1, merge: { operationId: "m1", openedAt: AT, via: "auto" }, autoMerge: { outcome: "started", at: AT } }, completedAt: AT, settings: { autoMerge: true } };
+  const held = (phases: object, more: object = {}) => settingMoments(recordOf({ ...merge, phases, ...more }), FACTS).mergeHeld;
+  it("is one that stopped before its agent ran, or that a billing question holds, and not one on its way", () => {
+    expect(held({})).toBeUndefined();
+    expect(held({ merge: { sessionIds: [], stop: { kind: "blocked", at: AT } } })).toBe(true);
+    expect(held({}, { billing: { hold: { phaseKey: "merge" } } })).toBe(true);
+  });
+});

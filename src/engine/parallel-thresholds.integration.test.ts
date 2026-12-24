@@ -4,7 +4,8 @@
 // second counts the first on Claude Code and goes to its fallback, and the Accounts card shows both.
 
 import { existsSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RUN_KEY } from "../state/activity-keys.js";
 import type { AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
 import { auditKey } from "../audit/workflow.js";
@@ -85,6 +86,8 @@ describe("phases in parallel on one account", () => {
     expect(engine.forecastAgent("1")).toBe("claude_code");
     // Forecast beside a phase already decided on Claude Code in the same pass, Phase 2 would meet 90% and go to Codex (carried forward from Phase 4).
     expect(engine.forecastAgent("2", ["claude_code"])).toBe("codex");
+    // The accounts are about phase 1 as the next work, which nothing is in progress on yet (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+    expect(engine.accountsContext(RUN_KEY, false).subject).toMatchObject({ inUse: false });
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1");
     await waitForStarts(engine, "1", "2");
@@ -112,6 +115,13 @@ describe("phases in parallel on one account", () => {
     // With Codex at 92% too, nothing passes its first choice over for it.
     expect(engine.headsUps()).toMatchObject(codexPercent === 92 ? [] : [{ key: "4", forecast: { choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 92 }, threshold: 90 } }]);
     expect(buildSnapshot(engine).phases.filter(row => row.model?.forecast).map(row => row.id)).toEqual(codexPercent === 92 ? [] : ["4"]);
+    // Phase 2 has its place whether or not its agent has answered: phase 4 is still the next, at the figure beside one phase on each (AC-PLAN-02, AC-ACCOUNTS-02).
+    const answered = engine.startedSessionOf.bind(engine);
+    const unanswered = vi.spyOn(engine, "startedSessionOf").mockImplementation(key => key === "2" ? undefined : answered(key));
+    const isBusy = engine.sessionBusy.bind(engine);
+    const idle = vi.spyOn(engine, "sessionBusy").mockImplementation(key => key !== "2" && isBusy(key));
+    expect(engine.headsUps().map(one => [one.key, one.forecast.threshold])).toEqual(codexPercent === 92 ? [] : [["4", 90]]);
+    unanswered.mockRestore(); idle.mockRestore();
     expect(claudeEntry!.phasesHandedOver!.map(one => handedOverLine(one, new Date()))).toEqual(["Phase 2 started on Codex: Weekly was past the 90% it met."]);
 
     // Chosen One at a time while both still run, each account's own threshold stands and the tags stay (AC-THRESH-01, AC-CARD-01).
@@ -223,6 +233,10 @@ describe("phases in parallel on one account", () => {
     gate.open("1"); await done("1");
     expect(engine.phasesInProgress()).toEqual(["2"]);
     expect(claudeAccount()).toMatchObject({ threshold: 95, rule: { phases: 1 } });
+    // A phase whose agent never answered is itself the next to start, and doesn't count itself (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    const unanswered = vi.spyOn(engine, "startedSessionOf").mockReturnValue(undefined);
+    expect(engine.accountsContext("2", false)).toMatchObject({ next: { name: "phase 2" }, nextMeets: { claude_code: 95 } });
+    unanswered.mockRestore();
   });
 
   it("does not charge the first launch for a later phase forecast on the same account", async () => {
@@ -265,6 +279,8 @@ describe("phases in parallel on one account", () => {
     gate.open("1"); await done("1");
     await waitFor(() => engine.phasesInProgress().join() === "3");
     expect(engine.accountsContext(undefined, false).next?.name).toBe("phase 2");
+    // A stop of the whole run is no work of its own: the phase in progress beside it uses its account (AC-ACCOUNTS-01).
+    expect(engine.accountsContext(RUN_KEY, false).subject).toMatchObject({ name: "phase 3", inUse: true, agentId: "codex" });
     expect(closenessWords(buildSnapshot(engine).accounts.entries.find(entry => entry.agentId === "claude_code")!)).toEqual({ headline: "8 points from falling back to Codex" });
     await engine.stop("sigint");
     const reopened = h.reopenFromDisk();

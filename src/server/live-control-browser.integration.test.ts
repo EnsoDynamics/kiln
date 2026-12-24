@@ -169,7 +169,7 @@ it.each(["Phase 2b", "Delivery audit loop 3", "Test audit loop 2"].flatMap(label
   if (audit) snapshot.activities = [...snapshot.phases, { ...snapshot.phases.find(p => p.id === "2b")!, id: liveTarget.activityKey, kind: label.startsWith("Delivery") ? "delivery_audit" : "test_audit", title: label.split(" loop ")[0]!, state: "needs_you" }];
   snapshot.pause.pending = false;
   stop.phaseRecovery = { target: { executionId: "execution", phaseKey: liveTarget.activityKey, sessionId: stop.sessionId!, stoppedAt: stop.stoppedAt, live: liveTarget }, completion: "incomplete" };
-  snapshot.liveControl = { target: liveTarget, label, available: false, reason: "Released", observedAt: stop.stoppedAt, takeover: { kind: "delivery_recovery", target: liveTarget, instructionId: "i", operationId: "o", requestedAt: stop.stoppedAt, observedAt: stop.stoppedAt, state: "released", reason: "Conversation released. Review uncertain messages before explicit Resume or Verify." } };
+  snapshot.liveControl = { target: liveTarget, label, available: false, reason: "Released", observedAt: stop.stoppedAt, takeover: { kind: "delivery_recovery", target: liveTarget, instructionId: "i", operationId: "o", requestedAt: stop.stoppedAt, observedAt: stop.stoppedAt, state: "released", reason: "Conversation released. Review the messages that may not have arrived before you resume it or press Check again." } };
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   const page = await chrome.open(server.address, { width, height: 1100 });
   const band = `document.querySelector('[data-pause-band=pending]')`;

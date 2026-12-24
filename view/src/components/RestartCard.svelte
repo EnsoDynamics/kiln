@@ -51,7 +51,7 @@
   .circle { width: 34px; height: 34px; font-size: 16px; border: 1px solid var(--amber-border); color: var(--amber); }
   .id { min-width: 28px; height: 28px; font-size: 12px; border: 1px solid var(--line-stronger); color: var(--muted); }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  li { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+  li { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.5; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
   .problem { margin: 0; font-size: 13px; line-height: 1.55; color: var(--amber); }
   .button { align-self: flex-start; }
 </style>

@@ -285,8 +285,8 @@ describe("a Codex first choice falls back to Claude Code (AC-FALLBACK-02, AC-FAL
     expect(buildSnapshot(h.engine).needsYou).toMatchObject({ agent: "Claude Code", model: h.engine.latestSession("1")!.modelDisplayName, effort: "high" });
     expect(h.engine.latestSession("1")).toMatchObject({ model: "sonnet" });
     expect(h.events.some(event => event.kind === "message" && event.text.includes("started on the fallback"))).toBe(false);
-    // With no response, the row returns to the resolver's choice: the next launch decides again.
-    expect(row(h.engine, "1").model).toMatchObject({ state: "will_run_on", choice: { agentId: "codex" } });
+    // The phase goes on in the conversation the refused launch opened, so the row keeps showing its agent, and Change says why it can't (Kiln Follow Your Run UI AC-PLAN-02).
+    expect(row(h.engine, "1").model).toMatchObject({ state: "will_run_on", choice: { agentId: "claude_code" }, change: { available: false, reason: expect.stringContaining("goes on in the conversation Kiln already opened") } });
   });
 });
 

@@ -414,6 +414,7 @@ it("lists the stages finished by hand as done before Kiln, from finished documen
     // A technical design written by hand is past the early review, so the start card and the plan promise only the final one (AC-START-04, AC-PLAN-04).
     const before = await page.snapshot();
     expect(before.requirements!.designWritten).toBe(true);
+    expect(before.settingsRows.rows.find(row => row.key === "early_review")).toMatchObject({ canChange: false, reason: "Done before Kiln" });
     expect(JSON.stringify(startCard(before))).toContain("Waits for you at the final stakeholder review and the final pull request");
   });
   const saved = join(prdStateDirectory(stateRoot(h.env), h.repository, "acme-shop", "docs/prds/count-labels"), "prd.json");

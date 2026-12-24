@@ -10,13 +10,15 @@ import { agentFamilies, choiceSide, followAgain, rowStarts, settingsValuesView, 
 import { differentModels, namedProviders, type FixedRows } from "../models/model-differences.js";
 import { DEFAULTS_ROWS, type DefaultsRow } from "../models/model-rows.js";
 import { startChoice, type ModelList } from "../models/resolver.js";
-import { rowsOver, savedRowsOver, type ChoicesInForce, type ModelRowsOver } from "../models/rows-over.js";
+import { carriedRowsOver, rowsOver, savedRowsOver, type ChoicesInForce, type ModelRowsOver } from "../models/rows-over.js";
 import { everyThreshold, THRESHOLD_AGENTS } from "../models/thresholds.js";
 import { keyOf as preflightKeyOf, latestPreflight, unfinishedPreflight } from "./preflight.js";
-import { newPhasesStanding, requirementsStanding } from "./setting-moments.js";
+import { designBefore, newPhasesStanding, requirementsStanding } from "./setting-moments.js";
 import { LAUNCHING, NEW_PHASES_ACCEPTED, type SettingMoments, type TabStanding } from "./setting-rows.js";
 
 type Lists = Partial<Record<AgentId, ModelList>>;
+
+type EarlierRequirements = { designBefore: boolean } | undefined;
 
 /** What the tab needs from the engine that holds the PRD's record. */
 export interface ModelsTabHost {
@@ -32,6 +34,8 @@ export interface ModelsTabHost {
   preflightAhead(): boolean;
   /** Start on the Folder missing page would start the run over from the base branch, preflight included. */
   startsOver(): boolean;
+  /** What an earlier run of Kiln's says of the requirements it ran, for a run with none of its own (`earlierRequirements`). */
+  earlierRequirements(): EarlierRequirements;
   /** No installed agent's method has a build preflight, so none can run. */
   noBuildPreflight(): boolean;
 }
@@ -93,12 +97,6 @@ type RowMoments = Pick<SettingMoments, "runStarted" | "requirements" | "buildOve
 /** What the rows' words are read from. */
 type ReasonFacts = Pick<RowMoments, "requirements" | "merged"> & { /** The design was refined before Kiln's run, which ran later stages alone. */ designBefore: boolean };
 
-/** Whether the design was ready before Kiln's run began: the PRD was begun by then, whether or not a plan was known to list its stages from, and none of Kiln's sessions was to make it ready or did. */
-function designBefore(record: Pick<PrdRecord, "requirements" | "requirementsBefore">): boolean {
-  const state = record.requirements;
-  return !!state && (!!state.begunBefore || !!record.requirementsBefore?.length) && !state.reachedByKiln.includes("design_ready") && !state.stages.some(stage => stage.reaches.includes("design_ready"));
-}
-
 /** The rows that are over and what each says for it, in the table's words (AC-MODELS-04). */
 function overReasons(over: readonly DefaultsRow[], facts: ReasonFacts): Partial<Record<DefaultsRow, string>> {
   const requirements = facts.requirements.before && !facts.requirements.byKiln ? "Done before Kiln" : "Done";
@@ -117,8 +115,9 @@ function launchReasons(launching: RowMoments["launching"]): Partial<Record<Defau
   return Object.fromEntries(closing.map(row => [row, LAUNCHING[launching!]]));
 }
 
-/** The rows with a reason, each with the choices saved when it was over. */
-function fixedRows(reasons: Partial<Record<DefaultsRow, string>>, saved: ModelRowsOver | undefined): FixedRows {
+/** The rows with a reason, each with the choices saved when it was over. New phases use the choices in force, so theirs are only what the requirements ran with. */
+function fixedRows(reasons: Partial<Record<DefaultsRow, string>>, kept: ModelRowsOver | undefined, newPhases: RowMoments["newPhases"]): FixedRows {
+  const saved = newPhases ? carriedRowsOver(kept) : kept;
   return Object.fromEntries(DEFAULTS_ROWS.flatMap(row => {
     const reason = reasons[row]; const over = saved?.rows[row];
     return reason === undefined ? [] : [[row, { reason, ...(over ? { first: over.first, fallbacks: over.fallbacks } : {}) }]];
@@ -128,14 +127,15 @@ function fixedRows(reasons: Partial<Record<DefaultsRow, string>>, saved: ModelRo
 /**
  * What a PRD's saved record alone says can't change, for a command that reads it with no Kiln
  * running: the rows the last save kept as over, and what an offer of new phases makes of them.
+ * `earlier` is what `earlierRequirements` read of the runs before it.
  */
-export function recordedFixedRows(record: PrdRecord, processRan: (key: string) => boolean): FixedRows {
-  const requirements = requirementsStanding(record, undefined);
-  const facts = { requirements, merged: false, designBefore: designBefore(record) };
+export function recordedFixedRows(record: PrdRecord, processRan: (key: string) => boolean, earlier: EarlierRequirements): FixedRows {
+  const requirements = requirementsStanding(record, undefined, { byKiln: !!earlier });
+  const facts = { requirements, merged: false, designBefore: earlier?.designBefore ?? designBefore(record) };
   const newPhases = newPhasesStanding(record, processRan);
-  if (newPhases) return fixedRows(offerReasons(newPhases, facts), record.modelRowsOver);
+  if (newPhases) return fixedRows(offerReasons(newPhases, facts), record.modelRowsOver, newPhases);
   const over = record.startedAt === undefined ? record.requirements ? [] : ["requirements" as const, "refining_design" as const] : DEFAULTS_ROWS.filter(row => record.modelRowsOver?.rows[row]);
-  return fixedRows(overReasons(over, facts), record.modelRowsOver);
+  return fixedRows(overReasons(over, facts), record.modelRowsOver, undefined);
 }
 
 export class ModelsTab {
@@ -148,15 +148,20 @@ export class ModelsTab {
     const requirementsOver = !record.requirements || record.requirements.phase === "closed";
     const done = !!latest && !!record.phases[preflightKeyOf(latest)]?.doneAt && !moments.buildOver && !this.host.preflightAhead();
     const never = moments.runStarted && requirementsOver && this.host.noBuildPreflight();
-    const over = rowsOver({ requirementsOver, buildOver: moments.buildOver, preflightOver: !unfinishedPreflight(record) && (done || never), mergeStarted: moments.mergeStarted });
-    return this.host.startsOver() ? over.filter(row => row !== "preflight") : over;
+    return rowsOver({ requirementsOver, buildOver: moments.buildOver, preflightOver: !unfinishedPreflight(record) && (done || never), mergeStarted: moments.mergeStarted });
+  }
+
+  /** The rows that are over as the page shows them: Start from the base branch on the Folder missing page is a new run, which only the requirements are behind. */
+  private overHere(moments: RowMoments): DefaultsRow[] {
+    const over = this.over(moments);
+    return this.host.startsOver() ? over.filter(row => row === "requirements" || row === "refining_design") : over;
   }
 
   /** The rows that can't change now, each with why and what it ran with. */
   fixed(moments: RowMoments = this.host.moments()): FixedRows {
-    const facts = { ...moments, designBefore: designBefore(this.host.record) };
-    const reasons = moments.newPhases ? offerReasons(moments.newPhases, facts) : { ...launchReasons(moments.launching), ...overReasons(this.over(moments), facts) };
-    return fixedRows(reasons, this.host.record.modelRowsOver);
+    const facts = { ...moments, designBefore: this.host.earlierRequirements()?.designBefore ?? designBefore(this.host.record) };
+    const reasons = moments.newPhases ? offerReasons(moments.newPhases, facts) : { ...launchReasons(moments.launching), ...overReasons(this.overHere(moments), facts) };
+    return fixedRows(reasons, this.host.record.modelRowsOver, moments.newPhases);
   }
 
   private choicesInForce(): ChoicesInForce | undefined {

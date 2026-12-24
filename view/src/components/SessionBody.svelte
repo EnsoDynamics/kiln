@@ -38,8 +38,8 @@
   import WaivedStatus from "./WaivedStatus.svelte";
   import WorkStrip from "./WorkStrip.svelte";
 
-  // `line`: where to open the output. `carded`: its own card stands above, with what the person can do about it.
-  let { snapshot, phaseId, progress, carded = false, connected, now, execution, line }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined } = $props();
+  // `line`: where to open the output. `asked`: the session of this work to open, when it isn't the latest. `carded`: its own card stands above, with what the person can do about it.
+  let { snapshot, phaseId, progress, carded = false, connected, now, execution, line, asked }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined; asked?: string | undefined } = $props();
   const { config, router, connection, recoveryPages } = viewContext();
   const pages = recoveryPages ?? new RecoveryPages();
   const related = $derived(relatedSessions(snapshot, phaseId));
@@ -78,7 +78,7 @@
   );
   // The latest session opens; an earlier one of the same work is a press away.
   const sessions = $derived(execution ? [] : snapshot.sessions?.[phaseId] ?? []);
-  let picked = $state<string | undefined>();
+  let picked = $derived<string | undefined>(asked);
   const shownId = $derived(picked ?? session.id);
   const latest = $derived(shownId === session.id);
   const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected && latest);
@@ -156,7 +156,7 @@
   </section>
   <div class="columns">
     <div class="main">
-      {#if !byHand}{#key shownId}<SessionOutput sessionId={shownId} {live} {connected} {now} executionId={row?.executionId} at={latest ? line : undefined} doing={card?.doing} view={latest && snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} feedback={isStage && latest && session.startedAt && !execution ? (snapshot.requirements?.feedback ?? []).filter(one => one.at >= session.startedAt!) : []} foot={latest && (card || mergeRunning || pushRunning) && !carded ? foot : undefined} />{/key}{/if}
+      {#if !byHand}{#key shownId}<SessionOutput sessionId={shownId} {live} {connected} {now} executionId={row?.executionId} at={shownId === (asked ?? session.id) ? line : undefined} doing={card?.doing} view={latest && snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} feedback={isStage && latest && session.startedAt && !execution ? (snapshot.requirements?.feedback ?? []).filter(one => one.at >= session.startedAt!) : []} foot={latest && (card || mergeRunning || pushRunning) && !carded ? foot : undefined} />{/key}{/if}
       {#if shownId}<LiveMessages sessionId={shownId} {connected} view={snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} />{/if}
       {#if row?.audit}
         <section class="card">
@@ -254,7 +254,7 @@
   .revision { overflow-wrap: anywhere; }
   .fallback { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
   .fallback strong { font-size: 14px; color: var(--text); }
-  .fallback p, .fallback-note { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+  .fallback p, .fallback-note { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
   .detail { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .phase { display: flex; flex-direction: column; gap: 12px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
@@ -283,7 +283,7 @@
   .groups { display: flex; flex-direction: column; gap: 16px; }
   .group { display: flex; flex-direction: column; gap: 8px; }
   .repo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .repo-name { font-size: 13px; color: var(--text); }
+  .repo-name { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
   .answer { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .note { width: 100%; box-sizing: border-box; min-height: 44px; max-height: 320px; padding: 10px 16px; border: 1px solid var(--line-stronger); border-radius: 22px; background: var(--field); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; resize: none; field-sizing: content; }
   .note::placeholder { color: var(--dim); opacity: 1; }

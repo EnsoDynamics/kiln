@@ -16,7 +16,10 @@
   onMount(() => {
     const observer = new ResizeObserver(measure);
     observer.observe(box!);
-    return () => observer.disconnect();
+    // The page's own font can land after the first measure and make the same text longer, in a box whose size stays.
+    document.fonts.addEventListener("loadingdone", measure);
+    void document.fonts.ready.then(measure);
+    return () => { observer.disconnect(); document.fonts.removeEventListener("loadingdone", measure); };
   });
   $effect(() => { void text; void tick().then(measure); });
   function press(event: Event) {

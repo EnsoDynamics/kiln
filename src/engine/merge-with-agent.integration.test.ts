@@ -83,10 +83,10 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     const authorization = structuredClone(h!.engine.record.developmentAuthorization);
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("complete");
-    expect(page.afterDelivery?.offer).toEqual({ kind: "offered", available: true, note: "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub." });
+    expect(page.afterDelivery?.offer).toEqual({ kind: "offered", available: true, note: "Merge with Claude starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub." });
     // kiln status lists the control and says what the card says (AC-BOT-01, AC-BOT-02).
     expect(status().controls.find(one => one.name === "merge")).toMatchObject({ available: true, reason: null });
-    expect(afterDeliveryText(status().after_delivery, false)).toMatch(/^Needs you: merge #218\.\nMerge with the agent: Merge with Claude Code starts one more session/);
+    expect(afterDeliveryText(status().after_delivery, false)).toMatch(/^Needs you: merge #218\.\nMerge with the agent: Merge with Claude starts one more session/);
     // The conversation that opened the pull request can be reopened in a terminal (Kiln Follow Your Run UI AC-MERGE-01).
     expect(pullRequestTerminal(h!.engine, page)).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h!.engine.latestSession("pr")!.sessionId}`) as string });
     // kiln status gives that command and what GitHub said beside it (Kiln Follow Your Run UI AC-CLI-01).
@@ -160,7 +160,7 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     h!.engine.modelChoicesChanged();
     expect(h!.engine.notStartedChoice(MERGE_KEY)).toMatchObject({ agentId: "claude_code", model: "opus", effort: "low", row: "pull_request", everything: { first: { agentId: "codex" } } });
     // Merge with {agent} names the agent the merge session will run on.
-    expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringMatching(/^Merge with Claude Code starts one more session/) });
+    expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringMatching(/^Merge with Claude starts one more session/) });
     expect(await control("merge", { via: "command_line" })).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
     expect(mergeCalls(), h!.engine.record.billing?.hold?.reason).toHaveLength(1);
@@ -483,7 +483,7 @@ describe("the press from the page (AC-MERGE-02)", () => {
       writeSettings(h!.env, {});
       h!.engine.record.settings.modelChoices.preflight = { ...CODEX_CHOICE };
       h!.engine.modelChoicesChanged();
-      expect(named()).toEqual(["Claude Code", "Merge with Claude Code"]);
+      expect(named()).toEqual(["Claude Code", "Merge with Claude"]);
       h!.engine.record.settings.modelChoices.pullRequest = { ...CODEX_CHOICE };
       h!.engine.modelChoicesChanged();
       expect(named()).toEqual(["Codex", "Merge with Codex"]);
@@ -646,7 +646,7 @@ describe("a delivery of two pull requests (AC-MERGE-01, AC-MERGE-02, AC-MERGE-04
     const offer = buildSnapshot(h!.engine).afterDelivery!.offer;
     // One press for the whole delivery, whose note names both in the stated order (AC-MERGE-01).
     expect(offer).toMatchObject({ kind: "offered", available: true });
-    expect(offer.note).toBe("Merge with Claude Code starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
+    expect(offer.note).toBe("Merge with Claude starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
     expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
     expect(mergeCalls()).toHaveLength(1);
@@ -734,7 +734,7 @@ describe("a delivery of two pull requests (AC-MERGE-01, AC-MERGE-02, AC-MERGE-04
     expect(card.pullRequests.find(row => row.repository === "acme-api")).toMatchObject({ number: 57, state: "merged", mergeCommit: apiHead() });
     expect(card.pullRequests.find(row => row.repository === "acme-shop")).toMatchObject({ number: 218, state: "open" });
     expect(card.offer).toMatchObject({ kind: "offered", available: true });
-    expect(card.offer.note).toBe("acme-api #57 is already merged, so Merge with Claude Code merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
+    expect(card.offer.note).toBe("acme-api #57 is already merged, so Merge with Claude merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
     // One merged and one open is not Merged.
     expect(h!.engine.currentlyComplete).toBe(true);
     expect(card.merge).toBeUndefined();

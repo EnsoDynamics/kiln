@@ -67,7 +67,7 @@
   .dot.merged { background: var(--green); }
   .under { display: flex; min-height: 26px; min-width: 0; }
   .push { flex: 0 1 0; min-width: 0; }
-  .marker { flex: 0 0 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 7px; min-height: 26px; padding: 0; border: 0; background: none; color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; }
+  .marker { flex: 0 0 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 7px; min-height: 26px; padding: 0; border: 0; background: none; color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.35; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
   .marker > :global(svg) { flex: none; }
   .marker:hover { color: var(--red); }
   @media (max-width: 640px) {

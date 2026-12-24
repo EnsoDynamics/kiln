@@ -44,4 +44,4 @@ export function renderPage(props: PageProps): { body: string } {
 }
 
 /** A session's own page. */
-export const renderSession = ({ phaseId, execution, progress, ...props }: PageProps & { phaseId: string; execution?: string; progress?: PhaseInProgressView | undefined }): { body: string } => draw(SessionPage, props, { phaseId, execution, progress });
+export const renderSession = ({ phaseId, execution, session, progress, ...props }: PageProps & { phaseId: string; execution?: string; session?: string; progress?: PhaseInProgressView | undefined }): { body: string } => draw(SessionPage, props, { phaseId, execution, session, progress });

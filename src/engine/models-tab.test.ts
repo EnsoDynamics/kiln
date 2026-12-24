@@ -24,7 +24,7 @@ function tabOf(more: Partial<PrdRecord> = {}, moments: Partial<SettingMoments> =
   const record = { startedAt: AT, phases: {}, settings: { modelChoices: { phases: {} } }, ...more } as unknown as PrdRecord;
   const paths = { defaultsPath: join(folder, "model-defaults.json"), settingsPath: join(folder, "model-settings.json") };
   const now = { ...BUILDING, ...moments };
-  const tab = new ModelsTab({ record, paths, moments: () => now, inForce: () => settingsInForce(paths), lists: () => ({}), agents: () => [], claudeCodeInstalled: () => true, preflightAhead: () => false, startsOver: () => false, noBuildPreflight: () => false, ...host });
+  const tab = new ModelsTab({ record, paths, moments: () => now, inForce: () => settingsInForce(paths), lists: () => ({}), agents: () => [], claudeCodeInstalled: () => true, preflightAhead: () => false, startsOver: () => false, earlierRequirements: () => undefined, noBuildPreflight: () => false, ...host });
   return { tab, record, paths, now, row: (name: "preflight" | "requirements" | "refining_design" | "standard") => tab.view().table!.rows[name] };
 }
 const own = (paths: { settingsPath: string }, file: object) => writeFileSync(paths.settingsPath, JSON.stringify({ schemaVersion: 7, changedHere: [], ...file }));
@@ -41,7 +41,9 @@ describe("the Preflight row", () => {
 
   it("can always be changed when Start on the Folder missing page starts over from the base branch", () => {
     expect(tabOf(preflightDone, {}).row("preflight").canChange).toBe(false);
-    expect(tabOf(preflightDone, { buildOver: true }, { startsOver: () => true }).row("preflight").canChange).toBe(true);
+    // After the pull request's session ran, that start runs every row of the build again.
+    const { tab } = tabOf(preflightDone, { buildOver: true }, { startsOver: () => true });
+    expect(Object.entries(tab.view().table!.rows).filter(([, row]) => !row.canChange).map(([name]) => name)).toEqual(["requirements", "refining_design"]);
   });
 });
 
@@ -57,13 +59,38 @@ describe("the Refining the design row", () => {
     const unread = closed([stage(["requirements_finished"])], { requirementsBefore: undefined } as never);
     expect(tabOf({ ...unread, requirements: { ...unread.requirements!, begunBefore: true } }, moments).row("refining_design").reason).toBe("Done before Kiln");
     record.modelRowsOver = { rows: { refining_design: { first: choice("claude_code", "opus"), fallbacks: [], at: AT } } } as unknown as NonNullable<PrdRecord["modelRowsOver"]>;
-    expect(recordedFixedRows(record, () => true).refining_design?.reason).toBe("Done before Kiln");
+    expect(recordedFixedRows(record, () => true, undefined).refining_design?.reason).toBe("Done before Kiln");
   });
 
   it("reads Done once a stage of Kiln's refined it, or the whole run was Kiln's", () => {
     expect(tabOf(closed([stage(["design_ready"])]), moments).row("refining_design").reason).toBe("Done");
     expect(tabOf(closed([stage(["requirements_finished"])], { requirementsBefore: [] }), moments).row("refining_design").reason).toBe("Done");
   });
+});
+
+it("says of a run that goes on after an earlier one what that run says of the requirements, on the page and in the terminal (AC-MODELS-04)", () => {
+  const earlier = (designBefore: boolean) => {
+    const { row, record } = tabOf({}, { requirements: { before: true, byKiln: true } }, { earlierRequirements: () => ({ designBefore }) });
+    record.modelRowsOver = { rows: { requirements: { first: choice("claude_code", "opus"), fallbacks: [], at: AT }, refining_design: { first: choice("claude_code", "opus"), fallbacks: [], at: AT } } } as unknown as NonNullable<PrdRecord["modelRowsOver"]>;
+    const said = recordedFixedRows(record, () => false, { designBefore });
+    return [row("requirements").reason, row("refining_design").reason, said.requirements?.reason, said.refining_design?.reason];
+  };
+  expect(earlier(true)).toEqual(["Done", "Done before Kiln", "Done", "Done before Kiln"]);
+  expect(earlier(false)).toEqual(["Done", "Done", "Done", "Done"]);
+});
+
+it("shows, once new phases are accepted, the choices the new run will use, and what the requirements ran with (AC-MODELS-01)", () => {
+  const { row, record, paths } = tabOf({ completedAt: AT }, { buildOver: true, pullRequestOpen: true, mergeStarted: true, newPhases: "accepted" });
+  own(paths, { rows: { standard: { first: choice("codex", "sol"), fallbacks: [] } } });
+  const ran = { first: choice("claude_code", "haiku"), fallbacks: [], at: AT };
+  record.modelRowsOver = { rows: { standard: ran, requirements: ran } } as unknown as NonNullable<PrdRecord["modelRowsOver"]>;
+  expect(row("standard")).toMatchObject({ canChange: false, first: { family: "sol" } });
+  expect(row("requirements")).toMatchObject({ canChange: false, first: { family: "haiku" } });
+  // A command reads the same from the record alone: fixed, with the requirements' own choice and none for a row the new run will use.
+  Object.assign(record, { executionId: "e1", continuation: { currentAcceptanceId: "a1", executions: [], acceptances: [{ id: "a1", completedExecutionId: "e1", state: "preparing" }] } });
+  const { standard, requirements } = recordedFixedRows(record, () => false, undefined);
+  expect(standard).toEqual({ reason: "Set until the new phases start" });
+  expect(requirements).toMatchObject({ first: { family: "haiku" } });
 });
 
 it("shows a percentage only for a provider the table names, never for one now in force on a row that is over (AC-MODELS-01)", () => {

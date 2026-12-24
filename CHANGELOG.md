@@ -166,6 +166,7 @@ section to the new version.
   and keeps what the agent really said last.
 - A stop keeps its usage limit, its reset time and the command for another account when Kiln
   couldn't read the repository or GitHub after the session ended.
+- After an audit adds phases, the plan shows the delivery audit that checks them.
 - Long PRD, model, tool, folder and repository names no longer push a page wider than a phone, and a
   long command or message that is cut can be opened to the whole of it.
 - On a build whose plan names repositories that aren't set up yet, as when the run began at a

@@ -131,6 +131,18 @@ export class SettingsTab {
     delete this.record.settingsChangedHere;
   }
 
+  /**
+   * Finishes a Save as my defaults that Kiln closed on between its two writes, as the record loads.
+   * Saved settings changed any other way never end this PRD's own, even when they come to match them (AC-DEFAULTS-03).
+   */
+  finishCutOffSave(): void {
+    const before = this.record.savingSettingsOver;
+    if (before === undefined) return;
+    delete this.record.savingSettingsOver;
+    const read = this.read();
+    if (read.revision !== before) this.followAgain(read);
+  }
+
   view(): SettingsTabView {
     const read = this.read();
     const saved = SettingsTab.values(read);
@@ -146,8 +158,9 @@ export class SettingsTab {
 
   /**
    * Save as my defaults and Go back to my defaults (AC-DEFAULTS-02): both for the tab the page
-   * showed. A save writes the person's file first and this PRD's record second; closed between the
-   * two, nothing differs any more, so the mark and the list go when the record next loads.
+   * showed. A save writes the person's file first and this PRD's record second, and notes in the
+   * record that it is about to: closed between the two, the mark and the list go when the record
+   * next loads (`finishCutOffSave`).
    */
   async useDefaults(action: "save" | "go_back", revision: string): Promise<CommandResult> {
     const shown = this.view();
@@ -158,8 +171,14 @@ export class SettingsTab {
     const read = this.read();
     const values = settingValues(this.record);
     if (action === "save") {
-      const saved = saveSettingsDefaults(this.host.path, now => now.ok && now.revision === read.revision ? undefined : "stale", savedChange(values, SettingsTab.values(read), this.different(read, values, shown.rows)));
-      if (saved.refused !== undefined) return STALE;
+      this.record.savingSettingsOver = read.revision;
+      this.host.save();
+      let saved: ReturnType<typeof saveSettingsDefaults>;
+      try { saved = saveSettingsDefaults(this.host.path, now => now.ok && now.revision === read.revision ? undefined : "stale", savedChange(values, SettingsTab.values(read), this.different(read, values, shown.rows))); }
+      // A write that failed left nothing half done, so the record must not say one was cut off.
+      catch (error) { delete this.record.savingSettingsOver; this.host.save(); throw error; }
+      delete this.record.savingSettingsOver;
+      if (saved.refused !== undefined) { this.host.save(); return STALE; }
     } else {
       const { auditLoops, phasesRun, ...rest } = goBackChange(values, SettingsTab.values(read), shown.rows);
       const back = await this.host.apply({ ...rest, ...(phasesRun ? { phasesRun: phasesRun.choice === "in_parallel" ? { choice: "in_parallel", atMost: phasesRun.atMost } : { choice: "one_at_a_time" } } : {}) }, shown.rows.some(row => LOOP_ROWS.includes(row.key as SavableRowKey) && row.canChange) ? auditLoops : undefined);

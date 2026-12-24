@@ -119,9 +119,9 @@ describe("the card of stopped work (AC-STOP-01)", () => {
 
   it("gives the earlier conversation's last message when the latest session never began one (Kiln Run Restart AC-CASE-04)", () => {
     const launchFailure = { sentence: "Kiln ran `claude` and it exited.", error: "spawn claude ENOENT", at: AT } as NonNullable<NonNullable<Snapshot["needsYou"]>["launchFailure"]>;
-    const base = bare({ state: "needs_you", currentPhaseId: "4" }, { phases: phases(3, ["4"]), needsYou: stop({ launchFailure, case: "built_nothing", conversationMessage: { finalMessage: "Blocked before any code.", endedAt: AT } }) });
+    const base = bare({ state: "needs_you", currentPhaseId: "4" }, { phases: phases(3, ["4"]), needsYou: stop({ launchFailure, case: "built_nothing", conversationMessage: { finalMessage: "Blocked before any code.", endedAt: AT, sessionId: "session-earlier", line: 57 } }) });
     delete base.needsYou!.finalMessage;
-    expect(drawn(base).work![0]!.said).toMatchObject({ text: "Blocked before any code.", at: AT });
+    expect(drawn(base).work![0]!.said).toMatchObject({ text: "Blocked before any code.", at: AT, line: 57, session: "session-earlier" });
   });
 
   it("gives its question once: apart from the message, which then holds only what stands beside it", () => {

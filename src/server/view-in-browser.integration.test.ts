@@ -194,7 +194,7 @@ const SCREENS: {
         "Phases How many phases to build at once One at a time One after another No extra tokens Up to 2 at once A fifth less time",
         "Extra steps in each phase Every new PRD starts with all three on Deliverable review Test hardening Refactor pass Allow early merges",
         `Audits, after the last phase Max delivery audit loops Each loop finds anything not fully built, then builds it − 4 + Max test audit loops Each loop finds weak or missing tests, then fixes them − 4 + ${WHILE_IT_RUNS}`,
-        `Branch Feature branch Branch from, and merge into develop main Worktree`,
+        `Branch Feature branch Branch from, and merge into develop main One worktree and one branch for the whole PRD. Every phase works here in turn. These three are set once, before the first phase. Worktree`,
       ],
     },
   },
@@ -210,7 +210,7 @@ const SCREENS: {
       plan: ["1 Return intake In returns-api Next 2 Refund routing Split into 2a, 2b In returns-api Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned 4 Restock check-in In returns-api Planned"],
       settings: [
         "Used in every repository. Branch from, and merge into, in each repository product Holds the PRD main acme/product · ~/devel/acme/product returns-api Phases 1, 2a, 2b and 4 develop main acme/returns-api · ~/devel/acme/returns-api storefront Phases 2b and 3 develop main acme/storefront · ~/devel/acme/storefront",
-        `Workspace folder, with a worktree of each repository Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`,
+        `Workspace folder, with a worktree of each repository Holds a worktree of each repository, all on the feature branch. Every phase works here in turn. These are set once, before the first phase. Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`,
       ],
     },
   },

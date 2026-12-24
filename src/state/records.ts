@@ -547,6 +547,8 @@ export interface PrdRecord {
   ownSettings?: true;
   /** The settings rows the person changed on this PRD and hasn't saved or gone back from (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-02). */
   settingsChangedHere?: SavableRowKey[];
+  /** While Save as my defaults writes the saved settings: the revision they had before it. One left by a Kiln that closed meanwhile says the save was cut off (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-02). */
+  savingSettingsOver?: string;
   /** Merge automatically was turned on while this finished run offered new phases: it is for the run they start, never for this one's pull requests (schema 36; Kiln Follow Your Run UI AC-SETTINGS-01). */
   autoMergeNextRun?: true;
   /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */
@@ -1029,7 +1031,7 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
     const changed = differsFromShipped(record.settings);
     if (changed.length) { record.settingsChangedHere = changed; if (!record.startedAt) record.ownSettings = true; }
   }
-  if (record.ownSettings !== undefined && record.ownSettings !== true || record.settingsChangedHere !== undefined && !(Array.isArray(record.settingsChangedHere) && record.settingsChangedHere.every(key => SAVABLE_ROWS.includes(key)))) throw new Error("Malformed settings of this PRD.");
+  if (record.ownSettings !== undefined && record.ownSettings !== true || record.settingsChangedHere !== undefined && !(Array.isArray(record.settingsChangedHere) && record.settingsChangedHere.every(key => SAVABLE_ROWS.includes(key))) || record.savingSettingsOver !== undefined && typeof record.savingSettingsOver !== "string") throw new Error("Malformed settings of this PRD.");
   assertRowsOver(record.modelRowsOver);
   // Schema 20 adds `planReadAt`, written with the next plan read; the migration leaves it unset.
   if (record.planReadAt !== undefined && !Number.isFinite(Date.parse(record.planReadAt))) throw new Error("Malformed plan read time.");

@@ -474,6 +474,22 @@ describe("a PRD's models saved as the defaults (Kiln Follow Your Run UI AC-DEFAU
     expect(save()).toMatchObject({ ok: false, status: 409, code: "nothing_to_save" });
   });
 
+  it("keep One for everything where neither Claude Code nor Codex is installed, on the PRD and in the defaults (AC-DEFAULTS-01, AC-DEFAULTS-02)", () => {
+    const only = { claude_code: { installed: false }, codex: { installed: false }, antigravity: { installed: true, models: antigravityModels(parseModelList("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\n"), undefined) } };
+    const neon = { agentId: "antigravity" as const, family: "gemini-neon", effort: "low" };
+    expect(saveSettings(paths(), "this_prd", { oneModel: neon }, only, undefined, true)).toMatchObject({ ok: true });
+    expect(ownFile()).toMatchObject({ mode: "one_model", oneModel: neon });
+    expect(saveAsDefaults(paths(), only, {}, undefined)).toEqual({ ok: true, follows: "again" });
+    expect(file()).toMatchObject({ mode: "one_model", oneModel: neon });
+    writeFileSync(path, JSON.stringify({ schemaVersion: 6 }));
+    expect(saveSettings(paths(), "every_prd", { oneModel: neon }, only, undefined, true)).toMatchObject({ ok: true });
+    expect(file()).toMatchObject({ mode: "one_model", oneModel: neon });
+    // With Codex there, the tab is on By kind of work, and picking the one model for later leaves it so.
+    expect(saveSettings(paths(), "this_prd", { mode: "recommended" }, lists)).toMatchObject({ ok: true });
+    expect(saveSettings(paths(), "this_prd", { oneModel: sol("low") }, lists, undefined, true)).toMatchObject({ ok: true });
+    expect(ownFile()).toMatchObject({ mode: "recommended" });
+  });
+
   it("saves the one model with the way of picking, and leaves the hidden rows out", () => {
     expect(fromPrd("this_prd", { rows: { mechanical: { first: opus("low") } } })).toEqual({ ok: true });
     expect(fromPrd("this_prd", { mode: "one_model", oneModel: sol("low") })).toEqual({ ok: true });

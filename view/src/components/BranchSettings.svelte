@@ -29,6 +29,7 @@
   const settings = $derived(snapshot.settings);
   const row = $derived(saves.row("branch")!);
   const open = $derived(row.canChange);
+  const inParallel = $derived(settings.phasesRun?.choice === "in_parallel");
   const several = $derived(snapshot.feature.multiRepository);
   const documents = $derived(snapshot.documents);
   // Where the run would start, whichever way it starts: from finished documents, or with a PRD Kiln writes.
@@ -134,7 +135,8 @@
   {#if branchOpen}
     {#if existing}<span class="help">{written && written.holds === settings.featureBranch ? "The branch that holds this PRD’s documents and hasn’t merged. Every stage and phase lands on it. " : ""}{NEVER_REWRITES}</span>
     {:else if snapshot.requirements}<span class="help">Cut from <span class="mono">{settings.baseBranch}</span> as your clone has it when the run starts, and kept whatever the PRD’s folder is named. Every stage and phase lands on it.</span>
-    {:else if several}<span class="help">Used in every repository.</span>{/if}
+    {:else if several}<span class="help">Used in every repository.</span>
+    {:else}<span class="help">{inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} {setOnce("These three are")}</span>{/if}
   {/if}
   {#if offer}<CatchUpOffer {offer} where="start" button={snapshot.start?.button ?? "Start the build"} ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
 
@@ -174,7 +176,8 @@
       {#if adoptedFolder}<span class="help">The branch’s worktrees are in this folder, so Kiln works here: {planned!.repositories.filter(one => one.worktree).map(one => `${repositoryLabel(snapshot, one.name)} with ${files(one.worktree!.uncommittedFiles)}`).join(", ")}. {setOnce("These are")}</span>
       {:else if made}<span class="help" data-folder-fixed>{made}</span>
       {:else if finished}<span class="help">{repositoriesLine(snapshot.repositories)}. Kiln keeps the folder and its worktrees until you remove them.</span>
-      {:else if !open}<span class="help">{repositoriesLine(snapshot.repositories)}</span>{/if}
+      {:else if !open}<span class="help">{repositoriesLine(snapshot.repositories)}</span>
+      {:else}<span class="help">Holds a worktree of each repository, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} {setOnce("These are")}</span>{/if}
     </div>
   {:else}
     <div class="field">

@@ -277,6 +277,15 @@ export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: S
   return changeSettings(paths, revision, () => target === "every_prd" ? saveDefaultsLocked(paths.defaultsPath, change, lists, includeShown) : savePrdLocked(paths, change, lists, includeShown, fixed));
 }
 
+/**
+ * A one model picked where it is what the tab shows, with the way of picking it when no file holds
+ * that yet: a computer with neither Claude Code nor Codex starts on One for everything until a choice
+ * is saved, so the pick alone would turn the tab back to By kind of work (Kiln Follow Your Run UI AC-DEFAULTS-01).
+ */
+function withModeShown(change: SettingsChange, before: ModelDefaults, lists: Lists): SettingsChange {
+  return change.oneModel && change.mode === undefined && before.mode !== "one_model" && modelModeOf(before, startChoice(lists)) === "one_model" ? { ...change, mode: "one_model" } : change;
+}
+
 /** What the page shows under a choice a change makes, for a command's save (`carried`). */
 function shownUnder(settings: ModelDefaults, lists: Lists): Parameters<typeof carried>[1] {
   const set = Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, settings.fallback.thresholds[agentId] !== undefined]));
@@ -287,7 +296,7 @@ function saveDefaultsLocked(defaultsPath: string, change: SettingsChange, lists:
   const defaults = readModelDefaults(defaultsPath);
   // Model defaults that can't be read: only Restore, over a file that doesn't parse, is allowed.
   if (!defaults.ok && !(change.restore && defaults.canRestore)) return unreadable("defaults", defaults);
-  if (includeShown && defaults.ok) change = carried(change, shownUnder(defaults.defaults, lists));
+  if (includeShown && defaults.ok) change = withModeShown(carried(change, shownUnder(defaults.defaults, lists)), defaults.defaults, lists);
   const next = withChange(defaults.ok ? defaults.defaults : shippedDefaults(), change, lists);
   if (!next.ok) return next;
   if (defaults.ok && Object.keys(defaults.defaults.skills).length) next.raw.skills = defaults.defaults.skills;
@@ -302,7 +311,7 @@ function savePrdLocked(paths: SettingsPaths, change: SettingsChange, lists: List
   const inForce = settingsInForce(paths);
   const own = inForce.source === "prd";
   if (!inForce.read.ok) return unreadable(inForce.source, inForce.read);
-  if (includeShown) change = carried(change, shownUnder(inForce.read.defaults, lists));
+  if (includeShown) change = withModeShown(carried(change, shownUnder(inForce.read.defaults, lists)), inForce.read.defaults, lists);
   const before = inForce.read.defaults;
   const next = withChange(before, change, lists);
   if (!next.ok) return next;
@@ -367,7 +376,8 @@ export function saveAsDefaults(paths: SettingsPaths, lists: Lists, fixed: FixedR
     const raw = heldFields(saved);
     const start = startChoice(lists);
     const oneModel = oneModelOf(own, installedIn(lists, "claude_code"), start);
-    if (different.includes("mode")) raw.mode = modelModeOf(own, start);
+    // The one model goes with the way of picking it, which a file that holds neither would otherwise lose.
+    if (different.includes("mode") || different.includes("one_model")) raw.mode = modelModeOf(own, start);
     if (different.includes("one_model") || raw.mode === "one_model" && different.includes("mode")) raw.oneModel = oneModel;
     for (const row of DEFAULTS_ROWS) if (different.includes(row)) {
       const mine = own.rows[row]; const theirs = saved.rows[row];

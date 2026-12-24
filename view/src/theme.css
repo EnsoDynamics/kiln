@@ -28,6 +28,8 @@ body {
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  /* A name with nowhere to break it wraps rather than pushing the page sideways on a phone. */
+  overflow-wrap: break-word;
 }
 a { color: var(--red); }
 a:hover { color: var(--red-hover); }

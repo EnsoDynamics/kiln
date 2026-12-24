@@ -49,10 +49,10 @@
 
 <style>
   .carry { gap: 14px; min-width: 0; }
-  h2 { margin: 0; font-size: 20px; line-height: 1.35; }
-  p { margin: 0; color: var(--muted); line-height: 1.6; }
+  h2 { margin: 0; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
+  p { margin: 0; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
   .work { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .work li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 13.5px; }
+  .work li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 13.5px; overflow-wrap: anywhere; }
   .work li span:first-child { color: var(--dim); }
   .note-field { font-size: 13.5px; color: var(--muted); }
   .optional { color: var(--dim); }

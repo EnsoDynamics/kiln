@@ -3,7 +3,8 @@
 // Defaults"): defaults saved on one PRD and followed by another, a save cut off between its two
 // writes, what each button refuses, and saved settings that can't be read holding Start.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { saveSettingsDefaults, settingsDefaultsPath } from "../state/settings-defaults.js";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -110,14 +111,38 @@ describe("the person's saved settings", () => {
   it("are followed again by a PRD whose save was cut off between its two writes, once its record next loads (AC-DEFAULTS-02)", async () => {
     const { h, first, path } = await opened();
     await first.changeSettings(TWO);
-    // Kiln closed after the file was written and before the record was.
-    saveSettingsDefaults(path, () => undefined, { phasesRun: { choice: "in_parallel", atMost: 2 } });
-    expect(first.record.ownSettings).toBe(true);
+    // Kiln closes after the file is written and before the record is.
+    const engine = first as unknown as { save(): void };
+    const real = engine.save.bind(first);
+    let writes = 0;
+    engine.save = () => { if (++writes > 1) throw new Error("closed"); real(); };
+    try { await press(first, "save"); } catch { /* closed part-way */ }
+    engine.save = real;
+    expect(SAVED(path)).toMatchObject(TWO);
     const again = h.reopen();
     others.push(again);
     expect(again.record).not.toHaveProperty("ownSettings");
     expect(again.record).not.toHaveProperty("settingsChangedHere");
+    expect(again.record).not.toHaveProperty("savingSettingsOver");
     expect(standing(again)).toEqual(["defaults", false, false]);
+  });
+
+  it("don't end a PRD's own settings by coming to match them while Kiln is closed (AC-DEFAULTS-03)", async () => {
+    const { h, first, path } = await opened();
+    await first.changeSettings(TWO);
+    // A save whose file couldn't be written isn't one that was cut off.
+    const folder = dirname(path), { mode } = statSync(folder);
+    chmodSync(folder, 0o500);
+    try { await expect(press(first, "save")).rejects.toThrow(/EACCES/); } finally { chmodSync(folder, mode); }
+    expect(first.record).not.toHaveProperty("savingSettingsOver");
+    saveSettingsDefaults(path, () => undefined, TWO);
+    const again = h.reopen();
+    others.push(again);
+    expect(again.record).toMatchObject({ ownSettings: true, settingsChangedHere: ["phases_at_once"] });
+    // The next change of the defaults leaves it alone, as a PRD with its own.
+    saveSettingsDefaults(path, () => undefined, { phasesRun: { choice: "one_at_a_time" } });
+    drawn(again);
+    expect(value(again, "phases_at_once")).toBe(2);
   });
 
   it("that can't be read hold the start of a PRD that follows them, until they are replaced or it has settings of its own (AC-DEFAULTS-01)", async () => {

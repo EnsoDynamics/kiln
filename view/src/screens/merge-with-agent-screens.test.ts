@@ -13,7 +13,7 @@ import { githubSaid, mergedReading, mergedSnapshot, mergeSnapshot, mergingSnapsh
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const NOTE = "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub.";
+const NOTE = "Merge with Claude starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub.";
 function finished(after: Partial<AfterDeliveryView>, rows?: AfterDeliveryView["pullRequests"]): Snapshot {
   const snapshot = completeSnapshot();
   snapshot.afterDelivery = { pullRequests: rows ?? [{ repository: "acme-shop", number: 218, state: "open", conflicts: true, readAt: "2026-10-17T19:00:00Z" }], waiting: true, offer: { kind: "offered", available: true, note: NOTE }, ...after };
@@ -332,7 +332,7 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
   });
 
   it("names the merge session's agent on the press: Merge with Codex, though the phases ran on Claude Code (Kiln Model Modes AC-ROW-01)", () => {
-    const snapshot = finished({ offer: { kind: "offered", available: true, note: NOTE.replace("Merge with Claude Code", "Merge with Codex") } });
+    const snapshot = finished({ offer: { kind: "offered", available: true, note: NOTE.replace("Merge with Claude", "Merge with Codex") } });
     // Claude Code is the agent in use; the merge session launches on Codex, as the snapshot says.
     expect(snapshot.agents[0]).toMatchObject({ agent: "Claude Code" });
     snapshot.mergeAgent = "Codex";
@@ -364,7 +364,7 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
 });
 
 describe("Merge automatically on the finished page (AC-MERGE-11)", () => {
-  const PRESS = "Merge with Claude Code starts one more session in this PRD’s worktree.";
+  const PRESS = "Merge with Claude starts one more session in this PRD’s worktree.";
   function built(after: Partial<AfterDeliveryView>, merged = false): Snapshot {
     const snapshot = completeSnapshot();
     snapshot.afterDelivery = { pullRequests: [merged ? { repository: "acme-shop", number: 218, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa", readAt: "2026-10-17T19:20:00Z" } : { repository: "acme-shop", number: 218, state: "open", readAt: "2026-10-17T19:00:00Z" }], waiting: !merged, offer: merged ? { kind: "all_merged", available: false } : { kind: "offered", available: true, note: PRESS }, ...after };

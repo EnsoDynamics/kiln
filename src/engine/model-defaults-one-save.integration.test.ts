@@ -114,6 +114,15 @@ describe("one save writes one file, and its answer says where it was saved (AC-V
     expect((await post("/api/model-defaults", { useDefaults: true })).status).toBe(200);
     expect(existsSync(ownFile(h))).toBe(false);
     expect(buildSnapshot(h.engine).modelsTab!.table!.rows.standard).toMatchObject({ canChange: false, first: { family: "sonnet", effort: "low" } });
+    // Save as my defaults keeps them too.
+    vi.restoreAllMocks();
+    delete h.engine.record.modelRowsOver;
+    expect((await save("this_prd", { rows: { standard: { first: sonnet("low") } } })).status).toBe(200);
+    delete h.engine.record.modelRowsOver;
+    const { revision } = (await get("/api/model-defaults?view=this_prd")).body;
+    vi.spyOn(h.engine, "settingMoments", "get").mockReturnValue({ ...moments, launching: "pull_request" });
+    expect(await post("/api/model-defaults", { saveAsDefaults: true, revision })).toMatchObject({ status: 200 });
+    expect(readPrdRecord(h.stateDirectory)!.modelRowsOver?.rows.standard).toMatchObject({ first: { family: "sonnet", effort: "low" } });
   });
 
   it("saves one position of a row, its removal, or both positions of a swap in one save", async () => {
@@ -217,7 +226,10 @@ describe("a save of the Audits row for this PRD returns the audits to the row (A
     expect((await save("this_prd", { mode: "one_model", oneModel: sonnet("high") })).status).toBe(200); kept();
     // Under One model for everything the record's choice still outranks the one model for the audits.
     expect(row(h.engine, "planned-test-audit")!.model).toMatchObject({ from: "changed", choice: { modelName: "Sonnet 5.5", effort: "low" } });
+    // Saving them as the defaults first keeps the rows a launch under way is closing, as the other saves do (Kiln Follow Your Run UI AC-DEFAULTS-02).
+    const keepsRows = vi.spyOn(h.engine, "holdLaunchingRows");
     expect((await post("/api/model-defaults", { saveAsDefaults: true, revision: h.engine.modelsTab.view().revision })).status).toBe(200); kept();
+    expect(keepsRows).toHaveBeenCalledOnce(); keepsRows.mockRestore();
     expect((await save("this_prd", { rows: { standard: { first: opus("low") } } })).status).toBe(200); kept();
     expect((await post("/api/model-defaults", { useDefaults: true })).status).toBe(200); kept();
   });

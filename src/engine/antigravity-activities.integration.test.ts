@@ -84,7 +84,7 @@ describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
     // Merge with the agent: one more Antigravity session, and Merged only from GitHub's own reading.
     h.setPullRequestViews({ [KEY]: recordedPullRequest("open", { number: 218, base: "develop", url: "https://github.com/acme/acme-shop/pull/218", head: git(h.sandbox, engine.worktreePath, "rev-parse", "HEAD").trim() }) });
     expect((await engine.checkCompletedPlan()).status).toBe("awaiting_merge");
-    expect(buildSnapshot(engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringContaining("Merge with Antigravity CLI starts one more session") });
+    expect(buildSnapshot(engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringContaining("Merge with Antigravity starts one more session") });
     expect(await control(engine, "merge", { via: "command_line" })).toMatchObject({ state: "completed", outcome: "merge_started" });
     await engine.settled();
     expect(session(engine, MERGE_KEY)).toMatchObject({ kind: "merge", agentId: "antigravity", antigravity: { base: "gemini-4-neon" } });

@@ -4,7 +4,7 @@
 
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { drivenRun, FEATURE, homeItem, LAND, parallelSession } from "../test-support/parallel-run.js";
@@ -1121,9 +1121,19 @@ describe("after an interruption", () => {
     const reopened = buildSnapshot(engine);
     expect(reopened.restart!.rows).toMatchObject([{ key: "1", action: "resume" }]);
     expect(Object.values(reopened.sessionTerminals!)).toMatchObject([{ kind: "reopens", lead: "Go back to this conversation in a terminal" }]);
+    // The preflight that comes first has its row beside the stop, with its model and Change (Kiln Follow Your Run UI AC-PLAN-02).
+    expect(reopened.feature.state).toBe("needs_you");
+    expect(reopened.preflight?.planned?.model).toMatchObject({ state: "will_run_on", change: { available: true } });
     const launched = h.claudeCalls().length;
     expect(await engine.start()).toMatchObject({ ok: true });
     await gate.reached("check");
+    // While it works beside phase 1, it is work in progress on its account (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+    expect(engine.accountsContext(undefined, false).besideOn).toEqual(["claude_code"]);
+    // On another agent than phase 1, it adds its own account.
+    const agentOf = engine.agentOf.bind(engine), checking = engine.preflightBeside;
+    const onCodex = vi.spyOn(engine, "agentOf").mockImplementation(key => key === checking ? "codex" : agentOf(key));
+    expect(engine.accountsContext(undefined, false).besideOn).toEqual(["codex", "claude_code"]);
+    onCodex.mockRestore();
     // The preflight can reach its gate before the start that launched it has settled.
     await waitFor(() => !engine.commands.busy);
     // Phase 1 keeps its place and its conversation to pick up; nothing but the preflight runs.

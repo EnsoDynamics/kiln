@@ -467,6 +467,7 @@ describe("schema 36: the person's defaults (Kiln Follow Your Run UI \"Data Model
     const record = migrateRecord(schemaOne({}));
     expect(() => migrateRecord({ ...record, settingsChangedHere: ["pull_request"] } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
     expect(() => migrateRecord({ ...record, ownSettings: "yes" } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
+    expect(() => migrateRecord({ ...record, savingSettingsOver: 3 } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
     expect(() => migrateRecord({ ...record, modelRowsOver: { rows: { standard: {} } } } as unknown as PrdRecord)).toThrow("Malformed choices");
   });
 });

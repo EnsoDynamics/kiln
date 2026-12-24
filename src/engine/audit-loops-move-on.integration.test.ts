@@ -300,6 +300,13 @@ describe("the run's page names a phase an audit added, with no loop (AC-STOP-05)
     await current.engine.start({ refinementConfirmed: true });
     await waitFor(() => current.engine.record.phases["2"]?.sessionIds.length === 1 && buildSnapshot(current.engine).current?.phaseId === "2", 90_000);
     const snapshot = buildSnapshot(current.engine);
+    // The delivery audit that checks the added phase has its row before the test audit's (Kiln Follow Your Run UI AC-PLAN-02).
+    const ahead = snapshot.plan!.sections.flatMap(section => section.rows).map(row => row.title);
+    expect(ahead).toEqual(["Requirements", "Return value", "Delivery audit, loop 1", "Repair value", "Delivery audit, loop 2", "Test audit", "Final pull request"]);
+    // Stopped or checked, the first audit is still followed by the phase it added.
+    const [first] = current.engine.record.completionAudits!.activities;
+    const order = (current.engine as unknown as { launchOrder(rows: { key: string }[], current: string): string[] }).launchOrder([{ key: "2" }, { key: auditKey(first!) }, { key: "pr" }], auditKey(first!));
+    expect(order).toEqual([auditKey(first!), "2", "pr"]);
     expect(snapshot.auditLoops!.position).toBeUndefined();
     expect(snapshot.header!.words).toBe("Running phase 2");
     expect(JSON.stringify(snapshot.header)).not.toMatch(/loop \d+ of/i);

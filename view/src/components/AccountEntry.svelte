@@ -143,7 +143,7 @@
   .limits { display: flex; flex-direction: column; gap: 12px; }
   .limit { display: flex; flex-direction: column; gap: 6px; }
   .lhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .llabel { font-size: 13.5px; color: var(--text); }
+  .llabel { font-size: 13.5px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
   .lreset { font-size: 12.5px; color: var(--dim); margin-left: 3px; }
   .lpct { font-size: 13.5px; font-weight: 600; white-space: nowrap; color: var(--text); }
   .lpct.near { color: var(--amber); }
@@ -155,8 +155,8 @@
   .key { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
   .keytick { display: inline-block; width: 2px; height: 12px; border-radius: 1px; background: var(--text); }
   .note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--amber); }
-  .bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; font-size: 12.5px; color: var(--dim); }
-  .headline { font-size: 13px; color: var(--dim); }
+  .bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .headline { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   .linkbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .linkbtn:hover { color: var(--text); }
   .facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); }

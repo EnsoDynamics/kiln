@@ -155,11 +155,11 @@ function heldLine(snapshot: Snapshot): string | undefined {
   return undefined;
 }
 
-/** Nothing is left once everything is merged, unless new phases are offered or being made ready. */
+/** Nothing is left once everything is merged, unless new phases are offered or still being made ready; the offer that started this run leaves nothing. */
 function leftOver(snapshot: Snapshot, several: boolean): Pick<MergeCardView, "nothingLeft"> {
   const { check, acceptance } = snapshot.continuation ?? {};
   const found = check?.result ?? check?.earlierResult;
-  if (acceptance || snapshot.afterDelivery?.planPush && snapshot.afterDelivery.planPush.state !== "done") return {};
+  if (acceptance?.state === "preparing" || acceptance?.state === "blocked" || snapshot.afterDelivery?.planPush && snapshot.afterDelivery.planPush.state !== "done") return {};
   const kept = several ? "worktrees stay until you remove them." : "worktree stays until you remove it.";
   if (found && offersContinue(found)) return { nothingLeft: `${offerHeading(found)}. Continue is under ${snapshot.pullRequests?.length ? `the pull request${several ? "s" : ""}` : "this card"}. The ${kept}` };
   return { nothingLeft: `Nothing is left for Kiln to do on this PRD. Exit Kiln at the top of the page stops it; the ${kept}` };

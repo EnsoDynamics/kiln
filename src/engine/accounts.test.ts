@@ -378,6 +378,12 @@ describe("with phases in parallel (Kiln Parallel Phases AC-THRESH-02, AC-CARD-01
     expect(tags(three).slice(0, 2)).toEqual(["claude_code in_use", "codex in_use"]);
   });
 
+  it("tags every account a preflight and the phases beside it are on In use (Kiln Follow Your Run UI AC-ACCOUNTS-01)", () => {
+    const view = buildAccounts(context({ besideOn: ["claude_code", "codex"] }), []);
+    expect(tags(view).slice(0, 2)).toEqual(["claude_code in_use", "codex in_use"]);
+    expect(view.entries.filter(entry => entry.shown === "in_use").map(entry => entry.agentId)).toEqual(["claude_code", "codex"]);
+  });
+
   it("marks the threshold in force and judges where the next activity starts at the figure it would meet", () => {
     // Weekly at 92%: close to the 95% in force for one phase, past the 90% the next phase would meet beside it.
     const view = buildAccounts(parallel({ claude_code: { count: 1, first: 0 } }, { nextMeets: { ...THRESHOLDS, claude_code: 90 }, next: { name: "phase 6", choices: [{ ...CLAUDE, usedUp: true }, CODEX], preview: preview(CLAUDE, CODEX, 92, 90) } }), []);

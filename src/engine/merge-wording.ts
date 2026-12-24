@@ -13,8 +13,8 @@ const joined = (items: string[]) => items.length <= 1 ? items.join("") : items.l
  * The note beside Merge with {agent}: what pressing it does, that each merge may start the base's
  * CI or deployment, and, with more than one pull request, any order the descriptions state.
  *
- *   mergeNote({ agent: "Claude Code", multi: false, toMerge: [{ repository: "acme-shop", number: 218, base: "develop", ordered: false }], merged: [] })
- *   // "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub."
+ *   mergeNote({ agent: "Claude", multi: false, toMerge: [{ repository: "acme-shop", number: 218, base: "develop", ordered: false }], merged: [] })
+ *   // "Merge with Claude starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub."
  */
 export function mergeNote(input: { agent: string; multi: boolean; toMerge: MergeNoteRow[]; merged: { repository: string; number: number }[] }): string {
   const { agent, multi, toMerge, merged } = input;

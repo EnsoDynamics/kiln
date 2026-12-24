@@ -147,7 +147,7 @@
   .then { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; color: var(--muted); }
   .link { padding: 0; min-height: 32px; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .link:hover:not(:disabled) { color: var(--text); }
-  .in { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); font-size: 14px; line-height: 1.5; color: var(--muted); }
+  .in { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .in strong { font-weight: 600; color: var(--green); }
   .in ul { margin: 0; padding-left: 18px; }
   textarea { width: 100%; min-height: 84px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-stronger); background: var(--deep); color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.5; box-sizing: border-box; resize: vertical; }

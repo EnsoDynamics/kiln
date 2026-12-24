@@ -1,13 +1,13 @@
 // The view's client-side routes beneath its one address (technical design, "HTTP API"): the
 // progress view at `/<PRD folder name>`, and Phase detail or Full session output at
-// `/<PRD folder name>/phase/<id>`, with `?executionId=` for an earlier run's session and `?line=` for the message to open it at, the open tab as `?tab=plan` on the first (Kiln Follow Your Run UI,
+// `/<PRD folder name>/phase/<id>`, with `?executionId=` for an earlier run's session and `?line=` for the message to open it at, `&session=` naming an earlier session of the same work, the open tab as `?tab=plan` on the first (Kiln Follow Your Run UI,
 // "Tabs, Addresses and Going Back"), Model defaults at `/<PRD folder name>/model-defaults`, and the
 // exit page at `/<PRD folder name>/exit`, or the home screen's at `/home/exit` (Kiln Home Status and
 // Navigation, "A run's own Exit Kiln", "The exit page").
 
 import type { SectionKey } from "../../../src/engine/run-view.js";
 
-export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string; execution?: string; line?: number } | { screen: "model-defaults" } | { screen: "exit" };
+export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string; execution?: string; line?: number; session?: string } | { screen: "model-defaults" } | { screen: "exit" };
 
 export const TABS = ["plan", "models", "settings", "review"] as const;
 export type PageTab = (typeof TABS)[number];
@@ -74,7 +74,8 @@ export class Router {
     const route = routeOf(at.pathname, this.base);
     const execution = new URLSearchParams(at.search).get("executionId");
     const line = Number(new URLSearchParams(at.search).get("line"));
-    this.route = route.screen === "phase" ? { ...route, ...(execution ? { execution } : {}), ...(Number.isSafeInteger(line) && line > 0 ? { line } : {}) } : route;
+    const session = new URLSearchParams(at.search).get("session");
+    this.route = route.screen === "phase" ? { ...route, ...(session ? { session } : {}), ...(execution ? { execution } : {}), ...(Number.isSafeInteger(line) && line > 0 ? { line } : {}) } : route;
     this.tab = tabOf(at.search);
   }
 

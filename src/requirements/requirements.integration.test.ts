@@ -12,7 +12,7 @@ import { launchChrome } from "../test-support/headless-chrome.js";
 import { tabRows } from "../test-support/tab-rows.js";
 import { openTab } from "../test-support/prd-page.js";
 import { startLocalServer } from "../server/local-server.js";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -374,7 +374,9 @@ it("keeps an unfinished stage stopped across restart, then checks a hand-finishe
   expect([page.work!.length, page.work![0]!.stop]).toMatchObject([1, { resume: false, checkAgain: false }]);
   expect(step).toMatchObject({ kind: "starts_new", lead: "Run it in a terminal, commit what it writes, then reset Kiln for this PRD" });
   for (const part of ["Use the initiative-breakdown skill on `source-material/", "Run that skill only, commit what it writes, and don't write the PRD."]) expect(step.told).toContain(part);
-  expect(reopened.controlView().controls.filter(c => c.available).map(c => c.name)).toEqual(["reset"]);
+  // The run goes no further, but its settings and models follow their own rows (Kiln Follow Your Run UI AC-SETTINGS-01, AC-DEFAULTS-01, AC-PLAN-02).
+  expect(reopened.controlView().controls.filter(c => c.available).map(c => c.name).sort()).toEqual(["model", "reset", "settings"]);
+  expect(await reopened.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 2 } })).toEqual({ ok: true });
   const server = await startLocalServer({ engine: reopened, folderName: "initiative", featureName: "Initiative", port: 0, token: reopened.record.token });
   try {
     const chrome = await launchChrome();
@@ -466,7 +468,7 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: PRD } }, { write: { path: `${dir}/technical-design.md`, content: DESIGN } },
       { write: { path: `${dir}/phase-1-part.md`, content: phaseDoc(1) } }, { write: { path: `${dir}/phase-2-part.md`, content: phaseDoc(2) } }, { write: { path: `${dir}/phase-3-part.md`, content: phaseDoc(3, "1").replace("\n\n", "\n\n**Repositories:** acme/returns-extra\n\n") } }, { commit: "requirements" },
       report("phase-split", "stakeholder-review-package", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
-    { actions: [{ waitForFile: go("review") }, { write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Final</h1>" } }, { commit: "review" }, report("stakeholder-review-package", "build", []), { exit: 0 }] },
+    { actions: [{ text: "Making the review." }, { waitForFile: go("review") }, { write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Final</h1>" } }, { commit: "review" }, report("stakeholder-review-package", "build", []), { exit: 0 }] },
     { actions: [{ waitForFile: go(1) }, { result: "Held." }, { exit: 0 }] },
     { actions: [{ waitForFile: go(2) }, { result: "Held." }, { exit: 0 }] },
   ] });
@@ -477,7 +479,7 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   // Phase 3 also changes a second repository, checked out beside the first.
   const extra = createRepository(h.sandbox, "returns-extra", createGithubOrigin(h.sandbox, "acme", "returns-extra").url);
   git(h.sandbox, extra, "push", "-q", "origin", "develop");
-  const engine = h.engine;
+  let engine = h.engine;
   // What the tabs' rows say as the run goes on (Kiln Follow Your Run UI AC-SETTINGS-01, AC-MODELS-04).
   const saysNow = () => { const { rows } = engine.modelsTab.view().table!; return { final: engine.settingsTab.rows().find(row => row.key === "final_review")!.reason ?? "open", requirements: rows.requirements.reason ?? "open", refining: rows.refining_design.reason ?? "open" }; };
   const merges = () => engine.mergeBranches().map(one => [one.label, one.target?.baseBranch, one.setUp]);
@@ -489,9 +491,33 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   expect(await engine.changeModel({ phase: "3" }, { agentId: "claude_code", model: "sonnet", effort: "high" })).toEqual({ ok: true });
   expect(third()).toMatchObject({ from: "changed", choice: { model: "sonnet", effort: "high" } });
   expect(saysNow()).toEqual({ final: "Always waits for you", requirements: "open", refining: "open" });
+  // The questions that let Kiln merge name the plan's repositories from here on (AC-SETTINGS-04).
+  const both = [["acme-shop", "develop", true], ["returns-extra", "develop", false]];
+  await waitFor(() => merges().length === 2);
+  expect(merges()).toEqual(both);
+  // A plan the stages change is read again, without a restart.
+  const thirdDoc = join(engine.worktreePath, dir, "phase-3-part.md"), named = readFileSync(thirdDoc, "utf8");
+  writeFileSync(thirdDoc, named.replace(/\*\*Repositories:.*\n\n/, ""));
+  await waitFor(() => merges().length === 1);
+  writeFileSync(thirdDoc, named);
+  await waitFor(() => merges().length === 2);
+  // So do the phases that would start on a fallback, and the accounts once the build is chosen to follow the feedback (AC-PLAN-02, AC-ACCOUNTS-02).
+  const forecast = vi.spyOn(engine as unknown as { forecastDecision(key: string): unknown }, "forecastDecision").mockImplementation(() => ({ choice: { agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol" }, fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95 } }));
+  const marks = vi.spyOn(engine, "fallbackThresholds", "get").mockReturnValue({ claude_code: 95, codex: 95, cursor: 95, antigravity: 95 });
+  expect(buildSnapshot(engine).plan!.plannedPhases?.find(phase => phase.id === "1")?.model?.forecast).toMatchObject({ choice: { agent: "Codex" }, threshold: 95 });
+  forecast.mockRestore(); marks.mockRestore();
+  const nextWork = () => engine.accountsContext(engine.current?.phaseKey, false).next?.name;
+  await waitFor(() => nextWork() === undefined);
+  engine.record.requirements!.afterFinalFeedback = "build";
+  expect(nextWork()).toBe("phase 1");
+  delete engine.record.requirements!.afterFinalFeedback;
   writeFileSync(go("review"), "");
   await engine.settled();
   expect(engine.reviewStop).toBe("final");
+  // A Kiln opened again here names the plan's repositories too, from the plan (AC-SETTINGS-04).
+  engine = h.reopen();
+  await waitFor(() => merges().length === 2);
+  expect(merges()).toEqual(both);
   // The requirements' rows stay open here, since feedback runs on them.
   expect(saysNow()).toEqual({ final: "Waiting for you now", requirements: "open", refining: "open" });
   expect(buildSnapshot(engine).phases.find(phase => phase.id === "3")?.model).toMatchObject({ from: "changed", choice: { model: "sonnet" } });
@@ -510,7 +536,7 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     // Before the build, the plan lists the phases it will run and what each waits for (Kiln Follow Your Run UI AC-PLAN-03).
     expect(buildSnapshot(engine).plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => [row.title, row.waits])).toEqual([["Part 1", undefined], ["Part 2", undefined], ["Part 3", "After phase 1"]]);
     // The question that lets Kiln merge names the repository the plan names and the build hasn't set up yet, too (AC-SETTINGS-04).
-    expect(merges()).toEqual([["acme-shop", "develop", true], ["returns-extra", "develop", false]]);
+    expect(merges()).toEqual(both);
     // Agreed to for that repository alone, it stands, and gives nothing for the other.
     expect(await engine.changeSettings({ earlyMerges: true, earlyMergeTargets: engine.mergeBranches().filter(one => !one.setUp).map(one => one.target!) })).toEqual({ ok: true });
     expect(engine.mergeBranches().map(one => [one.label, one.covered])).toEqual([["acme-shop", false], ["returns-extra", true]]);

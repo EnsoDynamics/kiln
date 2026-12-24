@@ -38,5 +38,5 @@
   .tick input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--red); }
   .text { display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; color: var(--text); }
   .help { font-size: 12.5px; color: var(--dim); line-height: 1.55; }
-  code, .mono { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+  code, .mono { font-family: var(--mono); font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
 </style>

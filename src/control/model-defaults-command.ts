@@ -23,7 +23,8 @@ import { ensurePrivateDirectory, stateRoot } from "../state/state-files.js";
 import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
 import { recordedFixedRows } from "../engine/models-tab.js";
-import { newPhasesStanding } from "../engine/setting-moments.js";
+import { readExecution } from "../engine/continuation-state.js";
+import { earlierRequirements, newPhasesStanding } from "../engine/setting-moments.js";
 import { readSessionRecord } from "../state/records.js";
 import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
@@ -267,7 +268,7 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   let notice: string | undefined;
   let follows: Followed | undefined;
   const processRan = (key: string) => (work?.record.phases[key]?.sessionIds ?? []).some(id => readSessionRecord(work!.directory, key, id)?.runs.some(run => run.pid !== undefined));
-  const fixed = work ? recordedFixedRows(work.record, processRan) : {};
+  const fixed = work ? recordedFixedRows(work.record, processRan, earlierRequirements(work.record, summary => readExecution(work.directory, summary).record)) : {};
   if (work && settingsAsked && entriesGivenUp(settingsAsked, work.record.settings?.modelChoices, fixed).length) {
     const sent = await controllerSave(work, settingsAsked);
     if (!sent.ok) return { answer: sent };

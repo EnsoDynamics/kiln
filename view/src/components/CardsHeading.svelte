@@ -39,7 +39,7 @@
 
 <style>
   .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-  .words { min-width: 0; }
+  .words { min-width: 0; overflow-wrap: anywhere; }
   .words h2 { font-size: 20px; line-height: 1.4; }
   .words p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
   .buttons { position: relative; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

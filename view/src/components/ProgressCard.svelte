@@ -65,7 +65,13 @@
   const step = $derived(card.next === "paused" ? "paused" : undefined);
   const agent = $derived(stopped?.agent ?? card.strip.agent ?? activityAgent(snapshot, card.key).agent);
   // A stop with no message and no question from the agent shows the last of its output instead (Kiln v1 AC-STOP-02).
-  const output = $derived(card.stop && !card.said && !card.stop.items && card.stop.question === undefined ? outputTail(stopped?.lastLines ?? stopped?.conversationMessage?.lastLines ?? []) : undefined);
+  const lastLines = $derived(stopped?.lastLines ?? stopped?.conversationMessage?.lastLines ?? []);
+  const output = $derived(card.stop && !card.said && !card.stop.items && card.stop.question === undefined ? outputTail(lastLines) : undefined);
+  /** All of a line the card cut short, which opens in place (AC-SAME-03). */
+  const wholeOf = (line: { line: number; text: string }) => { const all = lastLines.find(one => one.line === line.line)?.text; return all === line.text ? undefined : all; };
+  // The conversation those words are from: an earlier one, when the latest session never began.
+  const saidIn = $derived(card.said ? card.said.session : stopped?.lastLines ? undefined : stopped?.conversationMessage?.sessionId);
+  const sessionAt = (line: number) => `${path}?line=${line}${saidIn ? `&session=${encodeURIComponent(saidIn)}` : ""}`;
 
   // The next work while the run is paused with nothing in progress (AC-PAUSE-03): why nothing is running, and Resume.
   const after = $derived(pausedAfter(snapshot));
@@ -109,9 +115,10 @@
     {#if card.said}
       {@const said = card.said}
       <div class="said" data-said><span class="when">{#if card.stop}{said.by} said last{:else}{said.by} said · {since(said.at)}{/if}</span>
-        <div class="say"><Shortened text={said.text} html={card.stop && finalMessageHtml(said.text)} lines={compact ? 5 : card.stop ? 8 : 3} whole={said.cut && !reading ? () => router?.go(`${path}?line=${said.line}`) : undefined} /></div></div>
+        <div class="say"><Shortened text={said.text} html={card.stop && finalMessageHtml(said.text)} lines={compact ? 5 : card.stop ? 8 : 3} whole={said.cut && !reading ? () => router?.go(sessionAt(said.line)) : undefined} /></div></div>
     {:else if output?.lines.length}
-      <div class="said" data-last-output><span class="when">The last lines of the session</span><div class="lines mono">{#each output.lines as line (line.line)}<OutputRow {line} now={nowDate} />{/each}</div></div>
+      <div class="said" data-last-output><span class="when">The last lines of the session</span><div class="lines mono">{#each output.lines as line (line.line)}<OutputRow {line} now={nowDate} whole={wholeOf(line)} />{/each}</div>
+        {#if output.hidden && !reading}{@const all = sessionAt(output.lines[0]!.line)}<a class="all" href={all} data-all-output onclick={(event) => routedClick(event, router, all)}>Read all of its output</a>{/if}</div>
     {/if}
     {#if card.wait}<UsageWait {snapshot} {card} wait={card.wait} {connected} {now} {reading} part="says" />
     {:else if card.state === "interrupted"}<InterruptedHold {snapshot} {card} {reading} part="says" />{/if}
@@ -194,6 +201,7 @@
   .compact .say { font-size: 15px; min-height: 4.65em; }
   .needs_you .say, .waiting .say, .interrupted .say { min-height: 0; font-size: 15px; }
   .lines { font-size: 12.5px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-wrap: anywhere; }
+  .all { align-self: flex-start; font-size: 13px; color: var(--muted); text-underline-offset: 3px; }
   .activity { padding: 8px 14px; border-radius: 12px; background: var(--bg); display: flex; flex-direction: column; min-width: 0; }
   .act { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 3px 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
   .compact .act { grid-template-columns: auto minmax(0, 1fr) auto; }

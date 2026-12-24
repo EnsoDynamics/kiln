@@ -111,7 +111,7 @@
   .holds ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .holds li { position: relative; display: block; padding: 0 0 0 22px; border: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
   .holds li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 8px; height: 8px; border-radius: 999px; border: 1px solid var(--red); }
-  .notice { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+  .notice { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; font-size: 13.5px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
   .notice strong { color: var(--text); font-weight: 600; }
-  .problem { margin: 0; font-size: 13.5px; color: var(--amber); line-height: 1.5; }
+  .problem { margin: 0; font-size: 13.5px; color: var(--amber); line-height: 1.5; overflow-wrap: anywhere; }
 </style>

@@ -42,6 +42,16 @@ describe("Documents found", () => {
     expect(branch).toMatch(/<input id="[^"]*-worktree"[^>]*value="~\/devel\/acme-shop-kiln\/customer-returns"/);
     expect(branch).toMatch(/<input id="[^"]*-branch"[^>]*value="feature\/customer-returns"/);
     expect(branch).toMatch(/<option value="develop"[^>]*>develop<\/option><option value="main"[^>]*>main<\/option>/);
+    // What the row does when the run starts, whatever is chosen (Kiln Follow Your Run UI AC-SETTINGS-01).
+    const says = (snapshot: ReturnType<typeof documentsFoundSnapshot>) => text(settingRow(html(snapshot), "branch"));
+    const parallel = { phasesRun: { choice: "in_parallel" as const, atMost: 2 as const } };
+    expect(says(documentsFoundSnapshot())).toContain("One worktree and one branch for the whole PRD. Every phase works here in turn.");
+    expect(says(documentsFoundSnapshot({ settings: parallel }))).toContain("The PRD has its own worktree and feature branch.");
+    const several = documentsFoundRepositoriesSnapshot();
+    Object.assign(several.settings, parallel);
+    expect(says(several)).toContain("Holds a worktree of each repository, all on the feature branch.");
+    expect(says(several)).not.toContain("Every phase works here in turn");
+    expect(says(documentsFoundRepositoriesSnapshot())).toContain("Holds a worktree of each repository, all on the feature branch. Every phase works here in turn.");
     const words = text(page);
     // The account is the Accounts card's entry, not a line under the models (Kiln Accounts and Usage AC-ACCT-01).
     expect(words).toMatch(/Accounts Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription\. Details/);
@@ -150,7 +160,7 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
 
   it("asks a one-repository PRD for a worktree, without the CLAUDE.md line (multi-repo AC-SPACE-03)", () => {
     const words = text(html());
-    expect(words).toContain("Branch from, and merge into develop main Worktree");
+    expect(words).toContain("Branch from, and merge into develop main One worktree and one branch for the whole PRD. Every phase works here in turn.");
     expect(words).not.toContain("CLAUDE.md");
     expect(words).not.toContain("Workspace folder");
   });

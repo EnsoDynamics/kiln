@@ -5,7 +5,7 @@
 import { auditName } from "../audit/audit-names.js";
 import type { AgentActivityFacts } from "../session/agent-activity.js";
 import type { Timing } from "../session/timing.js";
-import { AGENT_NAMES } from "../state/agent-ids.js";
+import { AGENT_NAMES, AGENT_SAID } from "../state/agent-ids.js";
 import type { AgentId } from "../state/records.js";
 import type { TierView } from "./activity-models.js";
 import { messageBeside } from "../session/session-question.js";
@@ -72,8 +72,8 @@ export interface WorkCardView {
   eyebrow: string;
   title: string;
   strip: { agent?: string; model?: string; effort?: string; tier?: TierView; startedAt?: string; timing?: Timing; /** Since when it has waited for the person. */ waitingSince?: string };
-  /** The agent's last message; `cut` when the rest is only on the session page. */
-  said?: { by: string; text: string; at: string; line: number; cut?: true };
+  /** The agent's last message; `cut` when the rest is only on the session page. `session`: the earlier session it was said in, when the latest never began. */
+  said?: { by: string; text: string; at: string; line: number; session?: string; cut?: true };
   /** What it is doing now, while it runs or a pause finishes its step. */
   doing?: { kind: "preparing" | "checking" | "thinking" } | { kind: "action"; verb: string; target: string; since: string };
   lastActions: AgentActivityFacts["lastActions"];
@@ -118,7 +118,6 @@ export interface PauseWords {
   held?: string;
 }
 
-const AGENT_SAYS: Record<AgentId, string> = { claude_code: "Claude", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" };
 const AGENT_LABELS: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI", antigravity: "Antigravity CLI" };
 const COUNT = ["No", "One", "Two", "Three"];
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
@@ -205,7 +204,7 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
   // A run whose only words are its result has no message of its own among its output, and one that couldn't be
   // launched has none at all: then the earlier conversation's stands (Kiln Run Restart AC-CASE-04).
   const earlier = stop?.conversationMessage;
-  const result = stop?.finalMessage !== undefined ? { text: stop.finalMessage, at: stop.sessionEndedAt ?? stop.stoppedAt, line: stop.outputLineCount ?? 1 } : earlier?.finalMessage !== undefined ? { text: earlier.finalMessage, at: earlier.endedAt, line: 1 } : undefined;
+  const result = stop?.finalMessage !== undefined ? { text: stop.finalMessage, at: stop.sessionEndedAt ?? stop.stoppedAt, line: stop.outputLineCount ?? 1 } : earlier?.finalMessage !== undefined ? { text: earlier.finalMessage, at: earlier.endedAt, line: earlier.line, session: earlier.sessionId } : undefined;
   const message = facts?.activity?.lastMessage ?? (item.state === "needs_you" && !stop?.limit ? result : undefined);
   // A session a pause has already stopped is doing nothing; the pause's own line says what is left.
   const moving = item.state === "running" || item.state === "pausing" && !live?.pauseNow?.stopped;
@@ -222,7 +221,7 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
     eyebrow: `${placeOf(snapshot, item)}${item.kind === "phase" ? tierWord(tier) : ""}`,
     title: titleOf(snapshot, item, planRow),
     strip: { ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(tier && item.kind === "phase" ? { tier } : {}), ...(startedAt ? { startedAt } : {}), ...(timing ? { timing } : {}) },
-    ...(said ? { said: { by: facts?.agentId ? AGENT_SAYS[facts.agentId] : "The agent", at: message!.at, line: message!.line, ...said } } : {}),
+    ...(said ? { said: { by: facts?.agentId ? AGENT_SAID[facts.agentId] : "The agent", at: message!.at, line: message!.line, ...(message === result && result?.session ? { session: result.session } : {}), ...said } } : {}),
     ...(moving ? { doing: stageOf !== "running" ? { kind: stageOf } : running ? { kind: "action" as const, ...running } : { kind: "thinking" as const } } : {}),
     lastActions: facts?.activity?.lastActions ?? [],
     ...(steps?.length && item.kind === "phase" ? { steps } : {}),
@@ -333,7 +332,7 @@ function mergeCardOf(snapshot: Snapshot, item: WorkItem | undefined, facts: Work
   // `mergeAgent` is the one Kiln launches it on, never the agent in use now (Kiln Model Modes AC-ROW-01).
   const launches = (Object.keys(AGENT_NAMES) as AgentId[]).find(id => AGENT_NAMES[id] === snapshot.mergeAgent);
   const agentId = facts?.agentId ?? choice?.agentId ?? rowOf(snapshot, "merge")?.model?.choice?.agentId ?? launches ?? "claude_code";
-  const { title, waitingSince, eyebrow, merge } = mergeCard(snapshot, AGENT_SAYS[agentId]);
+  const { title, waitingSince, eyebrow, merge } = mergeCard(snapshot, AGENT_SAID[agentId]);
   return { ...card, title, eyebrow, merge,
     strip: { ...(merge.stage === "merged" ? {} : { agent: AGENT_NAMES[agentId] }), ...card.strip, ...(choice ? { agent: choice.agent, model: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) } : {}), ...(waitingSince ? { waitingSince } : {}) } };
 }

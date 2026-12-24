@@ -132,7 +132,7 @@
   .delivered { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .history-repo .pr-title { overflow-wrap: anywhere; }
   .history-repo h3 { margin: 0; }
-  .history-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 8px; }
+  .history-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 8px; min-width: 0; overflow-wrap: anywhere; }
   .event-time { font-size: 12.5px; color: var(--dim); }
   .exact-time { white-space: normal; }
   .history-toggle { background: transparent; border: 1px solid var(--line); border-radius: 20px; padding: 8px 14px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; margin-top: 8px; }
@@ -152,7 +152,7 @@
   .prs li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .prs li:last-child { border-bottom: 0; }
   .repo { flex: 0 0 190px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .repo-name { font-size: 14px; color: var(--text); }
+  .repo-name { font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
   .what { flex: 1 1 min(340px, 100%); min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .pr-title { font-size: 15.5px; font-weight: 500; color: var(--text); }
   .pr-branches { font-size: 12.5px; }

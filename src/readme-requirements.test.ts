@@ -192,14 +192,14 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     // The card, and what an account the run doesn't use shows.
     expect(accounts).toContain("It lists each signed-in agent account this PRD's choices name, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits.");
     for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
-    expect(accounts).toContain("The PRD's other choices are one line each: the account's highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show every limit** opens them in full, and adds a line for an account that none of the PRD's choices name");
+    expect(accounts).toContain("The PRD's other choices are one line each: every limit of the account with how much of it is used, that its usage is unknown, or that it is charged separately from a subscription. **Show every limit** opens them in full, and adds a line for an account that none of the PRD's choices name");
     expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
     expect(accounts).toContain("**Refresh** rereads every account's sign-in, usage and billing");
     expect(guideModels).toContain("`kiln account <PRD-path>` reports the run's accounts.");
     expect(guideModels).toContain("lists every signed-in account as the Accounts card shows it");
     // Each agent has its own threshold, set in the browser and from a terminal.
     expect(fallback).toContain("Each agent has its own threshold, a whole-number percent of a limit from 1 to 100, 95 until you change it.");
-    expect(fallback).toContain("The setting lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
+    expect(fallback).toContain("The setting has one field for each provider the table names, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
     expect(fallback).toContain("measures each choice against its own agent's threshold");
     expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
     expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor|antigravity>` only that agent's");
@@ -494,6 +494,13 @@ describe("the guides on the new pages", () => {
     expect(settings).toContain("**Save as my defaults** makes this PRD's settings the ones new PRDs start with. **Go back to my defaults** returns the rows that can still change.");
     for (const row of SAVABLE_ROWS) expect(settings, row).toContain(`**${SETTING_ROW_NAMES[row]}**`);
     expect(settings).toContain("**Final pull request** starts at **Wait for me**, **Extra steps in each phase** with all three on, and **Allow early merges** off.");
+  });
+
+  it("both name the buttons and fields the pages have", () => {
+    expect(readme).toContain("with the reason behind the tier's own button");
+    expect(readme).toContain("The setting has one field for each provider the table names");
+    expect(readme).toContain("every limit of the account with how much of it is used");
+    expect(guide).toContain("presses **Start the requirements** or **Start the build**");
   });
 
   it("the README keeps the list of what Kiln may do with a person's code", () => {

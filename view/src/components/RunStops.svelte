@@ -86,8 +86,8 @@
   .eyebrow { font-size: 11.5px; color: var(--amber); }
   h2 { margin: 0; font-size: 22px; line-height: 1.35; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .circle { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; flex: none; font-size: 14px; font-weight: 600; border: 1px solid var(--amber-border); color: var(--amber); box-sizing: border-box; }
-  .line { margin: 0; font-size: 15px; line-height: 1.55; color: var(--muted); }
+  .line { margin: 0; font-size: 15px; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .row > :global(.link) { align-self: center; }
-  .problem { margin: 0; font-size: 13px; line-height: 1.55; color: var(--amber); }
+  .problem { margin: 0; font-size: 13px; line-height: 1.55; color: var(--amber); overflow-wrap: anywhere; }
 </style>

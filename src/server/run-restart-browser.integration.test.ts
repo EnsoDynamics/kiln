@@ -209,7 +209,7 @@ describe.each([1200, 390])("at %ipx wide", width => {
   });
 
   it("says what Kiln found before the earlier conversation's last message after a carry-on that never began (AC-CASE-04)", async () => {
-    const { server, page } = await open(stopped({ case: "built_nothing", conversationRanMs: 60_000, nothingToCheck: true, resumeOffered: false, launchFailure: { ...launchFailure, sentence: "Kiln ran `claude` in the worktree, and it exited with code 1 before beginning a conversation." }, conversationMessage: { finalMessage: "Earlier: blocked before any code.", endedAt: "2026-10-17T15:40:00Z" }, reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true } }, false, ["finalMessage", "resumeCommand"]), width);
+    const { server, page } = await open(stopped({ case: "built_nothing", conversationRanMs: 60_000, nothingToCheck: true, resumeOffered: false, launchFailure: { ...launchFailure, sentence: "Kiln ran `claude` in the worktree, and it exited with code 1 before beginning a conversation." }, conversationMessage: { finalMessage: "Earlier: blocked before any code.", endedAt: "2026-10-17T15:40:00Z", sessionId: "session-earlier", line: 57 }, reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true } }, false, ["finalMessage", "resumeCommand"]), width);
     try {
       await words(page, "Earlier: blocked before any code.");
       const body = await text(page);

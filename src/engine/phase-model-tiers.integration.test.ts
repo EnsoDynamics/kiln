@@ -233,7 +233,7 @@ describe("the start line (AC-PICK-02, AC-PICK-04)", () => {
     await h.engine.settled();
   });
 
-  it("leaves an activity refused before any response not started, so it still follows its current choice", async () => {
+  it("leaves an activity refused before any response not started, and keeps showing the choice its conversation goes on with (Kiln Follow Your Run UI AC-PLAN-02)", async () => {
     const h = await fixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] }]);
     await h.engine.changeSettings({ resumeAfterUsageLimit: false });
     await h.engine.start({ refinementConfirmed: true });
@@ -243,7 +243,12 @@ describe("the start line (AC-PICK-02, AC-PICK-04)", () => {
     expect(h.engine.record.phases["1"]!.startedSessionId).toBeUndefined();
     writeModelDefaults(h.env, { demanding: { first: { agentId: "claude_code", family: "opus", effort: "low" } } });
     h.engine.modelChoicesChanged();
-    expect(choiceOf(row(h.engine, "1"))).toEqual(["will_run_on", "Claude Code", "Opus 5.5", "low"]);
+    // The stop offers only that conversation again, never a new one, so a newer default changes nothing here.
+    expect(choiceOf(row(h.engine, "1"))).toEqual(["will_run_on", "Claude Code", "Fable 5.1", "high"]);
+    expect(row(h.engine, "1").model!.change).toMatchObject({ available: false });
+    const offered = h.engine.controlView().controls.filter(control => control.available).map(control => control.name);
+    expect(offered).toContain("resume");
+    expect(offered).not.toContain("start-again");
   });
 
   it("runs a started activity's carry-on session on the concrete model it started on, skipping the newer defaults (AC-PICK-04)", async () => {

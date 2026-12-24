@@ -76,6 +76,10 @@ describe("the card while it merges and once it is merged", () => {
     expect(mergeCard(auto, "Claude").merge.mergedByKiln).toBe("Kiln merged it when the build finished, because Merge automatically was on.");
     // Merged on GitHub by a person: no session, so no summary.
     expect(mergeCard(mergeSnapshot({ pullRequests: [mergedReading()] }), "Claude").merge).toMatchObject({ stage: "merged", nothingLeft: expect.any(String) });
+    // A run Continue started says so too; one whose new phases are still being made ready doesn't.
+    const after = (state: string) => mergeCard({ ...mergedSnapshot(), continuation: { acceptance: { state } } } as unknown as Snapshot, "Claude").merge.nothingLeft;
+    expect(after("active")).toMatch(/^Nothing is left for Kiln to do on this PRD\..* the worktree stays until you remove it\.$/);
+    expect([after("preparing"), after("blocked")]).toEqual([undefined, undefined]);
     // With new phases to continue to, the worktree still stays.
     const more = mergedSnapshot();
     more.continuation = { check: { result: { status: "new_phases", added: [{ id: "6", title: "Store credit" }], changed: [] } } } as unknown as NonNullable<Snapshot["continuation"]>;

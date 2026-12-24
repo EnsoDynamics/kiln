@@ -3,6 +3,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
+import { runKilnCommand } from "../kiln-command.js";
 import { runLine } from "../control/run-line.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { effectiveAudit } from "../audit/workflow.js";
@@ -62,6 +63,13 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   const drawn = buildSnapshot(h.engine);
   expect(drawn.plan!.sections[0]).toMatchObject({ done: true, rows: [{ title: "Phase plan", doneBefore: true }, { title: "Refine the PRD", state: "done" }] });
   expect(drawn.journey!.fill).toBeLessThan(0.75);
+  // Kiln refined the PRD in that run and never the design, as the tab and a command both say (AC-MODELS-04).
+  const { requirements, refining_design: refining } = h.engine.modelsTab.view().table!.rows;
+  expect([requirements.reason, refining.reason]).toEqual(["Done", "Done before Kiln"]);
+  let said = "";
+  const write = (text: string) => said += text;
+  expect(await runKilnCommand(["model-defaults", "set", "--row", "refining-design", "--first-agent", "claude_code", "--first-model", "sonnet", "--first-effort", "low", "--prd", h.engine.record.prdDirectory!, "--json"], { cwd: h.engine.record.settings.worktreePath, env: h.env, stdout: { write }, stderr: { write } }), said).not.toBe(0);
+  expect(JSON.parse(said).errors).toEqual([expect.objectContaining({ code: "setting_fixed", message: expect.stringContaining("Done before Kiln") })]);
   // What was waived in the earlier run still stands on its row (AC-PLAN-04).
   expect(drawn.phases.find(row => row.id === "7")).toMatchObject({ state: "done", waivedChecks: 1 });
   expect(drawn.phases.find(row => row.id === "6")?.waivedChecks).toBeUndefined();

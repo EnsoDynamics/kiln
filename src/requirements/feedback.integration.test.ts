@@ -16,7 +16,7 @@ import { ASSUMPTIONS, DESIGN, PHASES, PRD } from "../test-support/fixture-docume
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
 import { withRunView } from "../engine/run-view.js";
-import { buildSnapshot } from "../engine/snapshot.js";
+import { buildSnapshot, requirementsView } from "../engine/snapshot.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { boundPort } from "../test-support/os-ports.js";
 import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
@@ -290,8 +290,16 @@ it("applies feedback across every document at any moment without stopping the ru
   // AC-FINAL-02, AC-FINAL-03: feedback at the final review reaches the design and phase plan, and comes back here.
   checkReviewTime();
   const finalReady = buildSnapshot(h.engine).requirements!.review!.readySince;
+  // While the feedback is worked in, the plan lists the finished review and the one that will be made again: Change is for the second (Kiln Follow Your Run UI AC-PLAN-02).
+  let changed: unknown;
+  const watched = h.engine.onChange(() => {
+    const reviews = requirementsView(h!.engine).rows.filter(row => row.key === "kiln:final").map(row => row.state);
+    if (!changed && reviews.join() === "done,next") changed = h!.engine.checkStageModelChange("kiln:final", { agentId: "claude_code", model: "sonnet", effort: "high" }, false);
+  });
   await sendFromScreen("final", "The design must cover the staff lookup.");
   await h.engine.settled();
+  watched();
+  expect(changed).toMatchObject({ ok: true, choice: { model: "sonnet", effort: "high" } });
   expect(h.engine.reviewStop).toBe("final");
   const finalCalls = h.claudeCalls().slice(7);
   expect(finalCalls).toHaveLength(2);

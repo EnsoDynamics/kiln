@@ -10,7 +10,7 @@ const shop = { repository: "acme-shop", number: 218, base: "develop", ordered: t
 
 describe("the note beside Merge with {agent} (AC-MERGE-01)", () => {
   it("names the order the pull requests state, and that each merge may start CI or a deployment", () => {
-    expect(mergeNote({ agent: "Claude Code", multi: true, toMerge: [api, shop], merged: [] })).toBe("Merge with Claude Code starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
+    expect(mergeNote({ agent: "Claude", multi: true, toMerge: [api, shop], merged: [] })).toBe("Merge with Claude starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
   });
   it("says it follows any order the descriptions state when none has the Merge order line", () => {
     const note = mergeNote({ agent: "Codex", multi: true, toMerge: [{ ...api, ordered: false }, { ...shop, ordered: false }], merged: [] });
@@ -18,7 +18,7 @@ describe("the note beside Merge with {agent} (AC-MERGE-01)", () => {
     expect(note).toContain("may start that repository’s CI or deployment");
   });
   it("says which are already merged and merges only the rest", () => {
-    expect(mergeNote({ agent: "Claude Code", multi: true, toMerge: [shop], merged: [{ repository: "acme-api", number: 57 }] })).toBe("acme-api #57 is already merged, so Merge with Claude Code merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
+    expect(mergeNote({ agent: "Claude", multi: true, toMerge: [shop], merged: [{ repository: "acme-api", number: 57 }] })).toBe("acme-api #57 is already merged, so Merge with Claude merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
   });
   it("says the closed one can be reopened, or the others merged on GitHub", () => {
     expect(closedLine({ multi: true, closed: [{ repository: "acme-api", number: 57 }], open: [{ repository: "acme-shop", number: 218 }] })).toBe("acme-api #57 was closed without merging, so Kiln doesn’t offer to merge this delivery. Reopen #57 on GitHub and the merge comes back, or merge acme-shop #218 there yourself.");

@@ -51,7 +51,7 @@
         {#if view}<a href={phasePath(config.base, view.target.activityKey)} onclick={e => routedClick(e, router, phasePath(config.base, view!.target.activityKey))}>View session output</a>{/if}
         {#if receipt.message.delivery === "uncertain"}
           <p>Inspect and resolve this instruction in the conversation. It will not be resent automatically.</p>
-          {#if receipt.message.reviewedAt}<p>Review acknowledged {new Date(receipt.message.reviewedAt).toLocaleString()}. Receipt remains uncertain. Explicit Resume or successful Verify is still required.</p>
+          {#if receipt.message.reviewedAt}<p>Review acknowledged {new Date(receipt.message.reviewedAt).toLocaleString()}. Receipt remains uncertain. The work goes on once you resume the conversation or Check again passes.</p>
           {:else if review}<button class="button" disabled={!connected || reviewing} onclick={() => acknowledge(receipt)}>I reviewed this message in the conversation</button>{/if}
         {/if}
       </article>

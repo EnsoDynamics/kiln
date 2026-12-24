@@ -365,6 +365,8 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY, action: "launch" });
+    // The held merge is the work the accounts are read for (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    expect(h!.engine.accountsContext(h!.engine.current?.phaseKey, false).next?.name).toBe("the merge");
     expect(mergeCalls()).toEqual([]);
     expect(buildSnapshot(h!.engine).feature.state).toBe("needs_you");
     expect(buildSnapshot(h!.engine).afterDelivery!.merge!.state).toBe("stopped");

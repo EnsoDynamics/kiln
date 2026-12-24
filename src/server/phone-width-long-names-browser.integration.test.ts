@@ -11,13 +11,14 @@ import type { Snapshot } from "../engine/snapshot.js";
 import { createHarness, type Harness } from "../test-support/engine-harness.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
-import { completeRepositoriesSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, pausedHoldSnapshot, pausingSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
+import { atReview, requirements, stages } from "../test-support/run-states.js";
+import { accountsSample, completeDeliveryHistorySnapshot, completeRepositoriesSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, noReportAuditSnapshot, pausedHoldSnapshot, pausingSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 import { atWork } from "../test-support/work-in-progress.js";
 import { startLocalServer } from "./local-server.js";
 
-/** Words with no place to break them. */
-const UNBROKEN = "a-name-nobody-would-choose-but-somebody-has-".repeat(3).slice(0, -1);
+/** One word with no hyphen, slash or dot to break it at: a name that has them wraps by itself. */
+const UNBROKEN = "anamenobodywouldchoosebutsomebodyhas".repeat(3);
 const PHONE = [390, 900] as const;
 
 let chrome: HeadlessChrome;
@@ -45,9 +46,12 @@ const PAST = `(() => {
   return [...document.querySelectorAll("body *")].filter(element => element.getClientRects().length && element.getBoundingClientRect().right > innerWidth + 0.5 && !held(element)).map(element => element.tagName + "." + element.className + ": " + element.textContent.trim().slice(0, 60))
     .concat(document.documentElement.scrollWidth > innerWidth ? ["the page scrolls sideways"] : []);
 })()`;
-async function expectFits(page: BrowserPage, name: string): Promise<void> {
+async function picture(page: BrowserPage, name: string): Promise<void> {
   const folder = process.env.KILN_SCREENSHOTS;
   if (folder) { mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, `long-names-${name}.png`), await page.screenshot()); }
+}
+async function expectFits(page: BrowserPage, name: string): Promise<void> {
+  await picture(page, name);
   expect(await page.evaluate<string[]>(PAST), name).toEqual([]);
 }
 
@@ -64,6 +68,63 @@ it("keeps a long model, tool and command inside the running card and its session
     if (name === "running") expect(await page.evaluate(`document.querySelector("[data-work-card]").innerText.includes(${JSON.stringify(`mcp__${UNBROKEN}`)})`)).toBe(true);
     await expectFits(page, name!);
   }));
+});
+
+/** Names, wherever a page's data carries one: `lengthened` ends each in that word, and every sentence too. */
+const NAMES = new Set(["repository", "repositoryName", "repositoryLabel", "label", "name", "branch", "featureBranch", "baseBranch", "base", "email", "identity", "worktreePath", "path", "file", "title", "command", "resumeCommand"]);
+/** Kiln's own words for a control or a state, which no name or agent's text is in. */
+const KILNS = new Set(["steps", "over", "agent", "button", "startLabel", "at", "agentId", "kind", "state"]);
+function lengthened<T>(value: T, key = ""): T {
+  if (KILNS.has(key) || value === "Done before Kiln") return value;
+  if (typeof value === "string") return (NAMES.has(key) || value.includes(" ") ? `${value} ${UNBROKEN}` : value) as T;
+  if (Array.isArray(value)) return value.map(one => lengthened(one as unknown, key)) as T;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, lengthened(one as unknown, name)])) as T;
+  return value;
+}
+
+it("wraps a word with no place to break it, in every kind of text the pages show (AC-SAME-03)", async () => {
+  const AT = "2026-10-17T15:40:00Z";
+  const review = (kind: "early" | "final") => {
+    const at = atReview(kind);
+    return requirements(stages(kind === "early" ? 2 : 8, "needs_you"), "needs_you", { ...at, feedback: [{ id: "f1", text: "Count the boxes twice.", at: AT, state: "delivered" }], review: { ...at.review!, refreshedAt: AT, whatChanged: { items: ["The count is taken twice."], commit: "4be19d0" } } } as never);
+  };
+  const audit = noReportAuditSnapshot();
+  const audited = audit.activities!.find(row => row.id === "audit-da1")!;
+  Object.assign(audited, { sessionStartedAt: AT, details: { from: AT, to: AT, model: "Opus 5.5", effort: "high", worktree: "~/work", branch: "feature/customer-returns", sessionId: "session-da1" } });
+  Object.assign(audited.audit!, { outcome: "completion_phases", summary: "Two criteria are not built.", repositories: [{ name: "acme-shop", revision: "0c4d8a2e9f10" }], criteria: [{ key: "AC-RETURN-01", status: "gap", findings: ["Nothing calls the form."] }], blockers: ["No sandbox key."], pendingActions: ["Send the vendor the draft."], settledItems: ["The count."] });
+  const stopped = (more: object, rest: object = {}) => { const snapshot = needsYouMessageSnapshot(); Object.assign(snapshot.needsYou!, { work: { repositories: ["acme-shop", "acme-api"].map(name => ({ name, label: name, commits: [], uncommittedFiles: 2 })), builtNothing: false }, ...more }); return Object.assign(snapshot, rest); };
+  const catchUp = { repositories: [{ name: "acme-shop", label: "acme-shop", branch: "feature/customer-returns", base: "develop", behind: 4 }, { name: "acme-api", label: "acme-api", branch: "feature/customer-returns", base: "develop", behind: 2 }] };
+  const catchUpStop = stopped({ catchUp });
+  const existing = documentsFoundSnapshot();
+  Object.assign(existing.documents!, { start: { from: "existing", bringUpToDate: true, previewId: "p".repeat(64), repositories: [], closedCount: 0, branches: [{ name: "feature/customer-returns", available: true }], catchUp } });
+  const history = completeDeliveryHistorySnapshot();
+  const accounts = documentsFoundSnapshot();
+  accounts.accounts = accountsSample("fallback_in_use");
+  const running = atWork(["3"]).snapshot;
+  const pages: [name: string, snapshot: Snapshot, shows: string, path?: string][] = [
+    ["review-early", review("early"), ".in li"], ["review-final", review("final"), ".in li"],
+    ["draft-note", requirements(stages(1, "running"), "implementing", { draftNote: { statements: ["A person records each count."], leftOut: ["Accounts and sign-in"] }, feedbackTo: "running_session", whatChanged: { kind: "early", items: ["The count is taken twice."], commit: "4be19d0" }, notice: { at: AT, changes: ["A stage was added."] } } as never), ".statements li"],
+    ["audit", audit, ".detail .main .revision", "/phase/audit-da1"], ["waived", audit, ".detail .main .check", "/phase/2b"],
+    ["carry-on", stopped({ case: "needs_input", reopen: { state: "unavailable", reason: "not_a_file", path: "/home/sam/session.jsonl" }, carryOn: { available: true }, catchUp, resumeOffered: false }), "section.carry .why"], ["stop-catch-up", catchUpStop, ".offer.stop code"],
+    ["start-again", stopped({ case: "could_not_start", startAgain: { available: false, reason: "Another session is working there." }, nothingToCheck: true, resumeOffered: false, launchFailure: { ran: "claude", folder: "/w", sentence: "Kiln ran `claude` and it exited.", error: "spawn claude EAGAIN", at: AT } }), "section.again .reason"],
+    ["start-catch-up", existing, ".offer.start code"],
+    ["history", history, ".history-heading"], ["accounts", accounts, ".headline"],
+    ["restart", Object.assign(running, { restart: { heading: "Resume phase 3", rows: [{ key: "3", circle: "3", action: "wait", limit: { agent: "Claude Code", limit: { label: "5-hour window", resetPassed: false, resetsAt: AT } } }] } }), "[data-restart-review] h2"],
+    ["reset", Object.assign(atWork(["3"]).snapshot, { reset: { available: true } }), ".open-reset"],
+    ["run-stop", Object.assign(atWork(["3"]).snapshot, { runStopLine: "The phases in progress go on.", runStops: [{ phaseId: "run", kind: "stopped", stoppedAt: AT, checks: [], counts: { passed: 0, waived: 0, failed: 1 }, title: "The phase plan needs fixing", found: { lines: ["Phase 4 names no repository."], missing: [{ name: "Phase plan", passed: false, facts: ["The plan can’t be read."] }] }, terminal: { kind: "signs_in", lead: "Or fix it in a terminal, then check again", command: "claude" } }] }), "[data-run-stop] h2"],
+  ];
+  const preview = lengthened({ forgets: { phaseResults: 2, sessions: 3, stops: 1, waivers: 0, audits: 0, deliveries: 0 }, stays: [{ repository: "acme-shop", label: "acme-shop", branch: "feature/customer-returns", ownCommits: 4, worktree: "/work/acme-shop", uncommittedFiles: 2, pullRequests: [], unknown: [] }], workspaces: [{ phaseId: "3", folder: "/work/phase-3", branch: "feature/customer-returns-3" }] });
+  const past = Object.fromEntries(await Promise.all(pages.map(async ([name, snapshot, shows, path = ""]) => {
+    const server = await serve({ snapshot: lengthened(snapshot), respond: command => Promise.resolve({ status: 200, body: { ok: true, receipts: [], ...(command === "GET /api/reset/preview" ? preview : {}) } }) });
+    const page = await open(`${server.address}${path}`);
+    // A state that doesn't draw the part it is here for, or draws it without the long word, proves nothing.
+    const drawn = await page.waitFor(`[...document.querySelectorAll(${JSON.stringify(shows)})].some(one => one.innerText.includes(${JSON.stringify(name === "reset" ? "Reset" : UNBROKEN)}))`, 5000).then(() => true, () => false);
+    if (!drawn) return [name, ["its part isn’t drawn"]] as const;
+    if (snapshot.reset?.available) { await page.evaluate(`document.querySelector(".open-reset").click()`); await page.waitFor(`document.querySelector(".confirm .stays")`); }
+    await picture(page, name);
+    return [name, await page.evaluate<string[]>(PAST)] as const;
+  })));
+  expect(past).toEqual(Object.fromEntries(pages.map(([name]) => [name, []])));
 });
 
 it("keeps long folders, branches and repositories inside the plan's Details and the Settings tab", async () => {
@@ -130,6 +191,12 @@ it("shows finished work's steps and commits on its session page (AC-SESSION-01)"
   const beside = await page.evaluate<string>(`document.querySelector(".detail .beside").innerText`);
   for (const step of ["Build", "Push"]) expect(beside).toContain(step);
   expect(asked).toContain("GET /api/work/1/record");
+  // Several repositories each head their commits with their name, however long (AC-SAME-03).
+  work.snapshot.feature.multiRepository = true;
+  recorded.repositories[0]!.label = UNBROKEN;
+  const several = await open(`${server.address}/phase/1`);
+  await several.waitFor(`document.querySelector("[data-session-commits]")?.innerText.includes(${JSON.stringify(UNBROKEN)})`);
+  await expectFits(several, "session-commits");
 });
 
 it("fits the tabs of two phases' sessions, and keeps the place when one is switched for the other", async () => {

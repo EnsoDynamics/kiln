@@ -49,7 +49,7 @@
   .name { font-size: 16.5px; font-weight: 600; }
   .head:hover .name { color: var(--red); }
   .count { font-size: 13.5px; color: var(--dim); }
-  .standing { margin-left: auto; font-size: 13px; color: var(--dim); }
+  .standing { margin-left: auto; min-width: 0; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   .standing.now { color: var(--red); }
   ol { list-style: none; margin: 0; padding: 0; }
   .note { margin: 0; padding: 12px 0; font-size: 13.5px; color: var(--dim); line-height: 1.5; }

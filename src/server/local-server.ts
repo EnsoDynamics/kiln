@@ -716,7 +716,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const reason = engine.rowReturnRefusal(returned);
       if (reason) return { status: 409, body: { ok: false, code: "control_unavailable", reason } };
     }
-    if (save || "useDefaults" in request) engine.holdLaunchingRows();
+    if (save || "useDefaults" in request || "saveAsDefaults" in request) engine.holdLaunchingRows();
     const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists, revision, true, request.save.target === "this_prd" ? fixed : {})
       : "saveAsDefaults" in request ? saveAsDefaults(engine.settingsPaths, engine.modelContext.lists, fixed, revision)
       : "useDefaults" in request ? useDefaults(engine.settingsPaths, revision)

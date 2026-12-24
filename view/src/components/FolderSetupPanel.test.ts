@@ -191,7 +191,7 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
     expect(box("Resume after a usage limit")).toMatch(/checked/);
     const words = text(page);
     expect(words).toContain("Stops idle sleep only. Closing a laptop’s lid can still put it to sleep; Kiln picks up where it left off afterwards.");
-    expect(words).toContain("Switch off to finish the phase yourself; Needs you then shows how.");
+    expect(words).toContain("Switch off to finish the phase yourself; its card then shows how.");
   });
 
   it("says Pushes and Ends at, for one repository, several and a run with early merges", () => {

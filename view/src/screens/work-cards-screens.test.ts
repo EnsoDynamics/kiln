@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { withRunView, type RunFacts } from "../../../src/engine/run-view.js";
 import { requirements, stages } from "../../../src/test-support/run-states.js";
-import { needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import { atWork, SAID, targetOf } from "../../../src/test-support/work-in-progress.js";
 import { button, cardsOf, text } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
@@ -144,4 +144,30 @@ it("says why Resume Kiln waits while billing holds what it would go on with (AC-
   const cards = page(snapshot, facts);
   expect(button(cards, "Resume Kiln")).toContain("disabled");
   expect(sectionOf(cards, "data-restart-review")).toContain("Settle billing on the Accounts card first.");
+});
+
+it("opens a cut last line of output in place, and links to all of the output (Kiln Follow Your Run UI AC-SAME-03)", () => {
+  const whole = `npm run dev ${"--flag ".repeat(60)}| tee dev.log`;
+  const crashed = (more: number) => {
+    const snapshot = needsYouCrashedSnapshot(), lines = snapshot.needsYou!.lastLines!;
+    snapshot.needsYou!.lastLines = [...Array.from({ length: more }, (_, at) => ({ ...lines[0]!, line: 2000 + at, text: `Line ${at}` })), { ...lines[1]!, text: whole }, ...lines.slice(2)];
+    return cardsOf(page(snapshot));
+  };
+  expect(crashed(0).match(/class="cut[^"]*"/g)).toHaveLength(1);
+  // Nothing cut, nothing to open.
+  expect(cardsOf(page(needsYouCrashedSnapshot()))).not.toMatch(/class="cut|data-all-output/);
+  const long = crashed(20);
+  expect(/<a [^>]*href="([^"]*)"[^>]*data-all-output[^>]*>([^<]*)/.exec(long)?.slice(1)).toEqual([expect.stringMatching(/\/phase\/3\?line=20\d\d$/), "Read all of its output"]);
+});
+
+it("opens the earlier session a message was said in, not the latest, which never began (Kiln Follow Your Run UI AC-SAME-03)", () => {
+  const snapshot = needsYouMessageSnapshot(), { sessionId, sessionStartedAt } = snapshot.needsYou!;
+  snapshot.sessions = { "2b": [{ id: "earlier-session", startedAt: "2026-10-17T14:01:00Z" }, { id: sessionId!, startedAt: sessionStartedAt! }] };
+  const pressed = (session?: string) => [...renderSession({ snapshot, phaseId: "2b", now: RUNNING_NOW, ...(session ? { session } : {}) }).body.matchAll(/<li class="other[^>]*><button[^>]*aria-pressed="(true|false)"/g)].map(match => match[1]);
+  expect(pressed()).toEqual(["false", "true"]);
+  expect(pressed("earlier-session")).toEqual(["true", "false"]);
+  // The card's own link names it.
+  const crashed = needsYouCrashedSnapshot(), { lastLines, ...stop } = crashed.needsYou!;
+  crashed.needsYou = { ...stop, conversationMessage: { lastLines: Array.from({ length: 20 }, (_, at) => ({ ...lastLines![0]!, line: at + 1, text: `Line ${at}` })), endedAt: stop.stoppedAt, sessionId: "earlier-session", line: 20 } } as never;
+  expect(cardsOf(page(crashed))).toMatch(/href="[^"]*\/phase\/3\?line=\d+&(amp;)?session=earlier-session"/);
 });

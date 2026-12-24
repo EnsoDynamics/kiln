@@ -79,10 +79,10 @@
   .serif { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 30px; line-height: 1.1; color: var(--text); }
   .what { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.55; max-width: 620px; }
   .statements { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: statement; }
-  .statements li { position: relative; padding-left: 38px; min-height: 26px; font-size: 15px; color: var(--text); line-height: 1.5; counter-increment: statement; }
+  .statements li { position: relative; padding-left: 38px; min-height: 26px; font-size: 15px; color: var(--text); line-height: 1.5; counter-increment: statement; overflow-wrap: anywhere; }
   .statements li::before { content: counter(statement); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 999px; border: 1px solid var(--line-stronger); display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 12px; color: var(--muted); box-sizing: border-box; }
   .left-out { display: flex; flex-direction: column; gap: 3px; }
-  .left-out p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.55; }
+  .left-out p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
   .lab { font-size: 12.5px; color: var(--dim); }
   .ask { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
   .messages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -97,5 +97,5 @@
   .send { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
   .help { margin: 0; flex: 1 1 220px; min-width: 0; font-size: 12.5px; color: var(--dim); line-height: 1.5; }
   .problem { margin: 0; font-size: 13.5px; color: var(--amber); line-height: 1.5; overflow-wrap: anywhere; }
-  .items { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); line-height: 1.55; }
+  .items { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
 </style>

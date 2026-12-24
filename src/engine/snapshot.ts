@@ -39,6 +39,7 @@ import { simpleCommands } from "../session/bash-command.js";
 import { bookkeepingStop, deliveryEnabled } from "./development-delivery.js";
 import { earlyMergeRequest } from "./early-merge-request.js";
 import { type DevelopmentSettings } from "../state/development-delivery.js";
+import { AGENT_SAID } from "../state/agent-ids.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { modelModeOf, namesAntigravity, readModelDefaults, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
@@ -914,7 +915,7 @@ export interface Snapshot {
     /** What Kiln found: the latest launch has a run and never began a conversation (AC-CASE-04). */
     launchFailure?: LaunchFailure;
     /** The earlier conversation's last message, shown after What Kiln found (AC-CASE-04). */
-    conversationMessage?: { finalMessage?: string; lastLines?: OutputLine[]; endedAt: string };
+    conversationMessage?: { finalMessage?: string; lastLines?: OutputLine[]; endedAt: string; /** The session it was said in, and that session's last line. */ sessionId: string; line: number };
     /** The phase built nothing and its checks haven't run since it stopped (AC-CASE-03). */
     nothingToCheck?: true;
     /** Whether the latest conversation can be reopened (AC-CARRY-01, AC-CARRY-02). */
@@ -2051,7 +2052,8 @@ function earlierMessage(engine: Engine, phaseKey: string): Pick<NonNullable<Snap
   if (!earlier || earlier.sessionId === latest.sessionId) return {};
   const said = lastRecordedRun(earlier)?.result?.text ?? engine.agentActivity(earlier).lastMessage?.text;
   const run = earlier.runs.at(-1)!;
-  return { conversationMessage: { ...(said ? { finalMessage: said } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: run.endedAt ?? run.startedAt } };
+  const lines = engine.outputLines(earlier);
+  return { conversationMessage: { ...(said ? { finalMessage: said } : { lastLines: stopExcerpt(lines) }), endedAt: run.endedAt ?? run.startedAt, sessionId: earlier.sessionId, line: Math.max(1, lines.length) } };
 }
 
 /**
@@ -2479,7 +2481,7 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
   const offer = mergeOffer(record);
   const control = engine.mergeControl();
   const multi = (record.pullRequests ?? []).length > 1;
-  const agent = AGENT_NAMES[engine.forecastAgent(MERGE_KEY)];
+  const agent = AGENT_SAID[engine.forecastAgent(MERGE_KEY)];
   const base = (row: { repository: string; number: number }) => record.pullRequests?.find(pull => pull.repository === row.repository && pull.number === row.number)?.base ?? "";
   const merge = mergeState(engine);
   const pullsWait = !!record.pullRequests?.length && offer.kind !== "all_merged";
@@ -3014,7 +3016,7 @@ function preflightPlanned(engine: Engine, state: FeatureState, documents?: Docum
   const unallocated = !record.preflight?.activities.some(activity => !record.phases[preflightKeyOf(activity)]?.doneAt);
   const due = !!record.preflight?.due && unallocated;
   const nextStart = state === "not_started"
-    || state === "paused" && unallocated && (record.pause.activeSince !== undefined || engine.restartReview !== undefined && !preflightSettled(record))
+    || (state === "paused" || (state === "needs_you" || state === "waiting") && engine.preflightAhead) && unallocated && (record.pause.activeSince !== undefined || engine.restartReview !== undefined && !preflightSettled(record))
     || state === "complete" && !!record.completedPlanCheck?.result?.proposal;
   if (!due && !nextStart) return {};
   // The planned Preflight row shows the Preflight choice, as an activity with no start, and offers its Change (Kiln Phase Model Tiers, "The planned Preflight row"; AC-SPLIT-01).

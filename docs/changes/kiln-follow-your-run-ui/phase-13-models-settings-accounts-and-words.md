@@ -1,5 +1,7 @@
 # Phase 13: Models, settings, defaults and accounts follow the next work, and the pages hold on a phone
 
+**Closed:** 2026-12-24
+
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "Layout and Phone Width", "What Today's Pages Hold", "Rows and When They Can Change", "Letting Kiln Merge", "What Is Saved and Who Follows It", "The Tab and Its Editor", "Rows That Are Over", "The Plan", "Accounts"

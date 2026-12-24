@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
-import { PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
+import { needsYouCrashedSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 import { atWork, pausedWork, targetOf } from "../test-support/work-in-progress.js";
 
@@ -171,6 +171,29 @@ describe("the session page (AC-SESSION-01, AC-SESSION-02)", () => {
     await page.waitFor(`location.pathname.endsWith("/phase/3") && document.querySelector('[data-output-entry="900"]')`);
     await page.waitFor(`(() => { const pane = document.querySelector(".viewport").getBoundingClientRect(), entry = document.querySelector('[data-output-entry="412"]').getBoundingClientRect(); return entry.top >= pane.top - 1 && entry.bottom <= pane.bottom; })()`);
   });
+
+  it("opens the conversation those words are from, when the latest session never began", async () => {
+    const lines = Array.from({ length: 900 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "claude" as const, text: `entry ${index + 1}` }));
+    const snapshot = needsYouCrashedSnapshot();
+    delete snapshot.needsYou!.lastLines;
+    Object.assign(snapshot.needsYou!, { conversationMessage: { finalMessage: "A long finding. ".repeat(600), sessionId: "earlier-session", line: 412, endedAt: "2026-10-17T16:40:00Z" } });
+    snapshot.sessions = { "3": [{ id: "earlier-session", startedAt: "2026-10-17T16:17:00Z" }, { id: "latest-session", startedAt: "2026-10-17T17:10:00Z" }] };
+    const page = await open((await serve({ snapshot } as ReturnType<typeof atWork>, { output: lines })).address);
+    await page.waitFor(`document.querySelector("[data-said] [data-shortened]")`);
+    await page.click("[data-said] [data-shortened]");
+    await page.waitFor(`new URLSearchParams(location.search).get("session") === "earlier-session"`);
+    await page.waitFor(`(() => { const pane = document.querySelector(".viewport")?.getBoundingClientRect(), entry = document.querySelector('[data-output-entry="412"]')?.getBoundingClientRect(); return !!pane && !!entry && entry.top >= pane.top - 1 && entry.bottom <= pane.bottom; })()`);
+  });
+});
+
+it("opens a long line of a stopped session's output in place (AC-SAME-03)", async () => {
+  const snapshot = needsYouCrashedSnapshot();
+  snapshot.needsYou!.lastLines!.find(line => line.source === "tool")!.text = [...Array.from({ length: 12 }, (_, at) => `echo step ${at + 1}`), "echo the last step"].join("\n");
+  const page = await open((await serve({ snapshot } as ReturnType<typeof atWork>)).address);
+  await page.waitFor(`document.querySelector("[data-cut-line=cut]")`);
+  expect(await page.evaluate<string>(`document.querySelector("[data-cut-line]").innerText`)).not.toContain("echo the last step");
+  await page.click("[data-cut-line]");
+  await page.waitFor(`document.querySelector("[data-cut-line=open]")?.innerText.includes("echo the last step")`);
 });
 
 it("has no sideways scrolling at phone width on the cards, the open menu and the session page (AC-SAME-03)", async () => {
@@ -195,6 +218,14 @@ it("cuts a long message to fit and opens it in place, and shows it whole at phon
   await wide.waitFor(`document.querySelector("[data-said] [data-shortened=open]")`);
   expect(await wide.evaluate(whole)).toBe(true);
   expect(await phone.evaluate(whole)).toBe(true);
+  // The page's own font landing makes a text longer in a box whose size stays, so it is measured again.
+  expect(await wide.evaluate(`(async () => {
+    const box = [...document.querySelectorAll("[data-last-action] .short")].find(one => !one.hasAttribute("data-shortened"));
+    box.style.letterSpacing = "3em";
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+    await new Promise(done => setTimeout(done, 50));
+    return box.getAttribute("data-shortened");
+  })()`)).toBe("cut");
 });
 
 it("stops its clocks, turns nothing and holds back commands once Kiln is lost, and keeps unsent text", async () => {
