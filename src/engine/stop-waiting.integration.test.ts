@@ -23,7 +23,7 @@ import { failingLaunches, instruct, killedOutright, processRunning, recordsOf, s
 import { drivenRun, gates, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { saidWorking } from "../test-support/working-marks.js";
 import { setPreflightDue } from "./preflight.js";
-import { buildSnapshot } from "./snapshot.js";
+import { buildSnapshot, type Snapshot } from "./snapshot.js";
 
 let h: Harness; const folders: string[] = [];
 let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined;
@@ -563,6 +563,10 @@ async function heldAtBoundaryExit(): Promise<Receipt> {
   expect(homeExit([item], "open")).toMatchObject({ stops: [{ id: item.id, doing }], keepsRunning: [] });
   expect(await press("/api/exit", { body: { mode: "after_current_step" } })).toMatchObject({ status: 200 });
   expect(exited).toBe(false);
+  // The run's own exit page and waiting banner name that step and its time, and so would the page after Exit now (AC-HOLD-02).
+  const page = await (await fetch(`${new URL(hosted!.server.address).origin}/api/snapshot`, { headers: { "X-Kiln-Token": h.engine.record.token! } })).json() as Snapshot;
+  expect(page.exit).toMatchObject({ waiting: true, working: true, doing });
+  expect(h.engine.doingProbe?.()).toBe(doing.text);
   // Its cancel passes too, and then the exit again.
   expect(await press("/api/exit/cancel")).toMatchObject({ status: 200 });
   expect(await press("/api/exit", { body: { mode: "after_current_step" } })).toMatchObject({ status: 200 });

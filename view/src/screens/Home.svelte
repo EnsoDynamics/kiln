@@ -39,6 +39,7 @@
   import type { PageConfig } from "../lib/api.js";
   import { planReadRouteText } from "../lib/models.js";
   import { allLines, type Group } from "../../../src/home/place.js";
+  import { Heartbeat } from "../lib/heartbeat.js";
   import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, lastChangedWords, OPEN_GROUPS, repositoryFilters, repositoryLabel, unreachableWords } from "../lib/home.js";
   import { matchWords, nextReadingRecord, noMatchWords, planIsReading, readingProgress, recentlyChanged, searchHint, searchText, shownLines } from "../lib/home-find.js";
 
@@ -139,13 +140,19 @@
   const onVisible = () => { if (document.visibilityState === "visible") fetchOrigin(); };
   const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
 
+  // The list, the header and the exit page say what they last knew once the home has gone, or has gone quiet with its stream still open (Kiln Run It Again AC-LIVE-01).
+  const heartbeat = new Heartbeat(() => lost());
+  const lost = () => { heartbeat.stop(); if (!exited && !movingTo) connected = false; };
+  const alive = () => { connected = true; lastEventAt = Date.now(); heartbeat.heard(); };
+  const stopListening = () => { heartbeat.stop(); source?.close(); };
+
   onMount(() => {
     source = new EventSource(`/api/home/events?token=${encodeURIComponent(config.token)}`);
-    source.addEventListener("home", (event) => { list = JSON.parse((event as MessageEvent<string>).data) as HomeList; connected = true; lastEventAt = Date.now(); });
-    source.addEventListener("heartbeat", () => { connected = true; lastEventAt = Date.now(); });
-    source.onerror = () => { if (!exited && !movingTo) connected = false; };
+    source.addEventListener("home", (event) => { list = JSON.parse((event as MessageEvent<string>).data) as HomeList; alive(); });
+    source.addEventListener("heartbeat", alive);
+    source.onerror = lost;
     // The home screen has exited (AC-EXIT-07): the page says what exited and stops listening.
-    source.addEventListener("exited", (event) => { exited = JSON.parse((event as MessageEvent<string>).data) as ExitNotice; source?.close(); });
+    source.addEventListener("exited", (event) => { exited = JSON.parse((event as MessageEvent<string>).data) as ExitNotice; stopListening(); });
     // A newer Kiln is taking this home screen's place at the same address: the old server answers 503 until it closes, so the
     // first list that answers is the new home's, and the page reloads into the new build's view.
     source.addEventListener("replaced", (event) => {
@@ -153,7 +160,7 @@
       movingTo = replaced.by;
       // Update Kiln's own restart: the strip says it, from the state the home sent as it handed over (AC-UPD-08).
       if (replaced.update) { update.view = replaced.update; movingByUpdate = true; }
-      source?.close();
+      stopListening();
       // A newer home that never comes up, as when its kiln was stopped, leaves the page saying so after a minute.
       const until = Date.now() + 60_000;
       moving = setInterval(() => {
@@ -169,7 +176,7 @@
     // Back from a run restores this page from the browser's cache with its stream closed and the line still "Opening…": load it afresh (AC-NAV-01).
     window.addEventListener("pageshow", onPageShow);
   });
-  onDestroy(() => { source?.close(); update.stop(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
+  onDestroy(() => { stopListening(); update.stop(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   // Updating stops nothing (AC-UPD-04): the runs working now, on this Kiln's version when this home started every one.
   const keeps = $derived(list && update.view ? keepsBuildingText([...list.exit.stops.map(stop => stop.title), ...list.exit.keepsRunning.map(run => run.title)], list.exit.keepsRunning.length ? undefined : update.view.running) : undefined);
@@ -278,7 +285,7 @@
         <h3 class="title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{labelFor(item)}</span>{/if}</h3>
         <div class="actions">
           {#if working && item.state}
-            <span class="doing" data-state={item.state.kind}><span class="act">{#if connected && item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(shownNow), connected)}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
+            <span class="doing" data-state={item.state.kind}><span class="act">{#if connected && item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(shownNow), connected)}</span>{#if item.waitedFor && connected}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
           <!-- An Idle line whose run isn't running carries no state: the Idle heading says it (AC-LINE-04). -->
           {:else if item.state && group !== "setAside" && item.state.kind !== "not_running"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
           {#if why}<button type="button" id={`why-button-${item.id}`} class="button why-button" class:pressed={!!whyPanel} aria-expanded={!!whyPanel} aria-controls={whyPanel ? `why-${item.id}` : undefined} data-why-button onclick={() => toggleWhy(item.id)}><Icon name="question" size={16} />Why is this here?</button>{/if}
@@ -290,7 +297,7 @@
       </div>
       <LineDetails {item} now={new Date(shownNow)} />
       {#if item.buildWaitsFor?.length}<span class="detail" data-build-waits>Its build waits for {item.buildWaitsFor.join(", ")}.</span>{/if}
-      {#if item.waitedFor && !working}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
+      {#if item.waitedFor && connected && !working}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}
       <!-- Why this line's button didn't open it, beside the button that was pressed. -->
@@ -419,7 +426,7 @@
     {:else}<p class="status" role="status" data-moving><span class="spin small" aria-hidden="true"></span>Moving to Kiln {movingTo}…</p>{/if}
   </main>
 {:else if router.route.screen === "exit" && list}
-  <ExitPage stops={list.exit.stops.map(stop => ({ key: stop.id, title: stop.title, line: stopLine(stop, connected ? new Date(now) : undefined), ...(stop.unreadable ? { unreadable: true as const } : {}) }))} noneText="Nothing it started is working, so nothing is interrupted." keepsText={keepsRunningText(list.exit.keepsRunning)} waitingText={list.exit.state === "waiting" ? homeWaitingText(list.exit) : undefined} {connected} {pressing} problem={exitProblem} onChoose={chooseExit} onKeepOpen={keepOpen} />
+  <ExitPage stops={list.exit.stops.map(stop => ({ key: stop.id, title: stop.title, line: stopLine(stop, connected ? new Date(now) : undefined), ...(stop.unreadable ? { unreadable: true as const } : {}) }))} noneText="Nothing it started is working, so nothing is interrupted." keepsText={connected ? keepsRunningText(list.exit.keepsRunning) : undefined} waitingText={list.exit.state === "waiting" ? homeWaitingText(list.exit, connected) : undefined} {connected} {pressing} problem={exitProblem} onChoose={chooseExit} onKeepOpen={keepOpen} />
 {:else}
 {#if connected && progress}
   <!-- One progress line under the header while Kiln reads, kept in view as the page scrolls (AC-READING-01, AC-READING-02); its
@@ -446,7 +453,7 @@
       {:else}<label class="search"><span class="search-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"></circle><path d="M12.2 12.2L16 16"></path></svg></span><input type="search" aria-label="Search everything Kiln found" placeholder={searchHint(list, filter?.checkout)} bind:value={query} data-search /></label>{/if}
     </header>
     <!-- While the home screen waits to exit it says so, and Keep Kiln open cancels the exit (AC-EXIT-05). -->
-    {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
+    {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit, connected)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
     {#snippet planAgain()}<button type="button" class="button small" disabled={!connected || !!list && planIsReading(list.plan)} onclick={readAgain}>Read again</button>{/snippet}
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03): the progress line says it is being read (Kiln Home Find Your Work AC-READING-03). -->

@@ -30,7 +30,7 @@ const requirements = (change: Partial<RequirementsView> = {}): RequirementsView 
   ...change,
 });
 const withRequirements = (view: RequirementsView, settings: Partial<Snapshot["settings"]> = {}): Snapshot => { const base = runningSnapshot(); return { ...base, requirements: view, settings: { ...base.settings, ...settings } }; };
-const feedbackBox = (snapshot: Snapshot) => text(render(RequirementsFeedback, { props: { snapshot, connected: true } }).body);
+const feedbackBox = (snapshot: Snapshot, connected = true) => text(render(RequirementsFeedback, { props: { snapshot, connected } }).body);
 const review = (kind: "early" | "final") => ({ kind, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2, freshSessionCommand: "claude" });
 
 it("enables requirements Start only after the needed agent's billing check allows a launch", () => {
@@ -60,6 +60,9 @@ it("shows the draft's key statements as waiting for nothing, and each message as
   expect(page).toContain("Sent to the session, not yet confirmed read");
   expect(page).toContain("Waiting: a fresh session applies it before the next stage");
   expect(page).toContain("The session running now reads it at its next opportunity.");
+  // A page that has lost its Kiln can't say one is running (Kiln Run It Again AC-LIVE-01).
+  const lost = feedbackBox(withRequirements(requirements({ feedbackTo: "running_session" })), false);
+  expect(lost).toContain("Reconnect to Kiln before sending feedback."); expect(lost).not.toContain("running now");
   expect(page).not.toContain("Stop here again");
   // A report with no draft shows no note.
   expect(feedbackBox(withRequirements(requirements()))).not.toContain("From the PRD draft");

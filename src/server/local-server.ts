@@ -49,7 +49,7 @@ import { AuditRefusal } from "../audit/contracts.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { homeMessageOf, type HomeLink } from "../home/home-link.js";
 import { heldIn, type InstructionOrigin } from "../control/held-instruction.js";
-import { runLine } from "../control/run-line.js";
+import { runLine, UNNAMED_STEP, type RunLine } from "../control/run-line.js";
 import { CHECKING_SESSION } from "../engine/parallel-view.js";
 import { strictJson, REPORT_LIMIT } from "../audit/storage.js";
 
@@ -135,16 +135,20 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const link = options.homeLink?.view();
     // The home that started this run waits to exit, and whether this run has stopped at that hold (technical design, "Exit after the current step").
     const home = link && link.startedHere && options.homeLink!.exitWaiting ? { ...link, exiting: true as const, ...(engine.heldForExit ? { held: true as const } : {}) } : link;
-    // The run's own exit page names what it is doing and since when, as its status `line.doing` gives them (AC-EXIT-08).
+    // The run's own exit page names what it is doing and since when, as its status `line` gives them (AC-EXIT-08), the step that
+    // goes on behind a held instruction included (Kiln Run It Again AC-HOLD-02).
     const line = runLine(engine, view);
-    const doing = line.doing ?? (line.unconfirmed ? { text: CHECKING_SESSION } : undefined);
+    const doing = line.doing ?? (line.unconfirmed ? { text: CHECKING_SESSION } : named(line.going_on));
     const exit = view.exit ? { ...view.exit, working: line.working || !!line.unconfirmed || engine.phaseWorking || engine.workingBehindWait, modes: view.exit.available ? engine.exitModes() : [], ...(doing ? { doing } : {}) } : undefined;
     return { ...view, ...(exit ? { exit } : {}), controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })), ...(home ? { home } : {}) };
   };
   /** The engine's readings of whether the run is working and what it is doing, from the run's status `line`, so the exit page, its modes and the home agree. */
   const probe = (target: Engine) => {
     target.workingProbe = () => runLine(target, buildSnapshot(target, documents ?? target.resetDocuments())).working;
-    target.doingProbe = () => runLine(target, target.readingWork(() => buildSnapshot(target, documents ?? target.resetDocuments()), built => runLine(target, built).working)).doing?.text;
+    target.doingProbe = () => {
+      const line = runLine(target, target.readingWork(() => buildSnapshot(target, documents ?? target.resetDocuments()), built => runLine(target, built).working));
+      return (line.doing ?? (line.unconfirmed ? undefined : named(line.going_on)))?.text;
+    };
     target.startedByLiveHome = () => options.homeLink?.startedByLiveHome ?? false;
   };
   probe(engine);
@@ -1198,6 +1202,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
 /** The routes that act while a folder is missing: Check again, refreshing agent information, Reset, and releasing a held instruction. */
 const FOLDER_MISSING_ROUTES = new Set(["/api/folder-setup/check", "/api/folder-setup/panel", "/api/folder-setup/start", "/api/metadata/refresh", "/api/reset", "/api/stop-waiting"]);
+
+/** A step that goes on behind a held instruction, when the run has words for it: an exit page leaves out one it can't name. */
+const named = (step: RunLine["going_on"]) => step?.text === UNNAMED_STEP ? undefined : step;
 
 function tokenMatches(given: string | undefined, token: string): boolean {
   if (given === undefined) return false;

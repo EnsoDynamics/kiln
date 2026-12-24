@@ -696,6 +696,26 @@ describe("nothing changes until Start, and Start's own refusals (AC-SAFE-01)", (
     expect(panelOf(h).busy).toBeUndefined();
   });
 
+  it("doesn't say a session an earlier Kiln left is running when it can't tell whose its process is (Kiln Run It Again AC-LIVE-02)", async () => {
+    const h = await landedThenStopped();
+    const child = spawn("sleep", ["120"], { stdio: "ignore" });
+    try {
+      h.reopen();
+      const session = h.engine.latestSession("2b")!; const run = session.runs.at(-1)!;
+      // Saved with no start time, as a Kiln killed while it started the session leaves it: any process could have that number now.
+      run.pid = child.pid!; delete run.processStartTime; delete run.endedAt;
+      writeSessionRecord(h.stateDirectory, session);
+      rmSync(h.engine.worktreePath, { recursive: true, force: true });
+      await h.engine.folderGuard({ gather: true });
+      await h.engine.adoptLeftOverLive();
+      const busy = "Kiln is checking whether the session is still running. Start becomes available once Kiln knows it has ended.";
+      expect(buildSnapshot(h.engine).folderMissing!.panel).toMatchObject({ busy });
+      expect(await start(h)).toMatchObject({ ok: false, status: 409, code: "busy", reason: busy });
+      child.kill("SIGKILL");
+      await waitFor(() => h.engine.folderBusy() === undefined);
+    } finally { child.kill("SIGKILL"); }
+  });
+
   it.skipIf(process.platform === "win32").each(["a Codex session", "a pull-request session"])("stops %s an earlier Kiln left before any Git write, and says so in the list", async (leftOver) => {
     harness = await createHarness({ logGit: true, sessions: [landingSession(), { actions: [{ result: "I need a decision." }] }, landingSession("src/b.txt"), landingSession("src/c.txt")] });
     const h = harness;

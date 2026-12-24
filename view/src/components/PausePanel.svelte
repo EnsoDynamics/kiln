@@ -56,13 +56,13 @@
   <h2 id="pause-h" class="eyebrow">Pause</h2>
   {#if row && pauseNow}
     <div class="pausing" role="status">
-      <p class="title">{row.title}</p>
+      <p class="title">{connected ? "" : "Last known: "}{row.title}</p>
       {#if row.kind === "obstacle"}
         <p class="warning">{pauseNow.obstacle?.reason}</p>
       {:else if row.kind === "unconfirmed"}
         <p>{pauseNow.unconfirmed?.reason}</p>
       {:else if row.kind === "command"}
-        <div class="running"><p class="label">Running now</p>{#each row.lines as line, index (index)}<p class="mono line">● {line}</p>{/each}</div>
+        <div class="running"><p class="label">{connected ? "Running now" : "Last known to be running"}</p>{#each row.lines as line, index (index)}<p class="mono line">● {line}</p>{/each}</div>
         <p>{COMMAND_FOLLOW} {lid}</p>
       {:else if row.kind === "background"}
         {#each row.lines as line, index (index)}<p class="mono line">{line}</p>{/each}

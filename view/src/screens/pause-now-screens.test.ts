@@ -349,7 +349,7 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
 
   it("shows only the pausing panel while pausing: no command, no resume controls", () => {
     const words = text(held(pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true })));
-    expect(words).toContain("Pausing phase 2b 2 of 5 phases done Pause Pausing — Claude has stopped; Kiln is checking nothing is still running.");
+    expect(words).toContain("Pausing phase 2b 2 of 5 phases done Pause Last known: Pausing — Claude has stopped; Kiln is checking nothing is still running.");
     for (const gone of [...NO_CHECKS, "claude --resume", "Resume phase 2b", "Let Kiln carry on", "Wait before opening Claude"]) expect(words).not.toContain(gone);
   });
 
@@ -372,7 +372,7 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
   it("keeps the planned-for-you card first while pausing and once paused", () => {
     for (const snapshot of [pausingSnapshot({}, { exited: true }), pausedHoldSnapshot()]) {
       snapshot.needsYou!.attended = "Doug signs the store-credit terms.";
-      order(text(held(snapshot)), "This phase was planned as needing you Doug signs the store-credit terms.", snapshot.liveControl!.pauseNow!.phase === "paused" ? "Paused partway" : "Pause Pausing");
+      order(text(held(snapshot)), "This phase was planned as needing you Doug signs the store-credit terms.", snapshot.liveControl!.pauseNow!.phase === "paused" ? "Paused partway" : "Pause Last known: Pausing");
     }
   });
 

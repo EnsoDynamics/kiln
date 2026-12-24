@@ -420,6 +420,11 @@ describe.skipIf(process.platform !== "darwin")("killed while a pause held the st
     await waitFor(() => h.engine.workingSessions === 1);
     await h.engine.reconcileTakeover();
     expect(soleHold(h.engine.record)).toMatchObject({ state: "pending", reason: expect.stringContaining("The session Kiln launched from this pause is still running.") });
+    // While Kiln can't check its process, the pause doesn't say it runs (AC-LIVE-02).
+    const at = new Date().toISOString();
+    h.engine["lanes"].find(lane => lane.recoveredLive)!.current!.livenessUnconfirmed = { since: at, reason: "The process list couldn't be read.", lastConfirmedAt: at };
+    await h.engine.reconcileTakeover();
+    expect(soleHold(h.engine.record)).toMatchObject({ state: "pending", reason: expect.stringContaining("Kiln is checking whether the session is still running. Kiln waits for it to end.") });
     expect(launches.pids).toHaveLength(2);
     other.kill("SIGKILL");
     await waitFor(() => h.engine.workingSessions === 0);

@@ -243,6 +243,13 @@ describe("pause panels while unconfirmed or when nothing is running (AC-LIVE-01)
     expect(panelHtml).toContain("Pausing — checking whether the session is still running.");
     expect(panelHtml).not.toContain("Running now");
 
+    // A page that has lost its Kiln says neither the pause nor its command is under way now.
+    const command = pausingSnapshot({ running: [{ tool: "Bash", input: "npm test" }], stopped: false });
+    const now = (connected: boolean) => text(render(PausePanel, { props: { snapshot: command, connected } }).body);
+    expect(now(true)).toContain("Running now ● Bash(npm test)");
+    expect(now(false)).toContain("Last known to be running ● Bash(npm test)");
+    expect(now(false)).toMatch(/Last known: Pausing/); expect(now(false)).not.toContain("Running now");
+
     const idlePause = runningSnapshot();
     idlePause.pause.pending = true;
     idlePause.current = undefined;
@@ -268,6 +275,10 @@ describe("pause panels while unconfirmed or when nothing is running (AC-LIVE-01)
     const disconnectedLive = { ...runningSnapshot(), pause: { ...runningSnapshot().pause, pending: true }, inProgress: [{ phaseId: "2b", key: "2b", state: "working", headerState: "running", current: runningSnapshot().current } as PhaseInProgressView] } as Snapshot;
     expect(text(render(RunPausePanel, { props: { snapshot: disconnectedLive, connected: false } }).body)).not.toContain("Current work continues.");
     expect(text(render(RunPausePanel, { props: { snapshot: disconnectedLive, connected: true } }).body)).toContain("Current work continues.");
+
+    const pausing = { ...runningSnapshot(), pause: { ...runningSnapshot().pause, run: { phase: "pausing", rows: [], cancel: { available: true }, instructionId: "p", targets: [] } } } as unknown as Snapshot;
+    expect(text(render(RunPausePanel, { props: { snapshot: pausing, connected: true } }).body)).toContain("Pause Pausing the run.");
+    expect(text(render(RunPausePanel, { props: { snapshot: pausing, connected: false } }).body)).toContain("Pause Last known: Pausing the run.");
   });
 
   it("PhasePlan and StateHeader handle per-phase pauseNow on parallel runs so an exited pausing phase shows non-spinning Pausing, not Needs you", () => {

@@ -324,6 +324,8 @@ class TakeoverAlreadyComplete extends Error {}
 const GATELESS_PAUSE_REASON = "Input connection lost. Pause now waits for this session to end on its own; no forced interruption.";
 /** Why nothing is sent to a session, or stopped in it, while Kiln can't tell whether it still runs (Kiln Run It Again, "One predicate"). */
 const SESSION_UNCONFIRMED = "Kiln is checking whether the session is still running.";
+const SESSION_RUNNING = "A session for this PRD is running.";
+const KILN_BUSY = "Kiln is checking or starting work. Try again when it has finished.";
 
 /** A settings change: the record's settings, and the optional steps that change, each true for on (Kiln Optional Implementation Steps, "Interfaces"). */
 /** `earlyMerges`: the settings' Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). */
@@ -2847,7 +2849,7 @@ export class Engine {
       const running = this.current?.session; const attempt = running?.runs.at(-1);
       if (this.current?.processRunning && running?.sessionId === hold.target.sessionId && attempt && (attempt.control?.attemptId ?? this.legacyAttempt(running, running.runs.length - 1)) === hold.target.attemptId) throw new OwnershipError("takeover_pending", "Waiting for final attempt and tracked-process observations to finish.");
       // One an earlier Kiln launched from this pause still runs: it is no terminal of the person's, and it has the conversation until it ends.
-      if (this.current?.processRunning && this.recoveredLive) throw new OwnershipError("takeover_pending", "The session Kiln launched from this pause is still running. Kiln waits for it to end.");
+      if (this.current?.processRunning && this.recoveredLive) throw new OwnershipError("takeover_pending", `${this.lane.unconfirmed ? SESSION_UNCONFIRMED : "The session Kiln launched from this pause is still running."} Kiln waits for it to end.`);
       // No Kiln saw the attempt end, so its hold saves that it did (Kiln Run It Again AC-LIVE-02). Cursor's is saved as its terminal is closed.
       if (run.endedAt === undefined && session.agentId !== "cursor") {
         // Antigravity CLI's own cleanup comes first, as at any other end no Kiln saw.
@@ -6122,7 +6124,8 @@ export class Engine {
   markCompleteOffer(admitting = false): MarkCompleteOffer {
     if (this.reviewCheckFailedReason) return { offered: false, reason: this.reviewCheckFailedReason };
     const key = this.stoppedPhaseKey();
-    if (key === undefined || this.current?.processRunning) return { offered: false, reason: this.current?.processRunning ? `${this.activityName(this.current.phaseKey)} is running, not at Needs you. There is nothing to mark complete.` : "Nothing is waiting at Needs you. There is nothing to mark complete." };
+    const session = this.heldBySession([this.lane], lane => `${this.activityName(lane.current!.phaseKey)} is running, not at Needs you. There is nothing to mark complete.`);
+    if (key === undefined || session !== undefined) return { offered: false, reason: session ?? "Nothing is waiting at Needs you. There is nothing to mark complete." };
     // GitHub decides whether a merge is done, so a merge stop offers no Mark complete (AC-MERGE-06).
     if (key === MERGE_KEY) return { offered: false, reason: "GitHub decides whether the merge is done. Press Check again once the pull requests are merged." };
     if (isPlanPushKey(key)) return { offered: false, reason: `origin/${this.planPushBase} decides whether the plan is pushed. Press Check again once it holds this PRD's documents.` };
@@ -6576,10 +6579,23 @@ export class Engine {
     }
   }
 
+  /**
+   * Why a session holds these lanes, or undefined when none does. Only one whose process was found
+   * running at Kiln's last look is called running (Kiln Run It Again AC-LIVE-02): one Kiln can't
+   * check may still run, and one it has found gone is being finished with.
+   */
+  private heldBySession(lanes: readonly Lane[], running: (lane: Lane) => string): string | undefined {
+    const held = lanes.filter(lane => lane.current?.processRunning);
+    const confirmed = held.find(lane => lane.working);
+    if (confirmed || !held.length) return confirmed && running(confirmed);
+    return held.some(lane => lane.unconfirmed) ? `${SESSION_UNCONFIRMED} Try again once Kiln knows it has ended.` : KILN_BUSY;
+  }
+
   /** The limits both session-starting buttons share (AC-CARRY-03): a session running, or Kiln checking or dispatching. */
   private launchBusy(owner?: Receipt): string | undefined {
-    if (this.current?.processRunning) return "A session for this PRD is running.";
-    if (this.checking || this.driving || this.settingUp || this.deliveryBusy || this.stopping || this.billing.busy || this.commands?.busy && (!owner || this.commands.active !== owner)) return this.commands?.heldBack?.reason ?? "Kiln is checking or starting work. Try again when it has finished.";
+    const session = this.heldBySession([this.lane], () => SESSION_RUNNING);
+    if (session !== undefined) return session;
+    if (this.checking || this.driving || this.settingUp || this.deliveryBusy || this.stopping || this.billing.busy || this.commands?.busy && (!owner || this.commands.active !== owner)) return this.commands?.heldBack?.reason ?? KILN_BUSY;
     return undefined;
   }
 
@@ -6980,7 +6996,8 @@ export class Engine {
   /** Why no session of the stopped audit can start now, whatever it runs on. `applying`: Kiln is already carrying out the press. */
   private auditAgainBlocked(key: string, applying: boolean): string | undefined {
     if (this.exitHoldReason) return this.exitHoldReason;
-    if (this.lanes.some(lane => lane.current?.processRunning || lane.starting)) return "A session for this PRD is running.";
+    const session = this.lanes.some(lane => lane.starting) ? SESSION_RUNNING : this.heldBySession(this.lanes, () => SESSION_RUNNING);
+    if (session !== undefined) return session;
     const busy = applying ? undefined : this.launchBusy();
     if (busy) return busy;
     const work = this.auditWorkOf(key);
@@ -9337,11 +9354,13 @@ export class Engine {
 
   /** Why Start is refused as busy right now, for the line under the button; read at each snapshot, so it clears when the session ends (AC-SAFE-01). */
   folderBusy(): string | undefined {
-    const working = this.lanes.find(lane => lane.current?.processRunning) ?? this.lanes.find(lane => lane.driving);
-    if (!working && (this.settingUp || this.removal || this.planReads > 0 || this.lanes.some(lane => lane.checking))) return "Kiln is still finishing work on this run. Start becomes available when it ends.";
+    const working = this.lanes.find(lane => lane.working);
+    // From the saved record alone, a session Kiln can't check is never said to run (Kiln Run It Again AC-LIVE-02).
+    if (!working && this.unconfirmedSessions.length) return `${SESSION_UNCONFIRMED} Start becomes available once Kiln knows it has ended.`;
+    if (!working && (this.settingUp || this.removal || this.planReads > 0 || this.lanes.some(lane => lane.busy || lane.current?.processRunning))) return "Kiln is still finishing work on this run. Start becomes available when it ends.";
     if (!working) return undefined;
-    const pid = working?.current?.session?.runs.at(-1)?.pid;
-    return working?.recoveredLive ? `A session started by an earlier Kiln is still running${pid ? ` (process ${pid})` : ""}. Start becomes available when it ends.` : "A session is still running. Start becomes available when it ends, or when you stop Kiln in the terminal.";
+    const pid = working.current?.session?.runs.at(-1)?.pid;
+    return working.recoveredLive ? `A session started by an earlier Kiln is still running${pid ? ` (process ${pid})` : ""}. Start becomes available when it ends.` : "A session is still running. Start becomes available when it ends, or when you stop Kiln in the terminal.";
   }
 
   /**

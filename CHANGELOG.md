@@ -117,6 +117,11 @@ section to the new version.
   checks every five seconds that each session is still running, so an open page changes by itself
   within a few seconds. Nor does a step that is waiting for a billing approval, a pause, an exit or
   **Resume Kiln** before it can start.
+- A home screen page whose Kiln has stopped answering says so within 15 seconds, instead of showing
+  its runs as working with their times going up. A page that has lost its Kiln no longer names a
+  step, a pause or an exit as still under way.
+- With **In parallel** chosen and one phase in progress, `kiln status` no longer says that phase is
+  being implemented after Kiln has stopped.
 - When Kiln can't save an instruction you give it, such as on a full disk, the run's page and
   `kiln status` now say that Kiln has to be started again, once the step it is on ends. The page used
   to go on showing that step as working.
@@ -127,7 +132,7 @@ section to the new version.
   of took effect: a pause, **Continue**, **Start the build**, **Merge**, feedback, an exit, or a change
   of settings or model. One that didn't no longer holds up the run or is reported as done.
 - **Exit Kiln** and `kiln exit` are no longer refused, or left waiting, because Kiln can't tell
-  whether another instruction finished.
+  whether another instruction finished. The run's exit page still names the step it would interrupt.
 - When Kiln can't resume a session because its conversation has gone, the Needs you page describes the
   session's latest run instead of an older one, and no longer says Kiln was interrupted when the
   session had ended at a usage limit.

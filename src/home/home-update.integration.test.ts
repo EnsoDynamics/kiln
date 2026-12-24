@@ -265,6 +265,8 @@ it("installs from a run's page while the home screen waits to exit: the build fi
     const page = await chrome.open(opened.address, { width: 1280, height: 900 });
     // A run's strip says the build keeps going (AC-UPD-04); Update Kiln there installs (AC-UPD-07).
     await page.waitFor(`document.querySelector("[data-kiln-update='idle'] [data-update-kiln]")`, 20_000);
+    // The strip comes with the update's own reading; this line needs the run's first snapshot, which can arrive after it.
+    await page.waitFor(`document.querySelector("[data-keeps]")`, 20_000);
     expect(await page.evaluate<string>(`document.querySelector("[data-keeps]").innerText`)).toBe("Updating stops nothing. This build keeps going on 0.0.1 until it finishes.");
     await page.click("[data-update-kiln]");
     await page.waitFor(`document.querySelector("[data-kiln-update='installed']")?.innerText.includes("stays on")`, 30_000).catch(error => { throw new Error(terminal().slice(-3000), { cause: error }); });

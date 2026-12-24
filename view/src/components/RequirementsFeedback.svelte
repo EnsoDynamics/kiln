@@ -26,7 +26,8 @@
       : m.state === "read" ? `Read by the session${m.readAt ? ` at ${time(m.readAt)}` : ""}`
       : m.state === "sent" ? "Sent to the session, not yet confirmed read"
       : "Waiting: a fresh session applies it before the next stage";
-  const help = $derived(review
+  // A page that has lost its Kiln can't say what is running to read it (Kiln Run It Again AC-LIVE-01).
+  const help = $derived(!connected && !review ? "Reconnect to Kiln before sending feedback." : review
     ? review.kind === "early" ? "A fresh session works it into the PRD, its assumptions and its mockups, refreshes the review, and shows you what changed." : "A fresh session works it into the PRD, the technical design and the phase plan."
     : requirements.feedbackTo === "running_session" ? "The session running now reads it at its next opportunity. Nothing stops while you write." : "No session can take it now, so Kiln applies it in a fresh session before the next stage. Nothing stops.");
   const sendLabel = $derived(review ? review.kind === "final" && afterFinal === "build" ? "Send feedback and start the build" : "Send feedback" : "Send");

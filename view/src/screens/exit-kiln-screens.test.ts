@@ -205,6 +205,11 @@ describe("a run's own exit page (AC-EXIT-08)", () => {
     expect(text(banner)).toBe("Customer returns exits after its current step: Implementing phase 2b. Keep Kiln open");
     expect(buttons(banner)).toEqual(["Keep Kiln open"]);
     expect(buttons(runExit(snapshot))).toEqual(["Exit now", "Keep Kiln open"]);
+    // A page that has lost its Kiln names no step as under way (Kiln Run It Again AC-LIVE-01).
+    const lost = "Last known: Customer returns was waiting to exit.";
+    expect(text(render(ExitWaitingBanner, { props: { snapshot, config, connected: false } }).body)).toBe(`${lost} Keep Kiln open`);
+    const exitPage = text(render(RunExit, { props: { snapshot, config, connected: false, now: RUNNING_NOW } }).body);
+    expect(exitPage).toContain(lost); expect(exitPage).not.toContain("exits after its current step");
     // Nothing waits: no banner.
     expect(text(render(ExitWaitingBanner, { props: { snapshot: withExit(runningSnapshot()), config, connected: true } }).body)).toBe("");
   });
@@ -217,11 +222,13 @@ describe("a run its waiting home screen started (AC-EXIT-05, technical design \"
     snapshot.home = { ...started, exiting: true };
     snapshot.exit = { ...snapshot.exit!, working: true };
     expect(text(render(ExitWaitingBanner, { props: { snapshot, config, connected: true } }).body)).toContain("The home screen exits after this step.");
+    expect(text(render(ExitWaitingBanner, { props: { snapshot, config, connected: false } }).body)).toContain("Last known: the home screen was waiting to exit.");
     // A run with no step under way has no step to finish: it says the home is exiting and this run starts nothing.
     snapshot.exit = { ...snapshot.exit!, working: false };
     const idle = text(render(ExitWaitingBanner, { props: { snapshot, config, connected: true } }).body);
     expect(idle).toContain("The home screen is exiting. This run starts nothing more; Keep Kiln open there carries on.");
     expect(idle).not.toContain("after this step");
+    for (const home of [snapshot.home, { ...snapshot.home, held: true as const }]) expect(text(render(ExitWaitingBanner, { props: { snapshot: { ...snapshot, home }, config, connected: false } }).body)).toContain("Last known: the home screen was waiting to exit.");
   });
 
   it("once it holds, its header says Home screen exiting in place of the step it would start next", () => {

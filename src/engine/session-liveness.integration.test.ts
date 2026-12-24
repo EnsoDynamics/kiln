@@ -114,6 +114,10 @@ it("shows Checking session everywhere while it can't tell, with the step still h
   expect(await status()).toContain("checking session");
   // The step is still the session's: nothing takes its place, and nothing is sent to it.
   for (const name of ["reset", "handoff", "message", "take-over", "resume", "start-again"]) expect(answer.controls.find(one => one.name === name), name).toMatchObject({ available: false });
+  // Nor does any reason for holding a button back call it running (AC-LIVE-02).
+  const checking = "Kiln is checking whether the session is still running.";
+  const reasons = () => [h.engine.folderBusy(), (h.engine.markCompleteOffer() as { reason?: string }).reason, h.engine["launchBusy"](), h.engine["auditAgainBlocked"]("1", false)];
+  expect(reasons()).toEqual([`${checking} Start becomes available once Kiln knows it has ended.`, ...Array(3).fill(`${checking} Try again once Kiln knows it has ended.`)]);
   expect(h.engine.exitModes()).toEqual(["after_current_step", "now"]);
   expect(await instruct(h.engine, "exit", { mode: "after_current_step", via: "command_line" })).toMatchObject({ state: "completed", outcome: "exit_waiting" });
 
@@ -121,6 +125,8 @@ it("shows Checking session everywhere while it can't tell, with the step still h
   await page.waitFor(`!document.querySelector("[data-session-unconfirmed]")`);
   expect(await onPage()).toMatchObject({ openedOnce: true, label: "Implementing phase 1", spinning: true });
   expect(h.engine.workingSessions).toBe(1);
+  // The exit asked for above gives the audit's button a reason of its own.
+  expect(reasons().slice(0, 3)).toEqual([expect.stringMatching(/^A session is still running\./), expect.stringContaining("is running, not at Needs you"), "A session for this PRD is running."]);
 
   // It ends while Kiln can't tell again: its own exit settles it, and only then does the waiting exit go ahead.
   unreadable = pid;

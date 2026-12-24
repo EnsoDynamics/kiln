@@ -30,7 +30,7 @@
   <h2 id="run-pause-h" class="eyebrow">Pause</h2>
   {#if run}
     <div class="pausing" role="status">
-      <p class="title">{run.phase === "paused" ? "The run is paused." : "Pausing the run."}</p>
+      <p class="title">{connected ? "" : "Last known: "}{run.phase === "paused" ? "The run is paused." : "Pausing the run."}</p>
       <ul class="rows">{#each run.rows as row (row.activityKey)}<li class="row {row.kind}">{row.text}</li>{/each}</ul>
       {#if run.phase === "pausing"}<p>{run.finishingFirst ?? LID_SENTENCE}</p>{:else}<p>Press Resume on a paused phase to carry on.</p>{/if}
     </div>

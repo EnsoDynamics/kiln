@@ -1568,7 +1568,8 @@ function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[
 
 /**
  * The header while phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row while
- * more than one phase holds a place or the whole run is stopped, and with In parallel chosen the
+ * more than one phase holds a place, the whole run is stopped, or the one phase in progress has its
+ * next launch held back (Kiln Run It Again AC-LIVE-01), and with In parallel chosen the
  * maximum and the line's addition while any phase holds a place.
  */
 function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedule & { alone?: string }) | undefined): HeaderView | undefined {
@@ -1587,6 +1588,10 @@ function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedu
     const stoppedAt = kind === "needs_you" ? engine.forPhase(named[0]!.key, () => needsYouView(engine, named[0]!.key))?.stoppedAt : undefined;
     const title = named.length === 1 ? plan.find(phase => phase.id === named[0]!.id)?.title : undefined;
     state = { kind, phases: named.map(phase => phase.id), inProgress: keys.length, ...optional("stoppedAt", stoppedAt), ...optional("title", title) };
+  } else if (engine.launchHeldBack(keys[0]!)) {
+    // Today's words would say the one phase is being implemented; nothing runs for it until its launch is let go (Kiln Run It Again AC-LIVE-01).
+    const [{ id, state: kind }] = phases as [typeof phases[number]];
+    state = { kind, phases: [id], inProgress: 1, ...optional("title", plan.find(phase => phase.id === id)?.title) };
   }
   return { ...optional("state", state), ...optional("maximum", maximum), ...optional("addition", maximum === undefined ? undefined : headerAddition(engine, phases, schedule, stops.length > 0)) };
 }

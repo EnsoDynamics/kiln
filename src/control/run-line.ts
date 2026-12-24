@@ -42,6 +42,9 @@ function sessionOnShow(engine: Engine, view: Snapshot) {
   return beside ? engine.forPhase(beside.key, () => engine.current)?.session : current?.session;
 }
 
+/** What `going_on` says of a step the run has no words for; an exit page says it without naming a step. */
+export const UNNAMED_STEP = "Working";
+
 /** The step that goes on while the run waits for the person: as its page would say it with nothing to wait for, or the first phase still at one. */
 function goingOn(engine: Engine, view: Snapshot): NonNullable<RunLine["going_on"]> {
   const behind: Snapshot = { ...view, feature: { ...view.feature, state: view.feature.underlyingState ?? view.feature.state } };
@@ -49,7 +52,7 @@ function goingOn(engine: Engine, view: Snapshot): NonNullable<RunLine["going_on"
   const words = runWords(behind);
   const phase = (["running", "pausing", "waiting"] as const).flatMap(kind => view.inProgress?.filter(one => one.headerState === kind && !one.launchHeldByBilling).slice(0, 1) ?? [])[0];
   const text = wordsAreWorking(words.kind) ? [words.label, headerLine(behind)?.subject].filter(Boolean).join(" · ")
-    : phase ? headerLabel({ kind: phase.headerState!, phases: view.inProgress!.filter(one => one.headerState === phase.headerState).map(one => one.phaseId), inProgress: view.inProgress!.length }) : "Working";
+    : phase ? headerLabel({ kind: phase.headerState!, phases: view.inProgress!.filter(one => one.headerState === phase.headerState).map(one => one.phaseId), inProgress: view.inProgress!.length }) : UNNAMED_STEP;
   const session = engine.current?.session ?? (phase && engine.forPhase(phase.key, () => engine.current)?.session);
   const since = session?.runs.at(-1)?.startedAt;
   return { text, ...(since ? { since } : {}) };

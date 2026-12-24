@@ -1,5 +1,6 @@
 # Phase 13: Complete the words for what is running
 
+**Closed:** 2026-12-24
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below, confirmed in the whole-PRD audit at `7fe84e66`.
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Showing Working Only While It Is" (One predicate; A Kiln that is started again), "Held Instructions" (What is held)

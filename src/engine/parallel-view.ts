@@ -62,7 +62,11 @@ export type HeaderAddition =
  * whole run is stopped with a phase holding a place.
  */
 export interface HeaderView {
-  /** The state row, while more than one phase holds a place or the whole run is stopped; otherwise today's. */
+  /**
+   * The state row, while more than one phase holds a place or the whole run is stopped, or while nothing
+   * runs for the one phase in progress because its next launch is held back or no Kiln is running (Kiln
+   * Run It Again AC-LIVE-01); otherwise today's.
+   */
   state?: {
     kind: HeaderPhaseState;
     /** The phases in that state, in plan order. */
