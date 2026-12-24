@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "executionId": "29246572-fce6-46ee-b54d-a08d5baf0140",
+  "activityId": "d83fe05a-7c05-48de-8529-6f2106303b35",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "15 of the 19 acceptance criteria have test gaps, all graded Weak: 31 required parts no test would notice breaking, most of them a small addition to an existing test. The other four (AC-LIVE-02, AC-HOLD-04, AC-PAGE-06, AC-AGAIN-03) are Adequate, and five deliberate breaks of their code each made a test fail. No criterion is untested or unbuilt. One gap is likely a small fault in the code too, found by reading: the run-again card can count a phase document merged in from the base branch as one the stopped audit added (AC-PAGE-03). The fixes are planned in two batches in docs/changes/kiln-run-it-again/test-audit.md, six of the seven criteria in the first being high risk. This audit fixed nothing and ran only the tests its breaks aimed at.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "No Cursor CLI session has run the live proof that Kiln launches a session again: Kiln has qualified only Cursor's Pro plan for it.",
+      "action": "Signed in to Cursor CLI on a Pro plan, run: npm run build && node scripts/proof-run/launch-again-provider-proof.mjs cursor"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-PAGE-04", "AC-RETRY-04", "AC-HOLD-03", "AC-PAGE-02", "AC-RETRY-01", "AC-AGAIN-02", "AC-PAGE-03"] },
+    { "criteria": ["AC-RETRY-02", "AC-PAGE-01", "AC-AGAIN-01", "AC-RETRY-03", "AC-PAGE-05", "AC-HOLD-01", "AC-HOLD-02", "AC-LIVE-01"] }
+  ]
+}
