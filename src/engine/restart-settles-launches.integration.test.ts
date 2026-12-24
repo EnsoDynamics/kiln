@@ -5,12 +5,11 @@
 // restart would go on with. Real engine, real Git and real processes; no paid model calls.
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { auditKey } from "../audit/workflow.js";
-import { readReceipts, type Receipt } from "../control/commands.js";
+import type { Receipt } from "../control/commands.js";
 import { readWork } from "../control/private-state.js";
 import { handoffProjection, statusProjection } from "../control/projection.js";
 import { processStartTime, type ProcessProbe } from "../platform/process-start-time.js";
@@ -21,7 +20,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { soleHold } from "../test-support/holds.js";
-import { failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, stuckFirstLaunch, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, leftByEarlierKiln, processRunning, recordsOf, stuckFirstLaunch, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Engine, EngineOptions } from "./engine.js";
 import { savedProcess } from "./saved-sessions.js";
@@ -499,6 +498,34 @@ describe("killed while a session it won't watch worked, when it can't look at th
   });
 });
 
+// A launch an earlier Kiln left with nothing saved of what it was to send (AC-HOLD-04). Codex and
+// Antigravity are in launch-again-other-steps.integration.test.ts, and Cursor in cursor-build.integration.test.ts.
+describe("a launch an earlier Kiln left", () => {
+  it("is made again though its run was never saved", async () => {
+    await harness(["fails"], [landingSession("src/one.txt"), ...rest], { engineOptions: { launchBackoffMs: LONG_WAIT } });
+    await start(); await waitingAfter(1);
+    await startedAgain(await leftByEarlierKiln(h, "1", session => { session.runs = []; }));
+    expectNothingUnderWay();
+    expect(view()).toMatchObject({ restartReview: { activityKey: "1" } });
+    expect(h.claudeCalls()).toEqual([]);
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await phaseOneDone();
+    expect(recordsOf(h.engine, "1").map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
+  });
+
+  it("stops the step, saying why, when what it was to send has changed since", async () => {
+    await harness(["fails"], [landingSession("src/one.txt"), ...rest], { engineOptions: { launchBackoffMs: LONG_WAIT } });
+    await start(); await waitingAfter(1);
+    await startedAgain(await leftByEarlierKiln(h, "1", session => { session.runs[0]!.control!.promptDigest = "0".repeat(64); }));
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await h.engine.settled();
+    expect(view().needsYou, JSON.stringify(view().needsYou)).toMatchObject({ phaseId: "1" });
+    expect(JSON.stringify(view().needsYou)).toContain("what it was to send has changed since");
+    expect(launches.pids).toHaveLength(1);
+    expect(recordsOf(h.engine, "1")).toHaveLength(1);
+  });
+});
+
 // The state a person's Kiln was left in on 2026-12-18, before launches counted their tries: an audit
 // whose process identity took too long to read, with no end saved and an instruction in doubt.
 it("opens an earlier Kiln's stuck audit, twice, with nothing working and every instruction settled, and Resume Kiln runs the audit", async () => {
@@ -513,16 +540,7 @@ it("opens an earlier Kiln's stuck audit, twice, with nothing working and every i
   await waitFor(() => (h.engine.record.completionAudits?.activities.length ?? 0) > 0, 30_000);
   const key = auditKey(h.engine.record.completionAudits!.activities[0]!);
   await waitingAfter(1, () => key);
-  const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-  await killedOutright(h, () => {
-    editRun(run => { for (const field of ["launchTry", "seriesId", "handoff", "launchError", "priorTranscript", "endedAt", "exitCode", "signal", "cleanupUnresolved"] as const) delete run[field]; }, key);
-    const [receipt] = readReceipts(h.stateDirectory).filter(one => one.phase_key === key);
-    const older: Receipt = { ...receipt!, state: "indeterminate", stage: "dispatching", outcome: null, reason: "The session may have started.", effects: { ...receipt!.effects, session: "unknown" } };
-    delete older.series_id; delete older.launch_try;
-    writeFileSync(join(h.stateDirectory, "controls", hash(older.execution_id), `${hash(older.command_id)}.json`), JSON.stringify({ checksum: hash(older), receipt: older }));
-    const path = join(h.stateDirectory, "prd.json");
-    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")) as object, schemaVersion: 35 }));
-  });
+  await leftByEarlierKiln(h, key);
   for (const time of ["first", "second"]) {
     if (time === "second") await killedOutright(h);
     await startedAgain(h.engine);

@@ -1,12 +1,13 @@
 // An instruction whose result Kiln can't tell (Kiln Run It Again, "What is held"), for the tests of
 // what a run does while one is held and once Kiln stops waiting for it.
 
+import { createHash, randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import type { InstructionOrigin } from "../control/held-instruction.js";
-import type { Receipt } from "../control/commands.js";
+import { validateInstruction, type Receipt } from "../control/commands.js";
 import type { Engine } from "../engine/engine.js";
 import { buildSnapshot } from "../engine/snapshot.js";
-import { writePrdRecord } from "../state/records.js";
+import { readPrdRecord, writePrdRecord, type PrdRecord } from "../state/records.js";
 import type { Harness } from "./engine-harness.js";
 import { saidWorking } from "./working-marks.js";
 
@@ -29,6 +30,30 @@ export async function holdInstruction(engine: Engine, stateDirectory: string, { 
   writePrdRecord(stateDirectory, engine.record);
   engine.commands.checkpoint(receipt);
   return receipt;
+}
+
+/**
+ * Saves an instruction as a Kiln killed while it applied it does, with no process and nothing of its
+ * change saved, then has the Kiln started next, now `h.engine`, read it: that instruction as it
+ * settled it. `edit` changes the rest of what was saved first. Cheaper than `killedApplying`, for
+ * what a restarted Kiln makes of a saved record.
+ *
+ *   const pause = leftApplying(h, "request-pause", {});  // state "failed", outcome "not_applied"
+ */
+export function leftApplying(h: Harness, action: string, inputs: Record<string, unknown>, edit?: (receipt: Receipt, record: PrdRecord) => void): Receipt {
+  const command_id = `left-applying-${++count}`; const at = new Date().toISOString();
+  const execution_id = h.engine.record.executionId!;
+  const instruction = validateInstruction({ command_id, execution_id, status_token: h.engine.controlView().token, action, inputs: structuredClone(inputs) }, true);
+  const receipt: Receipt = {
+    source: "caller", origin: "command_line", version: 1, sequence: Math.max(0, ...h.engine.commands.all().map(one => one.sequence)) + 1, id: randomUUID(), command_id, execution_id,
+    digest: createHash("sha256").update(JSON.stringify(instruction)).digest("hex"), instruction, target: h.engine.controlView().target, accepted_at: at, updated_at: at,
+    state: "in_progress", stage: "applying", outcome: null, reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null,
+  };
+  h.engine.commands.checkpoint(receipt);
+  const record = readPrdRecord(h.stateDirectory)!;
+  edit?.(receipt, record);
+  writePrdRecord(h.stateDirectory, record);
+  return h.reopenFromDisk().commands.all().find(one => one.command_id === command_id)!;
 }
 
 /** An instruction every run takes, a finished one too, and that leaves an accepted plan's settings as they were. */

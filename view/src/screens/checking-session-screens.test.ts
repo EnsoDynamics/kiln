@@ -112,6 +112,13 @@ it("the card of a phase beside others says what holds it back once nothing runs 
   expect(card({}, { activityKey: "2b", action: "resume", phases: [{ activityKey: "2b", action: "resume" }] })).toBe("Interrupted. Resume Kiln carries it on.");
 });
 
+it("a preflight that waits for Resume Kiln with no phase to go on with is named as the preflight", () => {
+  const review = { activityKey: "preflight-planned", action: "start" } as const;
+  const page = text(render(PhaseCards, { props: { snapshot: { ...runningSnapshot(), current: undefined, restartReview: { ...review, phases: [review] } }, connected: true, now: RUNNING_NOW } }).body);
+  expect(page).toContain("Kiln was stopped while the preflight was in progress");
+  expect(page).toContain("PF Starts again from the beginning.");
+});
+
 it("a merge session and a push of the plan say so on the finished page", () => {
   const finished = (after: Partial<AfterDeliveryView>): string => {
     const snapshot = completeSnapshot();

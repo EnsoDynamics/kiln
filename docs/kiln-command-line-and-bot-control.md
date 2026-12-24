@@ -122,7 +122,7 @@ With no Kiln running for the PRD, `working_sessions` is 0, the times are the las
 
 ## When Kiln can't tell whether an instruction finished
 
-Kiln takes one instruction at a time. Sometimes it can't tell whether one finished, for example when Kiln was killed while it was saving a settings change. It then holds every other instruction that changes the run, and the run's page shows a card naming the one it is waiting for. `kiln status <PRD-path> --json` shows it:
+Kiln takes one instruction at a time. Sometimes it can't tell whether one finished, for example when Kiln was killed while it was saving a model choice for every PRD on this computer. It then holds every other instruction that changes the run, and the run's page shows a card naming the one it is waiting for. `kiln status <PRD-path> --json` shows it:
 
 - `state` is `needs_you`, and `held_instruction` holds `receipt_id`, `command`, `origin` (`browser`, `command_line`, `kiln`, or `unknown` for one an older Kiln saved), `by` where a Mark complete was given with a name, and `accepted_at`. It is `null` when nothing is held. The text output opens with the same facts.
 - A command refused because of it fails with `busy` (exit 3), and the result carries the same facts as `held_by`. Sending the same command ID again returns that refusal; use a new ID once the held one is settled.

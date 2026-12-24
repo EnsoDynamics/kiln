@@ -3,7 +3,7 @@
 // from the page and from `kiln stop-waiting`. Real engine, real Git, the run's own server and
 // processes, and the real command line; no paid model calls.
 
-import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,9 +19,10 @@ import { stateRoot } from "../state/state-files.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "../test-support/engine-harness.js";
 import { holdInstruction } from "../test-support/held-instruction.js";
-import { instruct, killedOutright, processRunning, recordsOf, submitTo } from "../test-support/launch-failures.js";
-import { drivenRun, gates, parallelSession } from "../test-support/parallel-run.js";
+import { failingLaunches, instruct, killedOutright, processRunning, recordsOf, submitTo } from "../test-support/launch-failures.js";
+import { drivenRun, gates, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { saidWorking } from "../test-support/working-marks.js";
+import { setPreflightDue } from "./preflight.js";
 import { buildSnapshot } from "./snapshot.js";
 
 let h: Harness; const folders: string[] = [];
@@ -66,17 +67,17 @@ async function stopped(options: Partial<HarnessOptions> = {}): Promise<void> {
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   expect(view().feature.state).toBe("needs_you");
 }
-/** Kiln's git, which waits while its `held` file exists. The harness's own git calls stay real. */
-function heldGit() {
+/** Kiln's git, which waits while its `held` file exists, or only a call that says `only` does. The harness's own git calls stay real. */
+function heldGit(only = "") {
   const folder = mkdtempSync(join(tmpdir(), "kiln-git-")); folders.push(folder);
   const git = join(folder, "git"); const held = join(folder, "held");
-  writeFileSync(git, `#!/bin/sh\nwhile [ -e "${held}" ]; do sleep 0.05; done\nexec git "$@"\n`);
+  writeFileSync(git, `#!/bin/sh\ncase "$*" in *"${only}"*) while [ -e "${held}" ]; do sleep 0.05; done;; esac\nexec git "$@"\n`);
   chmodSync(git, 0o755);
   return { git, hold: () => writeFileSync(held, ""), release: () => rmSync(held, { force: true }) };
 }
 /** A run whose phase 1 has landed its work and waits at a gate, still working. */
-async function working() {
-  h = await createHarness({ sessions: [] });
+async function working(options: Partial<HarnessOptions> = {}) {
+  h = await createHarness({ sessions: [], ...options });
   const gate = gates(h); const first = landingSession("src/one.txt");
   first.actions.splice(-2, 0, { touch: `${gate.path("one")}.here` }, { waitForFile: gate.path("one") });
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [first, ...rest] }));
@@ -191,6 +192,47 @@ describe("a held instruction", () => {
     const held = await heldAtBoundaryExit();
     expect(readReceipts(h.stateDirectory).find(one => one.id === held.id)).toMatchObject({ state: "indeterminate" });
     expect(h.claudeCalls()).toHaveLength(1);
+  });
+
+  it.each(["waiting at a usage limit", "whose next launch the exit holds back"])("never holds an exit after the current step back with phases in parallel and one %s", async kind => {
+    const limited = kind.includes("limit");
+    const launches = failingLaunches(limited ? [] : ["ok", "fails"]);
+    const run = await drivenRun(["None", "None", "None"], { engineOptions: { launchControls: launches.controls, launchBackoffMs: [60_000, 60_000] } });
+    h = run.h;
+    const refused: ScenarioSession = { actions: [{ touch: `${run.gate.path("1")}.here` }, { waitForFile: run.gate.path("1") }, { refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] };
+    run.script({ 1: [limited ? refused : parallelSession("src/1.txt", { waits: run.gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: run.gate.path("2") })], 3: [parallelSession("src/3.txt")] });
+    await h.engine.start({ refinementConfirmed: true });
+    let atStep = "2";
+    if (limited) {
+      await run.gate.reached("1", "2"); run.gate.open("1");
+      await waitFor(() => h.engine.record.phases["1"]?.wait !== undefined && h.engine.phaseState("1") === "waiting");
+    } else {
+      const unsent = () => ["1", "2"].find(id => h.engine.record.phases[id]?.sessionIds.length && recordsOf(h.engine, id)[0]!.runs[0]?.launchError !== undefined && recordsOf(h.engine, id)[0]!.runs[0]!.endedAt !== undefined);
+      await waitFor(() => unsent() !== undefined);
+      atStep = unsent() === "1" ? "2" : "1"; await run.gate.reached(atStep);
+    }
+    await waitFor(() => !h.engine.commands.busy && !h.engine.commands.all().some(one => one.state === "in_progress"));
+    const calls = h.claudeCalls().length;
+    const held = await holdInstruction(h.engine, h.stateDirectory);
+    await host();
+    let exited = false; h.engine.onExited(() => { exited = true; });
+    const doing = () => runLine(h.engine, view());
+    if (limited) {
+      // The home's exit waits for the phase at its step, and for nothing once it ends.
+      h.engine.holdForHomeExit();
+      expect(h.engine.heldForExit).toBe(false); expect(doing().going_on).toMatchObject({ text: expect.stringContaining(`phase ${atStep}`) });
+      run.gate.open(atStep); await waitFor(() => h.engine.heldForExit);
+      expect(doing()).toMatchObject({ working: false }); expect(doing().going_on).toBeUndefined();
+      expect(h.engine.exitModes()).toEqual(["nothing_working"]);
+      h.engine.liftExitHold("home");
+    }
+    expect(await press("/api/exit", { body: { mode: "after_current_step" } })).toMatchObject({ status: 200, body: { ok: true } });
+    if (!limited) { expect(view().exit).toMatchObject({ waiting: true, working: true }); expect(exited).toBe(false); run.gate.open(atStep); }
+    await waitFor(() => exited);
+    // It interrupted nothing, started nothing, and leaves the instruction for the next start.
+    expect(h.engine.workingSessions).toBe(0);
+    expect(h.claudeCalls()).toHaveLength(calls); expect(h.engine.record.phases["3"]).toBeUndefined();
+    expect(readReceipts(h.stateDirectory).find(one => one.id === held.id)).toMatchObject({ state: "indeterminate" });
   });
 
   it("is left for the next start by kiln exit, which works while the run is idle", async () => {
@@ -352,6 +394,123 @@ describe("a held instruction", () => {
     expect(view().restartReview).toMatchObject({ phases: [{ activityKey: "3", action: "start" }] });
     expect(await press("/api/start", { body: {} })).toMatchObject({ status: 200 });
     await run.done("3");
+  });
+
+  it("leaves a phase that had the PRD's worktree to itself but no session yet for Resume Kiln", async () => {
+    const run = await drivenRun(["None", "1"], { files: planOf(["None", "1"], { 1: "**Attended:** the person signs in" }) });
+    h = run.h;
+    run.script({ 1: [parallelSession("src/1.txt")], 2: [parallelSession("src/2.txt")] });
+    // The instruction is lost once the worktree is ready for phase 1, before its session starts.
+    const places = h.engine as unknown as { setUpPlace(...given: unknown[]): Promise<unknown> }; const setUp = places.setUpPlace.bind(h.engine); let lost = false;
+    vi.spyOn(places, "setUpPlace").mockImplementationOnce(async (...given) => { const answer = await setUp(...given); await holdInstruction(h.engine, h.stateDirectory); lost = true; return answer; });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => lost); await h.engine.settled();
+    expect(h.engine.record.phases["1"]).toMatchObject({ worksIn: "prd_worktree" });
+    await instruct(h.engine, "stop-waiting");
+    await new Promise(resolve => setTimeout(resolve, 300)); await h.engine.settled();
+    expect(view().restartReview).toEqual({ activityKey: "1", action: "start" });
+    expect(h.claudeCalls()).toHaveLength(0);
+    expect(await instruct(h.engine, "continue")).toMatchObject({ state: "completed" });
+    await run.done("1");
+  });
+
+  it("leaves a preflight that is due for Resume Kiln when every phase in progress is stopped and none can start", async () => {
+    const ready: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\n2 phases." }, { exit: 0 }] };
+    const run = await drivenRun(["None", "1"], { preflight: true, engineOptions: { heldReadingMs: 100 } });
+    h = run.h;
+    run.script({ 1: [asking], 2: [parallelSession("src/2.txt")] }, { preflightSessions: [ready, ready] });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.engine.record.phases["1"]?.stop !== undefined); await h.engine.settled();
+    const calls = h.claudeCalls().length;
+    // Continue after a pause leaves one due, and an instruction is lost before its session starts.
+    await holdInstruction(h.engine, h.stateDirectory); await h.engine.settled();
+    setPreflightDue(h.engine.record, "unpause", new Date().toISOString());
+    await instruct(h.engine, "stop-waiting");
+    await new Promise(resolve => setTimeout(resolve, 300)); await h.engine.settled();
+    const waits = (key: unknown) => { expect(view().restartReview).toMatchObject({ phases: [{ activityKey: key, action: "start" }] }); expect(h.claudeCalls()).toHaveLength(calls); };
+    waits("preflight-planned");
+    // So is one held because the account couldn't be read, which Kiln reads again by itself.
+    h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "no-such-account.json");
+    await instruct(h.engine, "continue");
+    await waitFor(() => h.engine.record.billing?.hold !== undefined && !h.engine.commands.busy);
+    await holdInstruction(h.engine, h.stateDirectory); await h.engine.settled();
+    await instruct(h.engine, "stop-waiting");
+    const allocated = `preflight-${h.engine.record.preflight!.activities.at(-1)!.activityId}`; waits(allocated);
+    delete h.env.KILN_STANDIN_ACCOUNT;
+    await waitFor(() => h.engine.record.billing?.hold === undefined);
+    await h.engine.commands.settled(); await new Promise(resolve => setTimeout(resolve, 300)); waits(allocated);
+    expect(await instruct(h.engine, "continue")).toMatchObject({ state: "completed" });
+    await waitFor(() => h.engine.record.preflight?.activities.at(-1)?.trigger === "unpause" && h.engine.record.preflight.activities.at(-1)?.result?.outcome === "ready");
+    expect(h.claudeCalls()).toHaveLength(calls + 1);
+  });
+
+  it("leaves a phase that had its place but no session yet for Resume Kiln", async () => {
+    const git = heldGit("worktree add");
+    const run = await drivenRun(["None", "None", "1"], { git: git.git });
+    h = run.h;
+    run.script({ 1: [parallelSession("src/1.txt", { waits: run.gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: run.gate.path("2") })], 3: [parallelSession("src/3.txt")] });
+    await h.engine.start({ refinementConfirmed: true });
+    await run.gate.reached("1"); await run.gate.reached("2");
+    // Phase 3 takes phase 1's place, and the instruction is lost while its workspace is made.
+    git.hold(); run.gate.open("1");
+    await waitFor(() => h.engine.record.phases["3"] !== undefined);
+    await holdInstruction(h.engine, h.stateDirectory);
+    git.release();
+    await waitFor(() => existsSync(run.own("3")) && h.engine.phaseState("3") === "interrupted");
+    expect(recordsOf(h.engine, "3").flatMap(one => one.runs)).toEqual([]);
+    await instruct(h.engine, "stop-waiting");
+    const waits = () => expect(view().restartReview).toMatchObject({ phases: [{ activityKey: "3", action: "start" }] });
+    waits();
+    // Neither the read that follows nor the next look at the schedule, which phase 2 ending brings, starts it.
+    run.gate.open("2"); await run.done("2"); await h.engine.settled(); waits();
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(await instruct(h.engine, "continue")).toMatchObject({ state: "completed" });
+    await run.done("3");
+  });
+
+  it.each(["one at a time", "in parallel"])("leaves a step whose account couldn't be read for Resume Kiln, with phases %s, though Kiln reads the account again by itself", async way => {
+    const options = { engineOptions: { heldReadingMs: 100 } };
+    const unread = () => { h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "no-such-account.json"); };
+    let next = "2b"; const done = () => waitFor(() => h.engine.record.phases[next]?.doneAt !== undefined, 60_000); let letGo: (() => void) | undefined;
+    if (way === "in parallel") {
+      const run = await drivenRun(["None", "None", "1"], options);
+      h = run.h; next = "3"; letGo = () => run.gate.open("2");
+      run.script({ 1: [parallelSession("src/1.txt", { waits: run.gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: run.gate.path("2") })], 3: [parallelSession("src/3.txt")] });
+      await h.engine.start({ refinementConfirmed: true });
+      await run.gate.reached("1"); await run.gate.reached("2");
+      unread(); run.gate.open("1");
+    } else {
+      const gate = await working(options);
+      unread(); gate.open("one");
+    }
+    await waitFor(() => h.engine.record.billing?.hold !== undefined);
+    expect(h.engine.accountCheckFailed(next)).toBe(true);
+    const calls = h.claudeCalls().length;
+    await waitFor(() => !h.engine.commands.busy);
+    await holdInstruction(h.engine, h.stateDirectory);
+    await instruct(h.engine, "stop-waiting");
+    const waits = () => {
+      const start = { activityKey: next, action: "start" };
+      expect(view().restartReview).toMatchObject(way === "in parallel" ? { phases: [start] } : start);
+      expect(readPrdRecord(h.stateDirectory)!.restartReviewBarrier).toMatchObject({ state: "ready" });
+      expect(h.claudeCalls()).toHaveLength(calls);
+    };
+    waits();
+    if (way === "in parallel") {
+      // One that waited for its limit first keeps that wait on record until it starts, and stays listed.
+      const facts = h.engine.record.phases[next]!;
+      const at = new Date().toISOString();
+      facts.wait = { since: at, sessionId: "refused-session", run: 0, checks: [], checkedAt: at };
+      expect(h.engine.restartReview).toMatchObject({ phases: [{ activityKey: next, action: "wait" }] });
+      delete facts.wait;
+    }
+    // The account reads again, Kiln's own look clears the hold, and the step still waits.
+    delete h.env.KILN_STANDIN_ACCOUNT;
+    await waitFor(() => h.engine.record.billing?.hold === undefined);
+    await h.engine.commands.settled(); await new Promise(resolve => setTimeout(resolve, 300)); waits();
+    expect(await instruct(h.engine, "continue")).toMatchObject({ state: "completed" });
+    // The preflight Resume Kiln runs first has nothing beside it, so phase 2 ends before the step starts.
+    letGo?.(); await done();
   });
 });
 

@@ -1,5 +1,6 @@
 # Phase 10: Complete held instructions, Exit and Stop waiting
 
+**Closed:** 2026-12-24
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below, confirmed in the whole-PRD audit at `f8c527fa`.
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Held Instructions" (Settling; What is held; Stop waiting and check the run), "Showing Working Only While It Is" (A Kiln that is started again)

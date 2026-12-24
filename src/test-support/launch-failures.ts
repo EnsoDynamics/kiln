@@ -1,14 +1,19 @@
 // Ways to make an agent's launch fail before it has its work, for the tests of what Kiln does next
 // (Kiln Run It Again): an identity read that fails, and a stand-in agent that is a script.
 
-import { chmodSync, cpSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, vi } from "vitest";
-import type { Receipt } from "../control/commands.js";
+import { readReceipts, type Receipt } from "../control/commands.js";
+import * as durable from "../control/durable-file.js";
 import type { Engine } from "../engine/engine.js";
+import { buildSnapshot } from "../engine/snapshot.js";
 import * as helperProcess from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { LAUNCH_CONTROLS, type LaunchControls } from "../session/launch-end.js";
+import { removePendingLaunch } from "../state/pending-launch.js";
+import * as records from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
 import type { Harness } from "./engine-harness.js";
 
@@ -137,6 +142,39 @@ export async function instruct(engine: Engine, action: string, inputs: Record<st
   return engine.commands.lookup(command_id).operation as Receipt;
 }
 
+/**
+ * Has Kiln killed outright while it applies one instruction: as it begins, before anything of its
+ * change is saved, or right after the first write of the run's record that follows (`saved`).
+ * Nothing it would have done after that happens. `edit` changes what was saved, given that
+ * instruction. Resolves with the instruction as the Kiln started next, now `h.engine`, settled it.
+ *
+ *   const pause = await killedApplying(h, "request-pause", {}, "begun");  // state "failed", outcome "not_applied"
+ */
+export async function killedApplying(h: Harness, action: string, inputs: Record<string, unknown>, when: "begun" | "saved", edit?: (receipt: Receipt) => void): Promise<Receipt> {
+  const copy = join(h.sandbox.root, `state-killed-applying-${++commandCount}`);
+  const command_id = `cut-off-${commandCount}`;
+  const { writeDurableMetadata } = durable; const { writePrdRecord } = records;
+  const kill = (): never => { if (!existsSync(copy)) cpSync(h.stateDirectory, copy, { recursive: true }); throw new Error("Kiln was killed here."); };
+  const receipts = vi.spyOn(durable, "writeDurableMetadata").mockImplementation((path, value) => {
+    if (existsSync(copy)) kill();
+    writeDurableMetadata(path, value);
+    const { receipt } = value as { receipt?: Receipt };
+    if (when === "begun" && receipt?.command_id === command_id && receipt.stage === "applying") kill();
+  });
+  const saves = vi.spyOn(records, "writePrdRecord").mockImplementation((directory, record) => {
+    if (existsSync(copy)) kill();
+    writePrdRecord(directory, record);
+    if (when === "saved" && h.engine.commands.active?.command_id === command_id) kill();
+  });
+  try {
+    const answer = h.engine.commands.submit({ command_id, execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action, inputs }, "caller", true);
+    await h.engine.commands.settled(command_id);
+    expect(existsSync(copy), `${action} was never ${when}: ${answer.errors[0]?.message}`).toBe(true);
+  } finally { receipts.mockRestore(); saves.mockRestore(); }
+  await killedOutright(h, () => edit?.(readReceipts(h.stateDirectory).find(one => one.command_id === command_id)!), copy);
+  return h.engine.commands.all().find(one => one.command_id === command_id)!;
+}
+
 /** An executable that runs `source` as a Node module, for an agent process that does one exact thing. */
 export function scriptedAgent(folder: string, name: string, source: string): string {
   const script = join(folder, `${name}.mjs`);
@@ -150,13 +188,13 @@ export function scriptedAgent(folder: string, name: string, source: string): str
 /**
  * Leaves an engine's saved state as Kiln being killed outright at this moment would, whose
  * sessions ended with it: what it had saved by now, and nothing of what it saves as it stops.
- * `edit` changes that state before the next Kiln reads it.
+ * `edit` changes that state before the next Kiln reads it, and `saved` is a copy of it made at an
+ * earlier moment.
  *
  *   const engine = await killedOutright(h);  // the Kiln started next, not yet prepared
  */
-export async function killedOutright(h: Harness, edit?: () => void): Promise<Engine> {
-  const saved = join(h.sandbox.root, "state-when-killed");
-  cpSync(h.stateDirectory, saved, { recursive: true });
+export async function killedOutright(h: Harness, edit?: () => void, saved = join(h.sandbox.root, "state-when-killed")): Promise<Engine> {
+  if (!existsSync(saved)) cpSync(h.stateDirectory, saved, { recursive: true });
   // Ended first, so nothing the stop sends reaches one.
   for (const key of Object.keys(h.engine.record.phases)) {
     const run = recordsOf(h.engine, key).at(-1)?.runs.at(-1);
@@ -167,4 +205,49 @@ export async function killedOutright(h: Harness, edit?: () => void): Promise<Eng
   renameSync(saved, h.stateDirectory);
   edit?.();
   return h.reopenFromDisk();
+}
+
+/** What launches are counted by, and the end an earlier Kiln never saved, all missing from its record. */
+const LATER_FACTS = ["launchTry", "seriesId", "handoff", "launchError", "priorTranscript", "endedAt", "exitCode", "signal", "cleanupUnresolved"] as const;
+
+/**
+ * Leaves a run as an earlier Kiln did when it was killed after one of its own launches of `key`
+ * failed: nothing saved of the failure, of the launch's place in its series or of what it was to
+ * send, and its instruction in doubt. `edit` changes that session first.
+ *
+ *   const engine = await leftByEarlierKiln(h, "1");  // the Kiln started next, not yet prepared
+ */
+export async function leftByEarlierKiln(h: Harness, key: string, edit?: (session: SessionRecord) => void): Promise<Engine> {
+  const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  return killedOutright(h, () => {
+    const session = recordsOf(h.engine, key).at(-1)!;
+    removePendingLaunch(h.stateDirectory, session);
+    for (const field of LATER_FACTS) delete session.runs.at(-1)![field];
+    edit?.(session);
+    records.writeSessionRecord(h.stateDirectory, session);
+    const receipt = readReceipts(h.stateDirectory).filter(one => one.phase_key === key).at(-1)!;
+    const older: Receipt = { ...receipt, state: "indeterminate", stage: "dispatching", outcome: null, reason: "The session may have started.", effects: { ...receipt.effects, session: "unknown" } };
+    delete older.series_id; delete older.launch_try;
+    writeFileSync(join(h.stateDirectory, "controls", hash(older.execution_id), `${hash(older.command_id)}.json`), JSON.stringify({ checksum: hash(older), receipt: older }));
+    const path = join(h.stateDirectory, "prd.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")) as object, schemaVersion: 35 }));
+  });
+}
+
+/** Checks that the Kiln started next waits for Resume Kiln with a launch an earlier one left, then makes the next as that one would have. */
+export async function expectCarriedOnFromEarlier(h: Harness, key: string): Promise<void> {
+  expect(await h.engine.prepare()).toEqual({ ok: true });
+  await h.engine.decide({ review: true }); await h.engine.settled();
+  expect(buildSnapshot(h.engine)).toMatchObject({ restartReview: { activityKey: key } });
+  expect(h.engine.commands.blocked).toBe(false);
+  await h.engine.refreshAgents();
+  expect(await h.engine.start()).toEqual({ ok: true });
+  await h.engine.settled();
+  const [first, second, ...more] = recordsOf(h.engine, key);
+  expect(more).toEqual([]);
+  expect([first!, second!].map(one => one.runs.map(run => [run.launchTry, run.handoff])), JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
+  expect(second!.relaunchOf).toEqual({ sessionId: first!.sessionId, run: 0, reason: "ended_before_began" });
+  expect(second!.agentId).toBe(first!.agentId);
+  // It sent what that Kiln was to send.
+  expect(second!.runs[0]!.control!.promptDigest).toBe(first!.runs[0]!.control!.promptDigest);
 }

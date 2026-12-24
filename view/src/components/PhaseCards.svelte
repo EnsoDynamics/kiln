@@ -6,6 +6,7 @@
   // link opens that phase's own page, where its full stop or live session is.
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
   import type { ItemChange } from "../../../src/engine/waivers.js";
+  import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import { checkAgainRun, focusPhase, markCompleteRun, start } from "../lib/api.js";
   import { phaseSnapshot } from "../lib/phases-in-progress.js";
   import { phaseOfTotal } from "../lib/progress.js";
@@ -29,6 +30,7 @@
   const rows = $derived(snapshot.activities ?? snapshot.phases);
   const title = (id: string) => rows.find(row => row.id === id)?.title ?? "";
   const reviewed = $derived(snapshot.restartReview?.phases?.length ? snapshot.restartReview.phases : undefined);
+  const isPreflight = (key: string) => activityKeyKind(key) === "preflight";
   const REVIEW_WORDS = { start: "Starts again from the beginning.", resume: "Interrupted. Resume Kiln carries it on.", wait: "Waits for usage again, with a fresh reading." } as const;
   // In plan order (AC-PAGE-01).
   const place = (entry: PhaseInProgressView) => { const at = rows.findIndex(row => row.id === entry.phaseId); return at < 0 ? Number.MAX_SAFE_INTEGER : at; };
@@ -117,9 +119,9 @@
   </section>
 {:else if reviewed}
   <section class="card-now rest" aria-label="The whole run, ready to resume" data-restart-review>
-    <div class="name"><span class="circle held mono">↻</span><div class="words"><span class="eyebrow">Ready to resume · the whole run</span><h2>{reviewed.length === 1 ? `Kiln was stopped while phase ${reviewed[0]!.activityKey} was in progress` : `Kiln was stopped while ${reviewed.length} phases were in progress`}</h2></div></div>
+    <div class="name"><span class="circle held mono">↻</span><div class="words"><span class="eyebrow">Ready to resume · the whole run</span><h2>{reviewed.length === 1 ? `Kiln was stopped while ${isPreflight(reviewed[0]!.activityKey) ? "the preflight" : `phase ${reviewed[0]!.activityKey}`} was in progress` : `Kiln was stopped while ${reviewed.length} phases were in progress`}</h2></div></div>
     <p class="line">Resume Kiln picks {reviewed.length === 1 ? "it" : "each one"} up where it stood{reviewed.length === 1 ? "" : ", in this order"}.</p>
-    <div>{#each reviewed as one (one.activityKey)}<div class="review-row"><span class="circle held mono">{one.activityKey}</span><span>{REVIEW_WORDS[one.action]}</span></div>{/each}</div>
+    <div>{#each reviewed as one (one.activityKey)}<div class="review-row"><span class="circle held mono">{isPreflight(one.activityKey) ? "PF" : one.activityKey}</span><span>{REVIEW_WORDS[one.action]}</span></div>{/each}</div>
     <div class="actions"><button type="button" class="button solid" disabled={lock.on || !connected || pressing} onclick={() => act(() => start(config, false))}><Icon name="arrow" size={15} strokeWidth={1.8} />Resume Kiln</button></div>
   </section>
 {/if}

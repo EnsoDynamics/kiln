@@ -78,12 +78,12 @@ section to the new version.
   timer, and says why. Kiln checks again every five seconds and starts nothing in its place
   meanwhile. `kiln status --json` lists these under `unconfirmed_sessions`, and `working_sessions`
   counts only the sessions Kiln has confirmed.
-- When Kiln can't tell whether an instruction finished, such as a settings change it was killed in
-  the middle of, a card at the top of the run's page names it, says where it came from and when, and
-  offers **Stop waiting and check the run**. That records the instruction as not finished, reads the
-  run again and shows where it stands, starting nothing. `kiln stop-waiting` does the same,
-  `kiln status` reports `held_instruction`, and every button or command refused meanwhile says which
-  instruction holds it back.
+- When Kiln can't tell whether an instruction finished, such as a model choice for every PRD that it
+  was killed in the middle of saving, a card at the top of the run's page names it, says where it
+  came from and when, and offers **Stop waiting and check the run**. That records the instruction as
+  not finished, reads the run again and shows where it stands, starting nothing. `kiln stop-waiting`
+  does the same, `kiln status` reports `held_instruction`, and every button or command refused
+  meanwhile says which instruction holds it back.
 - A stopped delivery audit or test audit whose conversation can't be reopened now has a **Have Kiln
   run the audit again** card. Its button starts a new session of the same audit, which is told what
   the earlier one said, committed and added to the plan, and carries on from there. **Change** picks
@@ -123,6 +123,9 @@ section to the new version.
 - A Kiln started again after a crash no longer shows a session that is gone as working, or refuses
   every button and command because of it. It records the session as ended and goes on from there,
   including starting a session again that ended before the agent had its instructions.
+- A Kiln started again reads from the run's record whether an instruction it was killed in the middle
+  of took effect: a pause, **Continue**, **Start the build**, **Merge**, feedback, an exit, or a change
+  of settings or model. One that didn't no longer holds up the run or is reported as done.
 - **Exit Kiln** and `kiln exit` are no longer refused, or left waiting, because Kiln can't tell
   whether another instruction finished.
 - When Kiln can't resume a session because its conversation has gone, the Needs you page describes the

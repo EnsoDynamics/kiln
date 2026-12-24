@@ -113,7 +113,7 @@ export interface CarriedSeries {
   launchTry: number;
   seriesId: string;
   cause: SessionRun["cause"];
-  /** What its launches send. An earlier Kiln saved none, so only the digest of what it was to send is known. */
+  /** What its launches send. An earlier Kiln saved none, so only the digest of what the last one was sent is known, and not even that when its run was never saved. */
   pending?: PendingLaunch;
   promptDigest?: string;
   target?: string;
@@ -143,6 +143,9 @@ export function pendingOf(stateDirectory: string, first: SessionRecord, expected
 export const launchDispatched = (receipt: Receipt): boolean => receipt.stage === "dispatching" && !receipt.message && receipt.instruction.action !== "message"
   && receipt.session_id !== undefined && receipt.phase_key !== undefined && receipt.attempt_id !== undefined;
 
+/** The digest a run is given when nothing says what it was sent: an earlier Kiln's launch whose run was never saved. */
+export const UNSAVED_PROMPT = createHash("sha256").update("").digest("hex");
+
 /**
  * The run of a launch that was sent but whose run was never saved: every agent's run is saved before
  * its program starts, so none did (Kiln Run It Again, "At startup"). It counts as one launch.
@@ -151,6 +154,6 @@ export function lostLaunch(receipt: Receipt, session: SessionRecord, pending: Pe
   return {
     startedAt: receipt.updated_at, endedAt: receipt.updated_at, cause: pending?.cause ?? (session.runs.length ? "resume" : "launch"), ...(pending?.note === undefined ? {} : { note: pending.note }),
     seriesId: receipt.series_id ?? receipt.attempt_id!, launchTry: receipt.launch_try ?? 1, handoff: "not_started", launchError: KILN_STOPPED_FIRST,
-    control: { operationId: receipt.id, attemptId: receipt.attempt_id!, promptDigest: createHash("sha256").update(pending?.prompt ?? "").digest("hex") },
+    control: { operationId: receipt.id, attemptId: receipt.attempt_id!, promptDigest: pending ? createHash("sha256").update(pending.prompt).digest("hex") : UNSAVED_PROMPT },
   };
 }

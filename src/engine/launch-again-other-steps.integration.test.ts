@@ -20,7 +20,7 @@ import { createHarness, pullRequestSession, waitFor, type Harness } from "../tes
 import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
 import { heldAcrossRestart } from "../test-support/held-instruction.js";
-import { blindToLeftovers, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, slowTerminalChecks, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { runPrdOn } from "../test-support/model-choices.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { Engine } from "./engine.js";
@@ -156,7 +156,7 @@ async function replyLaunchedAgain(): Promise<void> {
 }
 
 /** Phase 1 on Codex, not yet started. */
-async function onCodex(outcomes: IdentityOutcome[]): Promise<void> {
+async function onCodex(outcomes: IdentityOutcome[], launchBackoffMs: [number, number] = [20, 20]): Promise<void> {
   h = await createHarness({ sessions: [], claude: join("missing", "claude") });
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
@@ -164,7 +164,7 @@ async function onCodex(outcomes: IdentityOutcome[]): Promise<void> {
   codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory });
   h.engine.close();
   const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, h.engine.paths.prdDirectoryFromRoot);
-  h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: () => Promise.resolve([]) }, launchControls: failing(outcomes), launchBackoffMs: [20, 20], processWatchMs: 50 });
+  h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: () => Promise.resolve([]) }, launchControls: failing(outcomes), launchBackoffMs, processWatchMs: 50 });
   await runPrdOn(h.engine);
 }
 
@@ -293,3 +293,14 @@ it("launches a phase on Antigravity again, and a reply that reopens its conversa
   }
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 60_000);
+
+// The record says what each agent was sent only by its digest, in the form that agent's launch gives it (AC-HOLD-04).
+it.each(["Codex", "Antigravity"])("goes on with the launches of a phase on %s that an earlier Kiln left", async agent => {
+  const long: [number, number] = [60_000, 60_000];
+  if (agent === "Codex") await onCodex(["fails"], long);
+  else h = (await antigravityHarness([{ turns: [[{ text: "Which table?" }]] }], {}, { engine: { launchControls: failing(["fails"]), launchBackoffMs: long, processWatchMs: 50 } })).h;
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => { const run = h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1")[0]!.runs[0] : undefined; return run?.launchError !== undefined && run.endedAt !== undefined; }, 30_000);
+  await leftByEarlierKiln(h, "1");
+  await expectCarriedOnFromEarlier(h, "1");
+});

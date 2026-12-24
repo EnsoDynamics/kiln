@@ -10,7 +10,7 @@ import { findExecutable } from "../platform/helper-process.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
 import { sessionFiles } from "../session/claude-session.js";
 import { LAUNCH_CONTROLS } from "../session/launch-end.js";
-import { blindToLeftovers, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, instruct, processRunning, recordsOf, slowTerminalChecks } from "../test-support/launch-failures.js";
+import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, instruct, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks } from "../test-support/launch-failures.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
@@ -194,6 +194,17 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expectWaitedToLook(engine, couldLook);
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 60_000);
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("goes on with the launches of a phase that an earlier Kiln left (Kiln Run It Again AC-HOLD-04)", async () => {
+  const launches = failingLaunches(["fails"]);
+  h = await createHarness({ sessions: [], engineOptions: { launchControls: launches.controls, launchBackoffMs: [60_000, 60_000], processWatchMs: 50 } });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => { const run = engine.record.phases["1"]?.sessionIds.length ? recordsOf(engine, "1")[0]!.runs[0] : undefined; return run?.launchError !== undefined && run.endedAt !== undefined; }, 30_000);
+  await leftByEarlierKiln(h, "1");
+  await expectCarriedOnFromEarlier(h, "1");
+});
 
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("launches again after its own folder couldn't be made, a folder's trust or a check for a terminal got no answer, but not while a terminal has the conversation open (Kiln Run It Again AC-RETRY-01, AC-RETRY-04)", async () => {
   h = await createHarness({ sessions: [] });

@@ -15,7 +15,7 @@ import { CodexHistoryRpc, type HistoryRpc } from "./codex-history-rpc.js";
 import { CodexOwnedProcesses, OwnershipUnread, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { readCodexTurnExecutions } from "./codex-turn-provenance.js";
 import { CODEX_NATIVE_CLEANUP_WARNING, stopCodexBackgroundTerminals } from "./codex-background-terminals.js";
-import { codexSessionPrompt, requiredBackgroundWorkPrompt } from "./prompts.js";
+import { newSessionPrompt, requiredBackgroundWorkPrompt } from "./prompts.js";
 import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, LaunchRefused, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { activityUsageRelease, CodexLaunchCancelled, CodexUsageRecoveryUnavailable, codexUsageRefusal, codexUsageRelease, consumeCodexUsage, recordCodexUsageProgress } from "./codex-usage.js";
 
@@ -105,8 +105,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const save = () => { writeSessionRecord(options.stateDirectory, record); options.onRecordChange?.(); };
   record.workingDirectory ??= prepared.profile.cwd;
   record.codex ??= { launchIntent: prepared.profile, originalAccount: prepared.account };
-  const task = requiredBackgroundWorkPrompt(options.prompt);
-  const prompt = options.cause === "launch" && ["phase", "delivery_audit", "test_audit"].includes(record.kind) ? codexSessionPrompt(task, prepared.profile.skills, record.kind === "delivery_audit" ? "delivery-audit" : record.kind === "test_audit" ? "test-audit" : "implement-from-requirements") : task;
+  const prompt = options.cause === "launch" ? newSessionPrompt(options.prompt, record.kind, prepared.profile.skills) : requiredBackgroundWorkPrompt(options.prompt);
   const now = () => new Date().toISOString();
   const facts: CodexRunFacts = { intentAt: now(), requested: prepared.choice, account: prepared.account, profile: prepared.profile, humanRequests: [], modelActivityAt: [], processOwner: randomUUID(), cleanupWarning: CODEX_NATIVE_CLEANUP_WARNING };
   options.checkBilling?.(billing);

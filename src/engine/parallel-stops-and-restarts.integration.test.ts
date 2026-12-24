@@ -13,6 +13,7 @@ import { stateRoot } from "../state/state-files.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { whereItStands } from "../underway-output.js";
+import { stopWaitingFor } from "../test-support/held-instruction.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { startLocalServer } from "../server/local-server.js";
 import type { Receipt } from "../control/commands.js";
@@ -285,6 +286,35 @@ describe("a phase waiting for usage", () => {
     expect(doing()).toEqual(["1"]);
     engine.liftExitHold("home");
     await done("4");
+  });
+
+  // Kiln Run It Again AC-HOLD-03: a phase that only the limit holds back is one Kiln would start by itself.
+  it("starts nothing at its reset after Stop waiting, which leaves it and the phase its limit held back for Resume Kiln", async () => {
+    const account = usage();
+    const { h, gate, script, done } = await parallelRun(["None", "None", "None"], { engineOptions: account.options });
+    const { engine } = h;
+    script({
+      1: [{ actions: [{ touch: `${gate.path("1")}.here` }, { waitForFile: gate.path("1") }, { write: { path: "src/1.txt", content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] }, wholePhase("1")],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })], 3: [parallelSession("src/3.txt")],
+    });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    account.fill(); gate.open("1");
+    await waitFor(() => states(engine)["1"] === "waiting");
+    gate.open("2"); await done("2"); await engine.settled();
+    expect(engine.record.phases["3"]).toBeUndefined();
+    await stopWaitingFor(engine, h.stateDirectory);
+    const waits = () => {
+      expect(buildSnapshot(engine).restartReview).toMatchObject({ phases: [{ activityKey: "1", action: "wait" }, { activityKey: "3", action: "start" }] });
+      expect(h.claudeCalls()).toHaveLength(2);
+    };
+    waits();
+    account.to(account.reset * 1000 + 61_000);
+    await account.claude.refreshAccount();
+    // Longer than the reset takes to bring the next look at the schedule.
+    await new Promise(resolve => setTimeout(resolve, 1_500)); await engine.settled(); waits();
+    expect(await submit(engine, "continue")).toMatchObject({ state: "completed" });
+    await done("1"); await done("3");
   });
 });
 

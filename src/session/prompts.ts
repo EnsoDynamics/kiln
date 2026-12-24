@@ -72,6 +72,33 @@ export function codexSessionPrompt(prompt: string, skills: { name: string; path:
   return `${fill(template("codex-session.txt"), { skillPath: skill.path, skillName: name, taskName: name === "implement-from-requirements" ? "the phase" : "the assigned audit" })}\n\n${prompt}`;
 }
 
+/**
+ * What a new Codex or Cursor session is sent: the background-work instruction, and for a phase or an
+ * audit the installed skill that does it, invoked from those the launch found.
+ */
+export function newSessionPrompt(prompt: string, kind: string, skills: { name: string; path: string }[]): string {
+  const task = requiredBackgroundWorkPrompt(prompt);
+  const skill = kind === "phase" ? "implement-from-requirements" : kind === "delivery_audit" ? "delivery-audit" : kind === "test_audit" ? "test-audit" : undefined;
+  return skill ? codexSessionPrompt(task, skills, skill) : task;
+}
+
+/** A Cursor session's prompt as it is sent: the note that nobody answers, how a live instruction arrives when the session takes one, then the form Cursor saves. */
+export function cursorSentPrompt(prompt: string, live: boolean): string {
+  const unattended = cursorUnattendedPrompt(prompt);
+  return cursorPromptText(live ? cursorLivePrompt(unattended) : unattended);
+}
+
+/**
+ * The forms in which an agent's launch can have sent a new session `prompt`, to compare with the
+ * digest saved with that launch (Kiln Run It Again, "At startup"). A Cursor record doesn't say
+ * whether its session was told how a live instruction arrives, so both forms are given.
+ */
+export function sentForms(prompt: string, agentId: "claude_code" | "codex" | "cursor" | "antigravity", kind: string, skills: { name: string; path: string }[]): string[] {
+  if (agentId === "codex") return [newSessionPrompt(prompt, kind, skills)];
+  if (agentId === "cursor") return [false, true].map(live => cursorSentPrompt(newSessionPrompt(prompt, kind, skills), live));
+  return [agentId === "antigravity" ? antigravityPrompt(prompt) : requiredBackgroundWorkPrompt(prompt)];
+}
+
 function template(name: string): string {
   return readFileSync(new URL(name, PROMPTS), "utf8").replace(/\s+$/, "");
 }

@@ -581,8 +581,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       await engine.commands.settled(id);
       const saved = engine.commands.lookup(id); const op = saved.operation as Receipt;
       const bound = JSON.parse(op.target) as unknown; const responseTarget = validRecoveryTarget(bound) ? bound : undefined;
-      // A launch that failed has stopped its step again, which the page shows. One called off left the stop as it was, so the answer says why.
-      if (op.outcome === "dispatch_not_started" && responseTarget && !sameRecoveryTarget(engine.phaseRecoveryTarget(), responseTarget)) return c.json({ ok: true, outcome: "resume_requested", target: responseTarget, ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
+      // A launch that failed, or that billing holds, has stopped its step again, which the page shows. One called off left the stop as it was, so the answer says why.
+      if ((op.outcome === "dispatch_not_started" || op.outcome === "billing_hold") && responseTarget && !sameRecoveryTarget(engine.phaseRecoveryTarget(), responseTarget)) return c.json({ ok: true, outcome: "resume_requested", target: responseTarget, ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
       // A settled pre-dispatch failure can be evaluated again after the user repairs the plan.
       if (op.state === "failed" && op.outcome === "check_unavailable" && op.effects.session === "not_started" && op.effects.plan === "not_advanced" && (op.effects.reply === "not_sent" || op.effects.reply === "not_applicable")) {
         return c.json({ ok: false, code: op.outcome, reason: op.reason, retryWithNewCommand: true, controlToken: engine.controlView().token }, 503);

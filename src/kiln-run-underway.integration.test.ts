@@ -13,12 +13,15 @@ import { recoveryRequest } from "./test-support/phase-recovery-request.js";
 import { runPrdOn } from "./test-support/model-choices.js";
 import { buildSnapshot } from "./engine/snapshot.js";
 import { Engine, type UnderwayDecision } from "./engine/engine.js";
+import { readReceipts } from "./control/commands.js";
 import { runKilnCommand } from "./kiln-command.js";
 import { endProcessTree } from "./platform/helper-process.js";
 import type { BrowserOpening } from "./platform/open-browser.js";
 import { isProcessLive } from "./platform/process-start-time.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "./test-support/engine-harness.js";
+import { PHASES, prdDirectoryFiles } from "./test-support/fixture-documents.js";
 import { git } from "./test-support/git-repositories.js";
+import { holdInstruction } from "./test-support/held-instruction.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 import { readPrdRecord, writePrdRecord } from "./state/records.js";
 
@@ -290,6 +293,38 @@ describe("kiln run on a feature underway", () => {
     expect(calls.filter(args => args[0] === "pr" && args[1] === "view")).toEqual([["pr", "view", "218", "--repo", "github.com/acme/acme-shop", "--json", "number,state,mergedAt,mergeCommit,headRefOid,baseRefName,mergeable,mergeStateStatus,body"]]);
     expect(calls.filter(args => args[0] === "api" && args.some(arg => arg.includes("/commits/") && arg.endsWith("/pulls?per_page=100")))).toHaveLength(3);
     expect(calls).toHaveLength(4);
+  });
+
+  it("opens a finished run while an instruction is held, and once the check that follows Stop waiting failed, so either can be settled (Kiln Run It Again AC-HOLD-03, AC-HOLD-04)", async () => {
+    const files = Object.fromEntries(Object.entries(prdDirectoryFiles()).filter(([name]) => !Object.keys(PHASES).includes(name)));
+    harness = await createHarness({ files: { ...files, "phase-1-part.md": "# Phase 1: Part 1\n\n**Closed:** 2026-10-24\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone.\n" }, sessions: [pullRequestSession(218)] });
+    const h = harness; h.useGithubOrigin();
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    expect(h.engine.record.completedAt, JSON.stringify(buildSnapshot(h.engine).needsYou)).toBeDefined();
+    const calls = h.claudeCalls().length;
+    const held = await holdInstruction(h.engine, h.stateDirectory, { action: "settings", inputs: { keep_awake: h.engine.record.settings.keepAwake } });
+    h.engine.close();
+    const kiln = async (...args: string[]) => {
+      let stdout = "";
+      await runKilnCommand([args[0]!, "docs/prds/customer-returns", ...args.slice(1), "--json"], { cwd: h.repository, env: kilnEnv(h), stdout: { write: (text: string) => (stdout += text) }, stderr: { write: () => true } });
+      return JSON.parse(stdout) as Record<string, unknown>;
+    };
+    const released = await kilnRunUntil(h, stdout => new RegExp(opened).test(stdout), async () => {
+      const status = await kiln("status");
+      expect(status).toMatchObject({ held_instruction: { receipt_id: held.id, command: "settings" } });
+      await kiln("stop-waiting", "--only-if-status-matches", status.status_token as string, "--command-id", "release");
+      await waitFor(() => readReceipts(h.stateDirectory).find(one => one.command_id === "release")?.stage === "settled");
+      expect(await kiln("status")).toMatchObject({ state: "complete", held_instruction: null, check_failed: null });
+    });
+    expect(released.exitCode, released.stderr).toBe(130);
+
+    const release = readReceipts(h.stateDirectory).find(one => one.command_id === "release")!;
+    writePrdRecord(h.stateDirectory, { ...readPrdRecord(h.stateDirectory)!, restartReviewBarrier: { releasedReceiptId: held.id, releaseOperationId: release.id, state: "check_failed", error: "The plan's folder could not be listed." } });
+    const checked = await kilnRunUntil(h, stdout => new RegExp(opened).test(stdout), async () => expect(await kiln("status")).toMatchObject({ state: "complete", held_instruction: null, check_failed: null }));
+    expect(checked.exitCode, checked.stderr).toBe(130);
+    expect(readPrdRecord(h.stateDirectory)!.restartReviewBarrier).toBeUndefined();
+    expect(h.claudeCalls()).toHaveLength(calls);
   });
 });
 
