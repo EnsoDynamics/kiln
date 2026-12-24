@@ -8,7 +8,7 @@ import { findExecutable, runHelper, type HelperResult } from "../platform/helper
 import type { AgentChoice, CodexAccountProvenance, CodexExecutionProfile } from "../state/records.js";
 import { codexWindowsJob } from "../platform/codex-windows-job.js";
 import type { AgentAccount } from "../agents/metadata.js";
-import { LaunchFailed, LaunchRefused } from "./launch-end.js";
+import { LaunchFailed, LaunchRefused, localFailure } from "./launch-end.js";
 
 export interface PreparedCodexLaunch { profile: CodexExecutionProfile; account: CodexAccountProvenance; choice: AgentChoice; usage: AgentAccount }
 export interface CodexLaunchOptions {
@@ -30,6 +30,11 @@ const noAnswer = (found: string) => new LaunchFailed(`Kiln's check of Codex befo
 const answered = (what: string, result: HelperResult): HelperResult => { if (result.failure !== undefined) throw noAnswer(`${what}: ${result.failure}.`); return result; };
 
 export async function prepareCodexLaunch(options: CodexLaunchOptions, subscriptionContinuation = false): Promise<PreparedCodexLaunch> {
+  try { return await checkCodexLaunch(options, subscriptionContinuation); }
+  catch (error) { throw localFailure(error) ? noAnswer((error as Error).message) : error; }
+}
+
+async function checkCodexLaunch(options: CodexLaunchOptions, subscriptionContinuation: boolean): Promise<PreparedCodexLaunch> {
   const cwd = realpathSync(options.cwd);
   const writableRoots = [...new Set(options.writableRoots.map(path => realpathSync(path)))];
   if (!writableRoots.length || !options.repositories.length && !options.planRead) throw new Error("Codex needs assigned workspace roots and repositories.");

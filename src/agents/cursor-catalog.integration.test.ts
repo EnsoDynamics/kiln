@@ -5,7 +5,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MetadataUnanswered } from "./codex-metadata-rpc.js";
 import { readCursorCatalog } from "./cursor-catalog.js";
+import { AgentInfo } from "./metadata.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { createSandbox } from "../test-support/git-repositories.js";
 
@@ -73,6 +75,31 @@ describe("the catalog on Cursor CLI 2.x", () => {
     writeFileSync(join(home, "agent-host", "models_cache.json"), '{"grok_version": "2.0.13", "models": {');
     expect((await read(undefined, { GROK_HOME: home }))[0]!.displayName).toBe("Composer 2.5 · fast=false");
     expect((await read())[0]!.displayName).toBe("Composer 2.5 · fast=false");
+  });
+
+  // Kiln Run It Again AC-RETRY-01: only an error that denies the read refuses a launch.
+  it("tells an error of Cursor's own from one that refuses the read", async () => {
+    const answered = (message: string) => read(undefined, { KILN_CURSOR_FIXTURE: "unreadable", KILN_CURSOR_FIXTURE_ERROR: message }).catch((error: Error) => error);
+    const [own, denied, signedOut] = await Promise.all(["internal error", "access denied", "Please log in first"].map(answered));
+    expect(own).toBeInstanceOf(MetadataUnanswered); expect((own as Error).message).toContain("internal error");
+    for (const refusal of [denied, signedOut]) { expect(refusal).not.toBeInstanceOf(MetadataUnanswered); expect((refusal as Error).message).toContain("Cursor refused the model catalog request"); }
+  });
+
+  it("keeps the last list, as unanswered, after an error that refuses nothing, and drops it after a refusal", async () => {
+    const env: NodeJS.ProcessEnv = { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_GROK: "1" };
+    const info = new AgentInfo({ agentId: "cursor", executable: { claude: "unused", cursor }, cwd: sandbox.root, claudeCwd: sandbox.root, env });
+    try {
+      await info.refresh();
+      const offered = info.state.models?.map(entry => entry.value);
+      expect(offered).toContain("composer-2.5[fast=false]"); expect(info.state.unanswered).toBeUndefined();
+      Object.assign(env, { KILN_CURSOR_FIXTURE: "unreadable", KILN_CURSOR_FIXTURE_ERROR: "internal error" });
+      await info.refresh();
+      expect(info.state.models?.map(entry => entry.value)).toEqual(offered); expect(info.state.unanswered).toContain("internal error");
+      env.KILN_CURSOR_FIXTURE_ERROR = "access denied";
+      await info.refresh();
+      expect(info.state.models).toBeUndefined(); expect(info.state.unanswered).toBeUndefined();
+      expect(info.state.blockers).toEqual([expect.stringContaining("Cursor refused the model catalog request")]);
+    } finally { info.close(); }
   });
 
   it("publishes the entries and names the account it read them for", async () => {

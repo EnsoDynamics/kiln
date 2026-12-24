@@ -10,6 +10,7 @@ import { cleanupProblem, conversedSince, freshConversation, reconcileClaudeHando
 import { LAUNCH_TRIES, writeSessionRecord, type LaunchHandoff, type SessionRecord, type SessionRun } from "../state/records.js";
 import type { Receipt } from "../control/commands.js";
 import { readPendingLaunch, type PendingLaunch } from "../state/pending-launch.js";
+import { failedUnsent } from "./launch-again.js";
 
 const PROBE_MS = 5_000;
 
@@ -151,8 +152,10 @@ export const UNSAVED_PROMPT = createHash("sha256").update("").digest("hex");
  * its program starts, so none did (Kiln Run It Again, "At startup"). It counts as one launch.
  */
 export function lostLaunch(receipt: Receipt, session: SessionRecord, pending: PendingLaunch | undefined): SessionRun {
+  // Kiln reopens by itself a conversation a usage limit refused only at the end of that wait.
+  const afterWait = receipt.source === "automatic" && session.runs.findLast(run => !failedUnsent(run))?.limitRefusal !== undefined;
   return {
-    startedAt: receipt.updated_at, endedAt: receipt.updated_at, cause: pending?.cause ?? (session.runs.length ? "resume" : "launch"), ...(pending?.note === undefined ? {} : { note: pending.note }),
+    startedAt: receipt.updated_at, endedAt: receipt.updated_at, cause: pending?.cause ?? (!session.runs.length ? "launch" : afterWait ? "limit_resume" : "resume"), ...(pending?.note === undefined ? {} : { note: pending.note }),
     seriesId: receipt.series_id ?? receipt.attempt_id!, launchTry: receipt.launch_try ?? 1, handoff: "not_started", launchError: KILN_STOPPED_FIRST,
     control: { operationId: receipt.id, attemptId: receipt.attempt_id!, promptDigest: pending ? createHash("sha256").update(pending.prompt).digest("hex") : UNSAVED_PROMPT },
   };

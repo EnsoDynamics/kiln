@@ -16,6 +16,7 @@ import { waitFor } from "../test-support/engine-harness.js";
 import { failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 import { commandFolder, commandResult, FOLLOW_UP_LIMIT, refusedAction, runAntigravitySession, SAVED_CONVERSATION_UNOPENED, TurnText, type AntigravitySessionOptions } from "./antigravity-session.js";
 import { eventsOfRun, readOutputLines, sessionFiles } from "./claude-session.js";
+import { LAUNCH_STOPPED_FIRST } from "./launch-end.js";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -47,6 +48,15 @@ describe("a launch that never has its prompt (Kiln Run It Again AC-RETRY-04)", (
     expect(run.launchRefusal).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
     expect(launches.pids.map(processRunning)).toEqual([false]);
+  });
+
+  it("is saved with that reason when it is stopped before its prompt", async () => {
+    const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
+    const { controls } = failingLaunches(["after_exit"]);
+    const run = await f.run({ launchControls: controls, onSpawned: control => control.endTree("SIGTERM") });
+    expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", launchError: LAUNCH_STOPPED_FIRST });
+    expect(run.launchRefusal).toBeUndefined();
+    expect(f.agy.prompts()).toEqual([]);
   });
 });
 

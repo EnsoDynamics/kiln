@@ -45,7 +45,7 @@
   const isPr = $derived(phaseId === PR_ID);
   const stageRow = $derived(snapshot.requirements?.rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const row = $derived<PhaseView | undefined>((snapshot.activities ?? snapshot.phases).find((phase) => phase.id === phaseId) ??
-    (stageRow?.details ? { id: phaseId, file: "", title: stageRow.title, state: "done", finishedByPerson: false,
+    (stageRow?.details ? { id: phaseId, file: "", title: stageRow.title, state: stageRow.pushedSha ? "done" : "next", finishedByPerson: false,
       details: stageRow.details, outputLineCount: stageRow.outputLineCount ?? 0 } : undefined));
   // A merge session runs on the finished page, with no current phase (Kiln After Delivery AC-MERGE-05).
   const isMerge = $derived(row?.kind === "merge");

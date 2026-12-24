@@ -4,18 +4,26 @@ import { codexWindowsJob } from "../platform/codex-windows-job.js";
 import { outputDrained } from "./child-end.js";
 
 const METHODS = new Set(["initialize", "account/read", "account/rateLimits/read", "thread/start", "thread/resume", "thread/read", "thread/turns/list", "thread/list", "thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "turn/start", "turn/interrupt"]);
+/**
+ * Whether an error an agent's server answered a request with denies it. Any other, such as an
+ * internal error, refuses nothing: the same request may be answered later.
+ *
+ *   refusesRequest({ code: -32603, message: "internal error" })            // false
+ *   refusesRequest({ code: -32000, message: "Authentication required" })   // true
+ */
+export function refusesRequest(detail: unknown): boolean {
+  const error = detail as { code?: number; message?: string } | null | undefined;
+  const message = error?.message ?? "";
+  if ([401, 403, 429].includes(error?.code ?? 0) ||
+      /unauthori[sz]ed|authentication required|sign in|forbidden|access denied|(?:do not|don't) have access to|not authori[sz]ed|usage limit|quota exceeded/i.test(message)) return true;
+  if (/connection refused/i.test(message)) return false;
+  return /(?:invalid|unsupported|unknown|unavailable|unrecognized) (?:model|reasoning|effort|setting|sandbox)/i.test(message) ||
+    /(?:model|effort|sandbox|setting|provider|reasoning).{0,80}(?:not (?:supported|allowed|available|found)|unavailable (?:on|for) (?:this|your) account|invalid|denied|refused|unsupported)/i.test(message);
+}
 /** An answered RPC error is not necessarily a refusal. Only an explicit denial rules out another launch. */
 export class CodexRpcError extends Error {
   constructor(readonly detail: unknown) { super(`Codex RPC: ${JSON.stringify(detail)}`); }
-  get refused(): boolean {
-    const error = this.detail as { code?: number; message?: string };
-    const message = error?.message ?? "";
-    if ([401, 403, 429].includes(error?.code ?? 0) ||
-        /unauthori[sz]ed|authentication required|sign in|forbidden|access denied|(?:do not|don't) have access to|not authori[sz]ed|usage limit|quota exceeded/i.test(message)) return true;
-    if (/connection refused/i.test(message)) return false;
-    return /(?:invalid|unsupported|unknown|unavailable|unrecognized) (?:model|reasoning|effort|setting|sandbox)/i.test(message) ||
-      /(?:model|effort|sandbox|setting|provider|reasoning).{0,80}(?:not (?:supported|allowed|available|found)|unavailable (?:on|for) (?:this|your) account|invalid|denied|refused|unsupported)/i.test(message);
-  }
+  get refused(): boolean { return refusesRequest(this.detail); }
 }
 
 export interface CodexMessage { id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown }

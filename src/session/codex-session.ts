@@ -374,8 +374,9 @@ export async function reconcileCodexAttempt(options: { executable: string; env: 
     const home = record.conversation?.codexHome;
     if (threadId && home) {
       const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 30_000);
-      const rpc = new CodexHistoryRpc(options.executable, facts.profile.cwd, { ...options.env, CODEX_HOME: home }, controller.signal);
+      let rpc: CodexHistoryRpc | undefined;
       try {
+        rpc = new CodexHistoryRpc(options.executable, facts.profile.cwd, { ...options.env, CODEX_HOME: home }, controller.signal);
         await rpc.initialize();
         const history = await turns(rpc, threadId);
         const turn = history.find(turn => turn.id === facts.turnId);
@@ -384,7 +385,7 @@ export async function reconcileCodexAttempt(options: { executable: string; env: 
           result = "settled";
         }
       } catch (error) { facts.failure = `Codex dispatch could not be reconciled: ${(error as Error).message}`; }
-      finally { clearTimeout(timer); await rpc.close(); }
+      finally { clearTimeout(timer); await rpc?.close(); }
     }
   }
   facts.reconciliation = result; facts.cleanup = "tracked_processes_stopped"; facts.cleanupWarning = CODEX_NATIVE_CLEANUP_WARNING; run.endedAt ??= new Date().toISOString();

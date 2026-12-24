@@ -139,7 +139,7 @@ export interface MetadataState {
   modelListError?: string | undefined;
   account?: AgentAccount | undefined;
   blockers: string[];
-  /** Why Codex never answered the last read, when nothing it did answer refuses a launch: a launch goes ahead and asks again (Kiln Run It Again technical design, "Ended before it began"). */
+  /** Why the agent never answered the last read, when nothing it did answer refuses a launch: a launch goes ahead and asks again (Kiln Run It Again technical design, "Ended before it began"). */
   unanswered?: string | undefined;
   /**
    * Optional skills, never readiness blockers: whether `build-preflight` is enabled in every read
@@ -325,10 +325,11 @@ export class AgentInfo {
         const skills = await Promise.all(cwds.map(async cwd => ({ cwd, result: await readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal }) })));
         if (this.state !== state || this.abort.signal.aborted) return;
         const missing = skills.find(({ result }) => !result.ok);
-        state.unanswered = undefined;
-        if (missing && !state.blockers.length && skills.every(({ result }) => !result.ok || METHOD_SKILLS.every(name => listsOneSkill(result.skills, name)))) {
-          state.unanswered = `Could not inspect enabled Claude Code skills in ${missing.cwd}. Press Refresh in the Accounts card.`;
-          state.blockers.push(state.unanswered);
+        const refused = state.blockers.length > 0 && !state.unanswered;
+        if (missing && !refused && skills.every(({ result }) => !result.ok || METHOD_SKILLS.every(name => listsOneSkill(result.skills, name)))) {
+          const unread = `Could not inspect enabled Claude Code skills in ${missing.cwd}. Press Refresh in the Accounts card.`;
+          state.unanswered ??= unread;
+          state.blockers.push(unread);
           return;
         }
         state.auditSkills = auditSkills(skills.map(({ result }) => result.ok ? result.skills : []));
@@ -340,7 +341,7 @@ export class AgentInfo {
             continue;
           }
           for (const required of METHOD_SKILLS) {
-            if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code in ${cwd}.`);
+            if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) { state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code in ${cwd}.`); state.unanswered = undefined; }
           }
         }
       }
@@ -421,7 +422,7 @@ export class AgentInfo {
     const state = this.state;
     await this.claude.refreshModels?.();
     if (state !== this.state || this.abort.signal.aborted) return;
-    state.models = this.claude.models; state.modelListError = this.claude.modelListError;
+    this.takeClaudeModels();
     // A models-only read (an agent the run doesn't need) ends the reader's pending state unless a full read is under way.
     if (!this.reading) state.pending = false;
     this.changed();
@@ -440,18 +441,20 @@ export class AgentInfo {
     ]);
     // A switch to another agent before or during this read leaves that agent's catalogue and account alone.
     if (state !== this.state || signal.aborted || state.agentId !== "claude_code") return { error: "Claude readiness check was cancelled." };
-    state.models = this.claude.models;
-    state.modelListError = this.claude.modelListError;
     this.claudeVersionProblem = versionBlocker;
+    this.noteClaudeSignIn(auth);
     state.blockers = versionBlocker ? [versionBlocker] : [];
     for (const { result } of skills) {
       if (!result.ok) state.blockers.push("Could not inspect enabled Claude Code skills. Press Refresh in the Accounts card.");
       else for (const required of METHOD_SKILLS) if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code.`);
     }
     const readinessBlocker = state.blockers.join(" ");
-    state.unanswered = !auth.error && readinessBlocker && state.blockers.length === skills.filter(({ result }) => !result.ok).length ? readinessBlocker : undefined;
     const blockers = state.blockers.length;
+    const unread = skills.filter(({ result }) => !result.ok).length;
+    const failedRead = !!auth.error && auth.error !== NOT_SIGNED_IN;
     if (auth.error) state.blockers.push(auth.error);
+    state.unanswered = blockers === unread && (!auth.error || failedRead) ? state.blockers[0] : undefined;
+    this.takeClaudeModels();
     const previous = state.account;
     const account: AgentAccount = { ...auth, agentId: "claude_code", startedAt, updatedAt: authObservedAt, limits: [] };
     const source = this.claude.account;
@@ -473,8 +476,6 @@ export class AgentInfo {
     this.changed();
     const delegateModels = skills.flatMap(({ result }) => result.ok ? result.delegateModels : []);
     // Only reads that didn't complete stand in the way: nothing was found for the person to fix.
-    const failedRead = !!auth.error && auth.error !== NOT_SIGNED_IN;
-    const unread = skills.filter(({ result }) => !result.ok).length;
     const readingFailed = (failedRead || !auth.error && unread > 0) && blockers === unread;
     if (readinessBlocker) return { ...auth, error: readinessBlocker, ...(readingFailed ? { readingFailed } : {}) };
     if (failedRead) return { ...auth, accountReadFailed: true, readingFailed: true, delegateModels };
@@ -484,25 +485,48 @@ export class AgentInfo {
     if (this.state.agentId !== "claude_code" || this.state.pending || this.abort.signal.aborted) return;
     // Model catalogue notifications carry no new identity or usage observation.
     if (this.claude.account === this.lastClaudeAccount) {
-      this.state.models = this.claude.models; this.state.modelListError = this.claude.modelListError;
+      this.takeClaudeModels();
       this.changed(); return;
     }
     const previous = this.state.account;
+    const signedIn = this.claudeSignIn;
     this.updateClaude();
     const account = this.state.account;
     if (this.claude.refreshModels && (previous?.email !== account?.email || previous?.orgId !== account?.orgId || previous?.plan !== account?.plan || previous?.error !== account?.error)) {
-      this.state.models = undefined;
+      // A sign-in check that got no answer names no other account, so the list read for this one stays.
+      if (signedIn !== this.claudeSignIn) this.state.models = undefined;
       void this.refresh();
     } else this.changed();
   }
+  /** Who Claude Code last said was signed in. A model list is kept only while that is unchanged. */
+  private claudeSignIn: string | undefined;
+  private noteClaudeSignIn(account: AccountStatus): void {
+    if (account.error && account.error !== NOT_SIGNED_IN) return;
+    const signedIn = JSON.stringify([account.error, account.email, account.orgId, account.plan]);
+    if (signedIn !== this.claudeSignIn) this.state.models = undefined;
+    this.claudeSignIn = signedIn;
+  }
+  /**
+   * Takes Claude Code's model list as last read. No failure of that read refuses anything, so the
+   * list it gave before stays, and a launch that needs it asks again. Call it once the blockers are set.
+   */
+  private takeClaudeModels(): void {
+    const { state } = this;
+    state.models = this.claude.models ?? (this.claude.modelListError ? state.models : undefined);
+    state.modelListError = this.claude.modelListError;
+    if (!state.blockers.length) state.unanswered = state.modelListError;
+  }
   private updateClaude(): void {
-    this.state.models = this.claude.models;
-    this.state.modelListError = this.claude.modelListError;
     const arrived = this.claude.account !== this.notedClaude;
     this.lastClaudeAccount = this.claude.account;
     this.state.account = this.claude.account ? { ...this.claude.account, agentId: "claude_code" } : undefined;
     if (arrived && this.state.account) { this.notedClaude = this.claude.account; this.noteAttempt(this.state.account); }
-    this.state.blockers = [...(this.claudeVersionProblem ? [this.claudeVersionProblem] : []), ...!this.claude.account ? ["Claude Code account is unavailable. Check claude auth login in a terminal."] : this.claude.account.error ? [this.claude.account.error] : []];
+    const signIn = this.claude.account ? this.claude.account.error : "Claude Code account is unavailable. Check claude auth login in a terminal.";
+    this.state.blockers = [this.claudeVersionProblem, signIn].filter(problem => problem !== undefined);
+    // Only signed out is an answer that refuses a launch; any other error is a check that got none.
+    this.state.unanswered = this.claudeVersionProblem || signIn === NOT_SIGNED_IN ? undefined : signIn;
+    if (this.claude.account) this.noteClaudeSignIn(this.claude.account);
+    this.takeClaudeModels();
   }
   /** Records an attempt that finished now. */
   private noteAttempt(account: AgentAccount, outcome = attemptOutcome(this.state.agentId, account), at = new Date().toISOString()): void {

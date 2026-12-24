@@ -95,7 +95,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
     case 'account/read':
       if (++accountReads === 1 && fixture.stallFirstWorkAccountRead && workServer) return;
       if (fixture.accountReadError) { send({ id: message.id, error: { code: -32603, message: 'Fixture account read unavailable' } }); return; }
-      result = { account: fixture.signedOut ? null : { type: fixture.apiKey || (fixture.workApiKey && workServer) ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
+      result = { account: fixture.signedOut ? null : { type: fixture.apiKey || (fixture.workApiKey && workServer) ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: fixture.planType ?? 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
     case 'account/rateLimits/read':
       if (fixture.usageError) { send({ id: message.id, error: { code: -32603, message: 'Fixture usage unavailable' } }); return; }
       result = fixture.usage ?? { accountId: fixture.accountId ?? 'proof-account', ordinaryUsageAllowed: fixture.ordinaryUsageAllowed ?? null, rateLimits: {}, rateLimitsByLimitId: {} }; break;

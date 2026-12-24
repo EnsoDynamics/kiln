@@ -254,7 +254,7 @@ syncBuiltinESMExports();\n`);
     { name: "API-key-only", fixture: { apiKey: true }, error: "codex login" },
     { name: "forced API sign-in with unreadable account", fixture: { forcedLogin: "api", accountReadError: true }, error: "API-only sign-in" },
     { name: "another provider", fixture: { provider: "custom" }, error: "OpenAI" },
-    { name: "unreadable configuration", fixture: { configError: true }, error: "Could not inspect Codex provider and hooks" },
+    { name: "unreadable configuration", fixture: { configError: true }, error: "Kiln's check of Codex before the launch got no answer. Codex answered with an error: Fixture refusal config/read" },
     { name: "new managed policy", fixture: { requirements: { unknownMandatoryRestriction: true } }, error: "managed requirement" },
     { name: "CLI version below the minimum", fixture: { version: "0.162.0" }, error: "Codex 0.162.0 is older than Kiln supports. Install Codex 0.162.1 or later: codex update" },
   ])("rechecks $name before a resumed saved conversation and records no new attempt", async example => {
@@ -288,9 +288,9 @@ syncBuiltinESMExports();\n`);
     expect(f.calls().some(call => /^(thread|turn)\//.test(call.method ?? ""))).toBe(false);
     expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)).toBeUndefined();
   });
-  it("preserves an unreadable required provider configuration as a preflight failure", async () => {
+  it("starts no work when Codex can't read its provider configuration, as a check with no answer that may be made again", async () => {
     const f = fixture(); f.set({ configError: true });
-    await expect(runCodexSession(f.options)).rejects.toThrow("Could not inspect Codex provider and hooks");
+    await expect(runCodexSession(f.options)).rejects.toThrow(LaunchFailed);
     expect(f.record.runs).toEqual([]);
     expect(f.calls().some(call => /^(thread|turn)\//.test(call.method ?? ""))).toBe(false);
   });

@@ -963,14 +963,16 @@ export function requirementsView(engine: Engine): RequirementsView {
     const model = engine.activityModel(key, { finished: !!stage.pushedSha, liveSession: current ? engine.current!.session : undefined, current });
     // Kiln's own review rows keep Kiln's names for them, before and after they run, whatever the review skill calls itself.
     const title = stage.key === "kiln:early" ? "Early stakeholder review" : stage.key === "kiln:final" ? "Final stakeholder review" : ran?.title ?? (stage.task === "feedback" ? "Applying your feedback" : "Next stage");
-    const session = stage.pushedSha ? engine.latestSession(key) : undefined;
+    const standing: Pick<RequirementsRow, "state"> = stage.pushedSha ? { state: "done" } : begunState(engine, key, "running");
+    // Its live or stopped page tells a stage's session. Finished, or begun and waiting to go on, only its row does (Kiln Run It Again AC-RETRY-02).
+    const session = standing.state === "done" || standing.state === "next" ? engine.latestSession(key) : undefined;
     const details = session && sessionDetails(engine, key, session);
     return { key: stage.key, activityId: stage.activityId, title,
       ...(session && details?.earlierLaunches ? { outputLineCount: engine.outputLines(session).length,
         details: { ...details, from: stage.startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: engine.record.settings.featureBranch, sessionId: session.sessionId } } : {}), ...(stage.ran.length > 1 ? { otherSkills: stage.ran.slice(1).map(skill => skill.title) } : {}), ...(skill ? { skill: skill.skill } : {}),
       reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
-      ...(stage.pushedSha ? { state: "done" as const } : begunState(engine, key, "running")),
+      ...standing,
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
       ...(stage.pushedSha && facts?.waiverId ? optional("waivedChecks", waivedFacts(engine, key, true).waivedChecks) : {}),
       ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model,

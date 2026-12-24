@@ -20,7 +20,7 @@ import { toolLineText } from "./session-output.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
-import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, LaunchRefused, untilGone, type LaunchControls, type LaunchSeries } from "./launch-end.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, launchedIdentity, launchErrorText, LaunchFailed, LaunchRefused, untilGone, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { askedCursorModel, checkAskedCursorModel, cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED, type CursorHook } from "./cursor-admission.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
@@ -44,6 +44,8 @@ const UNRESOLVED_MODEL_MS = 30_000;
 const MODEL_RECORD_MS = 10_000;
 /** After a Pause now refusal, how long the model has to end its turn before the terminal is closed. */
 const HELD_TURN_GRACE_MS = 45_000;
+/** What a hook is refused with once the attempt is ending. */
+const ADMISSION_CLOSED = "Cursor admission closed.";
 /** What Cursor CLI prints when it refuses a launch over the model or the account, rather than failing. */
 const REFUSED_AT_START = /access denied|not (?:available|authorized)|permission denied|authentication (?:required|failed)|cannot use this model|model .*(?:unavailable|denied|unknown)/i;
 /** Cursor's shell tool, its delegate tool and its question tools, as the hooks name them. */
@@ -483,7 +485,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (!(facts.delegateEnds ??= []).includes(event.session_id)) { facts.delegateEnds.push(event.session_id); save(); }
       return {};
     }
-    if (ending || interrupted || o.stopping()) throw new Error("Cursor admission closed.");
+    if (ending || interrupted || o.stopping()) throw new Error(ADMISSION_CLOSED);
     if (!known) throw new Error("Cursor event did not match its saved conversation.");
     if (name === "SessionStart") {
       opened = true; started();
@@ -637,7 +639,8 @@ export async function runCursorSession(o: Options): Promise<void> {
       events = answer.catch(() => undefined);
       res.end(JSON.stringify(await answer));
     } catch (error) {
-      fail(error as Error);
+      // Refusing the CLI's own start while the launch is being stopped is that stop, and nothing found wrong with it.
+      if ((error as Error).message !== ADMISSION_CLOSED || facts.inputAttemptedAt) fail(error as Error);
       res.writeHead(403).end();
     }
   });
@@ -962,7 +965,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     const sleep = run.interruptedBy || o.stopping() ? undefined : sleepInterruption(session.sleeps, session.runs.indexOf(run), modelActivityAt ? [modelActivityAt] : []);
     if (sleep) { run.interruptedBy = "sleep"; run.interruptedAt = sleep.at; delete run.limitRefusal; }
     if (run.control!.submitted) run.handoff = "confirmed";
-    else if (!facts.inputAttemptedAt) { run.handoff = "not_started"; if (facts.failure) run.launchError = launchErrorText(facts.failure, o.env); }
+    else if (!facts.inputAttemptedAt) { run.handoff = "not_started"; run.launchError = launchErrorText(facts.failure ?? LAUNCH_STOPPED_FIRST, o.env); }
     if (facts.failure) {
       if (run.control!.submitted) run.result ??= { subtype: "cursor_stop", isError: true, text: facts.failure };
       o.output("stderr", facts.failure);

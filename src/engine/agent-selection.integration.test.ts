@@ -104,7 +104,8 @@ describe("agent selection before work", () => {
     fixture.set({}); await runPrdOn(h.engine);
     await runPrdOn(h.engine, { agentId: "codex", model: "retired-sol", effort: "ultra" }); expect(h.engine.selectionError).toContain("retired-sol");
     fixture.set({ modelsError: true }); await h.engine.refreshAgents();
-    expect(buildSnapshot(h.engine).agents.find(entry => entry.inUse)?.models).toBeUndefined();
+    // An error that refuses nothing keeps the last list (Kiln Run It Again AC-RETRY-01), which doesn't offer the saved model.
+    expect(buildSnapshot(h.engine).agents.find(entry => entry.inUse)?.models?.map(entry => entry.value)).toContain("gpt-6.1-sol");
     expect(h.engine.record.settings.modelChoices.kept).toEqual({ agentId: "codex", model: "retired-sol", effort: "ultra" });
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, status: 409 });
     expect(h.claudeCalls()).toEqual([]);

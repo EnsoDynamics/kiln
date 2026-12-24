@@ -20,7 +20,7 @@ import { usageLimitRefusal } from "./usage-limit.js";
 import { childEnd } from "./child-end.js";
 import { ClaudeBackgroundWork } from "./claude-background-work.js";
 import { requiredBackgroundWorkPrompt } from "./prompts.js";
-import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { priorTranscript, reconcileClaudeHandoff, reopenRefusal } from "./claude-handoff.js";
 import { claudeConfigFolder } from "./transcripts.js";
 
@@ -462,7 +462,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     await options.beforePrompt?.({ pid, startTime });
     options.checkSpending?.();
     if (child.exitCode !== null || child.signalCode !== null) throw new LaunchFailed("Claude Code ended before Kiln sent it anything.");
-    if (child.stdin!.writableEnded) throw new LaunchFailed("Kiln ended the launch before sending anything.");
+    if (child.stdin!.writableEnded) throw new LaunchFailed(LAUNCH_STOPPED_FIRST);
     // Saved before the write, so a run that ends without an answer is never taken for one that was sent nothing.
     const prior = priorTranscript(claudeConfigFolder(options.env), record.sessionId);
     if (prior) run.priorTranscript = prior;

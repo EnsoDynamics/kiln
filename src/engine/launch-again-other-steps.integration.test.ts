@@ -4,15 +4,16 @@
 // engine, real Git and real processes; no paid model calls. Claude Code's build steps are in
 // launch-again.integration.test.ts, and Cursor in cursor-build.integration.test.ts.
 
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { ANTIGRAVITY_OWNERSHIP_UNKNOWN } from "../agents/antigravity-conversation.js";
 import { auditKey } from "../audit/workflow.js";
 import * as helperProcess from "../platform/helper-process.js";
+import * as stateFiles from "../state/state-files.js";
 import type { LocalServer } from "../server/local-server.js";
 import { planPushKey } from "../state/activity-keys.js";
-import { writePrdRecord } from "../state/records.js";
+import { readPrdRecord, writePrdRecord } from "../state/records.js";
 import { antigravityHarness } from "../test-support/antigravity-engine.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -146,6 +147,21 @@ it("stops a requirements stage after its third launch, and launches it again whe
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 60_000);
 
+it("lists the launches before a requirements stage that has begun while a restarted Kiln waits to go on with it (AC-RETRY-02)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", engineOptions: { launchControls: failing(again), launchBackoffMs: [20, 20] }, sessions: [
+    { actions: [{ text: "Drafting." }, { waitForFile: join("no", "such", "file") }] },
+  ] });
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await waitFor(() => h.engine.current?.latestLine?.text?.includes("Drafting.") === true, 30_000);
+  const engine = await killedOutright(h);
+  expect(await engine.prepare()).toEqual({ ok: true });
+  await engine.decide({ review: true }); await engine.settled();
+  const stage = engine.record.requirements!.stages.at(-1)!;
+  const view = buildSnapshot(engine);
+  expect(view.restartReview).toMatchObject({ activityKey: `req-${stage.activityId}` });
+  expect(view.requirements!.rows.find(row => row.activityId === stage.activityId)).toMatchObject({ state: "next", details: { earlierLaunches: expectedEarlier(engine, `req-${stage.activityId}`) } });
+}, 60_000);
+
 /** Replies to phase 1's stopped conversation, whose reopening fails once: the same conversation is opened again, with the reply sent once. */
 async function replyLaunchedAgain(): Promise<void> {
   expect(await instruct(h.engine, "reply", { message: "The orders table." })).toMatchObject({ state: "completed", outcome: "session_resumed", effects: { session: "resumed", reply: "submitted" } });
@@ -183,17 +199,23 @@ it("launches a phase on Codex again, and a reply that reopens its conversation, 
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 60_000);
 
-it("launches a phase on Codex again after its workspace folder couldn't be made", async () => {
+it("launches a phase on Codex again after its workspace folder, then its session's own, couldn't be made", async () => {
   await onCodex([]);
   const blocked = join(h.sandbox.root, "blocked"); writeFileSync(blocked, "");
   h.engine.record.settings.workspaceFolder = join(blocked, "beside");
   const runs = () => (h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : []).flatMap(one => one.runs);
   let freed = false;
   h.engine.onChange(() => { if (!freed && runs()[0]?.endedAt) { freed = true; rmSync(blocked); } });
+  // The disk is full as the second launch, past Codex's own check, makes its session's folder.
+  const { ensurePrivateDirectory } = stateFiles; let full = true;
+  vi.spyOn(stateFiles, "ensurePrivateDirectory").mockImplementation(path => {
+    if (full && runs().length === 1 && path.endsWith(h.engine.record.phases["1"]!.sessionIds[1] ?? "none yet")) { full = false; throw Object.assign(new Error(`ENOSPC: no space left on device, mkdir '${path}'`), { code: "ENOSPC", syscall: "mkdir" }); }
+    ensurePrivateDirectory(path);
+  });
   const start = await h.engine.start({ refinementConfirmed: true });
   expect(start, JSON.stringify(start)).toMatchObject({ ok: true });
   await h.engine.settled();
-  expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou)).toMatchObject([{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("ENOTDIR") }, { launchTry: 2, handoff: "confirmed" }]);
+  expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou)).toMatchObject([{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("ENOTDIR") }, { launchTry: 2, handoff: "not_started", launchError: expect.stringContaining("ENOSPC") }, { launchTry: 3, handoff: "confirmed" }]);
 }, 60_000);
 
 it("ends an automatic launch stopped during the Codex check and can start again without reusing its receipt", async () => {
@@ -269,6 +291,21 @@ it("launches again after Codex's check got no answer, its server couldn't start 
   expect(h.engine.commands.blocked).toBe(false);
   expect(runs().filter(run => run.launchTry! > 1)).toHaveLength(4);
   expect(fixture.calls().filter(call => call.method === "turn/start")).toHaveLength(3);
+  // Nor does that refusal keep the next instruction waiting (AC-HOLD-01).
+  fixture.set(ready);
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+  await h.engine.settled();
+  // Nor does a billing hold, which ends with the launch it let through.
+  fixture.set({ ...ready, planType: "team" });
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed", effects: { session: "not_started" } });
+  await h.engine.settled();
+  expect(h.engine.record.billing!.hold).toMatchObject({ phaseKey: "1", action: "resume" });
+  fixture.set(ready);
+  for (let resumed = 0; resumed < 2; resumed += 1) {
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+    await h.engine.settled();
+    expect(readPrdRecord(h.stateDirectory)!.billing!.hold).toBeUndefined();
+  }
 }, 60_000);
 
 it("launches a phase on Antigravity again, and a reply that reopens its conversation, each once Kiln can tell that nothing is left running", async () => {
@@ -303,4 +340,41 @@ it.each(["Codex", "Antigravity"])("goes on with the launches of a phase on %s th
   await waitFor(() => { const run = h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1")[0]!.runs[0] : undefined; return run?.launchError !== undefined && run.endedAt !== undefined; }, 30_000);
   await leftByEarlierKiln(h, "1");
   await expectCarriedOnFromEarlier(h, "1");
+});
+
+it.each([["Codex", "the same"], ["Antigravity", "the same"], ["Antigravity", "changed"]])("goes on with the conversation on %s that an earlier Kiln was reopening by itself only when what it was to say is %s", async (agent, said) => {
+  const outcomes: IdentityOutcome[] = ["ok", "fails"];
+  const never = join("no", "such", "file");
+  if (agent === "Codex") { await onCodex(outcomes); codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, preparationRelease: never }); }
+  else h = (await antigravityHarness([{ turns: [[{ text: "Building." }, { waitForFile: never }], [{ text: "Which table?" }]] }], {}, { engine: { launchControls: failing(outcomes) } })).h;
+  const runs = () => (h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : []).flatMap(one => one.runs);
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => runs()[0]?.handoff === "confirmed", 30_000);
+  // Kiln picks up by itself what its own end cut off.
+  const engine = await killedOutright(h);
+  if (codex) {
+    codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory });
+    // Codex shows the turn its own end cut off as interrupted.
+    const history = `${codex.file}.${recordsOf(engine, "1")[0]!.conversation!.threadId}.history`;
+    writeFileSync(history, readFileSync(history, "utf8").replace("inProgress", "interrupted"));
+  }
+  Object.assign(engine["options"], { launchControls: launches.controls, launchBackoffMs: [60_000, 60_000] });
+  expect(await engine.prepare()).toEqual({ ok: true });
+  await engine.decide({ resume: true }); void engine.continue();
+  await waitFor(() => runs()[1]?.launchError !== undefined && runs()[1]!.endedAt !== undefined, 30_000);
+  expect(runs()[1]).toMatchObject({ cause: "resume", launchTry: 1, handoff: "not_started" });
+  await leftByEarlierKiln(h, "1", session => { if (said === "changed") session.runs.at(-1)!.control!.promptDigest = "0".repeat(64); });
+  expect(await h.engine.prepare()).toEqual({ ok: true });
+  await h.engine.decide({ resume: true }); await h.engine.continue(); await h.engine.settled();
+  expect(h.engine.commands.blocked).toBe(false);
+  const [first, tried, next, ...more] = runs();
+  expect(more).toEqual([]);
+  expect([first, tried].map(run => [run!.launchTry, run!.handoff])).toEqual([[1, "confirmed"], [1, "not_started"]]);
+  if (said === "changed") {
+    expect(next).toBeUndefined();
+    expect(JSON.stringify(buildSnapshot(h.engine).needsYou)).toContain("what it was to send has changed since");
+    return;
+  }
+  expect(next, JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toMatchObject({ cause: "resume", launchTry: 2, seriesId: tried!.seriesId, handoff: "confirmed" });
+  expect(next!.control!.promptDigest).toBe(tried!.control!.promptDigest);
 });

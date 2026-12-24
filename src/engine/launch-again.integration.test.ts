@@ -7,6 +7,7 @@
 // launch-again-reopened.integration.test.ts.
 
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { statusProjection } from "../control/projection.js";
@@ -14,6 +15,7 @@ import { readWork } from "../control/private-state.js";
 import { createHarness, landingSession, pullRequestSession, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { expectedEarlier, expectLaunchedAgain, failingLaunches, IDENTITY_FAILURE, instruct, processRunning, recordsOf, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { markComplete } from "../test-support/parallel-run.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import { stateRoot } from "../state/state-files.js";
@@ -82,6 +84,48 @@ it("counts an unanswered skill check as an unsent launch, then sends only the re
   expect(preflight.details?.earlierLaunches).toHaveLength(1);
   expect(h.claudeCalls().filter(call => call.prompt.includes("governing PRD at"))[0]!.prompt).toContain("build-preflight/SKILL.md");
   expect(h.claudeCalls().some(call => call.prompt.includes("{{skillPath:"))).toBe(false);
+});
+
+it("launches a new session, with no stop, though Claude Code's model list or its sign-in got no answer (AC-RETRY-01)", async () => {
+  h = await createHarness({ sessions: [landingSession("src/one.txt"), { actions: [{ result: "Stopped here." }, { exit: 0 }] }] });
+  const [list, signIn] = ["models.json", "sign-in.json"].map(name => join(h.sandbox.root, name)) as [string, string];
+  writeFileSync(list, JSON.stringify({ fail: "models: request timed out", modelsOnly: true }));
+  writeFileSync(signIn, "Error: connect ETIMEDOUT");
+  const runs = (key: string) => h.engine.record.phases[key]?.sessionIds.length ? recordsOf(h.engine, key).flatMap(one => one.runs) : [];
+  const stops = new Set<string>(); let unreadSignIn = 0;
+  // Phase 1's first launch gets no model list. Phase 2b is launched while the sign-in can't be read, which its own check then can.
+  h.engine.onChange(() => {
+    const { needsYou } = buildSnapshot(h.engine); if (needsYou) stops.add(`${needsYou.phaseId}: ${needsYou.kind}`);
+    if (h.engine.record.startedAt && !runs("1")[0]?.endedAt) h.env.KILN_STANDIN_MODELS = list; else delete h.env.KILN_STANDIN_MODELS;
+    if (runs("1")[1]?.handoff !== "confirmed" || h.engine.record.phases["2b"]?.sessionIds.length) delete h.env.KILN_STANDIN_ACCOUNT;
+    else if (!h.env.KILN_STANDIN_ACCOUNT) { h.env.KILN_STANDIN_ACCOUNT = signIn; void h.engine.readers.claude_code.refresh(); }
+    if (h.engine.record.phases["1"]?.doneAt && !h.engine.record.phases["2b"]?.sessionIds.length && h.engine.readers.claude_code.state.unanswered) unreadSignIn += 1;
+  });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  expect(runs("1")).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("Couldn’t load Claude Code’s models") }, { launchTry: 2, handoff: "confirmed" }]);
+  expect(unreadSignIn).toBeGreaterThan(0);
+  expect(runs("2b")).toMatchObject([{ launchTry: 1, handoff: "confirmed" }]);
+  expect([...stops]).toEqual(["2b: done_check"]);
+  // Started again with no list ever read, there is no model to launch the next phase on, which stops it.
+  h.engine.close(); h.env.KILN_STANDIN_MODELS = list; const next = h.reopenFromDisk();
+  await next.prepare(); await next.decide();
+  await markComplete(next); await next.settled();
+  expect(buildSnapshot(next).needsYou, JSON.stringify(buildSnapshot(next).needsYou?.checks)).toMatchObject({ phaseId: "3", kind: "selection" });
+  expect(h.claudeCalls()).toHaveLength(2);
+});
+
+it("holds a launch for billing approval, not as a launch that failed, though Claude Code's model list got no answer either (AC-RETRY-01)", async () => {
+  h = await createHarness({ sessions: [landingSession("src/one.txt")] });
+  const list = join(h.sandbox.root, "models.json"); writeFileSync(list, JSON.stringify({ fail: "models: request timed out", modelsOnly: true }));
+  h.engine.onChange(() => {
+    if (h.engine.record.phases["1"]?.doneAt) Object.assign(h.env, { KILN_STANDIN_MODELS: list, KILN_STANDIN_API_ORG: "fixture-api-org", ANTHROPIC_API_KEY: "offline-test-credential" });
+  });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.record.billing!.hold).toMatchObject({ phaseKey: "2b", action: "launch" });
+  expect(h.engine.record.phases["2b"]!.sessionIds.length ? recordsOf(h.engine, "2b").flatMap(one => one.runs) : []).toEqual([]);
+  expect(h.claudeCalls()).toHaveLength(1);
 });
 
 it("starts every kind of session of a build again, with no stop shown and each earlier launch listed", async () => {

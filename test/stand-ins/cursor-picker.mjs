@@ -79,7 +79,8 @@ switch (process.argv[2]) {
       switch (method) {
         case "initialize": case "authenticate": response = {}; break;
         case "cursor/list_available_models": {
-          if (process.env.KILN_CURSOR_FIXTURE === "unreadable") { result({ id, error: { code: -1 } }); continue; }
+          // KILN_CURSOR_FIXTURE_ERROR words the error an unreadable catalog answers with.
+          if (process.env.KILN_CURSOR_FIXTURE === "unreadable") { result({ id, error: { code: -1, message: process.env.KILN_CURSOR_FIXTURE_ERROR } }); continue; }
           // KILN_CURSOR_FIXTURE_GROK lists the models as Cursor CLI 2.0.13 did on 2026-12-07: settings with labelled values.
           if (process.env.KILN_CURSOR_FIXTURE_GROK) {
             const setting = (id, currentValue, values) => ({ id, currentValue, options: values.map(value => ({ value, name: value })) });

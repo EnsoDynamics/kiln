@@ -89,13 +89,14 @@ export function cursorSentPrompt(prompt: string, live: boolean): string {
 }
 
 /**
- * The forms in which an agent's launch can have sent a new session `prompt`, to compare with the
- * digest saved with that launch (Kiln Run It Again, "At startup"). A Cursor record doesn't say
+ * The forms in which an agent's launch can have sent `prompt`, to a new session or, when `reopened`,
+ * to a saved conversation, to compare with the digest saved with that launch (Kiln Run It Again, "At startup"). A Cursor record doesn't say
  * whether its session was told how a live instruction arrives, so both forms are given.
  */
-export function sentForms(prompt: string, agentId: "claude_code" | "codex" | "cursor" | "antigravity", kind: string, skills: { name: string; path: string }[]): string[] {
-  if (agentId === "codex") return [newSessionPrompt(prompt, kind, skills)];
-  if (agentId === "cursor") return [false, true].map(live => cursorSentPrompt(newSessionPrompt(prompt, kind, skills), live));
+export function sentForms(prompt: string, agentId: "claude_code" | "codex" | "cursor" | "antigravity", kind: string, skills: { name: string; path: string }[], reopened = false): string[] {
+  const task = () => reopened ? requiredBackgroundWorkPrompt(prompt) : newSessionPrompt(prompt, kind, skills);
+  if (agentId === "codex") return [task()];
+  if (agentId === "cursor") return [false, true].map(live => cursorSentPrompt(task(), live));
   return [agentId === "antigravity" ? antigravityPrompt(prompt) : requiredBackgroundWorkPrompt(prompt)];
 }
 

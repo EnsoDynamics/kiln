@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { afterEach, expect, it, vi } from "vitest";
 import fs, { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -9,7 +10,9 @@ import { configureCursorOnly, installCursorPicker } from "../test-support/cursor
 import { findExecutable } from "../platform/helper-process.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
 import { sessionFiles } from "../session/claude-session.js";
-import { LAUNCH_CONTROLS } from "../session/launch-end.js";
+import { LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, type LaunchControls } from "../session/launch-end.js";
+import { sentForms } from "../session/prompts.js";
+import { readPendingLaunch } from "../state/pending-launch.js";
 import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, instruct, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks } from "../test-support/launch-failures.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
@@ -187,8 +190,12 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   writeFileSync(release, "");
   await engine.settled();
   writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const reopened = () => recordsOf(engine, "1")[1]!; let prompt: string | undefined;
+  engine.onChange(() => { if (reopened().runs.length === 2) prompt ??= readPendingLaunch(h!.stateDirectory, reopened())?.prompt; });
   expect(await engine.resume({ ...recoveryRequest(engine), note: "The orders table." })).toMatchObject({ ok: true });
   await engine.settled();
+  // A Kiln started again would know what that launch was to send by its saved digest (AC-HOLD-04).
+  expect(sentForms(prompt!, "cursor", "phase", [], true).map(sent => createHash("sha256").update(sent).digest("hex"))).toContain(reopened().runs[1]!.control!.promptDigest);
   expect(recordsOf(engine, "1")[1]!.runs.map(run => [run.launchTry, run.handoff])).toEqual([[2, "confirmed"], [1, "not_started"], [2, "confirmed"]]);
   expect(cursorTurns(h.sandbox.root).filter(turn => turn.prompt.includes("The orders table."))).toHaveLength(1);
   expectWaitedToLook(engine, couldLook);
@@ -204,6 +211,18 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await waitFor(() => { const run = engine.record.phases["1"]?.sessionIds.length ? recordsOf(engine, "1")[0]!.runs[0] : undefined; return run?.launchError !== undefined && run.endedAt !== undefined; }, 30_000);
   await leftByEarlierKiln(h, "1");
   await expectCarriedOnFromEarlier(h, "1");
+});
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("saves why a launch ended when Kiln stops before its prompt was sent (Kiln Run It Again AC-RETRY-04)", async () => {
+  let stopped: Promise<unknown> | undefined;
+  const launchControls: LaunchControls = { ...LAUNCH_CONTROLS, readIdentity: (...looked) => { stopped ??= h!.engine.stop("sigint"); return LAUNCH_CONTROLS.readIdentity(...looked); } };
+  h = await createHarness({ sessions: [], engineOptions: { launchControls } });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => stopped !== undefined, 30_000); await stopped;
+  expect(recordsOf(engine, "1").flatMap(one => one.runs)).toMatchObject([{ endedAt: expect.any(String), handoff: "not_started", launchError: LAUNCH_STOPPED_FIRST }]);
+  expect(cursorTurns(h.sandbox.root)).toEqual([]);
 });
 
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("launches again after its own folder couldn't be made, a folder's trust or a check for a terminal got no answer, but not while a terminal has the conversation open (Kiln Run It Again AC-RETRY-01, AC-RETRY-04)", async () => {

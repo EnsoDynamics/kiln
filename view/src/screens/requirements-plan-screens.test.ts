@@ -118,16 +118,16 @@ it("says the plan was read on a fallback, which one and why (AC-MODEL-06)", () =
   expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
 });
 
-it("links a completed stage to the session that lists its earlier launches", () => {
+it.each(["done", "next"] as const)("links a stage that is %s to the session that lists its earlier launches", state => {
   const snapshot = runningSnapshot();
   const at = new Date(RUNNING_NOW - 1_000).toISOString();
-  snapshot.requirements = view({ rows: [row("draft", "Write the PRD", { activityId: "draft", state: "done", pushedSha: "abcdef012345", details: {
+  snapshot.requirements = view({ rows: [row("draft", "Write the PRD", { activityId: "draft", state, ...(state === "done" ? { pushedSha: "abcdef012345" } : {}), details: {
     sessionId: "session-draft", model: "Fable", worktree: "/work", branch: "feature/draft", from: at, to: at, earlierLaunches: [{ at, found: "The server disconnected." }],
   } })] });
   const props = { snapshot, connected: true, now: RUNNING_NOW };
   expect(render(RequirementsPlan, { props }).body).toMatch(/href="[^"]*req-draft"[^>]*>Details/);
   const detail = text(render(PhaseDetail, { props: { ...props, phaseId: "req-draft", lastSeenAt: RUNNING_NOW } }).body);
-  expect(detail).toContain("Pushed through abcdef0");
+  expect(detail.includes("Pushed through abcdef0")).toBe(state === "done");
   expect(detail).toContain("Earlier launch");
   expect(detail).toContain("The server disconnected.");
 });

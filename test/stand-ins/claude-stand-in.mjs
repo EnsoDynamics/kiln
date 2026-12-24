@@ -83,7 +83,8 @@ delete process.env.GIT_TRACE2_EVENT;
 // Kiln's helper calls, which aren't sessions and take no scenario: the account, `/usage` and
 // the Agent SDK's model list. Each is logged with its working directory and process id to
 // <scenario>.helpers.jsonl. KILN_STANDIN_ACCOUNT names a JSON file to print for
-// `auth status --json`; KILN_STANDIN_MODELS one holding { "models": [ … ] } or { "fail": "…" }.
+// `auth status --json`; KILN_STANDIN_MODELS one holding { "models": [ … ] } or { "fail": "…" }, which
+// with "modelsOnly" leaves the skill reads working.
 // Without them, the account is signed in on a Max plan and the usage and models are proof
 // gate 1's recordings.
 const fixtures = fileURLToPath(new URL("../fixtures/proof-gate-1/", import.meta.url));
@@ -114,7 +115,8 @@ if (!isSession && args.includes("--input-format")) {
   const metadataWait = skillsRead ? process.env.KILN_STANDIN_SKILLS_WAIT : process.env.KILN_STANDIN_MODELS_WAIT;
   while (metadataWait && !existsSync(metadataWait)) await new Promise(resolve => setTimeout(resolve, 25));
   const modelsPath = process.env.KILN_STANDIN_MODELS;
-  const answer = modelsPath ? JSON.parse(readFileSync(modelsPath, "utf8")) : { models: JSON.parse(readFileSync(join(fixtures, "supported-models.json"), "utf8")).models };
+  const given = modelsPath ? JSON.parse(readFileSync(modelsPath, "utf8")) : undefined;
+  const answer = given && !(skillsRead && given.modelsOnly) ? given : { models: JSON.parse(readFileSync(join(fixtures, "supported-models.json"), "utf8")).models };
   if (answer.fail) {
     process.stderr.write(`${answer.fail}\n`);
     process.stderr.write("", () => process.exit(1));

@@ -1,11 +1,23 @@
 // Private, metadata-only JSONL transport. The allowlist makes starting a work turn impossible.
 import { onJsonLines } from "../platform/json-lines.js";
 import { endProcessTree, spawnPiped } from "../platform/helper-process.js";
+import { refusesRequest } from "../session/codex-work-rpc.js";
 
 const METHODS = new Set(["initialize", "model/list", "account/read", "account/rateLimits/read", "skills/list", "configRequirements/read", "config/read", "windowsSandbox/readiness"]);
 
-/** The agent's program never answered: it couldn't start, ended, lost its connection or ran out of time. It refused nothing, so the same read may be answered later. */
+/** The agent's program never gave the answer: it couldn't start, ended, lost its connection, ran out of time or reported an error of its own. It refused nothing, so the same read may be answered later. */
 export class MetadataUnanswered extends Error {}
+
+/** An error the program answered a read with: a refusal keeps its own message, and any other refused nothing. */
+function answeredError(provider: string, detail: unknown): Error {
+  const message = (detail as { message?: unknown } | null)?.message;
+  const said = typeof message === "string" && message.trim() ? message.trim() : JSON.stringify(detail);
+  // Cursor CLI words a sign-in it wants in more ways than Codex, as `inspect` in cursor-catalog.ts reads them.
+  if (refusesRequest(detail) || provider === "Cursor" && /sign[ -]?in|log[ -]?in|unauthenticated/i.test(said)) {
+    return new Error(provider === "Cursor" ? "Cursor refused the model catalog request. Check the active team, then press Refresh in the Accounts card." : `Codex ${JSON.stringify(detail)}`);
+  }
+  return new MetadataUnanswered(provider === "Cursor" ? `Cannot read the Cursor model catalog: Cursor answered with an error, ${said}. Press Refresh in the Accounts card or update Cursor CLI.` : `Codex answered with an error: ${said}`);
+}
 
 export class MetadataRpc {
   private child;
@@ -36,7 +48,7 @@ export class MetadataRpc {
         } else if (message.id !== undefined) {
           const pending = this.pending.get(message.id);
           this.pending.delete(message.id);
-          if (message.error) pending?.reject(new Error(provider === "Cursor" ? "Cursor refused the model catalog request. Check the active team, then press Refresh in the Accounts card." : `Codex ${JSON.stringify(message.error)}`));
+          if (message.error) pending?.reject(answeredError(provider, message.error));
           else pending?.resolve(message.result);
         }
       } catch { this.fail(new Error(`${provider} returned malformed metadata.`)); }

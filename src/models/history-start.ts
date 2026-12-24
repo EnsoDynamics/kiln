@@ -57,8 +57,9 @@ export async function codexHistoryStart(options: { executable: string | undefine
   if (!threadIds.length) return { state: "none" };
   if (!options.executable) return { state: "unreadable", reason: "Codex isn't installed, so this session's history can't be read." };
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]);
-  const rpc = new CodexHistoryRpc(options.executable, options.cwd, { ...options.env, ...(session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}) }, signal);
+  let rpc: CodexHistoryRpc | undefined;
   try {
+    rpc = new CodexHistoryRpc(options.executable, options.cwd, { ...options.env, ...(session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}) }, signal);
     await rpc.initialize();
     let found: string | undefined;
     for (const threadId of threadIds) {
@@ -77,7 +78,7 @@ export async function codexHistoryStart(options: { executable: string | undefine
     return found === undefined ? { state: "none" } : { state: "responded", at: found };
   } catch (error) {
     return { state: "unreadable", reason: `The Codex conversation's history can't be read: ${(error as Error).message}` };
-  } finally { await rpc.close(); }
+  } finally { await rpc?.close(); }
 }
 
 async function listTurns(rpc: CodexHistoryRpc, threadId: string): Promise<HistoryTurn[]> {

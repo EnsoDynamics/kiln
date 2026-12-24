@@ -49,6 +49,8 @@ async function kiln(...args: string[]) {
   const code = await runKilnCommand([name!, join(h.repository, h.engine.record.prdDirectory!), ...more], { cwd: h.sandbox.root, env: h.env, stdout: { write: (text: string) => (stdout += text) }, stderr: { write: (text: string) => (stderr += text) } });
   return { code, stdout, stderr, json: () => JSON.parse(stdout) as Record<string, unknown> & { errors: { code: string; message: string }[] } };
 }
+/** What a program sends an agent, in the file its command names. */
+const said = () => { const file = join(h.sandbox.root, "said.txt"); writeFileSync(file, "Use the new table."); return file; };
 const safely = (id: string, token = h.engine.controlView().token) => ["--only-if-status-matches", token, "--command-id", id, "--json"];
 
 /** Each change of this run that is saved without an instruction of its own, sent as its page sends it. */
@@ -127,6 +129,14 @@ describe("a held instruction", () => {
     const refused = await kiln(...settings);
     expect(refused.code, refused.stdout).toBe(3);
     expect(refused.json()).toMatchObject({ ok: false, held_by: facts, errors: [{ code: "busy" }] });
+    // So is one the run couldn't take anyway, before the journal sees it. One that is invalid in itself is told that.
+    for (const [name, ...inputs] of [["message", "--message-file", said()], ["take-over"], ["model", "--phase", "1", "--agent", "claude_code", "--model", "haiku", "--effort", "low"]] as [string, ...string[]][]) {
+      const answer = await kiln(name, ...inputs, ...safely(`held-${name}`, token));
+      expect(answer.code, `${name} ${answer.stdout}${answer.stderr}`).toBe(3);
+      expect(answer.json(), name).toMatchObject({ ok: false, held_by: facts, errors: [{ code: "busy", message: expect.stringContaining("Change the Audits model") }] });
+    }
+    const invalid = (await press("/api/control/v1/commands", { body: { command_id: "no-text", execution_id: h.engine.record.executionId, status_token: token, action: "message", inputs: {} } })).body;
+    expect(invalid).toMatchObject({ ok: false, errors: [{ code: "invalid_input" }] }); expect(invalid).not.toHaveProperty("held_by");
     const status = (await kiln("status", "--json")).json();
     expect(status).toMatchObject({ state: "needs_you", held_instruction: facts, check_failed: null });
     expect(status.controls).toEqual(expect.arrayContaining([expect.objectContaining({ name: "stop-waiting", available: true }), expect.objectContaining({ name: "settings", available: false, reason: expect.stringContaining("Change the Audits model") }), expect.objectContaining({ name: "exit", available: true })]));
@@ -226,7 +236,10 @@ describe("a held instruction", () => {
       expect(h.engine.exitModes()).toEqual(["nothing_working"]);
       h.engine.liftExitHold("home");
     }
-    expect(await press("/api/exit", { body: { mode: "after_current_step" } })).toMatchObject({ status: 200, body: { ok: true } });
+    // The look for a next phase that the instruction set off may end as this is pressed, and a press on what was shown before it is told to refresh.
+    let pressed: Awaited<ReturnType<typeof press>>;
+    await waitFor(async () => { pressed = await press("/api/exit", { body: { mode: "after_current_step" } }); return pressed.body.code !== "stale_status_token"; });
+    expect(pressed!).toMatchObject({ status: 200, body: { ok: true } });
     if (!limited) { expect(view().exit).toMatchObject({ waiting: true, working: true }); expect(exited).toBe(false); run.gate.open(atStep); }
     await waitFor(() => exited);
     // It interrupted nothing, started nothing, and leaves the instruction for the next start.
@@ -361,6 +374,10 @@ describe("a held instruction", () => {
     delete held.session_id;
     expect(view()).toMatchObject({ feature: { state: "needs_you" }, heldInstruction: { stopWaiting: { available: true } } });
     expect(view().exit?.working).toBe(true);
+    // One that doesn't say which phase it is for is held back too, and not asked for the phase.
+    await host();
+    for (const [name, ...inputs] of [["message", "--message-file", said()], ["take-over"], ["waive-and-advance"], ["waive-and-advance", "--confirm"]] as [string, ...string[]][])
+      expect((await kiln(name, ...inputs, ...safely(crypto.randomUUID()))).json(), name).toMatchObject({ ok: false, held_by: { receipt_id: held.id }, errors: [{ code: "busy" }] });
     // Phase 2 works on beside the stopped one, which is what an exit would interrupt.
     expect(runLine(h.engine, view())).toMatchObject({ working: false, going_on: { text: expect.stringContaining("phase 2") } });
     await instruct(h.engine, "stop-waiting");

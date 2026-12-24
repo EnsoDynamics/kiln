@@ -28,5 +28,13 @@ Delivery and test audits alike. In `src/engine/engine.ts` unless a file is named
 - **AC-PAGE-04, Cursor CLI, a picked configuration lost between launches:** `savedCursorChoices`, in the engine's constructor, leaves out the audit's pick, both staged (`auditLaunches`) and saved (`runOn`). A catalog read during the launches drops it, and `runProcessOnce` holds the launch saying Cursor no longer offers it.
 - **AC-PAGE-04, Claude Code, a pick not taken on after a restart:** when Kiln is killed between the prompt and Claude Code's start, `observeRecoveredLive` confirms the run once its process ends but never calls `takeSettledAuditLaunch`. The audit shows **Running on** the old choice, and a later session can start on it.
 
+## Carried forward from Phase 12
+What it changed in the code this phase edits:
+
+- **`retainsAttempt`** (`src/models/start-line.ts`) judges the latest run that isn't an ended launch with `handoff: "not_started"`. A run left at `send_intent`, as when Codex answers `turn/start` with an error, still counts.
+- **`launchSessionNow`** keeps a session's `ended_before_began` link when a usage wait launches it again, and takes a provider's refusal from before a restart as `decided.relaunchOf`. `stopOnUnknownStart` and every other check that ends a launch now also put what they found on the instruction (`tellInstruction`).
+- **`runCodexProcess`** gives a run `CODEX_PREFLIGHT` only for what Codex answered: `LaunchFailed` and `localFailure` (`src/session/launch-end.ts`) are failed launches, made again.
+- **Cursor CLI and Antigravity CLI** save `launchError` on every launch that ended before its prompt was sent, `LAUNCH_STOPPED_FIRST` when nothing else was found. `run.result` after a sent prompt is unchanged.
+
 ## Phase dependencies
 4 (the stopped audit's page and the run-again launch); 11 (the page's facts and the choice it keeps); 12 (its changes to `launchSessionNow`, `runCodexProcess` and the end of a Cursor CLI or Antigravity CLI session)

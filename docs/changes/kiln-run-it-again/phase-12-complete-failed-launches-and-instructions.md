@@ -1,5 +1,6 @@
 # Phase 12: Complete failed launches and the instructions behind them
 
+**Closed:** 2026-12-24
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below, confirmed in the whole-PRD audit at `7fe84e66`.
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Launching Again" (all of it), "Held Instructions" (Settling; What is held)

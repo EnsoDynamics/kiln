@@ -113,6 +113,11 @@ section to the new version.
   which held back every later instruction. When Claude Code ends without saying whether it had its
   instructions, Kiln says so, doesn't send them again by itself, and **Check again** settles it from
   the saved conversation.
+- When Codex refuses to start a session you asked for, such as while it is signed out, the run takes
+  your next instruction again without restarting Kiln. A command whose session a check held back now
+  says what the check found.
+- Kiln no longer crashes when the computer has too many files open for a check it makes before a
+  session starts. It makes the check again.
 - A step no longer shows as working, with its timer running, after its session has ended. Kiln now
   checks every five seconds that each session is still running, so an open page changes by itself
   within a few seconds. Nor does a step that is waiting for a billing approval, a pause, an exit or

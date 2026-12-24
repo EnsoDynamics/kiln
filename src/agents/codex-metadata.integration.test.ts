@@ -212,12 +212,21 @@ describe("Codex metadata over real process pipes", () => {
       expect(launch, method).toBeInstanceOf(LaunchFailed);
       expect(launch!.message, method).toContain(NO_ANSWER);
     }
+    // Nor does a folder this computer can't read, which is no answer of Codex's.
+    f.set({});
+    expect(await prepareCodexLaunch({ ...f, cwd: join(sandbox.root, "gone"), writableRoots: [sandbox.root], repositories: [], choice: { model: "gpt-6.1-sol", effort: "high" } }).catch((error: Error) => error)).toBeInstanceOf(LaunchFailed);
     // One that isn't there, or can't be started, never answered either.
     const missing = await check({}, join(sandbox.root, "no-such-codex"));
     expect(missing.metadata.unanswered).toBe("Could not start Codex. Check its installation in a terminal.");
     expect(missing.launch).toBeInstanceOf(LaunchFailed);
-    // What Codex answered stands, whatever else it left unanswered.
-    for (const [value, refusal] of [[{ signedOut: true }, /sign in/i], [{ configError: true }, /provider and hooks/], [{ modelsError: true }, /model/], [{ signedOut: true, modelDelayMs: 300, endsAt: "model/list" }, /sign in/i]] as const) {
+    // An error of Codex's own refuses nothing, whichever read it answers.
+    for (const method of ["model/list", "account/read", "config/read", "configRequirements/read", "skills/list"]) {
+      const { metadata, launch } = await check({ failsAt: method, errorMessage: "internal error" });
+      expect(metadata.unanswered, method).toBe("Codex answered with an error: internal error");
+      expect(launch, method).toBeInstanceOf(LaunchFailed);
+    }
+    // What Codex answered stands, whatever else it left unanswered, and so does an error that denies the read.
+    for (const [value, refusal] of [[{ signedOut: true }, /sign in/i], [{ failsAt: "config/read", errorMessage: "Unauthorized" }, /provider and hooks/], [{ failsAt: "model/list", errorMessage: "Forbidden" }, /model/], [{ signedOut: true, modelDelayMs: 300, endsAt: "model/list" }, /sign in/i], [{ signedOut: true, failsAt: "model/list" }, /sign in/i]] as const) {
       const { metadata, launch } = await check(value);
       expect(metadata.unanswered, JSON.stringify(value)).toBeUndefined();
       expect(launch, JSON.stringify(value)).not.toBeInstanceOf(LaunchFailed);

@@ -14,7 +14,8 @@ import { processConfirmed } from "../engine/lane.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
-import { instructionPhase, NO_CHECK_RUN } from "./commands.js";
+import { instructionPhase, NO_CHECK_RUN, validateInstruction } from "./commands.js";
+import type { LiveTarget } from "../live/target.js";
 import { heldIn, heldText } from "./held-instruction.js";
 import { markCompletePreview } from "./waiver-facts.js";
 import { ResponseSpool } from "./spool.js";
@@ -191,7 +192,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         const scope = { inputs: (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs) ? command.inputs : {}) as Record<string, unknown>, ...(typeof command.phase === "string" ? { phase: command.phase } : {}) };
         const known = current().commands.has(String(command.command_id));
         const required = known ? undefined : current().phaseRequired({ action: command.action as import("./commands.js").JournalAction, ...scope });
-        if (required && command.action === "waive-and-advance") throw new ControlFailure("phase_required", required, 3);
+        if (required && command.action === "waive-and-advance") refuseNow(current(), "phase_required", required, () => { const whole = structuredClone(command); waiveAndAdvance(current(), whole, undefined); return whole; });
         if (command.action === "waive-and-advance" && current().forPhase(instructionPhase(scope), () => waiveAndAdvance(current(), command, instructionPhase(scope))) === "offer_only") {
           // At a preflight stop Mark complete is offered at once, so without --confirm it returns the offer and runs nothing (The Preflight Stop).
           const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record));
@@ -222,7 +223,10 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
             const lookup = await current().loadCursorChoices([choice]);
             if (lookup) throw new ControlFailure("invalid_input", lookup, 2);
             const checked = current().checkStageModelChange(inputs.stage, choice, inputs.remember === true);
-            if (!checked.ok) throw new ControlFailure(checked.status === 409 ? "control_unavailable" : /isn't a requirements stage/.test(checked.reason) ? "target_not_found" : "invalid_input", checked.reason, checked.status === 409 ? 3 : 2);
+            if (!checked.ok) {
+              if (checked.status === 409) refuseNow(current(), "control_unavailable", checked.reason, () => command);
+              throw new ControlFailure(/isn't a requirements stage/.test(checked.reason) ? "target_not_found" : "invalid_input", checked.reason, 2);
+            }
           } else if (choice) {
             const engine = current();
             const lookup = await engine.loadCursorChoices([choice]);
@@ -230,11 +234,11 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
             const checked = engine.checkModelChange(target, choice);
             if (!checked.ok) {
               // The Preflight and Pull request choices are refused once the run is complete, as a phase that can't change now is.
-              if (checked.status === 409) throw new ControlFailure("control_unavailable", checked.reason, 3);
+              if (checked.status === 409) refuseNow(engine, "control_unavailable", checked.reason, () => command);
               throw new ControlFailure(typeof target !== "string" && !engine.shownPlan.some(phase => phase.id === target.phase && phase.splitInto === undefined) ? "target_not_found" : "invalid_input", checked.reason, 2);
             }
             const refused = typeof target === "string" ? undefined : engine.modelChangeRefusal(target.phase, `Phase ${target.phase}`);
-            if (refused) throw new ControlFailure("control_unavailable", refused, 3);
+            if (refused) refuseNow(engine, "control_unavailable", refused, () => command);
           }
         }
         // `kiln continue-with-phases` is the finished page's Continue with N phases: the journal's continuation acceptance (AC-BOT-01).
@@ -254,8 +258,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : required ? undefined : current().forPhase(scope.phase, () => current().liveTarget());
           if (command.action === "message" || command.action === "take-over") {
             if (inputs.target === undefined) inputs.target = target;
-            if (!inputs.target && required) throw new ControlFailure("phase_required", required, 3);
-            if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude, Cursor or Antigravity CLI attempt is available. Refresh status.", 3);
+            if (!inputs.target) refuseNow(current(), required ? "phase_required" : "control_unavailable", required ?? "No active supported Claude, Cursor or Antigravity CLI attempt is available. Refresh status.", () => ({ ...command, inputs: { ...inputs, target: NO_SESSION } }));
           } else if (["resume", "verify-and-advance", "reply", "waive-and-advance", "carry-on"].includes(String(command.action)) && target) {
             if (inputs.live_target === undefined) inputs.live_target = target;
           }
@@ -265,9 +268,32 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       // before exact-target admission; valid refusals are durable receipts too.
       const answer = withPhases(current().commands.submit(body, "caller", true, "command_line"), action, given);
       return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
-    } catch (error) { return send(c, withPhases({ ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action, given)); }
+    } catch (error) { return send(c, withPhases({ ...failed(error), ...(error instanceof ControlFailure ? heldIn(error) : {}), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action, given)); }
   });
   app.all("/api/control/*", c => send(c, result({}, [{ code: "control_unavailable", message: "Unknown command API route or unsupported protocol.", retryable: false, next_command: null, next_argv: null }])));
+}
+
+/** Stands in for the session of a message or a Pause now that has none to go to, so the rest of the command can still be checked. */
+const NO_SESSION: LiveTarget = { executionId: "none", activityId: "none", activityKey: "none", sessionId: "none", providerSessionId: "none", attemptId: "none" };
+
+/**
+ * Refuses a command that the run can't take as it stands, before the journal sees it. A held
+ * instruction holds this one back whatever else stands in its way, so the answer names that one, as
+ * the journal's own refusals do (Kiln Run It Again AC-HOLD-03). A command that is invalid in itself
+ * is told so instead: `whole` gives it as the journal would check it.
+ *
+ *   refuseNow(engine, "control_unavailable", "Phase 2 is running.", () => command)
+ *   // throws `busy` with `held_by` while an instruction is held, else `control_unavailable`
+ */
+function refuseNow(engine: Engine, code: string, reason: string, whole: () => unknown): never {
+  const { commands } = engine;
+  commands.reconcileUnsettled();
+  const held = commands.heldBack;
+  if (!held) throw new ControlFailure(code, reason, 3);
+  const { command_id: id } = validateInstruction(structuredClone(whole()));
+  // One already given has its own receipt, which nothing holds back.
+  if (commands.has(id)) throw new ControlFailure(code, reason, 3);
+  throw Object.assign(new ControlFailure("busy", held.reason, 3), { held_by: held.held_by });
 }
 
 /**
@@ -298,7 +324,7 @@ function waiveAndAdvance(engine: Engine, command: Record<string, unknown>, phase
   const confirm = fields.confirm; delete fields.confirm;
   const old = engine.commands.all().find(r => r.command_id === command.command_id);
   // Neither form becomes the run's own Check again, which reads the whole run (Kiln Run It Again, "Stop waiting and check the run").
-  if (!old && engine.reviewCheckFailedReason) throw new ControlFailure("control_unavailable", engine.reviewCheckFailedReason, 3);
+  if (!old && engine.reviewCheckFailedReason) refuseNow(engine, "control_unavailable", engine.reviewCheckFailedReason, () => ({ ...command, ...(confirm ? { inputs: { ...fields, check_run_id: NO_CHECK_RUN, via: "command_line" } } : { action: "verify-and-advance" }) }));
   if (!confirm) {
     if (fields.by !== undefined) throw new ControlFailure("invalid_input", "--by records who marked an activity complete; it needs --confirm.", 2);
     if (old && old.instruction.action !== "check-again" && old.instruction.action !== "verify-and-advance") throw new ControlFailure("command_id_conflict", "Command ID already belongs to a different action. Use a new ID for a new instruction.", 2);

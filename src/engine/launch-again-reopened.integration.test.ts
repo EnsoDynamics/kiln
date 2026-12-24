@@ -5,7 +5,7 @@
 // and real processes; no paid model calls.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receipt } from "../control/commands.js";
@@ -142,10 +142,10 @@ it.skipIf(process.platform !== "darwin")("keeps a step's hold and its page when 
 describe("a session waiting on a usage limit", () => {
   const resetsAt = Math.floor(Date.now() / 1000) + 3_600;
   const refused: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building the intake form." }, { refuse: { rateLimitType: "five_hour", resetsAt } }, { exit: 1 }] };
-  async function toWait(outcomes: IdentityOutcome[]): Promise<ScriptedClaude> {
+  async function toWait(outcomes: IdentityOutcome[], session = refused, options: Partial<EngineOptions> = {}): Promise<ScriptedClaude> {
     const claude = new ScriptedClaude(() => new Date());
     claude.queue(...Array.from({ length: 3 }, () => signedIn([usageRow("session", 40)])));
-    await harness(outcomes, [refused, landingSession("src/one.txt"), ...rest], { claude });
+    await harness(outcomes, [session, landingSession("src/one.txt"), ...rest], { claude, ...options });
     await start(); await h.engine.settled();
     expect(h.engine.waitingPhaseKey()).toBe("1");
     return claude;
@@ -167,6 +167,46 @@ describe("a session waiting on a usage limit", () => {
     expect(h.claudeCalls()[1]!.prompt).toContain("because Claude Code's usage limit");
     expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
   });
+
+  it("keeps the launch that failed in the next one's details when billing held it in between (AC-RETRY-02)", async () => {
+    // Refused before it answered, so the wait ends in a new session.
+    const claude = await toWait(["ok", "fails"], { actions: [{ zeroUsage: true, refuse: { rateLimitType: "five_hour", resetsAt } }, { exit: 1 }] }, { launchBackoffMs: [1_500, 20] });
+    claude.queue(...Array.from({ length: 3 }, () => signedIn([usageRow("session", 12)])));
+    await waitingAfter(2);
+    const restore = await introduceExternalBilling(h.engine);
+    await waitFor(() => h.engine.record.billing!.hold !== undefined); await h.engine.settled();
+    await restore();
+    claude.queue(...Array.from({ length: 10 }, () => signedIn([usageRow("session", 12)])));
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed" });
+    await waitFor(() => h.engine.record.phases["1"]!.doneAt !== undefined);
+    const [waited, failed, began, ...more] = recordsOf(h.engine, "1");
+    expect(more).toEqual([]);
+    expect(failed!.relaunchOf).toEqual({ sessionId: waited!.sessionId, run: 0 });
+    expect(failed!.runs).toMatchObject([{ launchTry: 1, handoff: "not_started" }]);
+    expect(began!.relaunchOf).toEqual({ sessionId: failed!.sessionId, run: 0, reason: "ended_before_began" });
+    expect(buildSnapshot(h.engine).activities!.find(one => one.id === "1")!.details!.earlierLaunches).toEqual([{ at: failed!.runs[0]!.endedAt, found: expect.stringContaining(IDENTITY_FAILURE) }]);
+  });
+});
+
+it("says on a person's instruction what a check found when that ended its launch, and takes the next one (AC-HOLD-01)", async () => {
+  await harness([], [{ noInit: true, actions: [] }, asking, landingSession("src/one.txt"), ...rest]);
+  await start(); await h.engine.settled();
+  const workspace = h.engine.worktreePath; const documents = join(workspace, h.engine.record.prdDirectory!);
+  /** Takes a folder away once Kiln has taken up what an instruction asks for. */
+  const gone = async (folder: string, field: "requestedResume" | "requestedLaunch", action: string): Promise<Receipt> => {
+    const off = h.engine.onChange(() => { if (h.engine[field] !== undefined) { off(); renameSync(folder, `${folder}-away`); } });
+    const settled = await instruct(h.engine, action); await h.engine.settled();
+    renameSync(`${folder}-away`, folder);
+    return settled;
+  };
+  const notStarted = { state: "failed", effects: { session: "not_started" } };
+  expect(await gone(workspace, "requestedLaunch", "start-again")).toMatchObject({ ...notStarted, reason: expect.stringContaining("folder is missing") });
+  // Kiln looks for the folder again at the next instruction, which only finds it there.
+  expect(await h.engine.start()).toMatchObject({ ok: false, code: "folder_missing_resolved" });
+  expect(await instruct(h.engine, "start-again")).toMatchObject({ state: "completed", effects: { session: "started" } });
+  await h.engine.settled();
+  expect(await gone(documents, "requestedResume", "resume")).toMatchObject({ ...notStarted, reason: expect.stringContaining(h.engine.record.prdDirectory!) });
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
 });
 
 describe("the wait before the next launch", () => {
@@ -229,7 +269,7 @@ describe("the wait before the next launch", () => {
   });
 
   it("ends when billing no longer allows a launch, with the reply unsent and nothing more started", async () => {
-    await harness(["ok", "fails"], [asking, asking], { launchBackoffMs: [1_500, 20] });
+    await harness(["ok", "fails", "ok", "fails", "fails", "fails"], [asking, asking], { launchBackoffMs: [1_500, 20] });
     await start(); await h.engine.settled();
     const id = submitTo(h.engine, "reply", { message: "The orders table." });
     await waitingAfter(2);
@@ -244,6 +284,15 @@ describe("the wait before the next launch", () => {
     expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed" });
     await h.engine.settled();
     expect(needsYou()?.earlierLaunches).toEqual([{ at: expect.any(String), found: expect.stringContaining(IDENTITY_FAILURE) }]);
+    // Once billing lets a launch through and all three then fail, it's the stop that is back, not the hold.
+    const restoreAgain = await introduceExternalBilling(h.engine);
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed" }); await h.engine.settled();
+    expect(h.engine.record.billing!.hold).toMatchObject({ phaseKey: "1" });
+    await restoreAgain();
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed" }); await h.engine.settled();
+    expect(launches.pids).toHaveLength(6);
+    expect(h.engine.record.billing!.hold).toBeUndefined();
+    expect(needsYou()).toMatchObject({ kind: "done_check", launchFailure: { launches: 3 } });
     expect(h.claudeCalls().filter(call => call.prompt.includes("The orders table."))).toHaveLength(0);
   });
 

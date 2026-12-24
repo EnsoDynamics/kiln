@@ -25,6 +25,15 @@ export const LAUNCH_CONTROLS: LaunchControls = { readIdentity: processStartTime,
 /** The launch failed before anything was sent to the agent; its message is what Kiln found. */
 export class LaunchFailed extends Error {}
 
+/** What Kiln found of a launch a person or Kiln itself stopped before its prompt was sent. */
+export const LAUNCH_STOPPED_FIRST = "Kiln ended the launch before sending anything.";
+
+/**
+ * Whether an error is the computer's own, such as a folder Kiln couldn't make or a file it couldn't
+ * read, which Node marks with the system call that failed. It refuses nothing, so it fails the launch.
+ */
+export const localFailure = (error: unknown): boolean => error instanceof Error && typeof (error as NodeJS.ErrnoException).syscall === "string";
+
 /** The agent, or the state of its saved conversation, refused the launch: the same launch again would be refused again. */
 export class LaunchRefused extends Error {
   constructor(readonly kind: NonNullable<SessionRun["launchRefusal"]>["kind"], message: string) { super(message); }

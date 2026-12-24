@@ -1,6 +1,6 @@
 // Evidence-only private transport: this process cannot start, resume or interrupt work.
 import { onJsonLines } from "../platform/json-lines.js";
-import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, spawnPiped } from "../platform/helper-process.js";
 
 const FRAME_BYTES = 128 * 1024 * 1024;
 const METHODS = new Set(["initialize", "thread/read", "thread/turns/list", "thread/list"]);
@@ -15,18 +15,18 @@ export class CodexHistoryRpc implements HistoryRpc {
   private readonly closed: Promise<void>;
   private readonly abort: () => void;
   constructor(executable: string, cwd: string, env: NodeJS.ProcessEnv, private readonly signal: AbortSignal) {
-    this.child = spawnDetached(executable, ["app-server", "--listen", "stdio://"], { cwd, env, stdin: "pipe" });
+    this.child = spawnPiped(executable, ["app-server", "--listen", "stdio://"], { cwd, env, stdin: "pipe" });
     this.closed = new Promise((resolve) => this.child.once("close", resolve));
     this.abort = () => this.fail(new Error("Codex evidence scan stopped or timed out."));
     signal.addEventListener("abort", this.abort, { once: true });
     if (signal.aborted) this.abort();
     let buffered = 0;
-    this.child.stdout!.on("data", (chunk: Buffer) => {
+    this.child.stdout.on("data", (chunk: Buffer) => {
       // Bound individual frames, not the lifetime number of paginated reads. A page of 100 full
       // turns from a long conversation (Codex histories reach 40+ MiB) can exceed 16 MiB.
       for (const byte of chunk) { buffered = byte === 10 ? 0 : buffered + 1; if (buffered > FRAME_BYTES) { this.fail(new Error("Oversized Codex history frame.")); break; } }
     });
-    onJsonLines(this.child.stdout!, (line) => {
+    onJsonLines(this.child.stdout, (line) => {
       if (this.failure) return;
       try {
         const message = JSON.parse(line) as { id?: number; method?: string; error?: unknown; result?: unknown };
@@ -41,11 +41,11 @@ export class CodexHistoryRpc implements HistoryRpc {
         }
       } catch { this.fail(new Error("Malformed Codex history response.")); }
     });
-    this.child.stderr!.resume();
+    this.child.stderr.resume();
     this.child.on("error", (error) => this.fail(error));
     this.child.on("exit", () => this.fail(new Error("Codex history process exited.")));
     this.child.stdin!.on("error", (error) => this.fail(error));
-    this.child.stdout!.on("error", (error) => this.fail(error));
+    this.child.stdout.on("error", (error) => this.fail(error));
   }
   private fail(error: Error): void {
     this.failure ??= error;

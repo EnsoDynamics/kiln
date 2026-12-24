@@ -4,7 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { spawnDetached } from "../platform/helper-process.js";
+import { spawnPiped } from "../platform/helper-process.js";
 import type { GitContext } from "../engine/git-reads.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { readPhasePlan } from "../plan/phase-plan.js";
@@ -23,7 +23,7 @@ async function digestsOf(git: GitContext, repo: RepositoryEntry, blobs: string[]
     if (digests.size > 200_000) digests.clear();
     const refused = (reason: string) => new AuditRefusal("evidence_unavailable", `${label}: ${reason}`, 503);
     await new Promise<void>((resolve, reject) => {
-      const child = spawnDetached(git.git, ["cat-file", "--batch"], { cwd: repo.worktreePath, env: git.env, stdin: "pipe" });
+      const child = spawnPiped(git.git, ["cat-file", "--batch"], { cwd: repo.worktreePath, env: git.env, stdin: "pipe" });
       const stop = () => { child.kill("SIGKILL"); };
       git.signal?.addEventListener("abort", stop, { once: true });
       let held: Buffer = Buffer.alloc(0);
@@ -50,8 +50,8 @@ async function digestsOf(git: GitContext, repo: RepositoryEntry, blobs: string[]
           digests.set(current.blob, current.hash.digest("hex")); current = undefined; count += 1;
         }
       };
-      child.stdout!.on("data", take);
-      child.stderr!.resume();
+      child.stdout.on("data", take);
+      child.stderr.resume();
       child.stdin!.on("error", () => undefined);
       child.on("error", error => reject(refused(error.message)));
       child.on("close", code => {

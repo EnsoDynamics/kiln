@@ -97,6 +97,8 @@ it.each(["blocked", "off", "blocked_off"])("rechecks %s at fresh launch prefligh
   expect(h.engine.latestSession("1")?.runs).toHaveLength(1);
   expect(buildSnapshot(h.engine).feature.state).toBe(mode === "blocked" ? "waiting" : "needs_you");
   expect(h.engine.latestSession("1")?.runs[0]?.limitRefusal?.codex).toBeDefined();
+  // The instruction behind that launch says what the check found (Kiln Run It Again AC-HOLD-01).
+  expect(h.engine.commands.all().at(-1)).toMatchObject({ state: "failed", outcome: "dispatch_not_started", reason: expect.stringContaining(mode === "blocked" ? "ordinary included usage is blocked" : "“Resume after a usage limit” was switched off") });
 });
 
 it.each(["off", "blocked", "unknown", "suppressed"])("reconciles a crashed quota terminal through usage policy (%s), never ordinary interruption resume", async mode => {

@@ -2,7 +2,7 @@ import { writtenDirectory } from "../requirements/run-path.js";
 import { assertPreparationState } from "../engine/preparation-state.js";
 import { assertContinuationState } from "../engine/continuation-state.js";
 import { liveControlProblem, migrateLiveControl } from "../live/holds.js";
-import { assertBillingState, newBillingState, type BillingState } from "../billing/authority.js";
+import { assertBillingState, newBillingState, type BillingHold, type BillingState } from "../billing/authority.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -1125,12 +1125,12 @@ function assertWaivers(waivers: unknown): void {
 }
 
 /**
- * The stop or wait a launch is about to end, and a preflight's items, held out of the live record
+ * The stop, wait or billing hold a launch is about to end, and a preflight's items, held out of the live record
  * while the launch starts (Kiln Run It Again, "One predicate"): every screen and command reads an
  * ordinary start, and every save still writes them, so a Kiln that ends before the session has its
  * work finds them again.
  */
-export interface WithheldEnd extends Pick<PhaseFacts, "stop" | "wait"> { items?: { activity: PreflightActivity; result: NonNullable<PreflightActivity["result"]> } }
+export interface WithheldEnd extends Pick<PhaseFacts, "stop" | "wait"> { hold?: BillingHold; admitted?: boolean; items?: { activity: PreflightActivity; result: NonNullable<PreflightActivity["result"]> } }
 const withheldEnds = new WeakMap<PhaseFacts, WithheldEnd>();
 
 /** What a starting launch holds back for these facts; a stop, wait or completion recorded since has taken its place. */
@@ -1148,16 +1148,33 @@ export function withholdEnd(facts: PhaseFacts, preflight?: PreflightActivity): v
   withheldEnds.set(facts, { ...withheldEnds.get(facts), ...(stop ? { stop } : {}), ...(wait ? { wait } : {}), ...(items ? { items } : {}) });
 }
 
+/** The same for a billing hold, at each launch of a series: `admitted` once billing let one of them through. */
+export function withholdBillingHold(facts: PhaseFacts, billing: BillingState, admitted: boolean): void {
+  const held = withheldEnd(facts); const hold = billing.hold ?? held?.hold;
+  if (!hold) return;
+  delete billing.hold;
+  withheldEnds.set(facts, { ...held, hold, admitted: admitted || !!held?.admitted });
+}
+
+/** The launches are over, whatever came of them, and with them a billing hold that let one through. Whether there was one. */
+export function dropAdmittedHold(facts: PhaseFacts | undefined): boolean {
+  const held = withheldEnd(facts);
+  if (!held?.hold || !held.admitted) return false;
+  delete held.hold;
+  return true;
+}
+
 /** The launch began: the next save drops what it held back. */
 export function dropWithheldEnd(facts: PhaseFacts | undefined): boolean { return !!facts && withheldEnds.delete(facts); }
 
 /** The launch was called off: what it held back stands again as it was. Whether anything did. */
-export function restoreWithheldEnd(facts: PhaseFacts | undefined): boolean {
+export function restoreWithheldEnd(facts: PhaseFacts | undefined, billing: BillingState | undefined): boolean {
   const held = withheldEnd(facts);
   if (!facts || !held) return false;
   withheldEnds.delete(facts);
-  const { items, ...end } = held;
-  Object.assign(facts, end);
+  const { items, hold, stop, wait } = held;
+  Object.assign(facts, { ...(stop ? { stop } : {}), ...(wait ? { wait } : {}) });
+  if (hold && billing) billing.hold ??= hold;
   if (items) items.activity.result ??= items.result;
   return true;
 }
@@ -1167,9 +1184,11 @@ function savedRecord(record: PrdRecord): PrdRecord {
   const held = Object.entries(record.phases).flatMap(([key, facts]) => { const end = withheldEnd(facts); return end ? [{ key, facts, end }] : []; });
   if (!held.length) return record;
   const items = held.flatMap(({ end }) => end.items ?? []);
+  const hold = held.find(({ end }) => end.hold)?.end.hold;
   return {
     ...record,
-    phases: { ...record.phases, ...Object.fromEntries(held.map(({ key, facts, end: { items: _items, ...end } }) => { void _items; return [key, { ...facts, ...end }]; })) },
+    phases: { ...record.phases, ...Object.fromEntries(held.map(({ key, facts, end: { stop, wait } }) => [key, { ...facts, ...(stop ? { stop } : {}), ...(wait ? { wait } : {}) }])) },
+    ...(hold && record.billing && !record.billing.hold ? { billing: { ...record.billing, hold } } : {}),
     ...(items.length && record.preflight ? { preflight: { ...record.preflight, activities: record.preflight.activities.map(activity => { const one = items.find(item => item.activity === activity); return one && !activity.result ? { ...activity, result: one.result } : activity; }) } } : {}),
   };
 }

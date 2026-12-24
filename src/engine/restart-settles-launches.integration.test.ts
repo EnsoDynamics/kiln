@@ -15,11 +15,12 @@ import { handoffProjection, statusProjection } from "../control/projection.js";
 import { processStartTime, type ProcessProbe } from "../platform/process-start-time.js";
 import type { LaunchControls } from "../session/launch-end.js";
 import { readPendingLaunch } from "../state/pending-launch.js";
-import { writeSessionRecord, type PrdRecord, type SessionRun } from "../state/records.js";
+import { readPrdRecord, writeSessionRecord, type PrdRecord, type SessionRun } from "../state/records.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { soleHold } from "../test-support/holds.js";
+import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, leftByEarlierKiln, processRunning, recordsOf, stuckFirstLaunch, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Engine, EngineOptions } from "./engine.js";
@@ -34,6 +35,9 @@ const BUILT = { folder: "proof", files: {
   "value.mjs": "export const value = () => 42;\n",
   "value.test.mjs": "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n",
 } };
+
+/** The same PRD with its phase still to build. */
+const ONE_PHASE = { ...BUILT, files: { ...BUILT.files, "phase-1-value.md": BUILT.files["phase-1-value.md"].replace("**Closed:** 2026-10-24\n\n", "") } };
 
 let h: Harness;
 let launches: ReturnType<typeof failingLaunches>;
@@ -166,6 +170,23 @@ describe("killed between two launches of its own", () => {
     expectNothingUnderWay();
   });
 
+  it("makes the next launch of a new pull request session though an earlier one has answered", async () => {
+    await harness(["ok", "ok", "fails"], [landingSession("src/one.txt"), { actions: [{ openPullRequest: { number: 218 } }, { result: "Opened #218." }, { exit: 1 }] }, { actions: [{ result: "Edited #218's description." }, { exit: 0 }] }], { ...ONE_PHASE, engineOptions: { launchBackoffMs: LONG_WAIT } });
+    h.useGithubOrigin();
+    await start(); await h.engine.settled();
+    expect(view().needsYou).toMatchObject({ phaseId: "pr" });
+    expect(await instruct(h.engine, "check-again")).toMatchObject({ state: "completed" });
+    await waitingAfter(3, () => "pr");
+    await startedAgain(await killedOutright(h), true);
+    expect(h.engine.record.completedAt, JSON.stringify(view().needsYou)).toBeDefined();
+    const [answered, failed, second, ...more] = recordsOf(h.engine, "pr");
+    expect(more).toEqual([]);
+    expect([answered!, failed!, second!].map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "confirmed"]], [[1, "not_started"]], [[2, "confirmed"]]]);
+    expect(second!.relaunchOf).toEqual({ sessionId: failed!.sessionId, run: 0, reason: "ended_before_began" });
+    expect(second!.runs[0]!.control!.promptDigest).toBe(failed!.runs[0]!.control!.promptDigest);
+    expectNothingUnderWay();
+  });
+
   it("counts on the launches of the conversation it was reopening at the end of a usage wait, with the same prompt", async () => {
     const claude = await toWait(["ok", "fails", "fails", "fails"], { engineOptions: { launchBackoffMs: [20, 60_000] } });
     claude.queue(...usageLeft(12, 3));
@@ -202,6 +223,31 @@ it("never sends a person's reply it was killed in the middle of launching: its s
   expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
   await phaseOneDone();
   expect(h.claudeCalls().filter(call => call.prompt.includes("The orders table."))).toEqual([]);
+});
+
+it("goes back to the billing hold a person's Resume was made from until that session has begun", async () => {
+  await harness(["ok"], [asking, asking], { controls: slowAt(2) });
+  await start(); await h.engine.settled();
+  const restore = await introduceExternalBilling(h.engine);
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed", outcome: "billing_hold" });
+  const { hold } = structuredClone(h.engine.record.billing!);
+  expect(hold).toMatchObject({ phaseKey: "1", action: "resume" });
+  await restore();
+  const resume = submitTo(h.engine, "resume");
+  await launching(2);
+  // An ordinary start to the page, and still held in the saved record.
+  expect(h.engine.record.billing!.hold).toBeUndefined();
+  await startedAgain(await killedOutright(h), true);
+  expect(h.engine.record.billing!.hold).toEqual(hold);
+  expect(view().needsYou).toMatchObject({ phaseId: "1" });
+  expect(h.engine.commands.lookup(resume).operation).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
+  expectNothingUnderWay();
+  expect(launches.pids).toHaveLength(2);
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+  expect(readPrdRecord(h.stateDirectory)!.billing!.hold).toBeUndefined();
+  await h.engine.settled();
+  expect(h.engine.record.billing!.hold).toBeUndefined();
+  expect(h.claudeCalls()).toHaveLength(2);
 });
 
 describe("killed during a launch, before the agent had anything", () => {
@@ -442,9 +488,7 @@ describe("killed while a session it won't watch worked, when it can't look at th
   /** How many more looks tell Kiln nothing. */
   let blind = 0;
   async function toPullRequest(engineOptions: Partial<EngineOptions> = {}, controls?: (own: LaunchControls) => LaunchControls): Promise<Engine> {
-    // One phase to build before the pull request.
-    const files = { ...BUILT.files, "phase-1-value.md": BUILT.files["phase-1-value.md"].replace("**Closed:** 2026-10-24\n\n", "") };
-    await harness([], [], { ...BUILT, files, ...(controls ? { controls } : {}), engineOptions: { ...engineOptions, probeProcess: run => blind-- > 0 ? Promise.resolve({ state: "inconclusive", reason: REASON }) : savedProcess(run) } });
+    await harness([], [], { ...ONE_PHASE, ...(controls ? { controls } : {}), engineOptions: { ...engineOptions, probeProcess: run => blind-- > 0 ? Promise.resolve({ state: "inconclusive", reason: REASON }) : savedProcess(run) } });
     h.useGithubOrigin();
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("src/one.txt"), { actions: [{ text: "Preparing the pull request." }, { waitForFile: join(h.sandbox.root, "never") }] }, pullRequestSession()] }));
     await start();
@@ -516,6 +560,24 @@ describe("a launch an earlier Kiln left", () => {
     expect(await h.engine.start()).toEqual({ ok: true });
     await phaseOneDone();
     expect(recordsOf(h.engine, "1").map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
+  });
+
+  it("goes on with a conversation it was reopening at the end of a usage wait though that run was never saved", async () => {
+    const claude = await toWait(["ok", "fails"], { engineOptions: { launchBackoffMs: LONG_WAIT } });
+    claude.queue(...usageLeft(12, 3));
+    await waitingAfter(2);
+    claude.queue(...usageLeft(12, 10));
+    let sent: string | undefined;
+    await startedAgain(await leftByEarlierKiln(h, "1", session => { sent = session.runs.pop()!.control!.promptDigest; }), true);
+    await phaseOneDone();
+    const [session, ...more] = recordsOf(h.engine, "1");
+    expect(more).toEqual([]);
+    expect(session!.runs.map(run => [run.launchTry, run.handoff])).toEqual([[1, "confirmed"], [1, "not_started"], [2, "confirmed"]]);
+    expect(h.claudeCalls()[1]!.args).toEqual(expect.arrayContaining(["--resume", session!.sessionId]));
+    // It is told what the lost launch was to say: a usage limit stopped it, not an interruption.
+    expect(session!.runs[1]).toMatchObject({ cause: "limit_resume" });
+    expect(session!.runs[2]!.control!.promptDigest).toBe(sent);
+    expect(h.claudeCalls()[1]!.prompt).toContain("refused its request.");
   });
 
   it("stops the step, saying why, when what it was to send has changed since", async () => {

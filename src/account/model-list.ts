@@ -6,7 +6,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import { query, type ModelInfo, type Query, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import { endProcessTree, HELPER_TIMEOUT_MS, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, HELPER_TIMEOUT_MS, spawnPiped } from "../platform/helper-process.js";
 import { modelNameFromId } from "../session/claude-session.js";
 import { EFFORT_LEVELS, type Effort } from "../state/records.js";
 
@@ -182,7 +182,11 @@ async function readCatalogue<T>(options: ModelListOptions, read: (q: Query) => P
   const abort = new AbortController();
   // Ends the empty prompt stream once the query is done with.
   const finished = new AbortController();
-  const q = query({
+  let q: Query | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  const stop = () => abort.abort();
+  // The SDK spawns the helper here, so one the computer couldn't start fails the read like any other.
+  const ask = () => query({
     prompt: noPrompt(finished.signal),
     options: {
       pathToClaudeCodeExecutable: options.claude,
@@ -196,10 +200,9 @@ async function readCatalogue<T>(options: ModelListOptions, read: (q: Query) => P
       spawnClaudeCodeProcess: (spawnOptions: SpawnOptions) => {
         // The SDK may defer spawning until after close/abort. Never start that late helper.
         if (abort.signal.aborted || options.signal?.aborted || spawnOptions.signal.aborted) throw new Error("Kiln is stopping");
-        child = spawnDetached(spawnOptions.command, spawnOptions.args, { cwd: spawnOptions.cwd ?? options.cwd, env: spawnOptions.env as NodeJS.ProcessEnv, stdin: "pipe" });
-        child.stderr!.setEncoding("utf8").on("data", (text: string) => (stderr += text));
+        const spawned = child = spawnPiped(spawnOptions.command, spawnOptions.args, { cwd: spawnOptions.cwd ?? options.cwd, env: spawnOptions.env as NodeJS.ProcessEnv, stdin: "pipe" });
+        spawned.stderr.setEncoding("utf8").on("data", (text: string) => (stderr += text));
         // When the SDK ends the child it ends the whole tree, so a .cmd shim's claude goes with it on Windows.
-        const spawned = child;
         spawned.kill = (signal?: NodeJS.Signals | number) => {
           void endProcessTree(spawned.pid, typeof signal === "string" ? signal : "SIGTERM");
           return true;
@@ -209,10 +212,9 @@ async function readCatalogue<T>(options: ModelListOptions, read: (q: Query) => P
       },
     },
   });
-  let timer: NodeJS.Timeout | undefined;
-  const stop = () => abort.abort();
   options.signal?.addEventListener("abort", stop, { once: true });
   try {
+    q = ask();
     const timeoutMs = options.timeoutMs ?? HELPER_TIMEOUT_MS;
     const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs / 1000} seconds`)), timeoutMs)));
     const aborted = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new Error("Kiln is stopping")), { once: true }));
@@ -224,7 +226,7 @@ async function readCatalogue<T>(options: ModelListOptions, read: (q: Query) => P
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", stop);
-    q.close();
+    q?.close();
     finished.abort();
     // The SDK ends only the process it spawned; on Windows that is the .cmd shim's cmd.exe, and
     // the claude it started lives on. Its whole tree goes, so no helper outlives the call.

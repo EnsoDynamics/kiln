@@ -30,7 +30,7 @@ import { parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pau
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
-import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { sleepInterruption } from "./run-verdict.js";
 import { SessionOutputReader, type OutputLine, type StreamEvent } from "./session-output.js";
 
@@ -782,11 +782,9 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   }
   if (!prompted) {
     run.handoff = "not_started";
-    if (facts.failure) {
-      run.launchError = launchErrorText(facts.failure.message, o.env);
-      const refused = REFUSED_LAUNCH[facts.failure.kind];
-      if (refused) run.launchRefusal = { kind: refused, message: run.launchError };
-    }
+    run.launchError = launchErrorText(facts.failure?.message ?? LAUNCH_STOPPED_FIRST, o.env);
+    const refused = facts.failure && REFUSED_LAUNCH[facts.failure.kind];
+    if (refused) run.launchRefusal = { kind: refused, message: run.launchError };
   }
 
   // The turn that answers the last prompt has ended: closing the program's input ends it.
