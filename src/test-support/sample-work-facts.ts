@@ -6,8 +6,8 @@ import type { RunFacts } from "../engine/run-view.js";
 import type { PhaseInProgressView, Snapshot } from "../engine/snapshot.js";
 import { newSessionCommand } from "../engine/terminal-commands.js";
 import { terminalAnswer, type TerminalAnswer, type TerminalButton, type TerminalPurpose } from "../engine/terminal-answer.js";
-import { STOPPING, WAIT_BUTTONS } from "../engine/terminal-view.js";
-import type { WorkFacts } from "../engine/work-cards.js";
+import { STOPPING, waitTerminal } from "../engine/terminal-view.js";
+import { heldByOf, type WorkFacts } from "../engine/work-cards.js";
 import type { AgentId } from "../state/records.js";
 
 type Stop = Partial<Pick<NonNullable<Snapshot["needsYou"]>, "agentId" | "resumeCommand" | "freshSessionCommand" | "terminalSpendingReason" | "limit">>;
@@ -45,7 +45,7 @@ export function withSampleWork(snapshot: Snapshot, facts: RunFacts = {}): RunFac
     }
     if (waiting) {
       const agentId = waiting.agentId ?? "claude_code";
-      work[waiting.phaseId] = { stage: "checking", agentId, terminal: terminalAnswer({ purpose: "finish", waitsFor: agentId, button: WAIT_BUTTONS[snapshot.restartReview ? "restart" : resumeHeldBy?.reason ?? (snapshot.pause.active ? "pause" : "itself")] }) };
+      work[waiting.phaseId] = { stage: "checking", agentId, terminal: waitTerminal(agentId, snapshot.restartReview ? "restart" : heldByOf(resumeHeldBy) ?? (snapshot.pause.active ? "pause" : undefined)) };
     }
   }
   for (const { activityKey: key, action } of snapshot.restartReview?.phases ?? []) if (action === "resume") {

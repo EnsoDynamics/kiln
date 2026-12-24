@@ -73,7 +73,7 @@ it.skipIf(process.platform !== "darwin")("detects a new external billing route b
   } finally { writeFileSync(join(h.sandbox.root, "release"), "done"); await h.engine.settled(); }
 });
 it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery and closes admission at 32 inputs even after assistant-only read evidence", async () => {
-  const target = await setup([{ liveMessages: 32, readOnly: true }, { waitForFile: "release" }, { result: "Uncorrelated ending." }, { exitNow: 0 }]);
+  const target = await setup([{ liveMessages: 32, readOnly: true }, { waitForFile: "release" }, { result: "Uncorrelated ending.\n\n```kiln-question\nCard or store credit?\n```" }, { exitNow: 0 }]);
   for (const text of ["  ", "\0", "\ud800", "x".repeat(4001)]) expect((await post("live/message", { instructionId: "invalid", target, text })).status).toBe(text.length > 4000 ? 413 : 400);
   for (let i = 0; i < 32; i++) { const answer = await post("live/message", { instructionId: `m${i}`, target, text: `message ${i}` }); expect(answer.status, JSON.stringify(answer.body)).toBe(202); await h.engine.commands.settled(); }
   await waitFor(() => receipt("m31").message?.delivery === "received");
@@ -85,6 +85,8 @@ it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery 
   expect(receipt("m0").message).toMatchObject({ delivery: "uncertain", receivedAt: expect.any(String) });
   expect(soleHold(h.engine.record)!.kind).toBe("delivery_recovery");
   expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+  // Kiln still judges what the session left, and keeps what it asked (Kiln Follow Your Run UI AC-STOP-01).
+  expect(h.engine.record.phases["1"]!.stop).toMatchObject({ question: "Card or store credit?", checks: expect.arrayContaining([expect.objectContaining({ name: "Phase doc closed", passed: false })]) });
 });
 it.skipIf(process.platform !== "darwin")("holds uncertain delivery through restart and human acknowledgement, and resumes only by explicit hand-back", async () => {
   const target = await setup([{ liveMessages: 1, uncorrelated: true, exitAfter: true }]);

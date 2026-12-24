@@ -12,7 +12,7 @@
   import { activityAgent, billingHolds } from "../lib/agents.js";
   import { start } from "../lib/api.js";
   import { finalMessageHtml } from "../lib/markdown.js";
-  import { BILLING_LAUNCH_HOLD, pauseOffered, stateWord } from "../lib/phases-in-progress.js";
+  import { ACCOUNT_LAUNCH_HOLD, BILLING_LAUNCH_HOLD, pauseOffered, stateWord } from "../lib/phases-in-progress.js";
   import { capitalized, nextPhase, pausedAfter, pausedStages, phaseName } from "../lib/progress.js";
   import { RecoveryPages } from "../lib/recovery-pages.svelte.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
@@ -107,7 +107,7 @@
   <div class="own">
   {#if says}
   <div class="middle">
-    {#if card.launchHeld}<p class="quiet" data-launch-held>{BILLING_LAUNCH_HOLD}</p>{/if}
+    {#if card.launchHeld}<p class="quiet" data-launch-held>{card.accountUnread ? ACCOUNT_LAUNCH_HOLD : BILLING_LAUNCH_HOLD}</p>{/if}
     {#if card.stop && stopped}
       {#if stopped.attended !== undefined && card.state !== "paused"}<AttendedCard text={stopped.attended} />{/if}
       <StopFound {snapshot} found={card.stop} limit={card.limit} {agent} changes={page.markChanges ?? []} {now} />

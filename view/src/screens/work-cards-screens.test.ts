@@ -93,6 +93,16 @@ it("says Kiln goes on with interrupted work by itself once Resume Kiln is presse
   expect(cards).not.toContain("Resume Kiln");
 });
 
+it("says what interrupted work waits for when Resume Kiln alone doesn’t carry it on (AC-STOP-03)", () => {
+  const lines = { pause: "Resuming the run carries its conversation on.", billing: "Kiln goes on with it once you have decided about billing.", account: "Kiln goes on with it once it can check your Claude Code account.", preflight: "Kiln goes on with it once the preflight is done.", exit: "Kiln exits after the current step, so it goes on once you keep Kiln open or open it again." } as const;
+  for (const [heldBy, line] of Object.entries(lines) as [keyof typeof lines, string][]) {
+    const { snapshot, facts } = atWork(["3", "4"], entry => { entry.headerState = "interrupted"; delete entry.current; delete entry.liveControl; });
+    const held: RunFacts = { ...facts, work: { ...facts.work, "3": { ...facts.work!["3"]!, heldBy } } };
+    const cards = text(cardsOf(page(snapshot, held)));
+    expect(cards).toContain(`Interrupted when Kiln stopped. ${line}`);
+  }
+});
+
 it("says why there is no command on the page of an earlier run's work, and of a phase a billing decision holds (AC-SESSION-03)", () => {
   const rows = stages(9).map((row, i) => i === 0 ? { ...row, execution: "exec-1", details: { sessionId: "earlier-1", agentId: "claude_code" as const, agent: "Claude Code", from: "2026-10-16T09:00:00Z", to: "2026-10-16T10:00:00Z", worktree: "~/w", branch: "feature/x" } } : row);
   const { snapshot, facts } = atWork(["3", "4"], entry => { if (entry.phaseId === "3") { entry.launchHeldByBilling = true; delete entry.current; delete entry.liveControl; } });
@@ -108,6 +118,10 @@ it("says why there is no command on the page of an earlier run's work, and of a 
   const held = renderSession({ snapshot, facts: waits, phaseId: "3", progress: snapshot.inProgress![0], now: RUNNING_NOW }).body;
   expect(held).toContain("data-launch-held");
   expect(sectionOf(held, "data-take-over")).toBe("Take it over in a terminal This waits for your billing decision.");
+  expect(text(cardsOf(page(snapshot, facts)))).toContain("This phase’s launch waits for the run’s billing approval.");
+  for (const one of snapshot.inProgress!) one.workspace = { branch: `kiln/${one.phaseId}` } as never;
+  snapshot.runStops = [{ accountCheckFailed: true, kind: "billing", title: "", checks: [], found: {} }] as never;
+  expect(text(cardsOf(page(snapshot, facts)))).toContain("This phase’s launch waits until Kiln can check your Claude Code account.");
 });
 
 it("gives the page of the session that wrote a waiting review the review's own command (AC-SESSION-03)", () => {
@@ -144,6 +158,11 @@ it("says why Resume Kiln waits while billing holds what it would go on with (AC-
   const cards = page(snapshot, facts);
   expect(button(cards, "Resume Kiln")).toContain("disabled");
   expect(sectionOf(cards, "data-restart-review")).toContain("Settle billing on the Accounts card first.");
+  // An account Kiln couldn't read leaves the person nothing to settle, and a pause outlasts the press.
+  snapshot.runStops = [{ accountCheckFailed: true, kind: "billing", title: "", checks: [], found: {} }] as never;
+  const review = sectionOf(page(snapshot, { ...facts, work: { ...facts.work, "3": { ...facts.work!["3"]!, heldBy: "pause" } } }), "data-restart-review");
+  expect(review).toContain("Kiln has to check your Claude Code account first, and keeps trying.");
+  expect(review).toContain("Stays paused until you resume the run");
 });
 
 it("opens a cut last line of output in place, and links to all of the output (Kiln Follow Your Run UI AC-SAME-03)", () => {

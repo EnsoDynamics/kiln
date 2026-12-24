@@ -206,8 +206,12 @@ describe("a run with phases in parallel", () => {
     // Nothing that depends on it starts while it is stopped.
     expect(h.claudeCalls()).toHaveLength(1);
     expect(h.engine.record.phases["2"]).toBeUndefined();
+    // While phase 2 works, phase 1's own folder is nobody else's, so its page gives its conversation (Kiln Follow Your Run UI AC-SESSION-03).
+    const beside = new Set<string | undefined>();
+    h.engine.onChange(() => { if (h.engine.forPhase("2", () => h.engine.current?.processRunning && h.engine.current.phaseKey === "2")) beside.add(buildSnapshot(h.engine).sessionTerminals?.["1"]?.kind); });
     await markComplete(h.engine);
     await h.engine.settled();
+    expect([...beside]).toEqual(["reopens"]);
     expect(h.claudeCalls().map(call => call.cwd)).toEqual([own("1"), own("2"), prd]);
     expect(existsSync(join(own("1"), "src/one.txt"))).toBe(true);
     expect(branches()).toEqual(["develop", FEATURE, branchOf("1")]);

@@ -134,6 +134,49 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
   });
 });
 
+describe("what going on past a stopped audit leads to (Kiln Follow Your Run UI AC-WAIVE-02)", () => {
+  const goingOn = (current: Harness) => async (next: string) => {
+    await control(current, "check-again");
+    const offer = current.engine.markCompleteOffer();
+    if (!offer.offered) throw new Error(offer.reason);
+    expect(offer.sentence.at(-1)).toBe(next);
+    await control(current, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" });
+    return offer;
+  };
+
+  it("names the delivery audit after changed implementation, and the fixing session after test work left", { timeout: 240_000 }, async () => {
+    const critical = { kind: "critical_next_step", problem: "The pull request would publish the production key.", action: "Rotate the key.", waitsOn: "The pull request." };
+    // A file left behind stops an audit whose report Kiln accepts.
+    const strays = (behavior: Record<string, unknown>) => ({ actions: [{ auditReport: behavior }, { write: { path: "stray.txt", content: "left behind\n" } }, { result: "Audit ended." }, { exit: 0 }] });
+    const current = await fixture([audit(), audit({ directFix: true, outcome: "needs_you", items: [critical] }), audit({ relist: true }), strays({ continueTest: true, relist: true }), audit({ relist: true })]);
+    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    const { engine } = current; const goOn = goingOn(current);
+    const activities = () => engine.record.completionAudits!.activities.map(a => `${a.kind} ${a.continuationIndex}`);
+    await goOn("Kiln then runs the delivery audit.");
+    expect(activities()).toEqual(["delivery_audit 1", "test_audit 1", "delivery_audit 1", "test_audit 1"]);
+    expect((await goOn("Kiln then runs a session of test fixes.")).sentence).toContain("To finish it instead, resume the test audit.");
+    expect(activities().slice(4)).toEqual(["test_audit 2"]);
+  });
+
+  it("names the stop an open blocker holds the run at, not the pull request", { timeout: 240_000 }, async () => {
+    const current = await fixture([audit({ items: [blocker] }), audit({ noReport: true })]);
+    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    await goingOn(current)("Kiln then stops for the blocker or question still open for you, before the final pull request.");
+    const { engine } = current;
+    expect(engine.stoppedPhaseKey()).toBe("pr");
+    expect(engine.record.phases.pr!.stop!.checks).toMatchObject([{ name: HOLD_CHECK, passed: false }]);
+    expect(pullRequests(current)).toEqual([]);
+  });
+
+  it("names the pull request when only the passed-over audit itself lists the blocker", { timeout: 240_000 }, async () => {
+    const current = await fixture([audit(), { actions: [{ auditReport: { items: [blocker] } }, { write: { path: "stray.txt", content: "left behind\n" } }, { result: "Audit ended." }, { exit: 0 }] }]);
+    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    await goingOn(current)("Kiln then opens the final pull request.");
+    expect(current.engine.record.phases.pr?.stop?.checks.map(check => check.name) ?? []).not.toContain(HOLD_CHECK);
+    expect(pullRequests(current)).toHaveLength(1);
+  });
+});
+
 describe("Continue anyway when the work is already delivered (AC-ITEM-01)", () => {
   it("completes the run with no pull request session, in its own words, with the item under For you marked Waived", { timeout: 240_000 }, async () => {
     const current = await fixture([audit({ gap: true, items: [blocker] }), audit({ relist: true })], [landing(), pullRequestSession()]);

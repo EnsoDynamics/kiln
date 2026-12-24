@@ -66,13 +66,11 @@ function awaited(limit: LimitView, now: Date): { named: string; timed: boolean; 
  *   waitWords(card.wait, { now, automatic: true, checking: false })
  *   // { limit: "Codex’s 5-hour usage limit is used up.", then: "It carries on by itself at 1:26 AM, in 2h 40m, when the limit resets." }
  */
-export function waitWords({ agent, limit: waited, moved, heldBy }: UsageWaitView, { now, automatic, checking }: { now: Date; automatic: boolean; checking: boolean }): { limit: string; then: string } {
-  // The agent it moved to never refused it, so the limit that stopped it says nothing of when that one resets.
-  const limit: LimitView = moved ? { label: waited.label, resetPassed: false, ...(waited.agentId ? { agentId: waited.agentId } : {}) } : waited;
+export function waitWords({ agent, limit, moved, heldBy }: UsageWaitView, { now, automatic, checking }: { now: Date; automatic: boolean; checking: boolean }): { limit: string; then: string } {
   const used = moved ? `This now runs on ${agent}, which has no usage left.` : usedUp(limit.label, agent);
   if (heldBy) {
     const reset = limit.resetsAt === undefined ? "" : `${resetHasPassed(limit, now) ? "It reset" : "It resets"} ${atTime(limit.resetsAt, now)}. `;
-    return { limit: used, then: `${reset}${heldBy === "restart" ? "Resume Kiln starts its wait again." : heldBy === "pause" ? "Resuming the run starts its wait again." : "It goes on once you have decided about billing."}` };
+    return { limit: used, then: `${reset}${heldBy === "restart" ? "Resume Kiln starts its wait again." : heldBy === "pause" ? "Resuming the run starts its wait again." : heldBy === "billing" ? "It goes on once you have decided about billing." : heldBy === "account" ? "It goes on once Kiln can check your Claude Code account." : heldBy === "preflight" ? "It goes on once the preflight is done." : "Kiln exits after the current step, so it goes on once you keep Kiln open or open it again."}` };
   }
   if (checking) return { limit: used, then: "Kiln is checking the saved work before it carries on." };
   if (!automatic) return { limit: used, then: `${limit.resetsAt === undefined ? "" : `${resetLine(limit, now)}. `}Carrying on by itself is turned off, so press Resume now when you are ready.` };

@@ -30,7 +30,7 @@
   import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
   import { exitedLabel, runExitHref } from "./lib/exit.js";
   import { focusPhase } from "./lib/api.js";
-  import { BILLING_LAUNCH_HOLD, phaseInProgress, showsCards } from "./lib/phases-in-progress.js";
+  import { ACCOUNT_LAUNCH_HOLD, BILLING_LAUNCH_HOLD, phaseInProgress, showsCards } from "./lib/phases-in-progress.js";
 
   let { config }: { config: PageConfig } = $props();
   // The page's config never changes after load.
@@ -140,7 +140,7 @@
       <!-- While an exit waits for the current step, every page of the run says so (Kiln Home Status and Navigation AC-EXIT-05, AC-EXIT-08). -->
       {#if exitWaiting && snapshot}<ExitWaitingBanner {snapshot} {config} {connected} />{/if}
       {#if connection.notice}<PageNotice tone="info" onDismiss={() => { connection.notice = undefined; }}>{connection.notice}</PageNotice>{/if}
-      {#if billingLaunchNotice}<PageNotice tone="info">{BILLING_LAUNCH_HOLD}</PageNotice>{/if}
+      {#if billingLaunchNotice}<PageNotice tone="info">{snapshot?.runStops?.some(stop => stop.accountCheckFailed) ? ACCOUNT_LAUNCH_HOLD : BILLING_LAUNCH_HOLD}</PageNotice>{/if}
       {#if snapshot?.compatibility?.length}
         <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
       {/if}

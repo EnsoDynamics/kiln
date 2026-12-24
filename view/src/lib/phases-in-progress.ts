@@ -8,6 +8,7 @@ import type { TerminalAnswer } from "../../../src/engine/terminal-answer.js";
 import type { WorkCardView } from "../../../src/engine/work-cards.js";
 
 export const BILLING_LAUNCH_HOLD = "This phase’s launch waits for the run’s billing approval.";
+export const ACCOUNT_LAUNCH_HOLD = "This phase’s launch waits until Kiln can check your Claude Code account.";
 
 /** Whether the run's page shows a card per piece of work: more than one phase holds a place, or one does beside a preflight or while the whole run is stopped. */
 export function showsCards(snapshot: Snapshot): boolean {

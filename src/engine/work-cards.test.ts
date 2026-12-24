@@ -169,7 +169,11 @@ describe("the card of work waiting for usage (AC-STOP-04)", () => {
     expect(waiting()).toEqual({ agent: "Claude Code", limit, since: AT, resumeNow: true });
     expect(waiting({}, {}, { resumeHeldBy: { reason: "billing" } })).toMatchObject({ resumeNow: false, heldBy: "billing" });
     expect(waiting({}, { pause: { pending: false, active: true } })).toMatchObject({ resumeNow: false, heldBy: "pause" });
-    expect(waiting({}, { restartReview: { activityKey: "3", action: "wait" } as never }, { resumeHeldBy: { reason: "pause" } })).toMatchObject({ resumeNow: false, heldBy: "restart" });
+    // What holds this phase, not what the run as a whole waits for: a pause outlasts Resume Kiln, and one the person set going already is held by nothing.
+    const restartReview = { activityKey: "4", action: "resume" } as never;
+    expect(waiting({}, { restartReview }, { resumeHeldBy: { reason: "restart" } })).toMatchObject({ resumeNow: false, heldBy: "restart" });
+    expect(waiting({}, { restartReview }, { resumeHeldBy: { reason: "pause" } })).toMatchObject({ resumeNow: false, heldBy: "pause" });
+    expect(waiting({}, { restartReview })).toMatchObject({ resumeNow: true });
   });
   it("names the agent it waits for since its choice moved to another", () => {
     expect(waiting({ limit: { ...limit, agentId: "codex" } })).toMatchObject({ agent: "Codex", moved: true });
@@ -288,6 +292,9 @@ describe("pausing one phase while others run (AC-SESSION-02)", () => {
     expect(alone(working("claude_code", { stage: "checking" }))[0]).toMatchObject({ available: false, reason: "Its session has ended, and Kiln finishes checking the phase first." });
     // One held by billing has nothing to stop, and doesn't carry on beside another.
     expect(alone(working("claude_code", { stage: "preparing" }), byBilling)).toMatchObject([{ available: false, reason: "It waits for your billing decision, so there is nothing to stop." }, { available: true, line: "Only phase 4." }]);
+    // Kiln only couldn't read the account, so there is no decision to name.
+    const unread = (snapshot: Snapshot) => { byBilling(snapshot); for (const one of snapshot.inProgress!) one.workspace = { branch: `kiln/${one.phaseId}` } as never; snapshot.runStops = [{ accountCheckFailed: true, title: "" }] as never; };
+    expect(alone(working("claude_code", { stage: "preparing" }), unread)[0]).toMatchObject({ reason: "It waits until Kiln can check your Claude Code account, so there is nothing to stop." });
     // A pause after what is in progress waits for all of it, and so does a phase that would run alone; the run's other holds don't.
     const lines = alone(working(), snapshot => {
       const waits = (id: string, more: object) => Object.assign(snapshot.phases.find(row => row.id === id)!, more);
@@ -395,6 +402,9 @@ describe("a pause's words", () => {
     const preparing = working("claude_code", { stage: "preparing" });
     expect(words(preparing)).toEqual([`${STOPS} Phase 4 waits for your billing decision, so there is nothing to stop.`, "The whole run. Lets phases 3 and 4 finish and merge back, starts nothing new, then waits. Phase 4 waits for your billing decision first."]);
     expect(words({ ...preparing, givesPlaceBack: true })).toEqual([`${STOPS} Phase 4 waits for your billing decision, so there is nothing to stop.`, "The whole run. Lets phase 3 finish and merge back, starts nothing new, then waits. Phase 4 waits for your billing decision first, and starts once you resume."]);
+    const unread = { ...structuredClone(base), runStops: [{ accountCheckFailed: true, title: "" }] as never };
+    for (const one of unread.inProgress!) one.workspace = { branch: `kiln/${one.phaseId}` } as never;
+    expect(words({ ...preparing, givesPlaceBack: true }, working(), unread)).toEqual([`${STOPS} Phase 4 waits until Kiln can check your Claude Code account, so there is nothing to stop.`, "The whole run. Lets phase 3 finish and merge back, starts nothing new, then waits. Phase 4 waits until Kiln can check your Claude Code account, and starts once you resume."]);
     const both = side({ 3: "running", 4: "running" }, undefined, { pause: offer });
     const back = { ...preparing, givesPlaceBack: true as const };
     // With none that can stop, nothing promises seconds.

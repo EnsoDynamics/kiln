@@ -58,6 +58,10 @@ export interface RequirementsStage {
   messageIds?: string[];
   /** The entry skill's path the stage's session was launched with, which its fresh-session prompt at Needs you names again. */
   skillPath?: string;
+  /** As its latest check found it, for a review or feedback session: the review page Kiln has to make before the review can wait or be passed. */
+  reviewPage?: "missing" | "out_of_date";
+  /** A feedback session whose report doesn't say where the work stands, so another session finds out first. */
+  noStanding?: true;
 }
 export interface RequirementsState {
   phase: "stages" | "early_review" | "final_review" | "closed";

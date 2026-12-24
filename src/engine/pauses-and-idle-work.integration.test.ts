@@ -90,7 +90,8 @@ describe("work interrupted behind a preflight that stopped (AC-SESSION-03)", () 
     expect(snapshot.needsYou?.phaseId).toMatch(/^preflight-/);
     const answers = snapshot.sessionTerminals!;
     // Kiln takes phase 1 up again itself, so a second session on its files is never offered; the first preflight is over.
-    expect(answers["1"]).toEqual({ kind: "later", line: "Kiln goes back to this work once the run goes on. The command shows here when the work is done or needs you." });
+    expect(answers["1"]).toBeUndefined();
+    expect(snapshot.work!.find(card => card.key === "1")).toMatchObject({ state: "interrupted", heldBy: "preflight", terminal: { kind: "later" } });
     expect(answers[`preflight-${checked!.activityId}`]).toMatchObject({ kind: "reopens" });
   });
 

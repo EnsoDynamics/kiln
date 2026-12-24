@@ -32,6 +32,7 @@ describe("marking a phase done anyway", () => {
     ["phases that can't start yet", { waiting: ["5", "7"], later: true }, ["Phases 5 and 7 will start from phase 3’s work as it is now.", "That work stays on the feature branch, in the PRD’s folder."]],
     ["a folder and branch that are gone", { place: "gone", built: "unknown", waiting: ["5"], notClosed: true }, ["Phase 5 starts with only what phase 3 has merged back.", "Phase 3’s own folder and its branch are gone, so the final pull request has only what was merged back from them.", "Its document stays without a Closed line."]],
     ["a phase that is done", { done: true, waiting: ["5"] }, ["Phase 3 stays done."]],
+    ["a done phase whose document is open again", { done: true, again: true }, ["Phase 3’s document is open again, so Kiln builds it again."]],
   ])("says where the work stands with %s", (_, phase, lines) => expect(words({ phase: work(phase) }).lines.slice(1)).toEqual(lines));
 });
 
@@ -56,6 +57,7 @@ describe("each other kind of work", () => {
   it("gives a stage, a pull request and a preflight what comes next", () => {
     expect(words({ kind: "stage", name: "requirements stage 4", checks: one, next: "Stage 5 starts next." })).toMatchObject({ title: "Mark requirements stage 4 done with 1 check waived?", lines: [expect.any(String), "Stage 5 starts next."] });
     expect(words({ kind: "pull_request", name: "the pull request", checks: one, next: "The run is complete." }).lines.at(-1)).toBe("The run is complete.");
+    expect(words({ kind: "pull_request", name: "the final pull request", checks: one, repositories: ["web"], resume: true }).lines).toContain("To finish it instead, resume the final pull request.");
     expect(words({ kind: "preflight", name: "the preflight", checks: [{ name: "Preflight", found: ["Sign in to npm", "Free 4 GB"] }], next: "Phase 1 starts." })).toEqual({ title: "Mark the preflight done with 2 items still open?", lines: ["Phase 1 starts."], confirm: "Yes, mark it done" });
   });
 

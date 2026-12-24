@@ -53,10 +53,10 @@ export function stopAnswer(view: Snapshot | undefined, key: string | null | unde
 
 const HELD: readonly WorkCardView["state"][] = ["paused", "interrupted"];
 /** What the one piece of work a pause, or a restart, holds can do; a run paused with none, or with phases side by side that each carry their own, says so. */
-export function pausedAnswer(view: Snapshot | undefined, paused = false): { answer: TerminalAnswer | undefined } | undefined {
+export function pausedAnswer(view: Snapshot | undefined, paused = false): { answer: TerminalAnswer | undefined; key?: string } | undefined {
   // After a restart, work that waited for usage waits for Resume Kiln like the rest, and no usage wait of the run's own says so.
   const held = view?.inProgress ? undefined : view?.work?.find(card => HELD.includes(card.state) || card.state === "waiting" && !!view.restartReview);
-  if (held) return { answer: held.terminal };
+  if (held) return { answer: held.terminal, key: held.key };
   return paused ? { answer: { kind: "none", line: view?.inProgress ? "Each phase in progress has its own command, under phases_in_progress." : "The pause holds no work that a terminal could carry on." } } : undefined;
 }
 
@@ -87,7 +87,7 @@ function told(name: string, facts: Told | null | undefined): string[] {
  *     cd /work/shop && claude --resume 7f3a
  */
 export function terminalText(answer: Record<string, unknown>): string | undefined {
-  const phases = (answer.phases_in_progress ?? []) as (Told & { phase_id: string; header_state: string })[];
+  const phases = (answer.phases_in_progress ?? []) as (Told & { phase_id: string; title?: string | null; header_state: string })[];
   const preflight = answer.preflight_in_progress as (Told & { header_state: string }) | null | undefined;
   const runStops = (answer.run_stops ?? []) as (Told & { title: string })[];
   const review = (answer.requirements as { review?: Told & { kind: string } } | undefined)?.review;
@@ -95,11 +95,12 @@ export function terminalText(answer: Record<string, unknown>): string | undefine
   // The running view's row names a phase by its id, the saved record by phase_id.
   const id = activity?.phase_id ?? activity?.id;
   const phase = id && activityKeyKind(id) === "phase" ? id : undefined;
+  // The held work names itself: the row status reports is then the next one, such as the phase after an interrupted preflight.
   const alone = phase ? `phase ${phase}` : activity?.title ? activity.title.charAt(0).toLowerCase() + activity.title.slice(1) : answer.stop ? "the stopped work" : "the paused run";
   // With phases side by side each has its own entry, as a preflight beside them has, and the stop above them repeats one of those or the run's.
   const lines = phases.length || runStops.length
-    ? [...(preflight && preflight.header_state !== "running" ? told("the preflight", preflight) : []), ...runStops.flatMap(stop => told(stop.title.charAt(0).toLowerCase() + stop.title.slice(1), stop)), ...phases.filter(phase => phase.header_state !== "running").flatMap(phase => told(`phase ${phase.phase_id}`, phase))]
-    : [...told(alone, answer.stop as Told | null), ...(answer.stop ? [] : told(alone, answer.pause as Told | null))];
+    ? [...(preflight && preflight.header_state !== "running" ? told("the preflight", preflight) : []), ...runStops.flatMap(stop => told(stop.title.charAt(0).toLowerCase() + stop.title.slice(1), stop)), ...phases.filter(phase => phase.header_state !== "running").flatMap(phase => told(activityKeyKind(phase.phase_id) === "phase" ? `phase ${phase.phase_id}` : phase.title ?? "the work in progress", phase))]
+    : [...told(alone, answer.stop as Told | null), ...(answer.stop ? [] : told((answer.pause as Told & { terminal_work?: string } | null)?.terminal_work ?? alone, answer.pause as Told | null))];
   lines.push(...(review ? told(`the ${review.kind} review`, review) : []), ...told("the pull request", answer.after_delivery as Told | null));
   return lines.length ? lines.join("\n") : undefined;
 }

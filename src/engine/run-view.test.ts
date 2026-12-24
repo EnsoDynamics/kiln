@@ -402,3 +402,10 @@ it("says the home screen's exit in place of the step it would start next", () =>
   const base = building(phases(2, ["3"]), { "3": "running" });
   expect(drawn({ ...base, exit: { available: false, command: "", modes: [], working: false, heldForHome: true } }, DONE_STAGES).header.words).toBe("Home screen exiting");
 });
+
+it("counts the phase Pause now lets finish as going on beside a stop of the whole run, and the one it is pausing not (AC-STOP-03)", () => {
+  const snapshot = building(phases(2, ["3", "4"]), { 3: "pausing", 4: "pausing" }, { runStops: [{ phaseId: "run", kind: "plan", title: "The phase plan doesn't read", stoppedAt: "2026-12-14T21:40:00Z", checks: [] }] as unknown as NonNullable<Snapshot["runStops"]> });
+  for (const one of snapshot.inProgress!) one.workspace = { branch: `wt/${one.phaseId}` } as typeof one.workspace;
+  snapshot.inProgress![1]!.liveControl = { pauseNow: { phase: "finishing" } } as never;
+  expect(withRunView(snapshot, {}).runStopLine).toMatch(/^Nothing new starts until it’s fixed\. Phase 3 carries on and merges back when it finishes\.$/);
+});

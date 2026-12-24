@@ -771,6 +771,9 @@ describe("after an interruption", () => {
       expect(interrupted).toMatchObject({ state: "interrupted",
         activity: { agent: "claude_code", model: choice.model, effort: choice.effort ?? null, session_id: latest.sessionId, started_at: latest.runs[0]!.startedAt, last_activity: { state: "current" } },
         requested_model: { model: latest.model, effort: latest.effort ?? null } });
+      // Resume Kiln carries it on, on a billing check of its own, so its card names no billing decision (Kiln Follow Your Run UI AC-STOP-03).
+      expect(held.work!.find(one => one.key === "1")).toMatchObject({ state: "interrupted" });
+      expect(held.work!.find(one => one.key === "1")!.heldBy).toBeUndefined();
       expect(await engine.start()).toMatchObject({ ok: true });
     } else {
       const first = engine.latestSession("1")!;

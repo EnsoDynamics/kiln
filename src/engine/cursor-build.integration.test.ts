@@ -55,6 +55,11 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   // With no reset instant, the stop gives the limit as the reason and offers no automatic time.
   expect(engine.record.phases["1"]?.stop).toMatchObject({ kind: "done_check", limit: { label: "Cursor usage" } });
   expect(engine.record.phases["1"]?.stop?.limit?.resetsAt).toBeUndefined();
+  // Its conversation still opens on the model it began on once another is chosen (Kiln Follow Your Run UI AC-STOP-02).
+  await runPrdOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: true } });
+  await engine.refreshAgents();
+  expect(phaseCard(engine).terminal).toMatchObject({ kind: "reopens", command: expect.stringContaining("fast=false") });
+  await runPrdOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } });
   writeFileSync(scenario, JSON.stringify({ exitAfterInput: true }));
   const response = await engine.resume({ ...recoveryRequest(engine), note: "Use the earlier context." });
   expect(response, JSON.stringify(response)).toMatchObject({ ok: true });

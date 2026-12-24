@@ -56,6 +56,7 @@ describe("what stopped work lacks", () => {
     ["a signal", { signal: "SIGKILL" }, ["finalMessage", "exitCode"], "It ended before the phase was done", /^The session was ended by SIGKILL with no final message\.$/],
     ["no session", {}, ["finalMessage", "exitCode", "sessionId"], "Phase 2b hasn’t passed its checks", /^No Kiln session ran this phase\./],
     ["a session that built nothing", { case: "built_nothing", conversationRanMs: 65 * 60_000 }, [], "It ended before the phase was done", /^Claude Code’s latest conversation ran for 1 hour 5 minutes\. It has built nothing: no commits/],
+    ["everything in place, and a message that may not have arrived", { checks: [{ name: "Phase doc closed", passed: true, facts: [] }] }, [], "Phase 2b has everything it needs", /can’t tell whether your last message reached it/],
     ["an interruption", { interrupted: { at: "2026-11-27T15:00:00Z", atIsLastOutput: false } }, [], "It was interrupted before the phase was done", /needs recovery before it can continue/],
     ["a session Kiln couldn't pick up", { kind: "not_resumable" }, [], "Kiln couldn’t pick the session up again", /^Kiln was interrupted while this session was working/],
     ["a Resume that couldn't", { kind: "not_resumable", pressedResume: true }, [], "Kiln couldn’t pick the session up again", /^Kiln couldn’t resume this session when you pressed Resume\.$/],
@@ -68,7 +69,8 @@ describe("what stopped work lacks", () => {
     const shown = card(change, {}, drop);
     expect(shown.heading).toBe(heading);
     if (line) expect(shown.lines?.join("\n")).toMatch(line); else expect(shown.lines).toBeUndefined();
-    expect(shown.missing?.length).toBeGreaterThan(0);
+    // Checks that all pass leave nothing to list.
+    if (change.checks?.every(check => check.passed)) expect(shown.missing).toBeUndefined(); else expect(shown.missing?.length).toBeGreaterThan(0);
   });
 
   it("lists no completion checks for a phase that built nothing until they have run, only the stop's own reason (Kiln Run Restart AC-CASE-03)", () => {
@@ -178,10 +180,11 @@ describe("a stop of the whole run", () => {
     [["plan"], [], "Nothing new starts until it’s fixed."],
     [["branch"], [], "Nothing new starts until it’s up to date."],
     [["billing"], [{ id: "3", state: "held", mergesBack: true }], "Nothing new starts until you decide."],
+    [["account"], [], "Nothing new starts until Kiln can check it. Kiln keeps trying and carries on by itself."],
     [["plan"], [{ id: "3", state: "running", mergesBack: true }], "Nothing new starts until it’s fixed. Phase 3 carries on and merges back when it finishes."],
     [["plan", "billing"], [{ id: "3", state: "running", mergesBack: true }, { id: "4", state: "waiting", mergesBack: true }], "Nothing new starts until both are settled. Phases 3 and 4 carry on and merge back when they finish."],
     [["plan"], [{ id: "3", state: "running", mergesBack: false }, { id: "4", state: "paused", mergesBack: true }], "Nothing new starts until it’s fixed. Phase 3 carries on."],
-  ] as [("plan" | "branch" | "billing")[], { id: string; state: string; mergesBack: boolean }[], string][])("%o with %o", (stops, phases, line) => expect(runStopLine(stops, phases)).toBe(line));
+  ] as [("plan" | "branch" | "billing" | "account")[], { id: string; state: string; mergesBack: boolean }[], string][])("%o with %o", (stops, phases, line) => expect(runStopLine(stops, phases)).toBe(line));
 });
 
 it("rounds how long a conversation ran to words", () => {

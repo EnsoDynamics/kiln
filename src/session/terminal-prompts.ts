@@ -25,6 +25,8 @@ export interface GoOnValues {
   instructions: string;
   /** What the last check found, when it ran. */
   checks: readonly CheckResult[];
+  /** What Kiln got when it couldn't start the work's latest session. */
+  failure?: { sentence: string; error: string } | undefined;
   question?: string | undefined;
   lastMessage?: string | undefined;
   /** Why its session is gone, or that none began. */
@@ -39,6 +41,7 @@ export function terminalGoOnPrompt(values: GoOnValues): string {
   const message = values.lastMessage?.trim();
   const standing = [
     values.why,
+    ...(values.failure ? [`Kiln couldn't start a session for it. ${values.failure.sentence} This is what it got:\n\n${quoted(values.failure.error)}`] : []),
     ...(missing ? [`Kiln's last check found this still missing:\n\n${missing}`] : []),
     ...(values.question ? [`The session that stopped asked the person this:\n\n${quoted(values.question)}`] : []),
     ...(message ? [`The last thing it said:\n\n${quoted(message.length > CARRY_ON_MESSAGE_LIMIT ? `${message.slice(0, CARRY_ON_MESSAGE_LIMIT)}\n\n[Kiln cut this message at ${CARRY_ON_MESSAGE_LIMIT.toLocaleString("en-US")} characters.]` : message)}`] : []),

@@ -13,11 +13,14 @@
   const action = $derived(snapshot.restart?.rows.find(row => row.key === card.key)?.action);
   // Once Resume Kiln is pressed, the preflight comes first, and nothing here waits for a press.
   const behind = $derived(!snapshot.restart && !!snapshot.preflightBeside);
+  const goesOn = $derived(card.heldBy === "pause" ? "Resuming the run carries its conversation on." : card.heldBy === "exit" ? "Kiln exits after the current step, so it goes on once you keep Kiln open or open it again."
+    : card.heldBy === "billing" ? "Kiln goes on with it once you have decided about billing." : card.heldBy === "account" ? "Kiln goes on with it once it can check your Claude Code account." : card.heldBy === "preflight" || behind ? "Kiln goes on with it once the preflight is done."
+    : action === "start" ? "Resume Kiln starts it again from the beginning." : action === "wait" ? "Resume Kiln starts its wait for usage again." : "Resume Kiln carries its conversation on.");
   const path = $derived(phasePath(config.base, card.key));
 </script>
 
 {#if part === "says"}
-  <p class="box" data-interrupted><strong>Interrupted when Kiln stopped.</strong> {behind ? "Kiln goes on with it once the preflight is done." : action === "start" ? "Resume Kiln starts it again from the beginning." : action === "wait" ? "Resume Kiln starts its wait for usage again." : "Resume Kiln carries its conversation on."}</p>
+  <p class="box" data-interrupted><strong>Interrupted when Kiln stopped.</strong> {goesOn}</p>
 {:else}
   <div class="ways">
     {#if card.session && !reading}<a class="button" href={path} onclick={(event) => routedClick(event, router, path)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}

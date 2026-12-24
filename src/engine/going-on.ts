@@ -31,6 +31,8 @@ export interface GoingOn {
     partMerged?: true;
     /** Already done, so nothing about its work changes. */
     done?: true;
+    /** Done, but its document is open again, so Kiln builds it again. */
+    again?: true;
   };
   /** How the audit counts: by its report, or as passed because none can be read. */
   audit?: "report" | "no_report";
@@ -55,6 +57,7 @@ export const checkTitle = (name: string) => name === "Phase doc closed" ? "Phase
 
 function phaseLines({ name, phase, resume }: GoingOn): string[] {
   if (!phase) return [];
+  if (phase.again) return [`${capital(name)}’s document is open again, so Kiln builds it again.`];
   if (phase.done) return [`${capital(name)} stays done.`];
   const lines: string[] = [];
   const waiting = phase.waiting.length;
@@ -106,7 +109,9 @@ export function goingOnWords(facts: GoingOn): GoingOnWords {
     ? [`Kiln couldn’t finish checking: ${ended(facts.unfinished)}`, n ? `It passes over that check, and what the one before it found missing: ${names}.` : "It goes on without that check."]
     : [`Kiln passes over ${COUNT[n] ?? n} ${n === 1 ? "check" : "checks"}: ${names}.`];
   const next = facts.next === undefined ? [] : [facts.next];
-  const work = facts.repositories?.length ? [`${listed(facts.repositories)} ${facts.repositories.length === 1 ? "has" : "have"} work that isn’t committed and pushed. It will be missing from the final pull request.`] : [];
+  // A phase says it with its own work, and only work resuming can add to is worth finishing.
+  const finish = facts.repositories?.length && facts.resume ? [`To finish it instead, resume ${facts.name}.`] : [];
+  const work = facts.repositories?.length ? [`${listed(facts.repositories)} ${facts.repositories.length === 1 ? "has" : "have"} work that isn’t committed and pushed. It will be missing from the final pull request.`, ...finish] : [];
   const plan = facts.kind === "plan" ? [] : planLines(facts.plan ?? [], facts.kind === "phase");
   const title = `Mark ${facts.name} done ${facts.unfinished !== undefined ? "without Kiln’s check" : `with ${count(n, "check")} waived`}?`;
   const done = (lines: string[]): GoingOnWords => ({ title, lines, confirm: "Yes, mark it done" });

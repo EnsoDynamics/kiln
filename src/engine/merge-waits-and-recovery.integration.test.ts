@@ -15,6 +15,7 @@ import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-cla
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "./snapshot.js";
 import { STARTING } from "./terminal-view.js";
+import { terminalText } from "../control/terminal-facts.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryFacts, afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
@@ -147,6 +148,8 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(controlOf("continue").available).toBe(true);
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Merging, interrupted: resume with kiln continue.");
     expect(status().after_delivery).toMatchObject({ merge: { state: "interrupted" } });
+    // Its command goes by its own name, not final delivery's (Kiln Follow Your Run UI AC-CLI-01).
+    expect(terminalText(status() as unknown as Record<string, unknown>)).toMatch(/^In a terminal, the merge \(reopens its conversation\):/);
 
     // Resume (the page's button, and `kiln continue`, submit `continue`) reads GitHub again and resumes the same session.
     await control("continue");

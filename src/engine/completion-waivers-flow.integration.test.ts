@@ -433,7 +433,7 @@ describe("an audit with no usable report marked complete (AC-WAIVE-12, AC-WAIVE-
 
     const first = await recheckAndMarkComplete(h.engine);
     expect(first.offer).toMatchObject({ label: "Mark the delivery audit done anyway", noReport: true, nextActivity: { kind: "audit", title: "Test audit" } });
-    expect(first.offer.sentence).toEqual(["Kiln passes over two checks: Audit result recorded and Pushed.", "Kiln can’t read a report from this audit, so it can’t tell what the audit found, and counts it as passed.", "acme-shop has work that isn’t committed and pushed. It will be missing from the final pull request.", "Kiln then runs the test audit."]);
+    expect(first.offer.sentence).toEqual(["Kiln passes over two checks: Audit result recorded and Pushed.", "Kiln can’t read a report from this audit, so it can’t tell what the audit found, and counts it as passed.", "acme-shop has work that isn’t committed and pushed. It will be missing from the final pull request.", "To finish it instead, resume the delivery audit.", "Kiln then runs the test audit."]);
     // No report, and the feature branch Kiln set up was never pushed: both are waived.
     expect(first.offer.items.map(item => item.check)).toEqual(["Audit result recorded", "Pushed"]);
     expect(first.receipt.outcome).toBe("marked_complete");

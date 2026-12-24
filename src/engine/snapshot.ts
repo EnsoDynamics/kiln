@@ -5,7 +5,7 @@ import type { ModelsTabView } from "./models-tab.js";
 import type { MergeBranch } from "./engine.js";
 import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
 import { atMergeBack, BEHIND_PREFLIGHT, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { pressedWork } from "./run-state.js";
+import { ACCOUNT_UNREAD, pressedWork } from "./run-state.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
@@ -62,7 +62,7 @@ import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, usageWaitMs, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
-import { antigravityWaitSchedule, stoppingAndBlocking } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, stoppingAndBlocking, RESET_BUFFER_MS } from "./antigravity-limits.js";
 import { missingDocumentLines, type StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
@@ -74,7 +74,7 @@ import { activityLoops, auditLoopsView } from "./loop-view.js";
 import { closedKinds, closingAudits, limitOf, limitsInForce, LOOP_STOP_LINE } from "../state/audit-loops.js";
 import type { OptionalStep } from "../state/optional-steps.js";
 import { PR_PHASE_KEY, type CheckRun, type CheckResult, type PrdRecord, type Effort, type PullRequestFacts, type MergedBranchFacts, type DeliveryHistory, type RecordedPlanPhase, type RepositoryKind, type SessionRecord, type StopKind, type StopLimit } from "../state/records.js";
-import type { Engine, RepositoryCommits } from "./engine.js";
+import type { Engine, RepositoryCommits, ResumeHeldBy } from "./engine.js";
 import type { ExecutionSummary } from "./continuation-state.js";
 import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
@@ -573,8 +573,8 @@ export interface PhaseInProgressView {
   launchHeldByBilling?: true;
   needsYou?: Snapshot["needsYou"];
   waiting?: Snapshot["waiting"];
-  /** What keeps a waiting phase from resuming by itself: a billing approval, with the activity it is pending on, or the restart review. */
-  resumeHeldBy?: { reason: "pause" } | { reason: "billing"; activityKey: string } | { reason: "restart" };
+  /** What keeps a waiting phase from resuming by itself: the run's pause, a billing approval, with the activity it is pending on, the restart review, a preflight that comes first or an exit after the current step. */
+  resumeHeldBy?: ResumeHeldBy;
   liveControl?: Snapshot["liveControl"];
   workspace: { folder: string; branch: string };
   /** Covers this phase's own state: a change in another leaves it current. */
@@ -591,7 +591,7 @@ export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STO
   /** What a terminal can do about it (Kiln Follow Your Run UI AC-STOP-02). */
   terminal: TerminalAnswer;
 };
-const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking"] as const;
+const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking", "accountCheckFailed"] as const;
 export interface Snapshot {
   /** The start card, on a page that offers a start (Kiln Follow Your Run UI AC-START-04). */
   start?: import("./start-card.js").StartCardView;
@@ -1193,7 +1193,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   const plan = engine.reviewStop === "final" ? engine.shownPlan : record.plan ?? [];
   const leaves = recordedLeaves(plan);
   const stoppedKey = engine.stoppedPhaseKey();
-  const waitingKey = engine.waitingPhaseKey();
+  // While a preflight runs ahead of work that waits for usage, the run is at the preflight.
+  const waitingKey = isPreflightKey(engine.current?.phaseKey) ? undefined : engine.waitingPhaseKey();
   const folderMissing = engine.isUnderway && !engine.currentlyComplete ? engine.folderMissing : undefined;
   const state: FeatureState = !engine.isUnderway
     ? "not_started"
@@ -1551,9 +1552,11 @@ function judgedKeyFor(plan: RecordedPlanPhase[], launchedKey: string): string {
   return judgedPhase(plan, launchedKey)?.id ?? launchedKey;
 }
 
-/** Each phase in progress as the run's screens show one, read as that phase's own, while there is more than one. */
+/** Each phase in progress as the run's screens show one, read as that phase's own, while there is more than one or a preflight runs ahead of it. */
 function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | undefined): PhaseInProgressView[] | undefined {
-  const keys = engine.phasesInProgress();
+  const { workBehind: behind } = engine;
+  const placed = engine.phasesInProgress();
+  const keys = behind === undefined || placed.includes(behind) ? placed : [...placed, behind];
   if (keys.length < 2 && !engine.wholeRunStops.length && engine.preflightBeside === undefined) return undefined;
   return keys.map(key => inProgressView(engine, reads, key, shown));
 }
@@ -1609,7 +1612,7 @@ const readsAsPlanStop = (engine: Engine, key: string): boolean => { const facts 
 
 /** What a stop of the whole run is, as its card's heading says it. */
 function runStopHeading(key: string, stop: NonNullable<Snapshot["needsYou"]>): string {
-  if (stop.kind === "billing") return "Billing needs a decision";
+  if (stop.kind === "billing") return stop.accountCheckFailed ? ACCOUNT_UNREAD : "Billing needs a decision";
   const failing = stop.checks.filter(check => !check.passed).map(check => check.name);
   return key !== RUN_KEY || failing.includes(PLAN_CHECK) ? "The phase plan needs fixing" : failing.includes("Feature branch current") ? "The feature branch isn’t current" : "The run is stopped";
 }
@@ -1642,7 +1645,7 @@ export function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: Schedu
       return { reason: "after", phases: wait.phases, ...optional("stopped", stopped), ...(of ? { part: { phase: of.id, of: of.of! } } : {}) };
     }
     // A Pause after reads as one until it takes effect; then it is the pause in force.
-    case "run_held": return { reason: "run_held", hold: wait.hold === "pause" && !engine.runPause && engine.record.pause.requestedAt !== undefined && !engine.record.pause.activeSince ? "pause_after" : wait.hold };
+    case "run_held": return { reason: "run_held", hold: wait.hold === "billing" && engine.accountUnread ? "account" : wait.hold === "pause" && !engine.runPause && engine.record.pause.requestedAt !== undefined && !engine.record.pause.activeSince ? "pause_after" : wait.hold };
     case "account_at_limit": return { reason: "account_at_limit", agent: AGENT_NAMES[wait.agentId] };
     default: return wait;
   }
@@ -1684,7 +1687,7 @@ function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedul
 
 /** The title a stop of the whole run is named by in the state row of the home screen and `kiln status` (AC-PAGE-03, mockup 16). */
 function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[]): string {
-  if (key !== RUN_KEY) return "Billing needs a decision";
+  if (key !== RUN_KEY) return engine.accountCheckFailed(key) ? ACCOUNT_UNREAD : "Billing needs a decision";
   const failing = checks.filter(check => !check.passed).map(check => check.name);
   if (failing.includes(PLAN_CHECK)) return "The phase plan doesn't read";
   if (failing.includes("Feature branch current")) return "The feature branch isn't current";
@@ -1844,7 +1847,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const retainedStop = record.phases[phaseKey]?.stop;
   // A hold's own run and rows govern (waivers "Check Runs"); where the activity has run, the Billing approval row is shown beside them, outside the run.
   const holdRows = hold ? hold.checks ?? retainedStop?.checks ?? record.phases[phaseKey]?.wait?.checks ?? [] : [];
-  const stop = hold ? { kind: "billing" as const, at: hold.at, checkedAt: hold.run?.at ?? hold.at, ...optional("run", hold.run), ...optional("rowsAreCompletionChecks", hold.rowsAreCompletionChecks), checks: holdRows.some(check => check.name === "Billing approval") ? holdRows : [...holdRows, { name: "Billing approval", passed: false, facts: [hold.reason, ...hold.observed.sources] }], ...(retainedStop?.limit ? { limit: retainedStop.limit } : {}) } : retainedStop!;
+  const stop = hold ? { kind: "billing" as const, at: hold.at, checkedAt: hold.run?.at ?? hold.at, ...optional("run", hold.run), ...optional("rowsAreCompletionChecks", hold.rowsAreCompletionChecks), checks: holdRows.some(check => check.name === "Billing approval") ? holdRows : [...holdRows, { name: "Billing approval", passed: false, facts: [hold.reason, ...hold.observed.sources] }], ...optional("limit", engine.stoppedAtLimit(phaseKey)?.limit) } : retainedStop!;
   // The run card shows the hold's own checks and time, including the approval it asks for.
   const phaseRecovery = scope === "run" ? undefined : engine.phaseRecoveryView();
   // The run its Mark complete is offered on: a billing hold's own once it was rechecked.
@@ -2153,11 +2156,22 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
   };
   // The account the wait watches: a started activity's refused one; one that hasn't started, its current choice's (AC-AGENTS-04).
   const watched = found && engine.waitAgent(phaseKey);
+  // What refused the work says nothing of the choice it runs on now, whose own limit holds it (Kiln Follow Your Run UI AC-STOP-04).
+  if (watched && waitingScreen && engine.waitsOnOtherChoice(phaseKey)) {
+    const other = engine.otherChoiceLimit(phaseKey);
+    const until = other?.resetsAt;
+    const passed = until !== undefined && now >= Date.parse(until);
+    const { recovery } = watched === "codex" ? { recovery: engine.record.phases[phaseKey]?.codexUsageRecovery?.release } : {};
+    Object.assign(view, { label: other?.label ?? UNKNOWN_LIMIT_LABEL, resetPassed: passed, agentId: watched, ...(until === undefined ? {} : { resetsAt: until, automaticResume: { label: other!.label, at: new Date(Date.parse(until) + RESET_BUFFER_MS).toISOString() } }), ...(recovery ? { recovery: { state: recovery.state, reason: recovery.reason } } : {}) });
+    if (until === undefined) delete view.resetsAt;
+    readingOf(AGENT_NAMES[watched], watched === "claude_code" ? engine.claude?.account : engine.readers[watched].state.account);
+    if (view.account && other) { view.account.percent = 100; if (until !== undefined && !passed) view.account.atLimitUntil = until; }
+    return view;
+  }
   if (watched === "cursor") {
     view.agentId = "cursor";
-    // Cursor's own refusal is waited out to its reset. A choice moved to Cursor since waits for a reading of Cursor's account, never another agent's reset.
-    if (engine.waitsForOtherCursor(phaseKey)) { view.label = UNKNOWN_LIMIT_LABEL; delete view.resetsAt; view.resetPassed = false; }
-    else if (waitingScreen) view.automaticResume = { label, ...optional("at", resetsAt) };
+    // Cursor's own refusal is waited out to its reset.
+    if (waitingScreen) view.automaticResume = { label, ...optional("at", resetsAt) };
     readingOf("Cursor", engine.readers.cursor.state.account);
     return view;
   }

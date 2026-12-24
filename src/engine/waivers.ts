@@ -94,6 +94,8 @@ export interface AuditWaiverResult {
 
 export const PLAN_CHECK = "Phase plan reads";
 export const READINESS_CHECK = "Completion audit readiness";
+/** A requirements stage's launch found no `using-the-enso-method` skill to start from. */
+export const METHOD_CHECK = "Installed Enso Method";
 /** The hold stop's one row (Kiln Deliver When Audit Loops Run Out, "The hold stop"): one `other` item per holding item, keyed by its ledger id. */
 export const HOLD_CHECK = "Nothing holds the run";
 /** The pull request check's last row (Kiln Deliver When Audit Loops Run Out AC-LEFT-01): each open pull request's description carries this run's block. Added after waivers are applied, so no waiver matches it on a check. */

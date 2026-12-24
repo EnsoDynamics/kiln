@@ -483,12 +483,14 @@ darwin("after a restart, a phase the run's Pause now was letting finish has no c
   const reopened = h.engine = h.reopenFromDisk();
   await reopened.decide({ review: true });
   await waitFor(() => !reopened.readers.claude_code.state.pending);
+  // The card that offers Resume Kiln says the pause outlasts it (Kiln Follow Your Run UI AC-STOP-03).
+  expect(buildSnapshot(reopened).restart!.rows).toEqual([expect.objectContaining({ key: "2", action: "resume", paused: true })]);
   // Resume Kiln: the run's pause still holds, so phase 2 stays as it was interrupted.
   expect(await reopened.start()).toMatchObject({ ok: true });
   await reopened.settled();
   expect(rowsOf(reopened)!.map(([id]) => id)).toContain("1");
   const card = buildSnapshot(reopened).work!.find(one => one.key === "2")!;
-  expect(card).toMatchObject({ state: "interrupted", terminal: { kind: "later", line: expect.stringContaining("Kiln goes back to this work once the run goes on.") } });
+  expect(card).toMatchObject({ state: "interrupted", heldBy: "pause", terminal: { kind: "later", line: expect.stringContaining("Kiln goes back to this work once the run goes on.") } });
   // Resuming phase 1 alone ends the run's pause, and Kiln takes phase 2 up again by itself.
   await waitFor(() => reopened.controlView("1").controls.some(one => one.name === "resume" && one.available));
   expect(await submit(reopened, "resume", "1")).toMatchObject({ state: "completed" });

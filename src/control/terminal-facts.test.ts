@@ -37,12 +37,12 @@ describe("a command for a stop, a pause, a review or a pull request", () => {
     expect(stopAnswer(stopped, "2")).toEqual(reopens);
     // A whole run's stop has no card of its own.
     expect(stopAnswer(view({ work: [], runStops: [{ terminal: other }] }), null)).toEqual(other);
-    expect(pausedAnswer(view({ work: [{ key: "2", state: "paused", terminal: reopens }] }))).toEqual({ answer: reopens });
+    expect(pausedAnswer(view({ work: [{ key: "2", state: "paused", terminal: reopens }] }))).toEqual({ answer: reopens, key: "2" });
     // The one session Pause now holds is saved as a stop, and its card stands paused (AC-CLI-01).
     expect(stopAnswer(view({ work: [{ key: "2", entryKey: "2", state: "paused", terminal: reopens }] }), "2")).toEqual(reopens);
     // After a restart, work that waited for usage waits for Resume Kiln, with its command; a run still waiting says so itself.
     const waits = [{ key: "2", state: "waiting", terminal: reopens }];
-    expect(pausedAnswer(view({ restartReview: true, work: waits }))).toEqual({ answer: reopens });
+    expect(pausedAnswer(view({ restartReview: true, work: waits }))).toEqual({ answer: reopens, key: "2" });
     expect(pausedAnswer(view({ work: waits }))).toBeUndefined();
     // Phases side by side each carry their own.
     expect(pausedAnswer(view({ inProgress: {}, work: [{ key: "2", state: "paused", terminal: reopens }] }))).toBeUndefined();
@@ -67,6 +67,10 @@ describe("text-mode status", () => {
     expect(terminalText({ activity: { phase_id: "4" }, stop: terminalFields(reopens, AT) })).toMatch(/^In a terminal, phase 4 \(reopens its conversation, last known .+\):\n/);
     expect(terminalText({ activity: { title: "Delivery audit" }, stop: null, pause: { ...terminalFields({ kind: "none" }) } })).toBe("In a terminal, delivery audit: There is nothing to run in a terminal for this.");
     expect(terminalText({ activity: { phase_id: "merge", title: "Merge" }, stop: fields })).toMatch(/^In a terminal, merge \(/);
+    // An audit a preflight runs ahead of is no phase.
+    expect(terminalText({ activity: null, stop: null, phases_in_progress: [{ phase_id: "audit-7c1", title: "the delivery audit", header_state: "interrupted", ...fields }], run_stops: [] })).toMatch(/^In a terminal, the delivery audit \(/);
+    // Held work goes by its own name, not that of the row status reports.
+    expect(terminalText({ activity: { phase_id: "1" }, stop: null, pause: { terminal_work: "the preflight", ...fields } })).toMatch(/^In a terminal, the preflight \(/);
     // Side by side, the stop above the phases repeats one of theirs.
     expect(terminalText({ activity: { phase_id: "4" }, stop: fields, phases_in_progress: [{ phase_id: "4", header_state: "needs_you", ...fields }, { phase_id: "5", header_state: "running", ...fields }], run_stops: [] })).toBe(`In a terminal, phase 4 (reopens its conversation):\n  ${COMMAND}`);
     // A preflight beside them has an entry of its own; one of the phases by its part's id is said once.

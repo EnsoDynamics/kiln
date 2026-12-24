@@ -91,6 +91,8 @@ describe("the home's hold (AC-EXIT-04, AC-EXIT-05)", () => {
     // The page's header says what holds it (Kiln Follow Your Run UI AC-JOURNEY-04).
     expect(await header()).toBe("Home screen exiting");
     expect(line().words!.label).toBe("Home screen exiting");
+    // Nothing works on what phase 1 finished, so its page gives its conversation (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(buildSnapshot(h!.engine).sessionTerminals!["1"]).toMatchObject({ kind: "reopens" });
     // Nothing ended: the run is open, and it never exits on its own for the home's hold.
     expect(exits).toEqual([]);
     // Keep Kiln open there: the run carries on from where it held.

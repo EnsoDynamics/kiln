@@ -13,6 +13,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, finalPhaseRun, installPreflightSkill, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { formatTerminalEvent } from "../kiln-command.js";
+import { statusProjection } from "../control/projection.js";
+import { terminalText } from "../control/terminal-facts.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import { readPrdRecord, SCHEMA_VERSION } from "../state/records.js";
 import { isPreflightKey } from "../state/activity-keys.js";
 import { PREFLIGHT_PAUSE_REASON, PREFLIGHT_STOP_REASON, preflightSettled } from "./preflight.js";
@@ -506,9 +510,13 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
     const h = await interruptedPreflight(ready, ready);
     expect(await h.engine.decide({ review: true })).toMatchObject({ kind: "resume" });
     expect(h.engine.restartReview).toMatchObject({ activityKey: expect.stringMatching(/^preflight-/), action: "resume" });
+    const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;
+    // `kiln status` gives its command under its own name, not the next phase's (Kiln Follow Your Run UI AC-CLI-01).
+    const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as Record<string, unknown>;
+    expect(status.pause).toMatchObject({ terminal_work: "the preflight", terminal_command: { kind: "reopens", command: expect.stringContaining(h.engine.latestSession(key)!.sessionId) } });
+    expect(terminalText(status)).toMatch(/^In a terminal, the preflight \(reopens its conversation\):/);
     await h.engine.start();
     await h.engine.settled();
-    const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;
     expect(h.engine.record.preflight!.activities).toHaveLength(1);
     expect(h.engine.record.phases[key]!.sessionIds).toHaveLength(1);
     expect(prompts(h)[1]).toContain("Carry on with the build preflight");

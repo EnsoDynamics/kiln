@@ -292,8 +292,14 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     expect(row(s.h.engine, "1").model).toMatchObject({ state: "will_run_on", choice: { model: "sonnet", effort: "low" } });
     // A weekly Opus window at 100% doesn't count for Sonnet; no counted limit at 100% ends the wait.
     const opusWeek = { ...usageRow("weekly_all", 100), scope: { by: "model" as const, name: "opus" } };
-    s.claude.deliver(signedIn([opusWeek, usageRow("session", 100)]));
+    const resetsAt = new Date(Date.now() + 5_400_000).toISOString();
+    s.claude.deliver(signedIn([opusWeek, usageRow("session", 100, resetsAt)]));
     expect(s.h.engine.waitingPhaseKey()).toBe("1");
+    // That one began before the refusal, so Kiln asks for another.
+    await waitFor(() => s.claude.waiting);
+    s.claude.deliver(signedIn([opusWeek, usageRow("session", 100, resetsAt)]));
+    // The limit that holds the new choice, not the one that refused the old (Kiln Follow Your Run UI AC-STOP-04).
+    expect(buildSnapshot(s.h.engine).work![0]!.wait).toMatchObject({ limit: { label: "5-hour window", resetsAt, automaticResume: { at: new Date(Date.parse(resetsAt) + 60_000).toISOString() } }, resumeNow: true });
     expect(s.h.claudeCalls()).toHaveLength(1);
     s.claude.queue(signedIn([opusWeek, usageRow("session", 10)]), signedIn([usageRow("session", 10)]), signedIn([usageRow("session", 10)]));
     void s.claude.refreshAccount();
@@ -343,6 +349,8 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     const stop = buildSnapshot(h.engine).needsYou!;
     expect(stop.resumeCommand).toBeUndefined();
     expect(stop.freshSessionCommand).toBe(codexCommand(h.engine.sessionFolder));
+    // The account to change is still that of the agent whose limit is used up (Kiln Follow Your Run UI AC-STOP-04).
+    expect(buildSnapshot(h.engine).work![0]!.terminal).toMatchObject({ command: expect.stringContaining("codex"), also: { command: "claude auth login" } });
     // `kiln handoff` says why it returns no reopen command, and gives the fresh-session instructions.
     const handoff = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), refused.sessionId, h.env, h.engine);
     expect(handoff.data).toMatchObject({ resume_command: null, resume_argv: null, reason: expect.stringContaining("isn't reopened"), fresh_session_instructions: { command: expect.stringContaining("codex") } });
@@ -442,6 +450,20 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
 });
 
 describe("a Codex wait before the start (AC-PICK-07, AC-AGENTS-04)", () => {
+  it("says when the limit of the agent the work moved to resets (Kiln Follow Your Run UI AC-STOP-04)", async () => {
+    const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)], { withCodex: true });
+    await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    expect(h.engine.waitingPhaseKey()).toBe("1");
+    writeModelDefaults(h.env, { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } } });
+    h.engine.modelChoicesChanged();
+    const wait = () => buildSnapshot(h.engine).work![0]!.wait!;
+    const resets = Math.floor(Date.now() / 1000) + 9_000;
+    codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: false, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: resets } } } } });
+    await h.engine.refreshAgents(); await h.engine.settled();
+    expect(h.engine.waitingPhaseKey()).toBe("1");
+    expect(wait()).toMatchObject({ agent: "Codex", moved: true, limit: { agentId: "codex", resetsAt: new Date(resets * 1000).toISOString(), resetPassed: false } });
+  });
+
   it("resumes the submitted Codex turn on its conversation once when usage is allowed", async () => {
     const h = await fixture([], { withCodex: true });
     const set = (value: Record<string, unknown>) => codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usageRefusal: true, ...value });

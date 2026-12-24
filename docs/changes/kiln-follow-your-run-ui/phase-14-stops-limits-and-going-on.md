@@ -1,5 +1,7 @@
 # Phase 14: Stops, usage limits, their commands and going on without a fix hold in the states still missed
 
+**Closed:** 2026-12-24
+
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "A Session's Question", "What a Stop Lacks", "Stops of the Whole Run, and After a Restart", "One Answer for Every Stop", "A New Session's Instructions", "Going On Without a Fix", "Command Line"

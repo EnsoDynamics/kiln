@@ -20,7 +20,7 @@ export interface RunState {
   /** Every piece of work in progress, in the order it is listed. */
   work: WorkItem[];
   /** The stop of the whole run that is named, the first when several stand. */
-  runStop?: "plan" | "branch" | "billing" | "other";
+  runStop?: "plan" | "branch" | "billing" | "account" | "other";
   /** The run waits for one press of Resume Kiln. */
   resumeKiln?: true;
   /** Nothing is in progress because the run is paused. */
@@ -72,9 +72,12 @@ function kindOf(snapshot: Snapshot, key: string): WorkKind {
 /** Whether this is a review waiting for the person, and not a session that writes its page, which can stop, wait or be interrupted like any other. */
 export const reviewWaits = ({ feature }: Snapshot, item: WorkItem): boolean => item.kind === "review" && item.state === "needs_you" && (feature.state === "early_review" || feature.state === "final_review");
 
+/** The billing stop's title while Kiln only couldn't read the account, which it reads again by itself: nothing waits for a decision (AC-STOP-03). */
+export const ACCOUNT_UNREAD = "Kiln couldn’t check your Claude Code account";
+
 /** Which stop of the whole run a title names; the engine gives each stop its title. */
 export function stopOf(title: string): NonNullable<RunState["runStop"]> {
-  return /billing/i.test(title) ? "billing" : /phase plan/i.test(title) ? "plan" : /feature branch/i.test(title) ? "branch" : "other";
+  return title === ACCOUNT_UNREAD ? "account" : /billing/i.test(title) ? "billing" : /phase plan/i.test(title) ? "plan" : /feature branch/i.test(title) ? "branch" : "other";
 }
 
 /** The stop of the whole run that `needsYou` is: the run's own, or a plan that couldn't be read, which a run doing one thing at a time records on its next work. */

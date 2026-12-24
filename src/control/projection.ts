@@ -430,7 +430,10 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const line = engine && view ? runLine(engine, view) : undefined;
   // Each stop, pause, waiting review and waiting pull request says what a terminal can do about it (Kiln Follow Your Run UI AC-CLI-01).
   const savedAt = reachable ? undefined : cache?.observed_at ?? work.observedAt;
-  const paused = stopDetail ? undefined : pausedAnswer(view, !!record.pause.activeSince); const waitingPull = pullRequestAnswer(view);
+  const paused = stopDetail ? undefined : pausedAnswer(view, !!record.pause.activeSince);
+  // The work whose command that is, in words, as the text names it.
+  const heldWork = paused?.key === undefined ? {} : { terminal_work: activityKeyKind(paused.key) === "preflight" ? "the preflight" : recordedWorkName(record, paused.key) };
+  const waitingPull = pullRequestAnswer(view);
   const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: requirementsFacts(view.requirements, savedAt) } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
@@ -457,7 +460,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     continuation: record.completedAt && (view?.continuation?.check ?? record.completedPlanCheck) ? continuationFacts((view?.continuation?.check ?? record.completedPlanCheck)!, record.prdDirectory) : null,
     // What GitHub last showed of the delivery's pull requests, and whether it waits to merge (Kiln After Delivery AC-BOT-02).
     after_delivery: withTerminal(afterDeliveryFacts(record, view?.afterDelivery), waitingPull, savedAt),
-    pause: withTerminal(record.pause, paused, savedAt), usage_wait: view?.waiting ? { ...view.waiting, ...publicIdentity(view.waiting), limit: publicLimit(view.waiting.limit, !reachable) } : wait?.[1].wait ?? null, stop: stopDetail && { ...stopWaivers(stopDetail as Record<string, unknown>), ...terminalFields(stopAnswer(view, stop ? stop.phaseId : savedStop?.[0]), savedAt), locate: locateFacts(record, work.canonical, control) },
+    pause: withTerminal({ ...record.pause, ...heldWork }, paused, savedAt), usage_wait: view?.waiting ? { ...view.waiting, ...publicIdentity(view.waiting), limit: publicLimit(view.waiting.limit, !reachable) } : wait?.[1].wait ?? null, stop: stopDetail && { ...stopWaivers(stopDetail as Record<string, unknown>), ...terminalFields(stopAnswer(view, stop ? stop.phaseId : savedStop?.[0]), savedAt), locate: locateFacts(record, work.canonical, control) },
     // Each activity's tier and model, as the snapshot gives them (Kiln Phase Model Tiers, "Command line").
     progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null, skips: skipsFacts(shown?.skips) }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
@@ -513,7 +516,9 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
     const requested = entry.current?.requested ?? stop?.requested ?? entry.waiting?.requested;
     const model = requested?.model ?? entry.current?.model ?? stop?.model ?? entry.waiting?.model ?? choice?.model ?? null;
     const effort = requested?.effort ?? entry.current?.effort ?? stop?.effort ?? entry.waiting?.effort ?? choice?.effort ?? null;
-    const title = view!.phases.find(row => row.id === entry.phaseId)?.title ?? null;
+    // An audit or the pull request a preflight runs ahead of is listed here too.
+    const kind = activityKeyKind(entry.key);
+    const title = view!.phases.find(row => row.id === entry.phaseId)?.title ?? (kind === "phase" ? null : recordedWorkName(record, entry.key));
     // Each phase's report is today's for one phase (AC-CLI-01): its activity, live control, pause status, unsent replies, stop with its checks, recovery, Mark complete and locate facts.
     const last = saved ? latestActivity(saved.work, saved.history, { current: entry.current } as Snapshot, undefined, saved.deadline, entry.key) : { activity: lastSeen(entry), errors: [] };
     saved?.errors.push(...last.errors.filter(error => !saved.errors.some(known => known.message === error.message)));
@@ -535,7 +540,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
       mark_complete: markComplete, locate: locateFacts(record, canonical, own, { key: entry.key, id: entry.phaseId }) } : null;
     return {
       phase_id: entry.phaseId, key: entry.key, state: entry.state, header_state: entry.headerState, title,
-      activity: { phase_id: entry.phaseId, kind: "implementation", title, agent: session?.agentId ?? latest?.agentId ?? choice?.agentId ?? null, model, effort, session_id: sessionId ?? null,
+      activity: { phase_id: entry.phaseId, kind: kind === "phase" ? "implementation" : record.completionAudits?.activities.find(one => `audit-${one.activityId}` === entry.key)?.kind ?? kind, title, agent: session?.agentId ?? latest?.agentId ?? choice?.agentId ?? null, model, effort, session_id: sessionId ?? null,
         started_at: entry.current?.startedAt ?? stop?.sessionStartedAt ?? entry.waiting?.sessionStartedAt ?? latest?.runs[0]?.startedAt ?? null, last_activity: lastActivityFacts(last, !!engine),
         tier: row?.tier ?? null, ...(saved?.waived(entry.key) ?? {}) },
       ...sessionModels(latest, choice),
@@ -548,7 +553,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
       usage_wait: waiting ? { ...waiting, ...publicIdentity(waiting), limit: publicLimit(waiting.limit, !engine), session_id: waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
       // Its launch waits on the run's billing approval, and the phase that approval is pending on, as its card says (AC-CLI-01, AC-STOP-01).
       // A waiting phase whose resume the approval holds says so in its usage wait instead, as its card does.
-      launch_held_by: entry.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { reason: "billing", pending_on: billingStop?.phaseId ?? null } : null,
+      launch_held_by: entry.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { reason: "billing", pending_on: billingStop?.phaseId ?? null, ...(billingStop?.accountCheckFailed ? { account_unread: true } : {}) } : null,
       bringing_in: entry.bringingIn ?? [],
       workspace: entry.workspace,
       status_token: token, controls,

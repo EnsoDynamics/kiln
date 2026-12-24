@@ -9,7 +9,7 @@ import { countedStages, delivered, heldByPlan, mergesByItself, piecesInProgress,
 import { runWords } from "./run-words.js";
 import { requirementsBegun, startCard } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
-import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
+import type { PhaseInProgressView, PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { activityKeyKind } from "../state/activity-keys.js";
 import { runStopLine } from "./stop-words.js";
 import { ranNoSession } from "./stop-words.js";
@@ -180,12 +180,15 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
   if (heading) snapshot.workHeading = heading;
   const restart = restartView(snapshot, run, sections.flatMap(one => one.rows), snapshot.work);
   if (restart) snapshot.restart = restart;
-  if (snapshot.runStops?.length) snapshot.runStopLine = runStopLine(snapshot.runStops.map(stop => stopOf(stop.title)), (snapshot.inProgress ?? []).map(one => ({ id: one.phaseId, state: one.launchHeldByBilling ? "held" : one.resumeHeldBy ? "held" : one.headerState, mergesBack: one.workspace.branch !== snapshot.settings.featureBranch })));
+  if (snapshot.runStops?.length) snapshot.runStopLine = runStopLine(snapshot.runStops.map(stop => stopOf(stop.title)), (snapshot.inProgress ?? []).map(one => ({ id: one.phaseId, state: one.launchHeldByBilling ? "held" : one.resumeHeldBy ? "held" : finishesFirst(one) ? "running" : one.headerState, mergesBack: one.workspace.branch !== snapshot.settings.featureBranch })));
   if (facts.sessionTerminals) snapshot.sessionTerminals = facts.sessionTerminals;
   const words = pauseWords(snapshot, run, facts.work ?? {});
   if (words) snapshot.pause.words = words;
   return snapshot;
 }
+
+/** A phase the run's Pause now lets finish, as one on Codex: it reads as pausing, and it carries on until it is done (AC-STOP-03). */
+const finishesFirst = (phase: PhaseInProgressView): boolean => phase.headerState === "pausing" && !phase.liveControl?.pauseNow;
 
 /** Whether anything holds the whole run, so no row says Next. */
 function heldRun(snapshot: Snapshot, run: RunState): boolean {
@@ -270,7 +273,7 @@ const TIER_WORDS: Partial<Record<TierView["value"], string>> = { demanding: "Dem
 
 /** The run's hold in the words of a row that would otherwise start. */
 function holdLine(run: RunState): string {
-  return run.runStop === "plan" ? "Waits until the phase plan is fixed" : run.runStop === "branch" ? "Waits until the feature branch is current" : run.runStop === "billing" ? "Waits for the billing decision" : run.runStop ? "Waits for the run's stop to be resolved" : "Waits for you to resume";
+  return run.runStop === "plan" ? "Waits until the phase plan is fixed" : run.runStop === "branch" ? "Waits until the feature branch is current" : run.runStop === "billing" ? "Waits for the billing decision" : run.runStop === "account" ? "Waits until Kiln can check the account" : run.runStop ? "Waits for the run's stop to be resolved" : "Waits for you to resume";
 }
 
 const AFTER_WORDS: Partial<Record<WorkState, string>> = { needs_you: "need you", paused: "are paused", waiting: "are waiting for usage", interrupted: "are interrupted" };
@@ -641,7 +644,7 @@ function auditsWords(audits: PlanSection): string {
   return next ? next.title : capital(kinds.map(kind => names[kind.kind]).join(", then "));
 }
 
-const STOP_WORDS = { plan: "the phase plan needs fixing", branch: "the feature branch isn't current", billing: "billing needs a decision", other: "the run is stopped" } as const;
+const STOP_WORDS = { plan: "the phase plan needs fixing", branch: "the feature branch isn't current", billing: "billing needs a decision", account: "your Claude Code account couldn’t be checked", other: "the run is stopped" } as const;
 const MARKER_LEAD: Record<WorkState, string> = { needs_you: "Needs you", interrupted: "Ready to resume", running: "Now", pausing: "Pausing", paused: "Paused", waiting: "Waiting for usage" };
 
 /** Which pull request a merge is on: "#118", "#118, the second of 2". */
@@ -688,7 +691,7 @@ function markerOf(reading: Reading, sections: readonly PlanSection[]): JourneyMa
     const base = pulls[0]?.base ?? snapshot.mergedBranches?.[0]?.base ?? snapshot.settings.baseBranch;
     return { words: pulls.length ? `Merged · ${pulls.length > 1 ? `${pullNumbers(pulls.map(pull => pull.number))} are merged` : `#${pulls[0]!.number} is in ${base}`}` : `Merged · the work is in ${base}`, state: run.state, target: { place: "work", key: "merge" } };
   }
-  if (run.runStop) return { words: `Needs you · ${STOP_WORDS[run.runStop]}`, state: run.state, target: target() };
+  if (run.runStop) return { words: `${run.runStop === "account" ? "Waiting" : "Needs you"} · ${STOP_WORDS[run.runStop]}`, state: run.state, target: target() };
   if (run.state === "nothing_in_progress") {
     const next = nextRow(reading, sections, run.paused);
     const name = next ? lowerName(next) : "the next step";
@@ -794,7 +797,7 @@ function mergedInto(snapshot: Snapshot): NonNullable<RunHeaderView["beside"]> {
 /** What Kiln is waiting for the person to do, the first thing first. */
 function waitingFor(reading: Reading): string | undefined {
   const { snapshot, run } = reading;
-  if (run.runStop) return { plan: "Fix the phase plan", branch: "Bring the feature branch up to date", billing: "Decide how to go on with billing", other: "Resolve what stopped the run" }[run.runStop];
+  if (run.runStop) return { plan: "Fix the phase plan", branch: "Bring the feature branch up to date", billing: "Decide how to go on with billing", account: "Nothing yet: Kiln keeps checking your Claude Code account", other: "Resolve what stopped the run" }[run.runStop];
   const stopped = run.work.filter(item => item.state === "needs_you");
   if (stopped.length) return neededFor(reading, stopped);
   if (run.resumeKiln) return "Resume Kiln";

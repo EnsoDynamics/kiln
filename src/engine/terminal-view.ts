@@ -22,7 +22,8 @@ import type { Engine } from "./engine.js";
 import { reopenSentence } from "./reopen-check.js";
 import { mergesByItself, piecesInProgress, pullRequestsWait, reviewWaits, type WorkItem } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
-import { lastRecordedRun } from "./stopped-phase.js";
+import { heldByOf, type HeldBy } from "./work-cards.js";
+import { lastRecordedRun, launchFailure } from "./stopped-phase.js";
 import { agentStanding, terminalAnswer, type AgentStanding, type TerminalAnswer, type TerminalButton, type TerminalFacts, type TerminalPurpose } from "./terminal-answer.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
 import { HOLD_CHECK, PLAN_CHECK, READINESS_CHECK } from "./waivers.js";
@@ -171,9 +172,13 @@ function settlementOf(engine: Engine, key: string, checks: readonly CheckResult[
   const always = checks.every(check => check.passed || check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) ? { always: true as const } : {};
   if (failing(PLAN_CHECK)) return { title: "Fix the phase plan", opening: "The phase plan needs fixing.", concerns: [documents, branch], waiting: heldUp, purpose: "fix", ...always, line: found };
   if (failing(CHECK_NAMES.featureBranch)) return { title: "Bring the feature branch up to date", opening: `The feature branch ${settings.featureBranch} is not current.`, concerns: [branch, `Its copy on GitHub: origin/${settings.featureBranch}`], waiting, purpose: "fix", ...always, line: found };
+  // Kiln's own push failed after the session's work was finished and committed.
+  const { stop } = engine.record.phases[key] ?? {};
+  if (stop?.ownStep && failing(CHECK_NAMES.pushed)) return { title: "Get the feature branch pushed", opening: `Kiln could not push the feature branch ${settings.featureBranch}.`, concerns: [branch, `Where it goes on GitHub: origin/${settings.featureBranch}`], waiting: "the work Kiln starts next", purpose: "fix", always: true, line: found };
+  const { folder, branch: own } = engine.placeOf(key);
+  if (failing(CHECK_NAMES.workspace)) return { title: `Get the folder of ${waiting} ready`, opening: `Kiln could not get the folder ${waiting} is built in ready.`, concerns: [`The folder it is built in: ${folder}`, `Its branch: ${own}`, `The PRD's own worktree: ${engine.worktreePath}`], waiting, purpose: "fix", always: true, line: found };
   if (noFolder) {
-    const { folder } = engine.placeOf(key);
-    return { title: `Settle the missing folder of ${waiting}`, opening: `The folder ${waiting} is built in is missing.`, concerns: [`The folder that should be there: ${folder}`, `Its branch: ${engine.placeOf(key).branch}`, `The PRD's own worktree: ${engine.worktreePath}`], waiting, purpose: "fix",
+    return { title: `Settle the missing folder of ${waiting}`, opening: `The folder ${waiting} is built in is missing.`, concerns: [`The folder that should be there: ${folder}`, `Its branch: ${own}`, `The PRD's own worktree: ${engine.worktreePath}`], waiting, purpose: "fix",
       line: "Starts a new session that already knows the problem, in the PRD’s own folder, because this work’s is missing." };
   }
   return undefined;
@@ -252,7 +257,9 @@ export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
   const open = conversation && "open" in conversation ? conversation.open : undefined;
   // Kiln goes on from a usage limit with what the stop offers: Resume, or what it has in its place.
   const afterLimit = (): TerminalButton => engine.resumeOffered(key) ? "Resume" : engine.carryOnControl().offered ? "Send reply & continue" : engine.startAgainControl().offered ? "Start again" : "Check again";
-  const limit = stop?.limit ? { limit: open?.agentId ?? engine.agentOf(key), afterLimit: afterLimit() } : {};
+  // The account whose limit is used up, though the work may be set to run on another agent since.
+  const limited = engine.stoppedAtLimit(key);
+  const limit = limited ? { limit: limited.agentId, afterLimit: afterLimit() } : {};
   const settlement = settlementOf(engine, key, checks, missing);
   const why = conversation && "moved" in conversation ? `Starts a new session on ${AGENT_NAMES[conversation.moved]}, which this work is set to run on now.`
     : conversation && "gone" in conversation ? "Starts a new session that is told where the work stands, because its conversation can’t be reopened." : FOUND;
@@ -285,7 +292,9 @@ function goOn(engine: Engine, key: string, folder: string, { began, checks, ques
   const session = engine.latestSession(key);
   const instructions = workInstructions(engine, key, folder, !!session?.runs.some(run => run.pid !== undefined));
   const codex = session?.agentId === "codex" && session.kind === "phase" && session.codex && engine.agentOf(key) === "codex" ? codexSessionPrompt(instructions, session.codex.launchIntent.skills) : instructions;
-  return { file: key, opening, line, text: terminalGoOnPrompt({ title: opening.replace(/\.$/, ""), instructions: codex, checks, question, lastMessage: said, button,
+  // What Kiln got when it couldn't start the latest session is on the card, never among the checks.
+  const failure = session && launchFailure(engine.stateDirectory, session, engine.workingDirectoryOf(session), engine.worktreePath);
+  return { file: key, opening, line, text: terminalGoOnPrompt({ title: opening.replace(/\.$/, ""), instructions: codex, checks, failure, question, lastMessage: said, button,
     why: began ? "An earlier session worked on this and stopped. Its conversation can't be reopened here, so check what it left in the folder before you change anything." : "No session has worked on this yet." }) };
 }
 
@@ -293,10 +302,17 @@ function goOn(engine: Engine, key: string, folder: string, { began, checks, ques
 
 /** What a person presses for work that waits for usage once it can go on, by what holds its automatic resume. */
 export const WAIT_BUTTONS = { itself: "Resume now", pause: "Resume", restart: "Resume Kiln", billing: "Check again" } as const satisfies Record<string, TerminalButton>;
+/** What waiting work goes on after when no press of its own does it, once another account is signed in. */
+export const WAIT_GOES_ON = { preflight: "it goes on once the preflight is done", exit: "it goes on once you keep Kiln open or open it again", account: "it goes on once Kiln can check your account" } as const;
+/** The answer of work that waits for an agent's usage, by what holds its automatic resume. */
+export const waitTerminal = (agentId: AgentId, heldBy: HeldBy | undefined): TerminalAnswer =>
+  terminalAnswer({ purpose: "finish", waitsFor: agentId, ...(heldBy === "preflight" || heldBy === "exit" || heldBy === "account" ? { goesOn: WAIT_GOES_ON[heldBy] } : { button: WAIT_BUTTONS[heldBy ?? "itself"] }) });
 /** Work that no session runs on yet, while a press or Kiln itself is about to start one. */
 export const STARTING = "Kiln is checking this work or about to go on with it. The command shows here if it needs you again.";
 /** Under a session that is being paused. */
 export const STOPPING = "The command shows here once the session has stopped, so two sessions never work on it at once.";
+/** Under work whose launch waits until Kiln can read the account. */
+const HELD_BY_READING = "This waits until Kiln can check your Claude Code account, and Kiln then goes on with it. The command shows here if it needs you.";
 /** Under work whose launch waits for the decision that the card of the whole run asks for. */
 const HELD_BY_BILLING = "This waits for your billing decision, and Kiln then goes on with it. The command shows here if it needs you.";
 /** Under a phase the run's Pause now lets finish, as it does one Kiln can't pause. */
@@ -316,9 +332,9 @@ export function workTerminal(engine: Engine, snapshot: Snapshot, item: WorkItem)
   return engine.forPhase(ownScope(engine, key), () => {
     const decides = engine.record.billing?.hold?.phaseKey === key;
     if (item.state === "needs_you") return engine.record.phases[key]?.stop || decides || holdOn(engine.record, key) ? stopTerminal(engine, key) : undefined;
-    if (item.state === "running" && engine.launchHeldByBilling(key)) return decides ? stopTerminal(engine, key) : terminalAnswer({ purpose: "carry_on", held: HELD_BY_BILLING });
+    if (item.state === "running" && engine.launchHeldByBilling(key)) return decides ? stopTerminal(engine, key) : terminalAnswer({ purpose: "carry_on", held: engine.accountUnread ? HELD_BY_READING : HELD_BY_BILLING });
     // Once a billing decision is made, the Check again of its own card is what goes on.
-    if (item.state === "waiting") return terminalAnswer({ purpose: "finish", waitsFor: engine.waitAgent(key), button: snapshot.restartReview ? "Resume Kiln" : WAIT_BUTTONS[engine.automaticResumeHeldBy(key)?.reason ?? "itself"] });
+    if (item.state === "waiting") return waitTerminal(engine.waitAgent(key), heldByOf(engine.automaticResumeHeldBy(key)));
     if (item.state === "paused" || item.state === "interrupted" && snapshot.restartReview) {
       const holding = heldBack(engine, key);
       if (holding) return holding;
@@ -400,12 +416,12 @@ export function runAtRest(engine: Engine, snapshot: Snapshot, run: { work: reado
   if (state === "folder_missing") return !engine.anythingRunning;
   // What the person has to press or decide for first starts nothing by itself: a restart, a pause, or a billing decision.
   const rests = (item: WorkItem) => item.state === "needs_you" || item.state === "paused" || engine.pauseInForce && item.state === "interrupted" || run.resumeKiln && (item.state === "interrupted" || item.state === "waiting")
-    || item.state === "waiting" && !!engine.automaticResumeHeldBy(engine.factsKeyOf(item.key)) || item.state === "running" && engine.launchHeldByBilling(engine.factsKeyOf(item.key));
+    || item.state === "waiting" && !!engine.automaticResumeHeldBy(engine.factsKeyOf(item.key)) || item.state === "interrupted" && engine.goesOnHeldBy(engine.factsKeyOf(item.key))?.reason === "exit" || item.state === "running" && engine.launchHeldByBilling(engine.factsKeyOf(item.key));
   // Phases go on, or start, only once a preflight or an audit that the person holds up is over.
   const heldUp = run.work.some(item => (item.kind === "preflight" || item.kind === "audit") && rests(item));
   if (!heldUp && (engine.scheduleView()?.starts.length || engine.startsAtReset)) return false;
   if (run.work.length) return run.work.every(item => rests(item) || item.state === "interrupted" && heldUp);
-  return state === "complete" || state === "paused" || state === "needs_you" || run.runStop !== undefined || !!run.resumeKiln;
+  return state === "complete" || state === "paused" || state === "needs_you" || run.runStop !== undefined || !!run.resumeKiln || engine.heldForExit;
 }
 
 /**
@@ -419,8 +435,8 @@ export function finishedTerminals(engine: Engine, atRest: boolean, unfinished: R
   for (const [key, facts] of Object.entries(engine.record.phases)) {
     if (!facts.sessionIds.length || unfinished.has(key) || unfinished.has(engine.judgedId(key))) continue;
     if (left.has(key)) { answers[engine.judgedId(key)] = terminalAnswer({ purpose: "finished", held: !atRest ? AT_WORK : facts.stop ? NEEDS_YOU_THEN : GOES_BACK }); continue; }
-    answers[engine.judgedId(key)] = engine.folderGoes(key) ? terminalAnswer({ purpose: "finished", none: { line: REMOVED } }) : engine.finishedTerminal(key, atRest, () => {
-      if (!atRest) return terminalAnswer({ purpose: "finished", held: AT_WORK });
+    answers[engine.judgedId(key)] = engine.folderGoes(key) ? terminalAnswer({ purpose: "finished", none: { line: REMOVED } }) : engine.finishedTerminal(key, atRest || engine.folderStays(key), () => {
+      if (!atRest && !engine.folderStays(key)) return terminalAnswer({ purpose: "finished", held: AT_WORK });
       const conversation = conversationOf(engine, key);
       return terminalAnswer({ purpose: "finished", ...(conversation && "open" in conversation ? { conversation: conversation.open } : { gone: conversation && "gone" in conversation ? conversation.gone : "This work has no conversation to reopen." }) });
     });

@@ -166,6 +166,11 @@ section to the new version.
   and keeps what the agent really said last.
 - A stop keeps its usage limit, its reset time and the command for another account when Kiln
   couldn't read the repository or GitHub after the session ended.
+- **Check again** tests what stopped Kiln in more cases: a repository or folder it can't get ready, a
+  missing Enso Method skill, and a launch Codex refused. If the problem is still there, you can go
+  on without fixing it.
+- When Kiln can't read your account, the run says it keeps trying and carries on by itself, not that
+  billing needs a decision.
 - After an audit adds phases, the plan shows the delivery audit that checks them.
 - Long PRD, model, tool, folder and repository names no longer push a page wider than a phone, and a
   long command or message that is cut can be opened to the whole of it.

@@ -13,12 +13,18 @@ import { mergeCard, type MergeCardView } from "./merge-card.js";
 import { listed, phasesWord } from "./parallel-view.js";
 import type { PlanRowView } from "./run-view.js";
 import { auditWords, countedStages, delivered, piecesInProgress, planNumber, pressedItems, pressedWork, refreshWords, stageKeyOf, stageRow, stopOf, workName, workNames, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
+import type { ResumeHeldBy } from "./engine.js";
 import type { LimitView, PhaseInProgressView, PhaseView, Snapshot } from "./snapshot.js";
 import { nothingNewStarts, runStopFound, stopCard, type StopCardView } from "./stop-words.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 
 /** The longest last message a card holds; pressing a longer one opens the session page at it. */
 export const CARD_MESSAGE_LIMIT = 8_000;
+
+/** What stands between interrupted or waiting work and Kiln going on with it. */
+export type HeldBy = "pause" | "restart" | "billing" | "account" | "preflight" | "exit";
+/** The same from what the engine publishes: a billing hold that only an unread account made waits for no decision. */
+export const heldByOf = (held: ResumeHeldBy | undefined): HeldBy | undefined => held?.reason === "billing" && held.unread ? "account" : held?.reason;
 
 /** What the engine knows of one piece of work in progress, by its key. */
 export interface WorkFacts {
@@ -34,6 +40,8 @@ export interface WorkFacts {
   name?: string;
   /** How far the session of work a restart interrupted had got, which nothing else in the snapshot says. */
   steps?: NonNullable<PhaseInProgressView["steps"]>;
+  /** What it waits for before Kiln goes on with it, once it was interrupted or while it waits for usage. */
+  heldBy?: HeldBy;
   /** Its wait for usage while the run as a whole waits for Resume Kiln, which the snapshot then names nowhere else. */
   waiting?: NonNullable<Snapshot["waiting"]>;
   /** What a terminal can do about it (AC-STOP-02, AC-SESSION-03). */
@@ -50,13 +58,13 @@ export interface UsageWaitView {
   since: string;
   /** Resume now is offered; without it, `heldBy` says what the wait itself waits for. */
   resumeNow: boolean;
-  heldBy?: "pause" | "restart" | "billing";
+  heldBy?: HeldBy;
 }
 
 /** The card after a restart: how each piece of work goes on once the person presses Resume Kiln (AC-STOP-03). */
 export interface RestartView {
   heading: string;
-  rows: { key: string; circle: string; action: "start" | "resume" | "wait"; /** The limit a waiting one waits for again. */ limit?: { agent: string; limit: LimitView } }[];
+  rows: { key: string; circle: string; action: "start" | "resume" | "wait"; /** The limit a waiting one waits for again. */ limit?: { agent: string; limit: LimitView }; /** The run's Pause now still holds it, so Resume Kiln alone doesn't go on with it. */ paused?: true }[];
 }
 
 export interface WorkCardView {
@@ -93,8 +101,12 @@ export interface WorkCardView {
   /** The usage limit stopped work ran into, when that is what stopped it. */
   limit?: LimitView & { refusedAgainAt?: string };
   wait?: UsageWaitView;
+  /** What work that was interrupted waits for, when that isn't Resume Kiln. */
+  heldBy?: Exclude<HeldBy, "restart">;
   /** Its session waits for the run's billing decision, which has its own card. */
   launchHeld?: true;
+  /** That decision is none yet: Kiln only couldn't read the account, and reads it again by itself. */
+  accountUnread?: true;
   /** What a terminal can do about it, or when it will be able to. */
   terminal?: TerminalAnswer;
   /** What the merge waits for, does or did, and what GitHub says of each pull request (AC-MERGE-01 to AC-MERGE-03). */
@@ -231,8 +243,9 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
     ...(held ? { stop: stopCard(stop, stopContext(snapshot, item, facts, agentName)) } : {}),
     ...(checked ? { stop: { heading: `${capital(facts?.name ?? workName(snapshot, { ...item, state: "paused" }))} isn’t done yet`, ...runStopFound(checked), resume: false, checkAgain: true } } : {}),
     ...(held && stop.limit ? { limit: stop.limit } : {}),
-    ...(waiting && item.state === "waiting" ? { wait: waitOf(snapshot, entry, waiting, agentName) } : {}),
-    ...(entry?.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { launchHeld: true as const } : {}),
+    ...(waiting && item.state === "waiting" ? { wait: waitOf(snapshot, entry, waiting, agentName, facts) } : {}),
+    ...(item.state === "interrupted" && facts?.heldBy && facts.heldBy !== "restart" ? { heldBy: facts.heldBy } : {}),
+    ...(entry?.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { launchHeld: true as const, ...(accountUnread(snapshot) ? { accountUnread: true as const } : {}) } : {}),
     ...(facts?.terminal ? { terminal: facts.terminal } : {}),
   };
 }
@@ -257,8 +270,9 @@ function stopContext(snapshot: Snapshot, item: CardItem, facts: WorkFacts | unde
   };
 }
 
-function waitOf(snapshot: Snapshot, entry: PhaseInProgressView | undefined, waiting: NonNullable<Snapshot["waiting"]>, agent: string): UsageWaitView {
-  const heldBy = snapshot.restartReview ? "restart" as const : entry?.resumeHeldBy?.reason ?? (snapshot.pause.active ? "pause" as const : undefined);
+function waitOf(snapshot: Snapshot, entry: PhaseInProgressView | undefined, waiting: NonNullable<Snapshot["waiting"]>, agent: string, facts: WorkFacts | undefined): UsageWaitView {
+  // Each phase side by side has its own answer: one the person set going after a restart no longer waits for Resume Kiln.
+  const heldBy = entry ? heldByOf(entry.resumeHeldBy) ?? (snapshot.pause.active ? "pause" as const : undefined) : facts?.heldBy ?? (snapshot.restartReview ? "restart" as const : snapshot.pause.active ? "pause" as const : undefined);
   // Work whose choice moved since waits for the agent it runs on now, whose limit it never met (Kiln Phase Model Tiers AC-AGENTS-04).
   const watched = waiting.limit.agentId;
   const moved = watched !== undefined && watched !== (waiting.agentId ?? "claude_code");
@@ -269,15 +283,19 @@ const ROW_KINDS: Partial<Record<PlanRowView["kind"], WorkKind>> = { stage: "stag
 
 /** Whether a piece of work's launch waits for the billing decision: it counts as in progress, and nothing of it runs. */
 const heldByBilling = (snapshot: Snapshot, item: WorkItem): boolean => !!besideOthers(snapshot, item.key)?.launchHeldByBilling;
+/** Whether that decision is none yet: Kiln only couldn't read the account, and reads it again by itself. */
+const accountUnread = (snapshot: Snapshot): boolean => !!snapshot.runStops?.some(one => one.accountCheckFailed);
+const ACCOUNT_READ = "Kiln can check your Claude Code account";
 
 /** Why running work has no session that Pause now could stop: its launch waits for the billing decision, its session hasn't started, or it has ended and Kiln checks the work. */
-function noSession(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined): "billing" | "preparing" | "checking" | undefined {
+function noSession(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined): "billing" | "account" | "preparing" | "checking" | undefined {
   if (item.state !== "running") return undefined;
-  if (heldByBilling(snapshot, item)) return "billing";
+  if (heldByBilling(snapshot, item)) return accountUnread(snapshot) ? "account" : "billing";
   return facts && facts.stage !== "running" ? facts.stage : undefined;
 }
 const NO_SESSION = {
   billing: () => "It waits for your billing decision, so there is nothing to stop.",
+  account: () => `It waits until ${ACCOUNT_READ}, so there is nothing to stop.`,
   preparing: () => "Its session hasn’t started yet, so there is nothing to stop.",
   checking: (kind: string) => `Its session has ended, and Kiln finishes checking the ${kind} first.`,
 };
@@ -389,8 +407,10 @@ export function restartView(snapshot: Snapshot, run: RunState, rows: readonly Pl
     : interrupted.length ? `Kiln was stopped while ${listed(interrupted.map(item => workName(snapshot, item)))} ${interrupted.length > 1 ? "were" : "was"} in progress`
     : `Kiln was stopped before ${starts} started`;
   return { heading, rows: press.map(one => {
-    const wait = one.action === "wait" ? cards.find(card => card.key === one.activityKey)?.wait : undefined;
-    return { key: one.activityKey, circle: part(one.activityKey)?.circle ?? one.activityKey, action: one.action, ...(wait ? { limit: { agent: wait.agent, limit: wait.limit } } : {}) };
+    const card = cards.find(card => card.key === one.activityKey);
+    const wait = one.action === "wait" ? card?.wait : undefined;
+    const paused = (card?.wait ?? card)?.heldBy === "pause";
+    return { key: one.activityKey, circle: part(one.activityKey)?.circle ?? one.activityKey, action: one.action, ...(wait ? { limit: { agent: wait.agent, limit: wait.limit } } : {}), ...(paused ? { paused: true as const } : {}) };
   }) };
 }
 
@@ -464,6 +484,7 @@ function pauseEach(snapshot: Snapshot, work: readonly WorkItem[], facts: Readonl
     const id = item.key;
     const none = noSession(snapshot, item, facts[id]);
     if (none === "billing") return `Phase ${id} waits for your billing decision, so there is nothing to stop.`;
+    if (none === "account") return `Phase ${id} waits until ${ACCOUNT_READ}, so there is nothing to stop.`;
     if (none === "preparing") return `Phase ${id} hasn’t started its session, so there is nothing to stop, and it starts once you resume.`;
     const why = snapshot.pause.runOffer?.finishing?.find(one => one.phase === id)?.reason;
     if (why !== undefined && (none === "checking" || facts[id]?.agentId !== "codex")) return `Phase ${id} can’t be paused part way. ${why}`;
@@ -490,11 +511,12 @@ function underPauseAfter(snapshot: Snapshot, phases: readonly WorkItem[], facts:
 function pauseAfterPhases(snapshot: Snapshot, phases: readonly WorkItem[], facts: Readonly<Record<string, WorkFacts>>): string {
   const { finish, decided, later } = underPauseAfter(snapshot, phases, facts);
   const held = phases.filter(item => finish.includes(item.key) && item.state === "running" && heldByBilling(snapshot, item)).map(item => item.key);
+  const first = accountUnread(snapshot) ? `until ${ACCOUNT_READ}` : "for your billing decision first";
   if (phases.length === 1 && finish.length) return "Lets the phase finish and merge back, then waits.";
   return [
     `${phases.length > 1 ? "The whole run. " : ""}${finish.length ? `Lets ${phasesWord(finish)} finish and merge back, starts nothing new, then waits.` : "Starts nothing new, then waits."}`,
-    ...(held.length ? [`${capital(phasesWord(held))} ${held.length > 1 ? "wait" : "waits"} for your billing decision first.`] : []),
-    ...(decided.length ? [`${capital(phasesWord(decided))} ${decided.length > 1 ? "wait for your billing decision first, and start" : "waits for your billing decision first, and starts"} once you resume.`] : []),
+    ...(held.length ? [`${capital(phasesWord(held))} ${held.length > 1 ? "wait" : "waits"} ${first}.`] : []),
+    ...(decided.length ? [`${capital(phasesWord(decided))} ${decided.length > 1 ? `wait ${first}, and start` : `waits ${first}, and starts`} once you resume.`] : []),
     ...(later.length ? [`${capital(phasesWord(later))} ${later.length > 1 ? "haven’t started their sessions, so they start" : "hasn’t started its session, so it starts"} once you resume.`] : []),
   ].join(" ");
 }
@@ -504,7 +526,7 @@ function pausesWhen(snapshot: Snapshot, run: RunState, name: string, facts: Read
   if (snapshot.pause.waitsFor !== undefined) return `Kiln pauses when phase ${snapshot.pause.waitsFor} is done.`;
   const { finish, decided, later } = underPauseAfter(snapshot, run.work.filter(item => item.kind === "phase"), facts);
   if (later.length && !finish.length && !decided.length) return `Kiln pauses before ${phasesWord(later)} ${later.length > 1 ? "start their sessions" : "starts its session"}.`;
-  const until = [...(finish.length ? [`${phasesWord(finish)} ${finish.length > 1 ? "are" : "is"} done`] : []), ...(decided.length ? [`you have made the billing decision for ${phasesWord(decided)}`] : [])];
+  const until = [...(finish.length ? [`${phasesWord(finish)} ${finish.length > 1 ? "are" : "is"} done`] : []), ...(decided.length ? [accountUnread(snapshot) ? `${ACCOUNT_READ} for ${phasesWord(decided)}` : `you have made the billing decision for ${phasesWord(decided)}`] : [])];
   return `Kiln pauses when ${until.length ? until.join(" and ") : `${name} is done`}.`;
 }
 

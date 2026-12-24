@@ -196,12 +196,15 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
 
   it("words a wait on an activity that hasn't started, moved to Codex, by Codex (AC-PICK-07, AC-AGENTS-04)", () => {
     const snapshot = waitingSnapshot();
-    snapshot.waiting = { ...snapshot.waiting!, newSession: true, agent: "Claude Code", agentId: "claude_code", limit: { ...snapshot.waiting!.limit, agentId: "codex" } };
+    snapshot.waiting = { ...snapshot.waiting!, newSession: true, agent: "Claude Code", agentId: "claude_code", limit: { label: "A usage limit", resetPassed: false, agentId: "codex" } };
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "will_run_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "high" } } } : row);
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account, { inUse: undefined }), codexAgent({ inUse: true, neededBy: { activities: ["2b"], fallbackOnly: false } })];
     const words = text(waitingScreen(snapshot));
     expect(words).toContain("This now runs on Codex, which has no usage left. It carries on by itself once Codex has usage left.");
     expect(words).not.toContain("Claude Code’s 5-hour usage limit");
+    // A reading of Codex's account shows which limit holds it, and when that one resets (Kiln Follow Your Run UI AC-STOP-04).
+    snapshot.waiting = { ...snapshot.waiting, limit: { ...waitingSnapshot().waiting!.limit, agentId: "codex" } };
+    expect(text(waitingScreen(snapshot))).toMatch(/This now runs on Codex, which has no usage left\. It carries on by itself at [^.]*, when the limit resets\./);
   });
 });
 

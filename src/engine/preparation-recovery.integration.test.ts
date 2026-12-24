@@ -4,6 +4,7 @@ import { afterEach, expect } from "vitest";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrdRecord } from "../state/records.js";
+import { buildSnapshot } from "./snapshot.js";
 import { preparationDigest } from "./preparation-state.js";
 import { git } from "../test-support/git-repositories.js";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
@@ -56,6 +57,14 @@ nativeIt("starts the preparation phase again with its own task (run restart AC-C
   expect(calls).toHaveLength(2);
   expect(calls[1]!.prompt).toBe(calls[0]!.prompt); expect(calls[1]!.prompt).toContain("preparation only");
   expect(h.engine.record.preparation).toMatchObject({ stage: "preparation" });
+}, 120_000);
+
+nativeIt("says which usage limit ended the preparation, when it resets and how to use another account (Kiln Follow Your Run UI AC-STOP-04)", async () => {
+  const f = await fixture(), resetsAt = Math.floor(Date.now() / 1000) + 3_600;
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Preparing." }, { refuse: { rateLimitType: "five_hour", resetsAt } }, { exit: 1 }] }] }));
+  await f.accept(); await h.engine.settled();
+  expect(h.engine.stoppedPhase()).toBe("9"); expect(h.engine.record.preparation).toMatchObject({ stage: "preparation" });
+  expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", limit: { resetsAt: new Date(resetsAt * 1000).toISOString() }, terminal: { also: { command: "claude auth login" } } });
 }, 120_000);
 
 nativeIt("carries on the preparation phase with its own task and the carry-on facts (run restart AC-CARRY-05)", async () => {

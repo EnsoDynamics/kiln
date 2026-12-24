@@ -13,7 +13,8 @@
   let { snapshot, restart, connected, now }: { snapshot: Snapshot; restart: RestartView; connected: boolean; now: number } = $props();
   const { config } = viewContext();
   const nowDate = $derived(new Date(now));
-  function goesOn({ action, limit }: RestartView["rows"][number]): string {
+  function goesOn({ action, limit, paused }: RestartView["rows"][number]): string {
+    if (paused) return "Stays paused until you resume the run";
     if (action === "start") return "Starts from the beginning";
     if (action === "resume") return "Carries its conversation on";
     if (!limit) return "Waits for its agent’s usage again";
@@ -35,7 +36,7 @@
 <section class="restart" id={snapshot.runStops?.length ? undefined : "run-stops"} aria-label="The whole run, ready to resume" data-restart-review>
   <div class="name"><span class="circle" aria-hidden="true">↻</span><div class="words"><span class="eyebrow">Ready to resume · the whole run</span><h2>{restart.heading}</h2></div></div>
   <ul>{#each restart.rows as row (row.key)}<li data-restart-row={row.key}><span class="id mono">{row.circle}</span><span>{goesOn(row)}</span></li>{/each}</ul>
-  {#if held}<p class="problem" data-billing-first>{snapshot.runStops?.some(stop => stop.kind === "billing") ? "Decide how to go on with billing first." : "Settle billing on the Accounts card first."}</p>{/if}
+  {#if held}<p class="problem" data-billing-first>{snapshot.runStops?.some(stop => stop.accountCheckFailed) ? "Kiln has to check your Claude Code account first, and keeps trying." : snapshot.runStops?.some(stop => stop.kind === "billing") ? "Decide how to go on with billing first." : "Settle billing on the Accounts card first."}</p>{/if}
   {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
   <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || !!snapshot.exit?.holds || held} data-resume-kiln onclick={press}>Resume Kiln</button>
   {#if pressing}<BusyStatus text="Checking the saved work, then going on." />{/if}

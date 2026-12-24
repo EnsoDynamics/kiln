@@ -19,7 +19,7 @@ import { pressedWork, reviewWaits, runState, stageNumber, type WorkItem } from "
 import type { RunFacts, SectionKey } from "./run-view.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 import { finishedTerminals, ownScope, pullRequestTerminal, reviewTerminal, runAtRest, workTerminal } from "./terminal-view.js";
-import type { WorkFacts } from "./work-cards.js";
+import { heldByOf, type WorkFacts } from "./work-cards.js";
 import { planWait, ranStageRows, sessionSteps, stepsAhead, timingFor, waitingView, waivedIn, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
 /**
@@ -181,11 +181,17 @@ function plannedPhases(engine: Engine): PhaseView[] | undefined {
   });
 }
 
+/** What work that isn't going on waits for, whichever kind it is (AC-STOP-03, AC-STOP-04). */
+function holding(engine: Engine, key: string): Pick<WorkFacts, "heldBy"> {
+  const held = engine.record.phases[key]?.wait || engine.headerPhaseState(key) === "interrupted" ? heldByOf(engine.goesOnHeldBy(key)) : undefined;
+  return held ? { heldBy: held } : {};
+}
+
 /** What each piece of work in progress says and does, and what a terminal can do about it. A phase its session split goes by the part's id, as its card does. */
 function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[], pullRequest: TerminalAnswer | undefined): NonNullable<RunFacts["work"]> {
   const facts: Record<string, WorkFacts> = {};
   const reviewed = new Set((engine.restartReview ? pressedWork(engine.restartReview) : []).map(one => one.activityKey));
-  const keys = new Set([...engine.phasesInProgress(), ...[engine.preflightBeside, engine.current?.phaseKey, engine.stoppedPhaseKey(), engine.waitingPhaseKey()].filter(key => key !== undefined), ...reviewed]);
+  const keys = new Set([...engine.phasesInProgress(), ...[engine.preflightBeside, engine.workBehind, engine.current?.phaseKey, engine.stoppedPhaseKey(), engine.waitingPhaseKey()].filter(key => key !== undefined), ...reviewed]);
   for (const key of keys) {
     engine.forPhase(ownScope(engine, key), () => {
       const current = engine.current?.phaseKey === key ? engine.current : undefined;
@@ -199,6 +205,7 @@ function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]
         ...(session ? { activity: engine.agentActivity(session) } : {}),
         // A plan or readiness problem saved on work that is done is the next step's.
         name: ["plan", "selection"].includes(engine.record.phases[key]?.stop?.kind ?? "") ? engine.heldUpBy(key) : engine.nameInSentence(key),
+        ...holding(engine, key),
         ...(session && !current && activityKeyKind(key) === "phase" ? { steps: sessionSteps(engine, key, session) } : {}),
         // A snapshot that reads as paused for Resume Kiln names no wait of its own (AC-STOP-04).
         ...(reviewed.has(key) && engine.record.phases[key]?.wait ? { waiting: waitingView(engine, key)! } : {}),

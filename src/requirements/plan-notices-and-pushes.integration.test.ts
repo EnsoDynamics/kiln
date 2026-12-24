@@ -20,6 +20,7 @@ import { boundPort } from "../test-support/os-ports.js";
 import { enumerateWork } from "../control/private-state.js";
 import { statusProjection } from "../control/projection.js";
 import { scanRepository } from "../home/scan.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 
 let h: Harness;
@@ -163,6 +164,10 @@ it.each(["unfinished report", "wrong branch", "rejected push"] as const)(
       // The session finished and committed everything, so the stop names Kiln's own step, with what Git said (Kiln Home Status and Navigation AC-WHY-01).
       expect(facts.stop!.ownStep).toEqual({ step: "push", detail: expect.stringMatching(/rejected/i) });
       expect(buildSnapshot(h.engine).needsYou?.ownStep).toEqual(facts.stop!.ownStep);
+      // Its conversation knows nothing of Kiln's push, so a terminal gets a new session that does (Kiln Follow Your Run UI AC-STOP-02).
+      const offer = terminalOffer(h.engine, "req-" + stages[0]!.activityId)!;
+      expect(offer).toMatchObject({ kind: "starts_new", line: expect.stringContaining("already knows the problem") });
+      expect(offer.told).toMatch(/^# Get the feature branch pushed[^]*rejected/);
       const work = enumerateWork(h.env).work.find(one => one.record.executionId === h.engine.record.executionId)!;
       expect((statusProjection(work, h.engine).stop as { own_step?: unknown }).own_step).toEqual(facts.stop!.ownStep);
       // The home's Needs you line says the work is committed and only Kiln's push failed (AC-GROUP-02).

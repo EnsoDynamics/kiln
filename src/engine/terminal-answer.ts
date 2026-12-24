@@ -36,6 +36,8 @@ export interface TerminalFacts {
   none?: { line?: string };
   /** The work waits for this agent's usage to reset. */
   waitsFor?: AgentId;
+  /** When it goes on once another account is signed in, where the person has nothing to press for it. */
+  goesOn?: string;
   /** Kiln runs a session on the work, or will go on with it by itself: when its command will show. */
   held?: string;
   /** The conversation today's reopen check allows. */
@@ -66,8 +68,8 @@ const LEADS: Record<TerminalPurpose, (button: TerminalButton | undefined) => str
 const pressed = (button: TerminalButton | undefined): string => button === undefined || button === "Check again" ? "check again" : button === "Continue" || button === "Send reply & continue" ? `press ${button}` : "resume";
 
 /** The command that signs in to another account of an agent whose usage ran out. */
-export function anotherAccount(agentId: AgentId, button: TerminalButton | undefined): AnotherAccount {
-  return { lead: `Or use another ${AGENT_NAMES[agentId]} account: sign in to it in a terminal, then ${button === "Start again" ? "start it again" : `press ${button ?? "Resume"}`}`, command: signInCommand(agentId) };
+export function anotherAccount(agentId: AgentId, button: TerminalButton | undefined, goesOn?: string): AnotherAccount {
+  return { lead: `Or use another ${AGENT_NAMES[agentId]} account: sign in to it in a terminal, ${goesOn ? `and ${goesOn}` : `then ${button === "Start again" ? "start it again" : `press ${button ?? "Resume"}`}`}`, command: signInCommand(agentId) };
 }
 
 /** Signing in to an agent before its command can run, and what to press once that is done. */
@@ -85,7 +87,7 @@ function signsIn(agentId: AgentId, button: TerminalButton | undefined): Terminal
 export function terminalAnswer(facts: TerminalFacts): TerminalAnswer {
   const { purpose, button, conversation, fresh } = facts;
   if (facts.none) return { kind: "none", ...facts.none };
-  if (facts.waitsFor) return { kind: "signs_in", ...anotherAccount(facts.waitsFor, button) };
+  if (facts.waitsFor) return { kind: "signs_in", ...anotherAccount(facts.waitsFor, button, facts.goesOn) };
   if (facts.held !== undefined) return { kind: "later", line: facts.held };
   const opens = !facts.settles && conversation ? conversation : purpose === "finished" ? undefined : fresh;
   if (!opens) return { kind: "none", line: facts.gone ?? "This conversation can’t be reopened." };

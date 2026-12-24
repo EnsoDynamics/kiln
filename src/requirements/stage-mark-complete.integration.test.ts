@@ -3,7 +3,7 @@
 // that still fails makes Mark complete usable, and marking it saves the waiver as the stage's and
 // moves on to the next stage as a passing check would. Real engine, control journal and disposable
 // Git; the scripted stand-in plays each session.
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -176,3 +176,68 @@ it("marks a stage whose conversation can't be reopened complete from the hand-ba
   expect(new Set(keys).size).toBe(keys.length);
   expect(mine(recordedRequirementRows(h.engine.record, () => ({})))).toEqual([expect.objectContaining({ state: "done", waivedChecks: 1 })]);
 });
+
+it("says what really follows a review or feedback session it goes on past, by the page and the report it left (Kiln Follow Your Run UI AC-WAIVE-02)", async () => {
+  const review = `${dir}/${folder}-stakeholder-review.html`;
+  const finished = { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "phase-split", title: "Plan the phases" }], finished: true, next: { kind: "build", skill: "build", title: "Build", reaches: [] }, milestones: [{ name: "prd_refined", by: "this_session" }, { name: "requirements_finished", by: "this_session" }], prdDirectory: dir, messages: [] }) + "\n```" };
+  const ends = { actions: [{ result: "Not finished." }, { exit: 0 }] };
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { write: { path: `${dir}/phase-1-count.md`, content: "# Phase 1: Count\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone\n" } }, { commit: "requirements" }, { bash: 'mv "$CLAUDE_CONFIG_DIR/skills/using-the-enso-method" "$CLAUDE_CONFIG_DIR/entry-skill-away"' }, finished, { exit: 0 }] },
+    ends, ends, ends,
+  ] });
+  const { engine } = h;
+  await engine.refreshAgents();
+  await waitFor(() => buildSnapshot(engine).requirements!.plan.status === "failed", 20_000);
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  const state = engine.record.requirements!;
+  expect(state.stages.map(stage => stage.task)).toEqual(["stage", "review"]);
+  const worktree = engine.worktreePath;
+  const commit = (path: string, content: string) => { writeFileSync(join(worktree, path), content); git(h.sandbox, worktree, "add", path); git(h.sandbox, worktree, "commit", "-qm", "by hand"); };
+  const next = async () => { await submit(engine, "check-again"); const offer = engine.markCompleteOffer(); if (!offer.offered) throw new Error(offer.reason); return offer.sentence.at(-1); };
+
+  // The review's session couldn't start, so the page it was for is still missing.
+  expect(engine.record.phases[`req-${state.stages[1]!.activityId}`]!.sessionIds).toEqual([]);
+  expect(await next()).toBe("Kiln then runs another session to make the review page, which is missing.");
+  renameSync(join(h.env.CLAUDE_CONFIG_DIR!, "entry-skill-away"), join(h.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method"));
+  await submit(engine, "check-again");
+  await engine.settled();
+  expect(engine.record.phases[`req-${state.stages[1]!.activityId}`]!.sessionIds).toHaveLength(1);
+  expect(await next()).toBe("Kiln then runs another session to make the review page, which is missing.");
+  // The page is there now, and only a file left behind keeps the review stopped.
+  commit(review, "<h1>Review</h1>");
+  writeFileSync(join(worktree, "scratch.md"), "Scratch.\n");
+  expect(await next()).toBe("The final review then waits for you.");
+  // The file it left is work the session itself can still finish.
+  const left = engine.markCompleteOffer();
+  expect(left.offered && left.sentence).toContainEqual(expect.stringMatching(/^To finish it instead, resume /));
+  state.afterFinalFeedback = "build";
+  expect(await next()).toBe("Kiln then starts the build.");
+  delete state.afterFinalFeedback;
+  // A review Kiln doesn't stop at: the early one, with the wait off.
+  const standing = state.standing as Extract<NonNullable<typeof state.standing>, { milestones: unknown }>;
+  const milestones = standing.milestones;
+  standing.milestones = milestones.filter(one => one.name === "prd_refined");
+  expect(await next()).toBe("The review then waits for you.");
+  engine.record.settings.waitAtEarlyReview = false;
+  expect(await next()).toBe("Kiln then goes on with the requirements.");
+  standing.milestones = milestones; delete engine.record.settings.waitAtEarlyReview;
+  commit(prd, `${PRD}\nEdited by hand.\n`);
+  expect(await next()).toBe("Kiln then runs another session to refresh the review page, which is out of date.");
+
+  // Feedback whose session leaves no report: another session finds where the work stands.
+  commit(review, "<h1>Review, again</h1>");
+  await next();
+  const offer = engine.markCompleteOffer();
+  await submit(engine, "waive-and-advance", { check_run_id: offer.offered ? offer.checkRunId : "", via: "browser" });
+  await engine.settled();
+  expect(engine.reviewStop).toBe("final");
+  expect(await engine.addFeedback("Count crates.")).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(state.stages.at(-1)).toMatchObject({ task: "feedback" });
+  expect(await next()).toBe("Kiln then runs another requirements session, because this one left no report it can use.");
+  const feedback = engine.markCompleteOffer();
+  await submit(engine, "waive-and-advance", { check_run_id: feedback.offered ? feedback.checkRunId : "", via: "browser" });
+  await engine.settled();
+  expect(state.stages.at(-1)).toMatchObject({ task: "stage" });
+}, 60_000);

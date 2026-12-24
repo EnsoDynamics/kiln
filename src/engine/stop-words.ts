@@ -134,6 +134,8 @@ function wordsOf(stop: NeedsYou, context: StopContext): Words {
   }
   if (stop.kind === "not_resumable") return say("Kiln couldn’t pick the session up again", stop.pressedResume ? "Kiln couldn’t resume this session when you pressed Resume." : "Kiln was interrupted while this session was working, and couldn’t resume it.");
   if (stop.spawnError) return { ...say(stop.resumeCommand === undefined ? "Kiln couldn’t start this session" : "Kiln couldn’t restart this session", "This is the error it got."), error: stop.spawnError.message };
+  // Only a session whose last message may not have arrived is stopped with everything in place.
+  if (stop.checks.length && !failed(stop.checks).length && stop.kind === "done_check" && !stop.interrupted) return say(`${capital(name)} has everything it needs`, "The session ended, and Kiln can’t tell whether your last message reached it. Check again goes on from here.");
   if (stop.interrupted) return say(ended.replace("It ended", "It was interrupted"), "Kiln was interrupted while this session was working, and it needs recovery before it can continue.");
   if (ranNoSession(kind, stop)) return say(`${capital(name)} hasn’t passed its checks`, "No Kiln session ran this phase. Kiln checked it and found what’s below.");
   const closed = kind === "merge" ? failed(stop.checks).flatMap(check => check.facts).filter(fact => fact.includes("was closed on GitHub without merging")) : [];
@@ -171,6 +173,7 @@ export function runStopFound(stop: Pick<NeedsYou, "checks" | "checkRun" | "check
 const RUN_STOP_WAITS = {
   plan: { here: "it’s fixed", named: "the phase plan is fixed" }, branch: { here: "it’s up to date", named: "the feature branch is up to date" },
   billing: { here: "you decide", named: "billing is decided" }, other: { here: "it’s fixed", named: "it is fixed" },
+  account: { here: "Kiln can check it. Kiln keeps trying and carries on by itself", named: "Kiln can check your Claude Code account" },
 } as const;
 type RunStopKind = keyof typeof RUN_STOP_WAITS;
 
