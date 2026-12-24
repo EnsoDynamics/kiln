@@ -17,7 +17,7 @@ import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { lastRecordedRun, launchFailure, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { agentResult, conversationBegan, lastRecordedRun, launchFailure, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
@@ -171,6 +171,8 @@ export function sessionIdentity(session: SessionRecord): SessionIdentityView {
       ...(confirmed ? { effective: { model: confirmed.model, ...optional("effort", confirmed.effort) } } : {}),
       // Why the saved conversation couldn't be opened, in `agy`'s own words (Kiln Antigravity CLI, "Whether the conversation still exists").
       ...optional("resumeError", session.antigravity?.resumeError),
+      // Why a run stopped short, which its result holds in place of anything the agent said.
+      ...optional("failure", attempt?.result?.subtype === "antigravity_stop" ? attempt.result.text : attempt?.antigravity?.turnError),
     };
   }
   const run = attempt?.codex;
@@ -819,7 +821,7 @@ export interface Snapshot {
     /** Each question the stop asks about where a repository is (find repositories anywhere AC-ASK-07); the plan stop's carry `phaseFile`. */
     locate?: (QuestionView & { phaseFile?: string })[];
     /** The workspace a phase built beside others keeps; `gone` names the repositories its branch is gone from (Kiln Parallel Phases AC-MERGE-03). */
-    workspace?: { folder: string; branch: string; gone?: string[]; allGone?: true; closedOnOrigin?: boolean };
+    workspace?: { folder: string; branch: string; gone?: string[]; allGone?: true; closedOnOrigin?: boolean; /** How much of its work is merged back into the feature branch already; absent when none is. */ merged?: "all" | "part" };
     stoppedAt: string;
     /** `stoppedAt` is the interrupted run's last output, since Kiln recorded no interruption time. */
     stoppedAtIsLastOutput?: true;
@@ -1272,7 +1274,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     repositories: repositoryRows(engine, state),
     phases: views,
     ...(record.waivers?.length ? { waivers: record.waivers.map(waiver => waiverView(engine, waiver)) } : {}),
-    ...optional("restartReview", engine.restartReview),
+    ...optional("restartReview", restartReviewView(engine)),
     ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, ...(engine.restartReview?.phases ?? []).map(one => one.activityKey), ...Object.keys(record.liveControl?.holds ?? {})])),
     pause: pauseView(engine),
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
@@ -1817,13 +1819,15 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const stop = hold ? { kind: "billing" as const, at: hold.at, checkedAt: hold.run?.at ?? hold.at, ...optional("run", hold.run), ...optional("rowsAreCompletionChecks", hold.rowsAreCompletionChecks), checks: holdRows.some(check => check.name === "Billing approval") ? holdRows : [...holdRows, { name: "Billing approval", passed: false, facts: [hold.reason, ...hold.observed.sources] }], ...(retainedStop?.limit ? { limit: retainedStop.limit } : {}) } : retainedStop!;
   // The run card shows the hold's own checks and time, including the approval it asks for.
   const phaseRecovery = scope === "run" ? undefined : engine.phaseRecoveryView();
+  // The run its Mark complete is offered on: a billing hold's own once it was rechecked.
+  const recovered = phaseRecovery && engine.stopRun(phaseKey);
   const plan = record.plan ?? [];
   const isPr = phaseKey === PR_PHASE_KEY;
   const judged = judgedKeyFor(plan, phaseKey);
   // A loop stop saved by Kiln 1.3.0 shows its one line, never a stored check, so it is never waivable; Check again clears it ("Upgrade").
   const loopStop = !hold && stop.kind === "loop_limit";
-  const checks = [...(loopStop ? [{ name: "Audit loop limit", passed: false, reason: true as const, facts: [LOOP_STOP_LINE] }] : []), ...(phaseRecovery ? retainedStop?.checks ?? [] : loopStop ? [] : stop.checks)].map(check => auditCheckTitle(phaseKey, check));
-  const checkRun = phaseRecovery ? retainedStop?.run : stop.run;
+  const checks = [...(loopStop ? [{ name: "Audit loop limit", passed: false, reason: true as const, facts: [LOOP_STOP_LINE] }] : []), ...(phaseRecovery ? recovered!.checks : loopStop ? [] : stop.checks)].map(check => auditCheckTitle(phaseKey, check));
+  const checkRun = recovered ? recovered.run : stop.run;
   const bookkeeping = !hold && !phaseRecovery && stop.kind === "done_check" ? bookkeepingStop(record, judged, checks) : undefined;
   const base = {
     phaseId: judged,
@@ -1831,7 +1835,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     checks,
     counts: checkCounts(checks),
     ...optional("checkRun", checkRun),
-    ...((phaseRecovery ? retainedStop?.rowsAreCompletionChecks : stop.rowsAreCompletionChecks) ? { rowsAreCompletionChecks: true as const } : {}),
+    ...((phaseRecovery ? (hold?.checks ? hold : retainedStop)?.rowsAreCompletionChecks : stop.rowsAreCompletionChecks) ? { rowsAreCompletionChecks: true as const } : {}),
     ...(engine.recheckRunsCompletion(phaseKey) ? { recheckRunsAll: true as const } : {}),
     ...(engine.accountCheckFailed(phaseKey) ? { accountCheckFailed: true as const } : {}),
     ...(scope === "phase" && billing ? {} : { markComplete: engine.markCompleteOffer() }),
@@ -1924,8 +1928,9 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const interrupted = stop.interrupted;
   // A stopped phase's first card gives the latest launch's last recorded final message, the one the
   // carry-on prompt carries, so a resume that couldn't spawn still shows it (AC-CASE-04).
-  const messageRun = engine.stoppedPhase() === phaseKey ? lastRecordedRun(session) : run;
-  const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
+  // So does any other work whose card has the message; a preflight's is its report, and a held conversation's run is its last.
+  const messageRun = engine.stoppedPhase() === phaseKey || !preflight && !holdOn(record, phaseKey) ? lastRecordedRun(session) : run;
+  const finalMessage = interrupted === undefined ? agentResult(messageRun) : undefined;
   // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
   // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
@@ -1944,7 +1949,8 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...optional("signal", run?.signal),
     ...optional("spawnError", run?.spawnError),
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
-    ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
+    // At a usage limit the result is the refusal, which the card's own line gives, so the last lines stand in for a message.
+    ...(finalMessage === undefined || stop.limit ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
       resumeCommand: reopenCommand(resumeFolder, recovery!),
@@ -1964,6 +1970,13 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     sessionEndedAt: endedAt,
     steps: sessionSteps(engine, phaseKey, session),
   };
+}
+
+/** The restart review as the screens read it: a phase its session split goes by the part it is on, as in the plan and on its card (AC-STOP-03). */
+function restartReviewView(engine: Engine): Snapshot["restartReview"] {
+  const { restartReview: review } = engine;
+  const judged = <T extends { activityKey: string }>(one: T): T => ({ ...one, activityKey: engine.judgedId(one.activityKey) });
+  return review && { ...judged(review), ...(review.phases ? { phases: review.phases.map(judged) } : {}) };
 }
 
 /** What Resume meets at each of these activities that has a saved conversation to reopen. */
@@ -2002,6 +2015,18 @@ function preflightStopFacts(engine: Engine, phaseKey: string): Partial<NonNullab
   } };
 }
 
+/** What the agent last said in the conversation before a new session that never began one (Kiln Run Restart AC-CASE-04). */
+function earlierMessage(engine: Engine, phaseKey: string): Pick<NonNullable<Snapshot["needsYou"]>, "conversationMessage"> {
+  if (phaseKey === RUN_KEY || isPreflightKey(phaseKey)) return {};
+  const latest = engine.latestSession(phaseKey);
+  if (!latest?.runs.length || conversationBegan(engine.stateDirectory, latest)) return {};
+  const earlier = engine.recoverySession(phaseKey);
+  if (!earlier || earlier.sessionId === latest.sessionId) return {};
+  const said = lastRecordedRun(earlier)?.result?.text ?? engine.agentActivity(earlier).lastMessage?.text;
+  const run = earlier.runs.at(-1)!;
+  return { conversationMessage: { ...(said ? { finalMessage: said } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: run.endedAt ?? run.startedAt } };
+}
+
 /**
  * A stopped phase's restart facts (run restart "A Stopped Phase's Facts"): its case, work, the
  * latest conversation's running time, What Kiln found, Nothing to check yet, the reopen check and
@@ -2018,7 +2043,8 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     const uncertain = engine.messageReceipts(hold.target).some(r => r.message?.delivery === "uncertain");
     return { ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
   }
-  if (engine.stoppedPhase() !== phaseKey) return {};
+  // A new session of any other work, such as a requirements stage or the pull request, can fail to start too: its card keeps the last message.
+  if (engine.stoppedPhase() !== phaseKey) return earlierMessage(engine, phaseKey);
   const stoppedCase = engine.stoppedCase(phaseKey);
   const began = stoppedCase !== "could_not_start";
   const latest = engine.latestSession(phaseKey);
@@ -2026,15 +2052,13 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
   const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one)) : undefined;
   const ranMs = conversation?.runs.length ? runTiming(conversation.runs.map((run, index) => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? runLastOutputAt(engine.stateDirectory, conversation, index) ?? run.startedAt })), conversation.runs[0]!.startedAt, conversation.runs.at(-1)!.endedAt ?? engine.clock().toISOString()).runningMs : undefined;
   const known = work && !("unknown" in work) ? work : undefined;
-  const earlier = failure && conversation && conversation.sessionId !== latest?.sessionId ? conversation : undefined;
-  const earlierRun = earlier && lastRecordedRun(earlier);
   const start = engine.startAgainControl();
   return {
     case: stoppedCase,
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
     ...optional("launchFailure", failure),
-    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
+    ...(failure ? earlierMessage(engine, phaseKey) : {}),
     ...(known?.builtNothing && checkRun?.origin === "stop" ? { nothingToCheck: true as const } : {}),
     ...(began ? { reopen: engine.reopenCheck(phaseKey) } : {}),
     ...optional("carryOn", carryOn),
@@ -2052,7 +2076,7 @@ export function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting
   const session = engine.sessionRecord(phaseKey, wait.sessionId);
   const run = session?.runs[wait.run];
   const lines = session ? engine.outputLines(session) : [];
-  const finalMessage = run?.result?.text?.trim() ? run.result.text : undefined;
+  const finalMessage = agentResult(run);
   return {
     phaseId: judgedKeyFor(engine.record.plan ?? [], phaseKey),
     ...(session ? sessionIdentity(session) : {}),

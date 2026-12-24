@@ -106,6 +106,8 @@ export interface ControlHost {
   apply(action: JournalAction, inputs: Record<string, unknown>, receipt: Receipt): Promise<{ ok: boolean; outcome?: string; reason?: string; code?: string; waiver_id?: string; changes?: ItemChange[]; located?: import("../engine/engine.js").LocatedFacts }>;
   /** The one Mark complete predicate the snapshot, CLI and server share (AC-WAIVE-02). */
   markCompleteOffer?(phase?: string): MarkCompleteOffer;
+  /** A Resume or a reply that was refused before it was accepted, because its control isn't offered now. */
+  resumeRefused?(phase?: string): void;
   reconcile(receipt: Receipt): Receipt | undefined;
   changed(): void;
 }
@@ -520,6 +522,7 @@ export class CommandJournal {
     const r: Receipt = { ...(instruction.action === "message" ? { live_target: instruction.inputs.target as import("../live/target.js").LiveTarget, message: { text: instruction.inputs.text as string, uuid: randomUUID(), delivery: refusal ? "not_sent" as const : "submitting" as const } } : {}), source, version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest, instruction, target: view.target, accepted_at: at, updated_at: at,
       state: refusal ? "refused" : "accepted", outcome: refusal?.[0] ?? null, reason: refusal?.[1] ?? null, effects: { ...(instruction.action === "message" ? { message: "not_sent" as const } : {}), reply: instruction.action === "reply" ? "not_sent" : "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: instruction.action === "reply" ? String(instruction.inputs.message) : null, acknowledged_by: null, stage: "intent" };
     this.save(r); this.receipts.push(r);
+    if (refusal?.[0] === "control_unavailable" && (instruction.action === "resume" || instruction.action === "reply")) this.host.resumeRefused?.(phase);
     if (!refusal) {
       this.applying = r;
       const work = this.execute(r, unsent).finally(() => { this.workers.delete(work); this.host.changed(); });

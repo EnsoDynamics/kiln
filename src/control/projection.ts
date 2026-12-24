@@ -44,6 +44,7 @@ import type { SessionRecord } from "../state/records.js";
 import { antigravityConversationExists } from "../agents/antigravity-conversation.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Engine } from "../engine/engine.js";
+import { agentResult } from "../engine/stopped-phase.js";
 import { antigravityResumeArguments, newSessionCommand, reopenCommand } from "../engine/terminal-commands.js";
 import { buildSnapshot, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
@@ -370,7 +371,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   // `kiln handoff` reads saved sessions itself, so it is listed with its own availability, with or without a controller (AC-BOT-01).
   controls.push(handoffControl(work, history, engine, active));
   const last = latestActivity({ ...work, record }, history, view, cache?.last_activity, deadline);
-  const savedMessage = savedStop && savedStop[1].stop?.kind !== "not_resumable" && !savedStop[1].stop?.interrupted ? modelSession?.runs.at(-1)?.result?.text : undefined;
+  const savedMessage = savedStop && savedStop[1].stop?.kind !== "not_resumable" && !savedStop[1].stop?.interrupted ? agentResult(modelSession?.runs.at(-1)) : undefined;
   const audit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === phase);
   const preflight = phase !== null && activityKeyKind(phase) === "preflight";
   const stage = record.requirements?.stages.find(s => `req-${s.activityId}` === phase);

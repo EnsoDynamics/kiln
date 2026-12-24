@@ -161,7 +161,8 @@ function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]
         ...(agentId ? { agentId } : {}),
         stage: current?.processRunning ? "running" : current && session?.runs.at(-1)?.endedAt ? "checking" : "preparing",
         ...(session ? { activity: engine.agentActivity(session) } : {}),
-        name: engine.nameInSentence(key),
+        // A plan or readiness problem saved on work that is done is the next step's.
+        name: ["plan", "selection"].includes(engine.record.phases[key]?.stop?.kind ?? "") ? engine.heldUpBy(key) : engine.nameInSentence(key),
         ...(session && !current && activityKeyKind(key) === "phase" ? { steps: sessionSteps(engine, key, session) } : {}),
         // A snapshot that reads as paused for Resume Kiln names no wait of its own (AC-STOP-04).
         ...(reviewed.has(key) && engine.record.phases[key]?.wait ? { waiting: waitingView(engine, key)! } : {}),

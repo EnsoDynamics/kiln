@@ -23,7 +23,7 @@ import { findExecutable } from "../platform/helper-process.js";
 import { cacheSnapshot, statusProjection } from "../control/projection.js";
 import { afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
-import { writeSessionRecord } from "../state/records.js";
+import { readPrdRecord, writePrdRecord, writeSessionRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { Receipt } from "../control/commands.js";
@@ -240,6 +240,23 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(h!.engine.record.completedPlanCheck?.result?.added.map(phase => phase.id)).toEqual(["5"]);
     expect(buildSnapshot(h!.engine).afterDelivery?.merge?.state).toBe("done");
     expect(mergeCalls()).toHaveLength(1);
+  });
+
+  it("shows Merged with no summary when Kiln closed after the session ended and reopening confirms the merge (Kiln Follow Your Run UI AC-MERGE-02)", async () => {
+    await finished([stopping(SUMMARY)]);
+    await control("merge");
+    // Kiln closed between the session's end and its reading of GitHub: the record has the ended run and no stop.
+    await h!.engine.stop("sigterm");
+    const record = readPrdRecord(h!.stateDirectory)!;
+    delete record.phases[MERGE_KEY]!.stop;
+    writePrdRecord(h!.stateDirectory, record);
+    mergeByHand();
+    const engine = h!.reopenFromDisk();
+    await engine.decide();
+    await engine.settled();
+    expect(engine.record.afterDelivery!.merge).toMatchObject({ closedAt: expect.any(String) });
+    expect(engine.record.afterDelivery!.merge!.summary).toBeUndefined();
+    expect(buildSnapshot(engine).afterDelivery?.merge?.state).toBe("done");
   });
 
   it("kiln status, the built command, says in text and JSON that a stopped merge session needs you, with no Kiln running (AC-BOT-02)", async () => {

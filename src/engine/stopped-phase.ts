@@ -4,6 +4,7 @@
 // Claude conversation can be reopened.
 
 import { claudeHistoryAvailability } from "../session/transcripts.js";
+import { UNREAD_QUESTION } from "../session/session-question.js";
 import { readOutputLines, runReportedInit } from "../session/claude-session.js";
 import type { PhaseFacts, SessionRecord, SessionRun } from "../state/records.js";
 import { runGit, type GitContext } from "./git-reads.js";
@@ -30,13 +31,26 @@ export function conversationBegan(stateDirectory: string, session: SessionRecord
 }
 
 /**
+ * A run's result in the agent's own words. Cursor CLI's and Antigravity CLI's readers save why a run
+ * failed as its result, which is Kiln's sentence and never something the agent said.
+ *
+ *   agentResult({ result: { subtype: "cursor_stop", isError: true, text: "Cursor ended the turn: an error" }, … })  // undefined
+ */
+export function agentResult(run: SessionRun | undefined): string | undefined {
+  const { result } = run ?? {};
+  if (!result?.text?.trim() || result.subtype === "cursor_stop" || result.subtype === "antigravity_stop") return undefined;
+  if (run!.antigravity && (result.isError && result.text === run!.antigravity.turnError || result.text === UNREAD_QUESTION)) return undefined;
+  return result.text;
+}
+
+/**
  * A session's last recorded final message: the one the carry-on prompt carries and a stopped
  * phase's first card shows (run restart "A Stopped Phase's Facts", Case).
  *
  *   lastRecordedRun(session)?.result?.text  // "Blocked before any code."
  */
 export function lastRecordedRun(session: SessionRecord): SessionRun | undefined {
-  return session.runs.findLast(run => run.result?.text?.trim());
+  return session.runs.findLast(run => agentResult(run) !== undefined);
 }
 
 /** The session whose latest run started last; a record with no run is never the latest launch. */
@@ -71,7 +85,9 @@ export interface PhaseWork {
 }
 export type WorkRead = PhaseWork | { unknown: string };
 
-export interface WorkRepository { name: string; /** What a failed read names it by (find repositories anywhere AC-FOLDER-02); absent: its name. */ label?: string; worktreePath: string; baseBranch: string; startCommit: string | undefined }
+export interface WorkRepository { name: string; /** What a failed read names it by (find repositories anywhere AC-FOLDER-02); absent: its name. */ label?: string; worktreePath: string; baseBranch: string; startCommit: string | undefined; /** The other phases' work, left out of this one's when the feature branch brought it in. */ others?: OtherPhaseWork[] }
+/** `built`: the phase is done by its own work, so a branch that ends at its tip was only brought up to it. */
+export interface OtherPhaseWork { tip: string; startCommit: string; built: boolean }
 
 /**
  * Per set-up repository: the commits the feature branch's tip has that neither the phase's start
@@ -93,6 +109,23 @@ export async function readPhaseWork(git: GitContext, repositories: readonly Work
       const log = await runGit(git, entry.worktreePath, ["log", "--format=%H%x09%s", `refs/heads/${branch}`, `^${entry.startCommit}`, ...(hasBase.exitCode === 0 ? [`^${base}`] : []), "--"]);
       if (log.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
       commits = log.stdout.split(/\r?\n/).filter(line => line.includes("\t")).map(line => { const [sha, ...subject] = line.split("\t"); return { sha: sha!, subject: subject.join("\t") }; });
+      // Another phase's own commits are the ones its branch was built by, never what it merged in, which can be this phase's.
+      // They came into this branch only when it was built on that phase's tip: one that landed later was built on this phase's.
+      const at = async (ref: string) => (await runGit(git, entry.worktreePath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).stdout.trim();
+      let former: string[] | undefined;
+      const formerTips = async () => former ??= [...new Set((await runGit(git, entry.worktreePath, ["reflog", "show", "--format=%H", `refs/heads/${branch}`, "--"])).stdout.split(/\r?\n/).filter(Boolean))];
+      const here = commits.length && entry.others?.length ? await at(`refs/heads/${branch}`) : "";
+      for (const other of commits.length ? entry.others ?? [] : []) {
+        const tip = await at(other.tip);
+        if (!tip || tip === here && !other.built || (await runGit(git, entry.worktreePath, ["merge-base", "--is-ancestor", tip, here])).exitCode !== 0) continue;
+        // What this branch held before it took that phase in is this phase's, even where the other rebased onto it. Git's own log of the branch says so; without one there is only the ancestry.
+        const before: string[] = [];
+        for (const held of (await formerTips()).filter(one => one !== here)) if ((await runGit(git, entry.worktreePath, ["merge-base", "--is-ancestor", tip, held])).exitCode === 1) before.push(`^${held}`);
+        const own = await runGit(git, entry.worktreePath, ["rev-list", "--first-parent", tip, `^${other.startCommit}`, ...before, "--"]);
+        if (own.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
+        const theirs = new Set(own.stdout.split(/\r?\n/));
+        commits = commits.filter(commit => !theirs.has(commit.sha));
+      }
       if (mergesInto !== undefined && commits.length) {
         const refs = await runGit(git, entry.worktreePath, ["for-each-ref", "--format=%(refname)", `refs/heads/${mergesInto}`, `refs/remotes/origin/${mergesInto}`]);
         const left = await runGit(git, entry.worktreePath, ["rev-list", `refs/heads/${branch}`, `^${entry.startCommit}`, ...refs.stdout.split(/\r?\n/).filter(Boolean).map(ref => `^${ref}`), "--"]);

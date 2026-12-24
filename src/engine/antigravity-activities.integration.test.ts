@@ -234,7 +234,10 @@ describe("a stop on Antigravity CLI", () => {
     expect(session(engine).runs.at(-1)!.result).toMatchObject({ isError: true, text: ANTIGRAVITY_NOT_SIGNED_IN });
     expect(session(engine).antigravity!.resumeError).toBeUndefined();
     expect(agy.prompts()).toHaveLength(1);
-    expect(buildSnapshot(engine).needsYou!.finalMessage).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
+    // Its card gives the reason as Kiln's, and keeps what the agent said last (Kiln Follow Your Run UI AC-STOP-01).
+    const stopped = buildSnapshot(engine);
+    expect(stopped.needsYou!.finalMessage).toBe("Which mapping should I use?");
+    expect(stopped.work!.find(one => one.key === "1")).toMatchObject({ said: { by: "Antigravity", text: "Which mapping should I use?" }, stop: { notes: [ANTIGRAVITY_NOT_SIGNED_IN] } });
 
     // Signed in again, the same conversation resumes.
     agy.setFacts(made.facts());

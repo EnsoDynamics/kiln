@@ -192,8 +192,11 @@ describe("where Resume isn't offered (AC-RESUME-01)", () => {
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     h.engine.record.phases["1"]!.stop!.kind = "plan";
+    h.engine.record.phases["1"]!.stop!.question = "Which one?";
     expect(h.engine.resumeOffered("1")).toBe(false);
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: false, status: 409 });
+    // The card then lists what the phase lacks in the question's place (Kiln Follow Your Run UI AC-STOP-01).
+    expect(h.engine.record.phases["1"]!.stop!.question).toBeUndefined();
   });
 
   it("isn't offered when Claude Code holds no transcript for the session (multi-repo AC-OUTSIDE-01)", async () => {

@@ -790,6 +790,22 @@ export async function runCursorSession(o: Options): Promise<void> {
     let stamp: string | undefined;
     let expected = "";
     let shownBlocks = 0;
+    let shownText: string | undefined;
+    /** Puts what the saved conversation gained in the session's output, and ends the run at a question. */
+    const showBlocks = () => {
+      if (!turn) return;
+      for (const block of turn.blocks.slice(shownBlocks)) {
+        if (block.type === "text" && block.text) { shownText = clean(block.text); o.output("cursor", shownText); }
+        // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
+        const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
+        if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) {
+          asked = (block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined;
+          throw new Error(question(asked));
+        }
+      }
+      if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
+      shownBlocks = turn.blocks.length;
+    };
     let quietSince: number | undefined;
     const waiting = () => unsubmitted().length > 0 && (quietSince === undefined || Date.now() - quietSince < QUEUED_INPUT_GRACE_MS);
     const finishTurn = (end: TurnEnd) => {
@@ -804,7 +820,11 @@ export async function runCursorSession(o: Options): Promise<void> {
       turn = readTurn() ?? turn;
       const saved = turn?.finalText ? clean(turn.finalText) : undefined;
       const reported = end.message ? clean(end.message) : undefined;
-      const text = reported && (!saved || !saved.includes(reported.slice(0, 200))) ? reported : saved;
+      const late = !!reported && (!saved || !saved.includes(reported.slice(0, 200)));
+      const text = late ? reported : saved;
+      // What arrived with the end is the session's last message, so its output has it too (Kiln Follow Your Run UI AC-NOW-01).
+      showBlocks();
+      if (late && reported !== shownText) o.output("cursor", reported);
       if (text) run.result = { subtype: "response", isError: false, text };
       save();
     };
@@ -852,17 +872,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         if (cursor.transcript && nextStamp && (nextStamp !== stamp || digests.join() !== expected)) turn = readTurn() ?? turn;
         stamp = nextStamp; expected = digests.join();
         if (turn) {
-          for (const block of turn.blocks.slice(shownBlocks)) {
-            if (block.type === "text" && block.text) o.output("cursor", clean(block.text));
-            // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
-            const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
-            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) {
-              asked = (block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined;
-              throw new Error(question(asked));
-            }
-          }
-          if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
-          shownBlocks = turn.blocks.length;
+          showBlocks();
           if (turn.blocks.length && !run.control!.delivered) { session.firstResponseAt ??= now(); run.control!.delivered = true; save(); }
           await observeInputs(turn);
         }

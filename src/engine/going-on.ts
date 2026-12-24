@@ -19,12 +19,14 @@ export interface GoingOn {
   phase?: {
     /** The phases still to build that wait for this one. */
     waiting: string[];
+    /** Something holds the run, so they start only once that ends. */
+    later?: true;
     /** What the final pull request will lack, as far as Kiln can read it: commits only in the phase's own folder, commits not on origin, and what isn't committed. */
     commits: number; notPushed: boolean; uncommittedFiles: number; notClosed: boolean;
     /** Nothing was built, or Kiln couldn't read what was. */
     built: "something" | "nothing" | "unknown";
-    /** Where the work is: only in the phase's own folder, merged back from it, or on the feature branch in the PRD's. */
-    place: "own_folder" | "merged_back" | "prd_folder";
+    /** Where the work is: only in the phase's own folder, merged back from it, on the feature branch in the PRD's, or gone with that folder and its branch. */
+    place: "own_folder" | "merged_back" | "prd_folder" | "gone";
     /** Part of the work is merged back already, and only the rest is in the phase's own folder. */
     partMerged?: true;
     /** Already done, so nothing about its work changes. */
@@ -34,8 +36,8 @@ export interface GoingOn {
   audit?: "report" | "no_report";
   /** An audit whose work Kiln has still to read: when it can't, the run stops here again. */
   mayStopAgain?: true;
-  /** For each phase in question, the document Kiln builds from and the ones it leaves out; `repository`: the phase itself is left out, because Kiln can't add a repository it needs. */
-  plan?: { id: string; from?: string; leftOut: string[]; repository?: true }[];
+  /** For each phase in question, the document Kiln builds from and the ones it leaves out; `repository`: the phase itself is left out, because Kiln can't add a repository it needs; `built`: it is already done, and `finishing`: going on counts it as done, so neither is built again. */
+  plan?: { id: string; from?: string; leftOut: string[]; repository?: true; built?: true; finishing?: true }[];
   /** Repositories with work that isn't committed and pushed. */
   repositories?: string[];
   /** Resuming would finish it instead. */
@@ -57,13 +59,14 @@ function phaseLines({ name, phase, resume }: GoingOn): string[] {
   const lines: string[] = [];
   const waiting = phase.waiting.length;
   // In the folder and branch they share, or merged back, the work is there for the next phases as it is.
-  const there = phase.place !== "own_folder" && phase.built !== "nothing";
+  const there = (phase.place === "merged_back" || phase.place === "prd_folder") && phase.built !== "nothing";
   const part = phase.place === "own_folder" && phase.partMerged;
-  if (waiting) lines.push(`${capital(phasesWord(phase.waiting))} ${waiting > 1 ? "start" : "starts"} ${there ? `from ${name}’s work as it is now` : part ? `with only the part of ${name}’s work that is merged back` : `without ${name}’s work`}.`);
+  if (waiting) lines.push(`${capital(phasesWord(phase.waiting))} ${phase.later ? "will start" : waiting > 1 ? "start" : "starts"} ${phase.place === "gone" ? `with only what ${name} has merged back` : there ? `from ${name}’s work as it is now` : part ? `with only the part of ${name}’s work that is merged back` : `without ${name}’s work`}.`);
   else if (part) lines.push(`Part of ${name}’s work is merged back into the feature branch.`);
   const its = part ? "The rest" : waiting ? "That work" : `${capital(name)}’s work`;
   const files = phase.uncommittedFiles ? [count(phase.uncommittedFiles, "uncommitted file")] : [];
-  if (phase.built === "nothing") lines.push(`${capital(name)} has built nothing: no commits and no uncommitted changes.`);
+  if (phase.place === "gone") lines.push(`${capital(name)}’s own folder and its branch are gone, so the final pull request has only what was merged back from them.`, ...(phase.notClosed ? ["Its document stays without a Closed line."] : []));
+  else if (phase.built === "nothing") lines.push(`${capital(name)} has built nothing: no commits and no uncommitted changes.`);
   else if (phase.place === "own_folder") {
     const lacks = [...(phase.commits ? [count(phase.commits, "commit")] : []), ...files, ...(phase.notClosed ? ["its document not closed"] : [])];
     lines.push(`${its} stays in ${name}’s own folder and will be missing from the final pull request${lacks.length ? ` (${lacks.join(", ")})` : ""}.`);
@@ -73,18 +76,18 @@ function phaseLines({ name, phase, resume }: GoingOn): string[] {
     if (lacks.length) lines.push(`The final pull request will be missing ${listed(lacks)}.`);
     if (phase.notClosed) lines.push("Its document stays without a Closed line.");
   }
-  if (phase.built === "unknown") lines.push(`Kiln couldn’t read what ${name} has built.`);
+  if (phase.built === "unknown" && phase.place !== "gone") lines.push(`Kiln couldn’t read what ${name} has built.`);
   if (resume) lines.push(`To finish it instead, resume ${name}.`);
   return lines;
 }
 
-function planLines(plan: NonNullable<GoingOn["plan"]>): string[] {
+function planLines(plan: NonNullable<GoingOn["plan"]>, audited: boolean): string[] {
   const unaddable = plan.filter(one => one.repository).map(one => one.id);
   const lines = [...(unaddable.length ? [`Kiln leaves ${phasesWord(unaddable)} out and counts ${unaddable.length > 1 ? "them" : "it"} as closed, because it can’t add a repository ${unaddable.length > 1 ? "they need" : "the phase needs"}.`] : []),
-    ...plan.filter(one => !one.repository).map(one => one.from === undefined ? one.leftOut.length ? `Kiln leaves ${listed(one.leftOut)} out.` : `Kiln leaves phase ${one.id} out: it has no document.`
+    ...plan.filter(one => !one.repository).map(one => one.built || one.finishing ? `${one.leftOut.length ? `Kiln leaves ${listed(one.leftOut)} out. ` : ""}${one.built ? `Phase ${one.id} is already done, so Kiln` : `Kiln then counts phase ${one.id} as done and`} doesn’t build it again.` : one.from === undefined ? one.leftOut.length ? `Kiln leaves ${listed(one.leftOut)} out.` : `Kiln leaves phase ${one.id} out: it has no document.`
     : one.leftOut.length ? `Kiln builds phase ${one.id} from ${one.from} and leaves ${listed(one.leftOut)} out.`
     : `Kiln builds phase ${one.id} from ${one.from} as it is.`)];
-  if (plan.some(one => one.from === undefined || one.leftOut.length)) lines.push("The delivery audit can still find what that leaves missing.");
+  if (audited && plan.some(one => !one.built && !one.finishing && one.from === undefined || one.leftOut.length)) lines.push("The delivery audit can still find what that leaves missing.");
   return lines;
 }
 
@@ -104,18 +107,19 @@ export function goingOnWords(facts: GoingOn): GoingOnWords {
     : [`Kiln passes over ${COUNT[n] ?? n} ${n === 1 ? "check" : "checks"}: ${names}.`];
   const next = facts.next === undefined ? [] : [facts.next];
   const work = facts.repositories?.length ? [`${listed(facts.repositories)} ${facts.repositories.length === 1 ? "has" : "have"} work that isn’t committed and pushed. It will be missing from the final pull request.`] : [];
+  const plan = facts.kind === "plan" ? [] : planLines(facts.plan ?? [], facts.kind === "phase");
   const title = `Mark ${facts.name} done ${facts.unfinished !== undefined ? "without Kiln’s check" : `with ${count(n, "check")} waived`}?`;
   const done = (lines: string[]): GoingOnWords => ({ title, lines, confirm: "Yes, mark it done" });
   switch (facts.kind) {
-    case "phase": return done([...over, ...phaseLines(facts), ...next]);
-    case "audit": return done([...over, facts.audit === "no_report" ? "Kiln can’t read a report from this audit, so it can’t tell what the audit found, and counts it as passed." : "Kiln counts the audit as its report says.", ...work, ...next]);
-    case "pull_request": return done([...over, ...work, facts.unfinished !== undefined ? "Kiln couldn’t confirm the pull request, and the run completes without one confirmed." : facts.next!]);
+    case "phase": return done([...over, ...phaseLines(facts), ...plan, ...next]);
+    case "audit": return done([...over, facts.audit === "no_report" ? "Kiln can’t read a report from this audit, so it can’t tell what the audit found, and counts it as passed." : "Kiln counts the audit as its report says.", ...work, ...plan, ...next]);
+    case "pull_request": return done([...over, ...work, ...plan, facts.unfinished !== undefined ? "Kiln couldn’t confirm the pull request, and the run completes without one confirmed." : facts.next!]);
     case "stage": return done([...over, ...work, ...next]);
     case "preflight": {
       const items = facts.checks.reduce((total, check) => total + check.found.length, 0);
       return { title: `Mark the preflight done with ${count(items, "item")} still open?`, lines: next, confirm: "Yes, mark it done" };
     }
-    case "plan": return { title: "Carry on without fixing it?", lines: [...(facts.unfinished === undefined && facts.plan?.length ? [] : over), ...planLines(facts.plan ?? []), ...next], confirm: "Yes, carry on" };
+    case "plan": return { title: "Carry on without fixing it?", lines: [...(facts.unfinished === undefined && facts.plan?.length ? [] : over), ...planLines(facts.plan ?? [], true), ...next], confirm: "Yes, carry on" };
     case "readiness": return { title: "Carry on without fixing it?", lines: [...over, ...(facts.audit === "no_report" ? [`Kiln counts ${facts.name} as passed without running it, and can’t tell what it would have found.`] : []), ...(facts.mayStopAgain ? ["If Kiln can’t read the work it covers, the run stops here again."] : []), ...next], confirm: "Yes, carry on" };
     case "hold": {
       const items = facts.checks.reduce((total, check) => total + check.found.length, 0);

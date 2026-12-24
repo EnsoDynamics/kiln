@@ -3,6 +3,7 @@
   // earlier conversation, so it starts a new session given the person's optional reply, the
   // agent's last message and the phase's work, and says why the conversation can't be reopened.
   import BusyStatus from "./BusyStatus.svelte";
+  import TerminalCommand from "./TerminalCommand.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ReopenCheck } from "../../../src/engine/reopen-check.js";
   import { defectWords, reopenSentence } from "../../../src/engine/reopen-check.js";
@@ -34,7 +35,7 @@
     <strong>Why the earlier conversation can't be reopened</strong>
     {#if reopen.reason === "unsafe"}
       <span>Kiln won't hand the saved conversation back to an agent to act on unattended, because <code>{reopen.path}</code> {defectWords(reopen.defects ?? [])}.{#if reopen.fixCommand}{" "}To remove their access, run this, then check again:{/if}</span>
-      {#if reopen.fixCommand}<code class="command">{reopen.fixCommand}</code>{/if}
+      {#if reopen.fixCommand}<TerminalCommand command={reopen.fixCommand} />{/if}
     {:else if reopen.reason === "not_a_file"}<span>The saved conversation isn't an ordinary file: <code>{reopen.path}</code>.</span>
     {:else if reopen.reason === "missing"}<span>Claude Code has no saved conversation for this session.</span>
     {:else if reopen.reason === "no_messages"}<span>The saved conversation has no messages Kiln can reopen.</span>
@@ -61,6 +62,5 @@
   .why { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 12.5px; line-height: 1.6; color: var(--dim); overflow-wrap: anywhere; }
   .why strong { color: var(--muted); font-weight: 600; }
   .why code { font-family: var(--mono); font-size: 12px; color: var(--text); }
-  .command { display: block; padding: 8px 10px; background: var(--deep); border: 1px solid var(--line); border-radius: 8px; }
   .reason { font-size: 12.5px; color: var(--amber); }
 </style>

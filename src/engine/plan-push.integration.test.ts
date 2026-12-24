@@ -607,6 +607,15 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(h!.claudeCalls().filter(call => call.args.includes("--resume"))).toEqual([]);
   });
 
+  it("keeps the usage limit on a push session's stop when origin can't be read after it (Kiln Follow Your Run UI AC-STOP-04)", async () => {
+    const { actions } = refused();
+    await finished([{ actions: [{ bash: "git remote set-url origin /missing.git" }, ...actions] }]);
+    atLimit();
+    const key = ((await pressContinue((await offer()).id)) as { planPush: string }).planPush;
+    await waitFor(() => h!.engine.record.phases[key]?.stop !== undefined);
+    expect(h!.engine.record.phases[key]!.stop!.limit).toMatchObject({ resetsAt: expect.any(String) });
+  });
+
   it("holds the push session's launch for billing at Needs you, pushing nothing, then launches it metered once billing is approved and Check again is pressed (AC-MERGE-05)", async () => {
     await finished([pushing(), building]);
     const proposal = await offer();
@@ -626,6 +635,13 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     // Billing that refuses the launch refuses a terminal session too, with the reason (Kiln Follow Your Run UI AC-STOP-02).
     expect(terminalOffer(h!.engine, key, page)).toEqual({ kind: "withheld", line: expect.stringMatching(/API/) });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session stopped before pushing the plan; it needs you.");
+
+    // A check that couldn't read origin is recorded as one that didn't finish (Kiln Follow Your Run UI AC-WAIVE-01).
+    const url = git(h!.sandbox, h!.repository, "config", "remote.origin.url").trim();
+    git(h!.sandbox, h!.repository, "remote", "set-url", "origin", join(h!.sandbox.root, "missing.git"));
+    await control("check-again");
+    expect(h!.engine.record.billing!.hold!.run).toMatchObject({ origin: "recheck", finished: false });
+    git(h!.sandbox, h!.repository, "remote", "set-url", "origin", url);
 
     await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await control("check-again");

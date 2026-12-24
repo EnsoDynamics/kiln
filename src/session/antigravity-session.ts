@@ -30,7 +30,7 @@ import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
 import { sleepInterruption } from "./run-verdict.js";
-import { toolQuestion } from "./session-question.js";
+import { toolQuestion, UNREAD_QUESTION } from "./session-question.js";
 import { AgentActivity } from "./agent-activity.js";
 import { SessionOutputReader, type OutputLine, type StreamEvent } from "./session-output.js";
 
@@ -166,7 +166,7 @@ const strings = (value: unknown): string[] => typeof value === "string" ? [value
 /** A question's text with its numbered options, as the session's result when the turn ended on it. */
 function questionText(input: unknown): string {
   const questions = (input as { questions?: unknown } | undefined)?.questions;
-  if (!Array.isArray(questions)) return "Antigravity CLI asked a question.";
+  if (!Array.isArray(questions)) return UNREAD_QUESTION;
   return questions.map((one: { question?: unknown; options?: unknown }) => [String(one.question ?? ""), ...(Array.isArray(one.options) ? one.options.map((option, i) => `${i + 1}. ${typeof option === "string" ? option : String((option as { label?: unknown; text?: unknown })?.label ?? (option as { text?: unknown })?.text ?? "")}`) : [])].join("\n")).join("\n\n");
 }
 
@@ -474,7 +474,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       facts.question = true;
       const asked = toolQuestion([...openQuestions.values()].at(-1));
       if (asked) run.question = asked;
-      end({ subtype: "success", isError: false, text: result ?? questionText([...openQuestions.values()].at(-1)) });
+      end({ subtype: "success", isError: false, text: result ?? asked ?? questionText([...openQuestions.values()].at(-1)) });
     } else if (unansweredRefusal && !repeatedRefusal && facts.followUps < FOLLOW_UP_LIMIT && !(entry.kind === "message" && !entry.received) && !pausePending) {
       // Nothing of Kiln's own is written behind a message that never read Received, or under a pending Pause now.
       try { o.checkSpending?.(); } catch (problem) { fail("protocol", (problem as Error).message); end(); return; }

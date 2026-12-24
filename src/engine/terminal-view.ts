@@ -8,6 +8,8 @@ import { personItems } from "../audit/person-items.js";
 import { CURSOR_SIGNED_OUT } from "../billing/cursor.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { holdOn } from "../live/holds.js";
+import { parseCursorSpec } from "../models/cursor-choice.js";
+import { newestOfFamily } from "../models/resolver.js";
 import { questionBlock, messageBeside } from "../session/session-question.js";
 import { auditRecoveryPrompt, codexSessionPrompt, freshSessionPrompt, pullRequestSessionPrompt } from "../session/prompts.js";
 import { terminalGoOnPrompt, terminalPreflightPrompt, terminalReviewPrompt, terminalSettlePrompt, terminalStepPrompt } from "../session/terminal-prompts.js";
@@ -79,9 +81,21 @@ export function resumeBillingPermits(engine: Engine, session: SessionRecord): bo
   return billing.canLaunch && (session.agentId !== "codex" || reviewedCodexHome(engine.record.billing, billing.next, env, target.subscriptionContinuation));
 }
 
+/**
+ * Why Cursor CLI can't be opened on the model its command names: the account's whole model list was
+ * read and lacks it. A list still being read, or one that couldn't be, withholds nothing.
+ */
+function cursorModelGone(engine: Engine, launchSpec: string): string | undefined {
+  const choice = parseCursorSpec(launchSpec);
+  const { models, pending } = engine.readers.cursor.state;
+  return choice && models && !pending ? newestOfFamily(choice, models).problem : undefined;
+}
+
 /** A saved conversation's agent. A reading of its account that merely failed never withholds its own command. */
 function reopeningStanding(engine: Engine, session: SessionRecord): AgentStanding {
-  const standing = agentNow(engine, session.agentId ?? "claude_code");
+  const now = agentNow(engine, session.agentId ?? "claude_code");
+  const gone = now === "ready" && session.cursor ? cursorModelGone(engine, session.cursor.launchSpec) : undefined;
+  const standing = gone ? { refused: gone } : now;
   if (standing !== "ready" || resumeBillingPermits(engine, session)) return standing;
   const target = engine.resumeBillingTarget(session);
   const { next } = engine.billing.forTarget(target);
@@ -150,10 +164,12 @@ function settlementOf(engine: Engine, key: string, checks: readonly CheckResult[
   const found = engine.latestSession(key)?.runs.length ? FOUND_AFTER_SESSION : FOUND;
   if (failing(HOLD_CHECK)) return { title: "Settle what holds the run", opening: "Items for you hold this run.", concerns: [documents, branch], waiting: "the final pull request", purpose: "settle", always: true,
     line: "Starts a new session that already knows the items. They hold the run, not one session’s work, so there’s none to resume." };
-  if (failing(READINESS_CHECK)) return { title: `Get ${waiting} ready`, opening: `Kiln could not get ${waiting} ready.`, concerns: [documents, branch], waiting, purpose: "fix", always: true, line: found };
+  // One saved on work that is already done holds up the step after it.
+  const heldUp = key === RUN_KEY ? waiting : engine.heldUpBy(key);
+  if (failing(READINESS_CHECK)) return { title: `Get ${heldUp} ready`, opening: `Kiln could not get ${heldUp} ready.`, concerns: [documents, branch], waiting: heldUp, purpose: "fix", always: true, line: found };
   // Beside something the session itself left undone, its own conversation still goes on.
   const always = checks.every(check => check.passed || check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) ? { always: true as const } : {};
-  if (failing(PLAN_CHECK)) return { title: "Fix the phase plan", opening: "The phase plan needs fixing.", concerns: [documents, branch], waiting, purpose: "fix", ...always, line: found };
+  if (failing(PLAN_CHECK)) return { title: "Fix the phase plan", opening: "The phase plan needs fixing.", concerns: [documents, branch], waiting: heldUp, purpose: "fix", ...always, line: found };
   if (failing(CHECK_NAMES.featureBranch)) return { title: "Bring the feature branch up to date", opening: `The feature branch ${settings.featureBranch} is not current.`, concerns: [branch, `Its copy on GitHub: origin/${settings.featureBranch}`], waiting, purpose: "fix", ...always, line: found };
   if (noFolder) {
     const { folder } = engine.placeOf(key);
@@ -176,7 +192,7 @@ function freshOf(engine: Engine, key: string, folder: string, { opening, file, t
   const started = engine.startedSessionOf(choiceKey);
   const choice = engine.standingChoice(choiceKey);
   const model = started?.cursor?.launchSpec ?? started?.model ?? choice.launchSpec ?? choice.model ?? "";
-  return { agentId, line, standing: freshStanding(engine, agentId, model, started ? undefined : choice.problem),
+  return { agentId, line, standing: freshStanding(engine, agentId, model, agentId === "cursor" && parseCursorSpec(model) ? cursorModelGone(engine, model) : started ? undefined : choice.problem),
     command: () => {
       const made = engine.sessionInstructions.place(file, text);
       return "problem" in made ? made : { command: newSessionCommand(agentId, folder, model, `${opening} Read ${made.path} first and follow it.`) };
@@ -259,7 +275,7 @@ export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
   if (preflight && !conversation) return terminalAnswer({ purpose: "fix", button, fresh: freshOf(engine, key, folder, { file: key, opening: "Kiln could not start the preflight.", line: FOUND,
     text: terminalSettlePrompt({ title: "Get the preflight started", checks, concerns: [`The PRD's documents: ${join(engine.worktreePath, engine.paths.prdDirectoryFromRoot)}`, `The worktree: ${engine.worktreePath}`], waiting: "the preflight or the build", button }) }) });
   // One asked through the agent's own tool is in no message, so it is given also once a Resume that couldn't start put the list in its place.
-  const asked = stop?.question ?? (session && lastRecordedRun(session)?.question);
+  const asked = stop?.question ?? session?.runs.findLast(run => run.result?.text?.trim())?.question;
   return terminalAnswer({ purpose: "finish", button, ...(open ? { conversation: open } : {}), ...limit,
     fresh: freshOf(engine, key, folder, goOn(engine, key, folder, { began: !!conversation, checks, question: asked, said: lastSaid(session, asked), button, line: why, opening: `${capital(name)} ${conversation ? "stopped before it was done" : "could not be started"}.` })) });
 }

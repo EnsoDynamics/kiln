@@ -58,5 +58,11 @@ By criterion:
   - A preflight beside phases that is interrupted or waits after a restart (`pausedAnswer`, `parallelFacts`).
   - A stopped preflight beside phases when the whole run is stopped too (`beside` in `terminalText`).
 
+## What phase 10 hands over
+
+- **After a restart:** the published `restartReview` names a split phase by the part it is on (`restartReviewView` in `src/engine/snapshot.ts`), while the engine's own review keeps the key the session was launched with. Work interrupted or waiting in the PRD's folder behind an unfinished preflight is in that review (`behindPreflight` in `src/engine/engine.ts`), so AC-SESSION-03 can read it there.
+- **What goes on after a stop:** `holdAfter`, `resumedAfter` and `startsAfter` in `src/engine/engine.ts` say what holds the run, which interrupted phases Kiln picks up again and which phases start. They word the question before going on.
+- **Names:** `heldUpBy(key)` names the step a plan or readiness problem holds up when the stop is saved on finished work. `nameInSentence(key)` names the work itself.
+
 ## Phase dependencies
 1 (the header); 3 (the cards, pausing and the session page); 5 (commands); 6 (the terminal); 7 (pauses and restarts beside a stop); 10 (the restart review's keys and the work behind a preflight)

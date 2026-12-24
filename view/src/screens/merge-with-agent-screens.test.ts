@@ -96,7 +96,8 @@ describe("the pull request card after delivery", () => {
     left.continuation = undefined;
     const markup = renderPage({ snapshot: left, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body;
     expect(text(markup)).toContain("Kiln left it as it is because it has uncommitted changes. To bring it up to date: git -C ~/code/acme-shop pull --ff-only origin develop");
-    expect(markup).toMatch(/<code[^>]*>git -C ~\/code\/acme-shop pull --ff-only origin develop<\/code>/);
+    // In the shared control, with its copy icon (Kiln Follow Your Run UI AC-SAME-02).
+    expect(markup).toMatch(/<div class="cmd[^>]*data-command="git -C ~\/code\/acme-shop pull --ff-only origin develop"[^>]*>.*?aria-label="Copy the command"/s);
     // Nothing to say, nothing shown.
     const current = finished({ waiting: false, offer: { kind: "all_merged", available: false } }, merged);
     current.continuation = undefined;

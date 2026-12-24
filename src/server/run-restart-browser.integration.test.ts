@@ -44,9 +44,9 @@ function stopped(change: Partial<NonNullable<Snapshot["needsYou"]>>, noTarget = 
 }
 /** The carry-on card's why section as drawn: the card's last section, a top rule and no box, dim small text, a muted heading, the command in its own box (AC-LOOK-01). */
 const whyDrawn = (page: BrowserPage) => page.evaluate<Record<string, unknown>>(`(() => {
-  const card = document.querySelector('section.carry'); const why = card.querySelector('.why'); const s = getComputedStyle(why); const command = why.querySelector('.command');
+  const card = document.querySelector('section.carry'); const why = card.querySelector('.why'); const s = getComputedStyle(why); const command = why.querySelector('[data-command]');
   return { last: card.lastElementChild === why, rule: [s.borderTopWidth, s.borderTopStyle, s.paddingTop], box: [s.backgroundColor, s.borderBottomWidth, s.borderTopLeftRadius, s.paddingLeft], text: [s.fontSize, s.color], heading: getComputedStyle(why.querySelector('strong')).color,
-    command: command && [getComputedStyle(command).backgroundColor, getComputedStyle(command).borderTopWidth, getComputedStyle(command).borderTopLeftRadius] };
+    command: command && [command.dataset.command, command.querySelector('button').getAttribute('aria-label')] };
 })()`);
 const WHY = { last: true, rule: ["1px", "solid", "14px"], box: ["rgba(0, 0, 0, 0)", "0px", "0px", "0px"], text: ["12.5px", "rgb(140, 133, 119)"], heading: "rgb(189, 182, 168)" };
 
@@ -108,7 +108,7 @@ describe.each([1200, 390])("at %ipx wide", width => {
       expect(body).toContain("Why the earlier conversation can't be reopened");
       expect(body).toContain(`Kiln won't hand the saved conversation back to an agent to act on unattended, because ${PATH} can be changed by other accounts on this computer. To remove their access, run this, then check again:`);
       expect(body).toContain(`chmod o-w ${PATH}`);
-      expect(await whyDrawn(page)).toEqual({ ...WHY, command: ["rgb(13, 12, 10)", "1px", "8px"] });
+      expect(await whyDrawn(page)).toEqual({ ...WHY, command: [`chmod o-w ${PATH}`, "Copy the command"] });
       // A conversation that can't be reopened has no Resume, and its command starts a new session.
       expect(await terminal(page)).toMatch(/&& claude 'The work on 2b stopped.+Starts a new session that is told where the work stands, because its conversation can’t be reopened\./);
       expect(await page.evaluate("!!document.querySelector('[data-resume]')")).toBe(false);

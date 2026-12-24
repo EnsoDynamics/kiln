@@ -314,6 +314,8 @@ export function workCards(snapshot: Snapshot, run: RunState, facts: Readonly<Rec
   const planRow = (key: string) => rows.find(row => row.key === key || row.session === key);
   // Once the run is over its merge keeps a card, with the push of a new plan above it. Checking for new phases and making them ready show in the offer's place.
   if (delivered(snapshot) || run.work.some(item => item.kind === "merge" || item.kind === "plan_push")) return [
+    // A stop that reopened the finished run, as on its pull request, an audit or a phase, needs the person first (AC-STOP-01).
+    ...run.work.filter(item => !["plan_push", "merge", "checking", "preparing"].includes(item.kind)).map(item => cardOf(snapshot, item, facts[item.key], planRow(item.key))),
     ...run.work.filter(item => item.kind === "plan_push").map(item => cardOf(snapshot, item, facts[item.key], planRow(item.key))),
     mergeCardOf(snapshot, run.work.find(item => item.kind === "merge"), facts.merge, planRow("merge")),
   ];

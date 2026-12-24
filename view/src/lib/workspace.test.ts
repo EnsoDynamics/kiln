@@ -12,6 +12,12 @@ it("says where the stopped phase works and what marking it done does", () => {
   expect(workspaceNote(place, "Phase 2", true).line).toContain("its own workspace");
 });
 
+it("says what of its work the waiting phases start from once some of it is merged back (Kiln Follow Your Run UI AC-WAIVE-02)", () => {
+  const marking = (merged: "all" | "part") => workspaceNote({ ...place, merged }, "Phase 2", false).marking;
+  expect(marking("all")).toBe("Marking it done keeps that worktree and starts the phases that wait for phase 2 from its work as it is now.");
+  expect(marking("part")).toBe("Marking it done keeps that worktree and starts the phases that wait for phase 2 with only the part of its work that is merged back.");
+});
+
 it("says when the worktree and branch have gone, and whether the Closed line is on origin", () => {
   const note = (closedOnOrigin?: boolean) => workspaceNote({ ...place, gone: ["shop"], allGone: true, ...(closedOnOrigin === undefined ? {} : { closedOnOrigin }) }, "Phase 2", false);
   expect(note(true)).toEqual({

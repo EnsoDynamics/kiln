@@ -18,7 +18,7 @@ export function workspaceNote(workspace: StopWorkspace, phase: string, multiRepo
       marking: `Marking it done ${starts}, and Kiln records no pushed commit for it. Resuming makes both again from the feature branch.` };
   }
   const works = `${phase} works in its own ${place}, ${workspace.folder}, on the branch ${workspace.branch}.`;
-  const kept = `Marking it done keeps that ${place} and ${starts} without its work.`;
+  const kept = `Marking it done keeps that ${place} and ${starts} ${workspace.merged === "all" ? "from its work as it is now" : workspace.merged === "part" ? "with only the part of its work that is merged back" : "without its work"}.`;
   if (workspace.gone?.length) return { line: `${works} That branch is already gone in ${listed(workspace.gone)}, so Kiln can’t tell whether its work there is in the feature branch.`, marking: `${kept} Resuming makes what is gone again from the feature branch.` };
   return { line: works, marking: kept };
 }

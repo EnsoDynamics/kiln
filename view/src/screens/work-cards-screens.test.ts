@@ -123,6 +123,14 @@ it("draws the cards of phases side by side in plan order, whichever started firs
   expect([...page(snapshot, facts).matchAll(/data-phase-card="(\d)"/g)].map(match => match[1])).toEqual(["3", "4"]);
 });
 
+it("draws a card for each piece of work behind Resume Kiln, the phase an interrupted preflight comes before too (AC-STOP-03)", () => {
+  const { snapshot, facts } = atWork(["3"], entry => { entry.headerState = "interrupted"; delete entry.current; delete entry.liveControl; });
+  delete snapshot.inProgress;
+  snapshot.restartReview = { activityKey: "preflight-1", action: "resume", phases: [{ activityKey: "preflight-1", action: "resume" }, { activityKey: "3", action: "resume" }] } as never;
+  const cards = page(snapshot, facts);
+  for (const key of ["preflight-1", "3"]) expect(cards).toContain(`id="work-${key}"`);
+});
+
 it("says why Resume Kiln waits while billing holds what it would go on with (AC-STOP-03)", () => {
   const { snapshot, facts } = atWork(["3"], entry => { entry.headerState = "interrupted"; delete entry.current; delete entry.liveControl; });
   snapshot.restartReview = { activityKey: "3", action: "resume" };

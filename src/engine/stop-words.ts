@@ -9,7 +9,7 @@ import { checkTitle } from "./going-on.js";
 import { phasesWord } from "./parallel-view.js";
 import type { WorkKind } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
-import { HOLD_CHECK, type MarkCompleteOffer } from "./waivers.js";
+import { HOLD_CHECK, READINESS_CHECK, type MarkCompleteOffer } from "./waivers.js";
 
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
 
@@ -118,6 +118,7 @@ function wordsOf(stop: NeedsYou, context: StopContext): Words {
   if (stop.kind === "billing") return say("Billing needs a decision", "Your recorded session and completed work are saved. Approve the billing Kiln found on the Accounts card, or change where it comes from. Then press Resume for a saved conversation, or Check again if no session has started.");
   if (context.itemsForPerson) return say(`Kiln needs you for ${context.itemsForPerson === 1 ? "one thing" : `${context.itemsForPerson} things`}`);
   if (stop.ownStep) return say("Kiln couldn’t push the feature branch.", `Git said: ${stop.ownStep.detail}`);
+  if (stop.kind === "selection" && failed(stop.checks).some(check => check.name === READINESS_CHECK)) return say(`${capital(name)} hasn’t started`, "Kiln couldn’t get it ready, and no new session has started. Fix what’s below, then press Check again.");
   if (stop.kind === "selection") return say(`${capital(name)} hasn’t started`, "Check the selected agent’s model, effort and sign-in, then press Check again. No new session has started.");
   if (stop.kind === "plan") {
     const asked = (stop.locate ?? []).filter(question => question.phaseFile !== undefined);
@@ -137,7 +138,9 @@ function wordsOf(stop: NeedsYou, context: StopContext): Words {
   if (ranNoSession(kind, stop)) return say(`${capital(name)} hasn’t passed its checks`, "No Kiln session ran this phase. Kiln checked it and found what’s below.");
   const closed = kind === "merge" ? failed(stop.checks).flatMap(check => check.facts).filter(fact => fact.includes("was closed on GitHub without merging")) : [];
   const standing = kind === "merge" ? closed.length ? undefined : context.multiRepository ? "The pull requests not yet merged are unchanged on GitHub." : "The pull request is unchanged on GitHub." : kind === "plan_push" ? `Nothing Kiln can see was pushed to origin/${context.baseBranch}.` : undefined;
-  if (stop.finalMessage !== undefined || stop.limit) return say(ended, standing, nothing);
+  // Why a Cursor CLI or Antigravity CLI session failed is said under this, in Kiln's words.
+  const why = stop.failure !== undefined && (stop.agentId === "cursor" || stop.agentId === "antigravity");
+  if (stop.finalMessage !== undefined || stop.limit || why) return say(ended, standing, nothing);
   const how = stop.stoppedByHook ? "A hook stopped the session before it gave a final message." : stop.signal !== undefined ? `The session was ended by ${stop.signal} with no final message.`
     : stop.exitCode !== undefined && stop.exitCode !== 0 ? `The session exited with an error (exit code ${stop.exitCode}) and no final message.` : "The session exited with no final message.";
   return say(ended, how, standing, nothing);
@@ -204,7 +207,8 @@ export function stopCard(stop: NeedsYou, context: StopContext): StopCardView {
   // Items for the person are listed with their actions, so the row that only counts them says nothing more. A phase
   // that built nothing lists no completion checks until a person has them run (Kiln Run Restart AC-CASE-03).
   const missing = listed ? failed(stop.checks).filter(check => (!context.itemsForPerson || check.name !== HOLD_CHECK) && (!stop.nothingToCheck || check.reason)).map(check => ({ ...check, name: stop.accountCheckFailed && check.name === "Billing approval" ? "Account check" : checkTitle(check.name) })) : [];
-  const notes = notesOf(stop);
+  // What a failed start got is given once, as its error.
+  const notes = notesOf(stop).filter(note => note !== words.error);
   const offer = stop.markComplete?.offered ? stop.markComplete : undefined;
   // A question stands where the heading would; what Kiln's own step met is still said.
   const headed = stop.question === undefined || !!stop.ownStep;

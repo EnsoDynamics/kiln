@@ -225,6 +225,9 @@ describe("a run with phases in parallel", () => {
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(buildSnapshot(h.engine).needsYou!.workspace).toMatchObject({ allGone: true, closedOnOrigin: false });
+    // Going on is said to leave only what was merged back (Kiln Follow Your Run UI AC-WAIVE-02).
+    const offer = h.engine.markCompleteOffer();
+    expect(offer.offered && offer.sentence).toContain("Phase 1’s own folder and its branch are gone, so the final pull request has only what was merged back from them.");
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.claudeCalls()[1]!.cwd).toBe(own("1"));

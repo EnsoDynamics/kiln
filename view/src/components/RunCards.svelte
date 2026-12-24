@@ -26,8 +26,8 @@
   const finished = $derived(snapshot.feature.completedAt !== undefined);
   const newPhases = new NewPhasesCheck(() => ({ config, snapshot, connected }));
   const cards = $derived(showsCards(snapshot));
-  // The one thing in progress, or the next one; a finished run has its merge, with the push of a new plan above it.
-  const alone = $derived(cards ? [] : finished ? shown.work ?? [] : shown.work?.slice(0, 1) ?? []);
+  // The one thing in progress, or the next one; a finished run has its merge, with the push of a new plan above it, and a restart everything that was in progress.
+  const alone = $derived(cards ? [] : finished || shown.restart ? shown.work ?? [] : shown.work?.slice(0, 1) ?? []);
   const card = $derived(cards ? undefined : shown.work?.[0]);
   // What a final review's feedback leads to is on that feedback's card, or stands alone between its sessions.
   const afterFinal = $derived(card?.kind === "feedback" || snapshot.requirements?.atReview ? undefined : snapshot.requirements?.afterFinalFeedback);

@@ -20,6 +20,7 @@
   import ForYou from "./ForYou.svelte";
   import Icon from "./Icon.svelte";
   import PullRequestPanel from "./PullRequestPanel.svelte";
+  import TerminalCommand from "./TerminalCommand.svelte";
 
   // `newPhases`: the page's check for new phases, which the merge's card shares.
   let { snapshot, connected, now, config, newPhases }: { snapshot: Snapshot; connected: boolean; now: number; config: PageConfig; newPhases: NewPhasesCheck } = $props();
@@ -85,7 +86,7 @@
   <ClosingAudits {snapshot} />
   {#if allMerged && after?.baseBranches?.length}
     <section class="card base" aria-labelledby="base-h" data-base-branches><h2 id="base-h">Your local base {after.baseBranches.length > 1 ? "branches" : "branch"}</h2>
-      {#each after.baseBranches as said (said.repository)}<p class="note base-branch">{said.line}{#if said.command}{" "}To bring it up to date: <code class="mono">{said.command}</code>{/if}</p>{/each}</section>
+      {#each after.baseBranches as said (said.repository)}<p class="note base-branch">{said.line}{#if said.command}{" "}To bring it up to date:{/if}</p>{#if said.command}<TerminalCommand command={said.command} />{/if}{/each}</section>
   {/if}
   {#if !criticalFirst}<ForYou {snapshot} />{/if}
   {#if mergedBranches.length || snapshot.deliveryHistory || snapshot.deliveryHistoryPending || snapshot.deliveryHistoryError}
@@ -147,7 +148,6 @@
   .pr h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3.6vw, 40px); line-height: 1.1; color: var(--text); }
   .note { font-size: 13.5px; color: var(--dim); }
   p.note { margin: 0; }
-  .base-branch code { overflow-wrap: anywhere; color: var(--text); }
   .prs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   .prs li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .prs li:last-child { border-bottom: 0; }

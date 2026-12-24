@@ -130,7 +130,7 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
     // Checked again, still not merged back: the page offers it, saying where the work stays and what goes without it (AC-WAIVE-02, AC-KEEP-01).
     expect(await api("POST", "/api/check-again", { target: stop.phaseRecovery!.target, intent: "verify" })).toMatchObject({ status: 200 });
     await page.waitFor(`${text}.includes("Mark phase 2 done anyway")`);
-    expect(await page.evaluate<string>(text)).toContain("Marking it done keeps that workspace and starts the phases that wait for phase 2 without its work.");
+    expect(await page.evaluate<string>(text)).toContain("Marking it done keeps that workspace and starts the phases that wait for phase 2 with only the part of its work that is merged back.");
     const checked = (await snapshot()).needsYou!;
     expect(checked.markComplete).toMatchObject({ offered: true, sentence: [
       "Kiln passes over one check: Merged back.", "Part of phase 2’s work is merged back into the feature branch.",

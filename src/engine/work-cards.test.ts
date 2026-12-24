@@ -170,6 +170,15 @@ describe("the card of work waiting for usage (AC-STOP-04)", () => {
   });
 });
 
+describe("a stop that reopened a finished run (AC-STOP-01, AC-STOP-05)", () => {
+  it.each([["pr", "pull_request"], ["8", "phase"]])("has its card above the merge's when it is on %s", (key, kind) => {
+    const base = bare({ state: "needs_you", currentPhaseId: key }, { phases: phases(8), completedAt: AT, needsYou: { ...needsYouMessageSnapshot().needsYou!, phaseId: key }, afterDelivery: { pullRequests: [] } as never } as never);
+    const { work } = drawn(base);
+    expect(work!.map(card => [card.key, card.kind, card.state])).toContainEqual([key, kind, "needs_you"]);
+    expect(work![0]!.stop).toMatchObject({ checkAgain: true });
+  });
+});
+
 describe("after Kiln restarts (AC-STOP-03)", () => {
   const limit: LimitView = { label: "5-hour window", resetPassed: false, resetsAt: AT };
   const review = (...phases: { activityKey: string; action: "start" | "resume" | "wait" }[]) => ({ restartReview: { ...phases[0]!, ...(phases.length > 1 ? { phases } : {}) } as never });
@@ -177,6 +186,13 @@ describe("after Kiln restarts (AC-STOP-03)", () => {
     const base = side({ 3: "interrupted", 4: "waiting" }, undefined, review({ activityKey: "3", action: "resume" }, { activityKey: "4", action: "wait" }));
     base.inProgress![1]!.waiting = { phaseId: "4", agent: "Codex", since: AT, limit } as never;
     expect(drawn(base).restart).toEqual({ heading: "Kiln was stopped while two phases were in progress", rows: [{ key: "3", circle: "3", action: "resume" }, { key: "4", circle: "4", action: "wait", limit: { agent: "Codex", limit } }] });
+  });
+
+  it("gives work behind an unfinished preflight a row and a card of its own", () => {
+    const base = bare({ state: "implementing" }, { phases: phases(2, ["3"]), ...review({ activityKey: "preflight-1", action: "resume" }, { activityKey: "3", action: "resume" }) });
+    const view = drawn(base);
+    expect(view.restart!.rows.map(row => [row.key, row.action])).toEqual([["preflight-1", "resume"], ["3", "resume"]]);
+    expect(view.work!.map(card => [card.key, card.state])).toEqual([["preflight-1", "interrupted"], ["3", "interrupted"]]);
   });
 
   it("says what Kiln would start when nothing was in progress, whose card waits for Resume Kiln", () => {

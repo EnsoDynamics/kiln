@@ -533,6 +533,8 @@ describe("a readiness stop raised by audit allocation (AC-WAIVE-02, AC-WAIVE-04)
     expect(h.engine.record.completionAudits?.activities ?? []).toEqual([]);
     const ready = terminalOffer(h.engine, key)!;
     expect(ready).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again" });
+    // Saved on the pull request, it is the audit that is held up (Kiln Follow Your Run UI AC-WAIVE-01).
+    expect(buildSnapshot(h.engine).work!.find(one => one.key === key)!.stop!.heading).toBe("The delivery audit hasn’t started");
     for (const part of [unreadable, "Settle only this"]) expect(ready.told).toContain(part);
 
     // The skill still resolves, but the recheck also proves the audit could be allocated: it stays stopped on the same item.

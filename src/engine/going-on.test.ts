@@ -29,6 +29,8 @@ describe("marking a phase done anyway", () => {
     ["part of it merged back and a phase waiting", { place: "own_folder", partMerged: true, uncommittedFiles: 2, waiting: ["5"] }, ["Phase 5 starts with only the part of phase 3’s work that is merged back.", "The rest stays in phase 3’s own folder and will be missing from the final pull request (2 uncommitted files)."]],
     ["nothing built", { built: "nothing", waiting: ["5"] }, ["Phase 5 starts without phase 3’s work.", "Phase 3 has built nothing: no commits and no uncommitted changes."]],
     ["work Kiln couldn't read", { built: "unknown", place: "own_folder" }, ["Phase 3’s work stays in phase 3’s own folder and will be missing from the final pull request.", "Kiln couldn’t read what phase 3 has built."]],
+    ["phases that can't start yet", { waiting: ["5", "7"], later: true }, ["Phases 5 and 7 will start from phase 3’s work as it is now.", "That work stays on the feature branch, in the PRD’s folder."]],
+    ["a folder and branch that are gone", { place: "gone", built: "unknown", waiting: ["5"], notClosed: true }, ["Phase 5 starts with only what phase 3 has merged back.", "Phase 3’s own folder and its branch are gone, so the final pull request has only what was merged back from them.", "Its document stays without a Closed line."]],
     ["a phase that is done", { done: true, waiting: ["5"] }, ["Phase 3 stays done."]],
   ])("says where the work stands with %s", (_, phase, lines) => expect(words({ phase: work(phase) }).lines.slice(1)).toEqual(lines));
 });
@@ -64,6 +66,15 @@ describe("each other kind of work", () => {
       "The delivery audit can still find what that leaves missing.", "Phase 4 starts next."] });
     // Nothing is left out, so nothing can be missing for it.
     expect(words({ kind: "plan", name: "the phase plan", plan: [{ id: "4", from: "phase-4.md", leftOut: [] }] }).lines).toEqual(["Kiln builds phase 4 from phase-4.md as it is."]);
+  });
+
+  it("names both problems of a plan, says a phase that is done isn't built again, and says the same under a phase's or an audit's own check", () => {
+    const plan = [{ id: "2", from: "phase-2.md", leftOut: ["phase-2-old.md"], built: true as const }, { id: "4", from: "phase-4.md", leftOut: [] }];
+    const said = ["Kiln leaves phase-2-old.md out. Phase 2 is already done, so Kiln doesn’t build it again.", "Kiln builds phase 4 from phase-4.md as it is."];
+    expect(words({ kind: "plan", name: "the phase plan", plan }).lines).toEqual([...said, "The delivery audit can still find what that leaves missing."]);
+    expect(words({ plan, phase: work() }).lines).toEqual([expect.any(String), "Phase 3’s work stays on the feature branch, in the PRD’s folder.", ...said, "The delivery audit can still find what that leaves missing."]);
+    // The audits are what would find it, so nothing after one can.
+    expect(words({ kind: "audit", name: "the test audit", audit: "report", plan, next: "Kiln then opens the final pull request." }).lines.slice(2)).toEqual([...said, "Kiln then opens the final pull request."]);
   });
 
   it("names the phases a repository Kiln can't add leaves out, and the check itself when no document is", () => {
