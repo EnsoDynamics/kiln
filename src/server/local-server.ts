@@ -131,7 +131,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   let closing = false;
   const snapshot = (): Snapshot => {
     // Read once: the run's status line over this view says whether it works, for its exit control too.
-    const view = engine.readingWork(() => buildSnapshot(engine, documents ?? engine.resetDocuments()), built => runLine(engine, built).working);
+    const view = engine.readingWork(() => buildSnapshot(engine, engine.resetDocuments() ?? documents), built => runLine(engine, built).working);
     const controls = engine.controlView();
     if (view.requirements?.review) view.requirements.review.resumeAvailable = controls.controls.some(action => action.name === "resume" && action.available);
     const link = options.homeLink?.view();
@@ -144,8 +144,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   };
   /** The engine's readings of whether the run is working and what it is doing, from the run's status `line`, so the exit page, its modes and the home agree. */
   const probe = (target: Engine) => {
-    target.workingProbe = () => runLine(target, buildSnapshot(target, documents ?? target.resetDocuments())).working;
-    target.doingProbe = () => runLine(target, target.readingWork(() => buildSnapshot(target, documents ?? target.resetDocuments()), built => runLine(target, built).working)).doing?.text;
+    target.workingProbe = () => runLine(target, buildSnapshot(target, target.resetDocuments() ?? documents)).working;
+    target.doingProbe = () => runLine(target, target.readingWork(() => buildSnapshot(target, target.resetDocuments() ?? documents), built => runLine(target, built).working)).doing?.text;
     target.startedByLiveHome = () => options.homeLink?.startedByLiveHome ?? false;
   };
   probe(engine);
@@ -219,7 +219,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!options.homeLink) return c.json({ ok: false, code: "control_unavailable", reason: "This run follows no home screen." }, 409);
     const accepted = options.homeLink.receive(message);
     followHomeExit();
-    const view = engine.readingWork(() => buildSnapshot(engine, documents ?? engine.resetDocuments()), built => runLine(engine, built).working);
+    const view = engine.readingWork(() => buildSnapshot(engine, engine.resetDocuments() ?? documents), built => runLine(engine, built).working);
     const line = runLine(engine, view);
     return c.json({ ok: true, accepted, working: line.working || engine.phaseWorking, held: line.held });
   });
@@ -827,8 +827,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!engine.commands.has(id)) {
       if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once the run has started.");
       if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
-      if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
-      if (body.startBuild === true && engine.reviewStop !== "final") return refuse(c, 409, "Start the build after feedback is offered only at the final review.");
+      if (body.stopAgain === true && engine.feedbackChoice !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
+      if (body.startBuild === true && engine.feedbackChoice !== "final") return refuse(c, 409, "Start the build after feedback is offered only at the final review.");
     }
     return feedbackControl(c, id, { text: body.text, ...(body.stopAgain === true ? { stop_again: true } : {}), ...(body.startBuild === true ? { start_build: true } : {}), ...(body.refinementConfirmed === true ? { refinement_confirmed: true } : {}) });
   });

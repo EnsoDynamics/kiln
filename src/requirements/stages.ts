@@ -70,6 +70,8 @@ export interface RequirementsState {
   /** Why an automatic Start the build after final-review feedback could not start (AC-FINAL-03). */
   finalBuildRefusal?: string;
   refreshAsked?: true;
+  /** The review Kiln made before and makes again next, because what followed it left its pages out of date. */
+  reviewAgain?: "early" | "final";
   standing?: { milestones: Milestone[]; next: NextStage; at: string } | { unknown: true; at: string };
   designSpan: boolean;
   cursor: number;

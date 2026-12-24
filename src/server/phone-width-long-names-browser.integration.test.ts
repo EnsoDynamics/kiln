@@ -11,7 +11,7 @@ import type { Snapshot } from "../engine/snapshot.js";
 import { createHarness, type Harness } from "../test-support/engine-harness.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
-import { completeRepositoriesSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, pausedHoldSnapshot, pausingSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
+import { completeRepositoriesSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, pausedHoldSnapshot, pausingSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 import { atWork } from "../test-support/work-in-progress.js";
 import { startLocalServer } from "./local-server.js";
@@ -165,6 +165,14 @@ it("opens the run page at its top, from the start page and from a session page l
   expect(await started.evaluate<number>("scrollY")).toBeGreaterThan(100);
   start.send("snapshot", atWork(["3"]).snapshot);
   await started.waitFor(`document.querySelector("main").dataset.page === "run" && scrollY === 0`);
+
+  // The run page that takes the Folder missing page's place, once the folder is back, opens there too.
+  const missing = await serve({ snapshot: folderMissingSnapshot("multi") });
+  const back = await open(missing.address);
+  await back.evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 600)");
+  expect(await back.evaluate<number>("scrollY")).toBeGreaterThan(100);
+  missing.send("snapshot", atWork(["3"]).snapshot);
+  await back.waitFor(`document.querySelector("[data-work-card]") && scrollY === 0`);
 
   const running = await open(`${(await serve(atWork(["3"]))).address}/phase/3`);
   await running.evaluate("scrollTo(0, 400)");

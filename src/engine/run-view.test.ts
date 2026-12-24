@@ -100,9 +100,9 @@ describe("the requirements", () => {
     expect(drawn(requirements(stages(3), "implementing")).says).toMatch(/^Starting the next requirements stage \/ Next stop for you: /);
     const unread = (status: string) => drawn(requirements([], "not_started", { plan: { status } as unknown as RequirementsView["plan"] })).parts[0];
     expect([unread("reading"), unread("none")]).toEqual(["Reading the plan", "Plan not read yet"]);
-    // Begun by hand, the first session is still finding where the PRD stands: how many stages, none done.
-    const finding = drawn(requirements([{ key: "kiln:next", title: "Next stage", state: "running", activityId: "n1", unnumbered: true } as RequirementsRow, ...stages(0)], "implementing"));
-    expect(finding.parts[0]).toBe("9 stages");
+    // The first session started before the plan was read. Begun by hand, it is still finding where the PRD stands: how many stages, none done. From source material the stages have begun.
+    const first = (more: Partial<RequirementsView>) => drawn(requirements([{ key: "kiln:next", title: "Next stage", state: "running", activityId: "n1", unnumbered: true } as RequirementsRow, ...stages(0)], "implementing", more)).parts[0];
+    expect([first({ standsAt: "Requirements drafted" }), first({ origin: { kind: "prd", path: "docs/prds/x" } as unknown as RequirementsView["origin"] }), first({})]).toEqual(["9 stages", "9 stages", "0 of 9 done"]);
   });
 
   it("where the method puts a step before the PRD, says that is what it waits for", () => {
@@ -269,6 +269,25 @@ describe("the build", () => {
     const check = (id: string) => ({ id, kind: "preflight", title: "Preflight", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-15T13:00:00Z" }) as PhaseView;
     const twice = drawn({ ...building(rows, { "2": "running" }), activities: [check("preflight-1"), rows[0]!, check("preflight-2"), ...rows.slice(1), ...audits()] }, DONE_STAGES);
     expect(twice.sections.phases.rows.filter(row => row.kind === "preflight").map(row => row.session)).toEqual(["preflight-2"]);
+    // The latest is the one Kiln made last, wherever the page lists it (Kiln Follow Your Run UI AC-PLAN-01).
+    const numbered = (id: string, sequence: number) => ({ ...check(id), preflight: { sequence } }) as PhaseView;
+    const above = drawn({ ...building(rows, { "2": "running" }), activities: [numbered("preflight-2", 2), rows[0]!, numbered("preflight-1", 1), ...rows.slice(1), ...audits()] }, DONE_STAGES);
+    expect(above.sections.phases.rows.filter(row => row.kind === "preflight").map(row => row.session)).toEqual(["preflight-2"]);
+  });
+
+  it("says Done before Kiln of phases all built by hand, though a preflight of Kiln's ran (AC-JOURNEY-02)", () => {
+    const byHand = phases(8).map(row => ({ ...row, byHand: { commit: "abc1234", committedAt: "2026-12-15T15:00:00Z", subject: "Build it" } })) as PhaseView[];
+    const facts = { ...DONE_STAGES, sectionMs: { ...DONE_STAGES.sectionMs, phases: 4 * 60_000 } };
+    const part = (rows: PhaseView[]) => { const view = drawn(building(rows), facts); return [view.journey.parts[1]!.words, view.journey.parts[1]!.runningMs, view.sections.phases.standing, view.sections.phases.runningMs]; };
+    expect(part(byHand)).toEqual(["Done before Kiln", undefined, "Done before Kiln", undefined]);
+    // One phase Kiln built makes the part Kiln's, with its time.
+    expect(part([...byHand.slice(0, 7), phases(8)[7]!])).toEqual(["Done", 4 * 60_000, undefined, 4 * 60_000]);
+  });
+
+  it("takes a phase skipped under a waived plan problem as over, so Phases reaches Done (AC-PLAN-03)", () => {
+    const view = drawn(building(phases(8).map(row => row.id === "3" ? { id: "3", title: row.title, file: "", state: "done", skippedByWaiver: true, finishedByPerson: false } as PhaseView : row)), DONE_STAGES);
+    expect([view.journey.parts[1]!.done, view.parts[1], view.sections.phases.count]).toEqual([true, "Done", "8 of 8 done"]);
+    expect(view.row("3").pill).not.toMatch(/Planned|Next|Done before Kiln/);
   });
 
   it("names a phase that needs the person there as the next stop, before the pull request", () => {

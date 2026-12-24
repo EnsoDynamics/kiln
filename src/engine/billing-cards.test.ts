@@ -334,6 +334,9 @@ describe("what holds Start (AC-BILL-01)", () => {
     const account = "Billing holds the test audit. Read why Kiln can't use the account in the Cursor account card.";
     expect(all(targets)).toEqual([charges, `Phase 3: ${skipped}`, account]);
     expect(all(targets, [`Codex isn't ready: ${skipped} Needed by Phase 3.`])).toEqual([charges, account]);
+    // Where no choice can run, the charges the person can allow are said beside why the other is skipped, whichever comes first.
+    const both = [choice("claude_code", "fable", 0, { activity: "Phase 5" }), choice("codex", "gpt", 1, { activity: "Phase 5", skipped })];
+    for (const order of [both, [...both].reverse()]) expect(all(order).sort()).toEqual(["Billing holds Phase 5. Allow separate charges in the Anthropic API card.", `Phase 5: ${skipped}`]);
   });
 
   it("says Kiln is still checking when a needed reading isn't in yet", () => {

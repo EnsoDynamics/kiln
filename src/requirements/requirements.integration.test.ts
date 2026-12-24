@@ -614,3 +614,36 @@ it("names the source material folder, or the initiative and planned PRD, in the 
   writePrdRecord(h.stateDirectory, reopened.record);
   expect(buildSnapshot(h.reopenFromDisk()).feature.name).toBe("Count boxes, in our words");
 });
+
+it("keeps the planned Preflight row at a final review with every phase closed, and with no phase plan (Kiln Follow Your Run UI AC-PLAN-01)", async () => {
+  const folder = "count-boxes";
+  const dir = "docs/prds/" + folder;
+  const phase = "phase-1-return-intake.md";
+  const report = (milestones: string[]) => ({ result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "phase-split", title: "Phase plan" }], finished: true, next: { kind: "build", skill: "build", title: "build", reaches: [] },
+    milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir }) + "\n```" });
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, preflight: true, auditCycles: true, sessions: [
+    { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: PRD } }, { write: { path: `${dir}/technical-design.md`, content: DESIGN } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } }, { write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Final</h1>" } }, { commit: "requirements" },
+      report(["prd_refined", "design_ready", "requirements_finished", "review_made"]), { exit: 0 }] },
+  ] });
+  const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
+  git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
+  git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
+  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  await h.engine.refreshAgents();
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+  const above = async () => {
+    expect(await h.engine.checkStartAgain()).toMatchObject({ ok: true });
+    const view = buildSnapshot(h.engine);
+    return [view.preflight?.planned?.before, view.plan!.sections[1]!.rows.filter(row => row.kind === "preflight").map(row => row.pill)];
+  };
+  expect(await above()).toEqual(["1", ["Planned"]]);
+  const file = join(h.engine.worktreePath, dir, phase);
+  writeFileSync(file, readFileSync(file, "utf8").replace("\n", "\n\n**Closed:** 2026-12-01\n"));
+  git(h.sandbox, h.engine.worktreePath, "commit", "-qam", "close phase 1 by hand");
+  expect(await above()).toEqual(["planned-delivery-audit", ["Planned"]]);
+  git(h.sandbox, h.engine.worktreePath, "rm", "-q", file);
+  git(h.sandbox, h.engine.worktreePath, "commit", "-qm", "drop the phase plan");
+  expect(await above()).toEqual(["build", ["Planned"]]);
+});

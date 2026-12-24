@@ -7,7 +7,7 @@ process.env.TZ = "America/New_York";
 import { expect, it } from "vitest";
 import type { PhaseView, RequirementsRow, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import type { RunFacts } from "../../../src/engine/run-view.js";
-import { audits, building, DONE_STAGES, phases, requirements, stages } from "../../../src/test-support/run-states.js";
+import { atReview, audits, building, DONE_STAGES, phases, requirements, stages } from "../../../src/test-support/run-states.js";
 import { needsYouMessageSnapshot, RUNNING_NOW, WAIVER } from "../../../src/test-support/sample-snapshots.js";
 import { planRow, tabOf, text } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
@@ -46,6 +46,14 @@ it("says on the Merge row what was waived on the final pull request, while the m
   const pull = { id: "pr", kind: "final_delivery", title: "Final pull request", file: "", state: "done", finishedByPerson: false, waivedChecks: 2 } as PhaseView;
   const merging = { ...base, activities: [...(base.activities ?? []).filter(one => one.kind !== "final_delivery"), pull], merge: { state: "running" } } as unknown as Snapshot;
   expect(text(planRow(page(merging, DONE_STAGES), "merge"))).toContain("2 checks waived");
+});
+
+it("says a check waived on a review while the run waits at that review (AC-PLAN-04)", () => {
+  const at = (waivedChecks?: number) => requirements(stages(9, "done").map(row => row.key === "s9" ? { ...row, ...(waivedChecks ? { waivedChecks } : {}) } : row), "final_review", atReview("final"));
+  const row = (snapshot: Snapshot) => text(planRow(page(snapshot), "req-a9"));
+  expect(row(at(1))).toContain("1 check waived");
+  expect(row(at(1))).toContain("Needs you");
+  expect(row(at())).not.toContain("waived");
 });
 
 it("names a split phase's parts, which stand in its place", () => {

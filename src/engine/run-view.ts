@@ -300,7 +300,7 @@ function phaseRowView(reading: Reading, row: PhaseView, list: "activities" | "do
   const tags = [...(alone ? aloneTag(alone) : [])];
   const line = [addedBy ? `Added by the ${addedBy.kind === "test_audit" ? "test audit" : "delivery audit"}` : undefined, row.tier && TIER_WORDS[row.tier.value]].filter(one => one !== undefined).join(" · ");
   // Finished with no session of this run's or an earlier run's: it was built before Kiln.
-  const before = state === "done" && !row.doneAt && !row.details && !row.sessionStartedAt && !row.byHand && (row.model === undefined || row.model.state === "none_recorded" || row.model.state === "will_run_on");
+  const before = state === "done" && !row.doneAt && !row.details && !row.sessionStartedAt && !row.byHand && !row.skippedByWaiver && (row.model === undefined || row.model.state === "none_recorded" || row.model.state === "will_run_on");
   return {
     key: row.id, kind: state === "split" ? "split" : "phase", circle: row.id, title: row.title, state, pill: "",
     ...(before ? { doneBefore: true as const } : {}), ...(tags.length ? { tags } : {}), ...(waits ? { waits: waitsLine(reading, waits) } : {}), ...(line ? { line } : {}),
@@ -313,7 +313,8 @@ function phaseRowView(reading: Reading, row: PhaseView, list: "activities" | "do
 function preflightRow(reading: Reading, phases: readonly PhaseView[]): PlanRowView | undefined {
   const { snapshot, run } = reading;
   const rows = (snapshot.activities ?? snapshot.phases).filter(row => row.kind === "preflight");
-  const latest = rows.at(-1);
+  // The one Kiln made last, wherever its row stands: a preflight is listed above the work it ran ahead of.
+  const latest = rows.reduce<PhaseView | undefined>((last, row) => last && (last.preflight?.sequence ?? 0) > (row.preflight?.sequence ?? 0) ? last : row, undefined);
   const planned = snapshot.preflight?.planned;
   const session = latest?.sessionStartedAt || latest && reading.work.has(latest.id) ? { session: latest!.id } : {};
   const leaves = phases.filter(row => row.state !== "split");
@@ -482,20 +483,22 @@ function phaseWait(reading: Reading, id: string): PlanWaitView | undefined {
   return planPhases(reading).rows.find(row => row.id === id)?.waits ?? reading.facts.waits?.[id]?.waits;
 }
 
-/** What a part that is over says: **Done before Kiln** only when no session of Kiln's ran in it and everything it holds was finished before the run. */
+/** What a part that is over says: **Done before Kiln** only when everything it holds was finished before the run and no session of Kiln's ran in it. A preflight builds nothing, so one that ran makes no phase Kiln's. */
 function doneWords({ snapshot, facts }: Reading, one: PlanSection): "Done" | "Done before Kiln" {
   const over = counted(one.rows).filter(row => row.state === "done");
   // An audit counted from work done by hand was run before Start, or before the person accepted the new phases.
   const byHand = (row: PlanRowView) => !!snapshot.activities?.find(activity => activity.id === row.key)?.byHand;
-  return facts.sectionMs?.[one.key] === undefined && over.length > 0 && over.every(row => row.doneBefore || byHand(row)) ? "Done before Kiln" : "Done";
+  return (one.key === "phases" || facts.sectionMs?.[one.key] === undefined) && over.length > 0 && over.every(row => row.doneBefore || byHand(row)) ? "Done before Kiln" : "Done";
 }
+/** The running time of a part that is over, unless it was over before Kiln. */
+const timeOf = (reading: Reading, one: PlanSection): number | undefined => doneWords(reading, one) === "Done" ? reading.facts.sectionMs?.[one.key] : undefined;
 
 /** A section's right-hand side: its count, and its time once it is over or where its work stands. */
 function standingOf(reading: Reading, one: PlanSection, all: readonly PlanSection[]): Pick<PlanSection, "count" | "standing" | "runningMs"> {
-  const { facts, run } = reading;
+  const { run } = reading;
   const pieces = counted(one.rows);
   const done = pieces.filter(row => row.state === "done").length;
-  const time = () => facts.sectionMs?.[one.key] === undefined ? { standing: doneWords(reading, one) } : { runningMs: facts.sectionMs[one.key]! };
+  const time = () => { const runningMs = timeOf(reading, one); return runningMs === undefined ? { standing: doneWords(reading, one) } : { runningMs }; };
   const inWork = one.rows.filter(row => isWork(row.state));
   const named = inWork.length ? { standing: workStanding(reading, inWork) } : undefined;
   const resumes = run.paused || run.resumeKiln ? nextRow(reading, all, true) : undefined;
@@ -602,13 +605,15 @@ function journeyOf(reading: Reading, sections: readonly PlanSection[]): JourneyV
 }
 
 function partsOf(reading: Reading, sections: readonly PlanSection[]): JourneyPart[] {
-  const { snapshot, facts } = reading;
+  const { snapshot } = reading;
   const [requirements, phases, audits, merge] = sections as [PlanSection, PlanSection, PlanSection, PlanSection];
-  const over = (one: PlanSection): JourneyPart => ({ key: one.key, title: one.title, done: true, words: doneWords(reading, one), ...(facts.sectionMs?.[one.key] === undefined ? {} : { runningMs: facts.sectionMs[one.key]! }) });
+  const over = (one: PlanSection): JourneyPart => { const runningMs = timeOf(reading, one); return { key: one.key, title: one.title, done: true, words: doneWords(reading, one), ...(runningMs === undefined ? {} : { runningMs }) }; };
   const part = (one: PlanSection, words: string): JourneyPart => ({ key: one.key, title: one.title, words, done: false });
   const stages = counted(requirements.rows);
   const stagesDone = stages.filter(row => row.state === "done").length;
-  const begun = requirements.rows.some(row => row.kind !== "next_stage" && row.state !== "planned" && row.state !== "next");
+  // A first session that started before the plan was read has begun the stages too, except where it still has to find which ones are over.
+  const finding = snapshot.requirements !== undefined && requirementsBegun(snapshot.requirements);
+  const begun = requirements.rows.some(row => !(row.kind === "next_stage" && finding) && row.state !== "planned" && row.state !== "next");
   const requirementsWords = planKnown(reading) ? begun ? `${stagesDone} of ${stages.length} done` : `${stages.length} ${stages.length === 1 ? "stage" : "stages"}`
     : stagesDone ? `${stagesDone} done` : snapshot.requirements?.plan.status === "reading" ? "Reading the plan" : "Plan not read yet";
   const pieces = counted(phases.rows);

@@ -3,7 +3,8 @@
 // holds it, continues there from where it stands, and refuses while a method run is part-way through.
 
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { agentsHoldStart } from "../../view/src/lib/documents-found.js";
@@ -348,9 +349,9 @@ it("won't start a PRD begun by hand from a base that holds another copy of it, o
 });
 
 it("lists the stages finished by hand as done before Kiln, from finished documents and from a PRD whose design had begun (Kiln Follow Your Run UI AC-START-02, AC-PLAN-01)", async () => {
-  const stages = [["prd-writing-standards", "Write the PRD"], ["autonomous-prd-refinement", "Refine the PRD", "prd_refined"], ["autonomous-design-refinement", "Refine the design", "design_ready"], ["phase-split", "Phase plan", "requirements_finished"]];
+  const stages = [["prd-writing-standards", "Write the PRD"], ["autonomous-prd-refinement", "Refine the PRD", "prd_refined"], ["technical-design-overview", "Design overview"], ["autonomous-design-refinement", "Refine the design", "design_ready"], ["technical-design-overview", "Design overview, refined"], ["phase-split", "Phase plan", "requirements_finished"]];
   const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches: reaches ? [reaches] : [] })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
-  h = await createHarness({ planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }, { actions: [report("autonomous-design-refinement", "phase-split", ["prd_refined", "design_ready"]), { exit: 0 }] }, { actions: [{ result: "Not finished." }, { exit: 0 }] },
+  h = await createHarness({ planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }, { actions: [report("technical-design-overview", "phase-split", ["prd_refined", "design_ready"]), { exit: 0 }] }, { actions: [{ result: "Not finished." }, { exit: 0 }] },
     { actions: [report("", "autonomous-design-refinement", ["prd_refined"], ["m-1"]), { exit: 0 }] }, { actions: [{ result: "Not finished." }, { exit: 0 }] }] });
   installMethod(h);
   hostOnGithub(h);
@@ -363,7 +364,7 @@ it("lists the stages finished by hand as done before Kiln, from finished documen
   const finished = await h.engineFor("count-crates");
   await finished.readFinishedRequirementsPlan();
   const listed = () => buildSnapshot(finished).plan!.sections[0]!.rows.map(row => [row.title, row.doneBefore]);
-  const all = [["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Refine the design", true], ["Phase plan", true], ["Final stakeholder review", true]];
+  const all = [["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Design overview", true], ["Refine the design", true], ["Design overview, refined", true], ["Phase plan", true], ["Final stakeholder review", true]];
   expect(listed()).toEqual(all);
   expect(buildSnapshot(finished).journey).toMatchObject({ fill: 0.25 });
   expect(finished.record.requirementsBefore).toBeUndefined();
@@ -381,13 +382,27 @@ it("lists the stages finished by hand as done before Kiln, from finished documen
   // The PRD whose design had begun: the first report says where it stood, so what came before it was done by hand.
   commitFiles(h.sandbox, h.repository, "docs/prds/count-cards", { "count-cards-prd.md": PRD, "technical-design.md": DESIGN });
   git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+  // The plan lists the design overview twice: Kiln ran the second one, which phase planning follows.
+  const cards = async (page: RunPage) => (await page.snapshot()).plan!.sections[0]!.rows.slice(0, 6).map(row => [row.title, row.pill, row.doneBefore ?? false]);
+  const split = [["Write the PRD", "Done before Kiln", true], ["Refine the PRD", "Done before Kiln", true], ["Early stakeholder review", "Done before Kiln", true],
+    ["Design overview", "Done before Kiln", true], ["Refine the design", "Done before Kiln", true], ["technical-design-overview", "Done", false]];
   await kilnRun(h, ["docs/prds/count-cards"], async page => {
     await startRequirements(page);
     await waitFor(() => h!.claudeCalls().length === before + 2);
-    const { plan: running } = await page.snapshot();
-    expect(running!.sections[0]!.rows.slice(0, 4).map(row => [row.title, row.pill, row.doneBefore ?? false])).toEqual([
-      ["Write the PRD", "Done before Kiln", true], ["Refine the PRD", "Done before Kiln", true], ["Early stakeholder review", "Done before Kiln", true], ["autonomous-design-refinement", "Done", false],
-    ]);
+    expect(await cards(page)).toEqual(split);
+  });
+  // The same when the plan is read only after that report: the stage that ran is the second overview then too.
+  const cardsSaved = join(prdStateDirectory(stateRoot(h.env), h.repository, "acme-shop", "docs/prds/count-cards"), "prd.json");
+  const unread = JSON.parse(readFileSync(cardsSaved, "utf8"));
+  const overview = unread.requirements.stages.find((stage: { ran: { skill: string }[] }) => stage.ran[0]?.skill === "technical-design-overview");
+  expect(overview.key).toBe("technical-design-overview#2");
+  overview.key = "technical-design-overview#1";
+  delete unread.requirements.planFingerprint;
+  delete unread.requirementsBefore;
+  writeFileSync(cardsSaved, JSON.stringify(unread));
+  await kilnRun(h, ["docs/prds/count-cards"], async page => {
+    await waitFor(async () => (await page.snapshot()).plan!.sections[0]!.rows.length > 3);
+    expect(await cards(page)).toEqual(split);
   });
 
   // The same when the first session worked in feedback, sent before a stage's session began, and ran no stage.
@@ -409,7 +424,7 @@ it("lists the stages finished by hand as done before Kiln, from finished documen
     await startRequirements(page);
     await waitFor(() => h!.claudeCalls().length === sofar + 2);
     const { plan: running } = await page.snapshot();
-    expect(running!.sections[0]!.rows.slice(0, 4).map(row => [row.title, row.doneBefore ?? false])).toEqual([["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Refine the design", false]]);
+    expect(running!.sections[0]!.rows.slice(0, 5).map(row => [row.title, row.doneBefore ?? false])).toEqual([["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Design overview", true], ["Refine the design", false]]);
   });
   // The same when that feedback finished before any plan was read: the plan, once read, marks what came before the stage that comes next.
   const late = JSON.parse(readFileSync(saved, "utf8"));
@@ -422,7 +437,7 @@ it("lists the stages finished by hand as done before Kiln, from finished documen
   await kilnRun(h, ["docs/prds/count-labels"], async page => {
     await waitFor(async () => (await page.snapshot()).plan!.sections[0]!.rows.length > 1);
     const { plan: read } = await page.snapshot();
-    expect(read!.sections[0]!.rows.slice(0, 4).map(row => [row.title, row.doneBefore ?? false])).toEqual([["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Refine the design", false]]);
+    expect(read!.sections[0]!.rows.slice(0, 5).map(row => [row.title, row.doneBefore ?? false])).toEqual([["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Design overview", true], ["Refine the design", false]]);
   });
 });
 
@@ -682,4 +697,67 @@ it("names a design refinement or feedback round part-way through only while its 
   git(sandbox, repo, "worktree", "add", "-q", "-b", "prd/returns", other);
   writeFileSync(join(other, directory, "returns-pending-feedback-changes.md"), "1. Rename the screen\n");
   expect(await partWayProblems(context, repo, directory)).toEqual([`Stakeholder feedback is part-way through being applied in ${other}. Finish that round there and commit it. Then start again.`]);
+});
+
+it("says where the chosen branch has the PRD, and keeps its start page whole while Start sets the run up (Kiln Follow Your Run UI AC-START-04, AC-SAME-01)", async () => {
+  h = await createHarness({ files: { "customer-returns-prd.md": PRD }, sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }] });
+  installMethod(h);
+  git(h.sandbox, h.repository, "switch", "-qc", "designed");
+  commitFiles(h.sandbox, h.repository, dir, { "technical-design.md": DESIGN });
+  git(h.sandbox, h.repository, "push", "-q", "-u", "origin", "designed");
+  git(h.sandbox, h.repository, "switch", "-q", "develop");
+  hostOnGithub(h);
+  await kilnRun(h, [dir], async page => {
+    const choose = async (start: object) => {
+      expect((await page.post("/api/settings", start)).status).toBe(200);
+      await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
+      const { requirements } = await page.snapshot();
+      return [requirements!.standsAt, requirements!.designWritten ?? false];
+    };
+    const begun = ["PRD written, no technical design yet", false], designed = ["Technical design written, no phase plan", true];
+    expect(await choose({ start: { from: "existing", bringUpToDate: false }, featureBranch: "designed" })).toEqual(designed);
+    expect(await choose({ start: { from: "new", bringUpToDate: true }, featureBranch: "feature/returns" })).toEqual(begun);
+    expect(await choose({ start: { from: "existing", bringUpToDate: false }, featureBranch: "designed" })).toEqual(designed);
+
+    const before = await page.snapshot();
+    const held = join(h!.sandbox.root, "setup-held"), release = join(h!.sandbox.root, "setup-release");
+    const hook = join(h!.repository, ".git", "hooks", "post-checkout");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\ntouch "${held}"\nwhile [ ! -f "${release}" ]; do sleep 0.05; done\n`, { mode: 0o755 });
+    const started = startRequirements(page);
+    try {
+      await waitFor(() => existsSync(held), 20_000);
+      const during = await page.snapshot();
+      // Work on keeps both its choices, and the header says the run is being set up.
+      expect(during).toMatchObject({ page: "start", requirements: { starting: true, start: { from: "existing" } }, start: { from: "requirements_begun" } });
+      expect(during.header!.words).not.toBe("Not started");
+      // Also before the PRD's files are in the worktree, the card says where Kiln will wait as it did (AC-START-04).
+      expect(before.start!.settings).toContain("Waits for you at the final stakeholder review and the final pull request");
+      const worktree = join(during.settings.worktreePath.replace(/^~/, homedir()), dir);
+      renameSync(worktree, `${worktree}-away`);
+      try { expect((await page.snapshot()).start!.settings).toEqual(before.start!.settings); } finally { renameSync(`${worktree}-away`, worktree); }
+    } finally { writeFileSync(release, ""); }
+    await started;
+    await waitFor(async () => (await page.snapshot()).page === "run");
+  });
+});
+
+it("Check again on a page kiln run opened reads the documents afresh once the checkout is brought up to date (Kiln Follow Your Run UI AC-START-07)", async () => {
+  h = await createHarness({ sessions: [] });
+  installMethod(h);
+  // develop on origin has another criterion, which the checkout doesn't have yet.
+  const tip = git(h.sandbox, h.repository, "rev-parse", "HEAD").trim();
+  commitFiles(h.sandbox, h.repository, dir, { "customer-returns-prd.md": PRD.replace("- [ ] **AC-DASH-01", "- [ ] **AC-RET-06 — Exchange.** Swap an item.\n- [ ] **AC-DASH-01") });
+  git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+  git(h.sandbox, h.repository, "reset", "-q", "--hard", tip);
+  hostOnGithub(h);
+  await kilnRun(h, [dir], async page => {
+    const card = async () => { const { start, documents } = await page.snapshot(); return { differs: start!.holds.some(one => one.text.includes("has different PRD documents from this checkout")), criteria: documents!.prd.criteriaCount }; };
+    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "error");
+    const before = await card();
+    expect(before.differs).toBe(true);
+    git(h!.sandbox, h!.repository, "pull", "-q", "--ff-only", "origin", "develop");
+    expect((await page.post("/api/start/check")).status).toBe(200);
+    expect(await card()).toEqual({ differs: false, criteria: before.criteria! + 1 });
+  });
 });

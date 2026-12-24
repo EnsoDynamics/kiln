@@ -80,15 +80,19 @@
     return undefined;
   });
 
-  // A snapshot that moves the PRD between its start page and its run page opens the new page's own tab, at its top.
+  // A snapshot that moves the PRD between its start page and its run page opens the new page's own tab, at its top. The run page that takes the Folder missing page's place opens at its top too.
   let pageBefore: "start" | "run" | undefined;
+  let missingBefore = false;
   $effect(() => {
     const page = snapshot?.page;
-    if (dropsTab(pageBefore, page) && untrack(() => router.route.screen === "progress")) {
-      if (untrack(() => router.tab)) router.replace(config.base);
+    const missing = snapshot ? snapshot.feature.state === "folder_missing" : missingBefore;
+    const moved = dropsTab(pageBefore, page);
+    if ((moved || missingBefore && !missing) && untrack(() => router.route.screen === "progress")) {
+      if (moved && untrack(() => router.tab)) router.replace(config.base);
       window.scrollTo(0, 0);
     }
     pageBefore = page ?? pageBefore;
+    missingBefore = missing;
   });
   // The one way back, to a fixed place, so it also works on a page opened from a link (AC-BACK-01).
   const back = $derived.by(() => {

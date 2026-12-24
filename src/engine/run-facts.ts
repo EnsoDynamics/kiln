@@ -22,8 +22,12 @@ import { finishedTerminals, ownScope, pullRequestTerminal, reviewTerminal, runAt
 import type { WorkFacts } from "./work-cards.js";
 import { planWait, ranStageRows, sessionSteps, stepsAhead, timingFor, waitingView, waivedIn, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
-/** A finished feedback session is no row of its own: what it applied is listed on the row before it (Kiln Requirements Stages AC-TALK-04). */
-export const shownStage = (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && stage.ran.length > 0;
+/**
+ * Whether a stage is a row of the plan. A finished feedback session is none of its own: what it applied is
+ * listed on the row before it (Kiln Requirements Stages AC-TALK-04). Nor is a stage session that ran nothing,
+ * unless the person marked it done, which its row says.
+ */
+export const shownStage = (record: PrdRecord) => (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && (stage.ran.length > 0 || record.phases[`req-${stage.activityId}`]?.waiverId !== undefined);
 
 /** Kiln's own review rows keep Kiln's names for them, before and after they run, whatever the review skill calls itself. */
 export const stageTitle = (stage: RequirementsStage): string => stage.key === "kiln:early" ? "Early stakeholder review" : stage.key === "kiln:final" ? "Final stakeholder review"
@@ -56,7 +60,7 @@ export function withRowsBefore(before: readonly RequirementBefore[] | undefined,
 
 /** The Requirements rows a record keeps: the stages that ran and those done before Kiln. `ran` gives what only the sessions know. */
 export function recordedRequirementRows(record: PrdRecord, ran: (stage: RequirementsStage) => Partial<RequirementsRow>, plan?: RequirementsPlan): RequirementsRow[] {
-  const stages = (record.requirements?.stages ?? []).filter(stage => shownStage(stage) && stage.task !== "feedback" && stage.pushedSha);
+  const stages = (record.requirements?.stages ?? []).filter(shownStage(record)).filter(stage => stage.task !== "feedback" && stage.pushedSha);
   return withRowsBefore(record.requirementsBefore, stages.map((stage): RequirementsRow => {
     const facts = record.phases[`req-${stage.activityId}`];
     const skill = stage.ran[0] ?? stage.expected;
@@ -84,7 +88,7 @@ export function unnamedStage(record: PrdRecord, key: string): boolean {
  */
 export function recordedStageNumber(record: PrdRecord, key: string): number | undefined {
   if (!record.requirements?.planFingerprint || unnamedStage(record, key)) return undefined;
-  const rows = withRowsBefore(record.requirementsBefore, record.requirements.stages.filter(shownStage).map((stage): RequirementsRow => ({
+  const rows = withRowsBefore(record.requirementsBefore, record.requirements.stages.filter(shownStage(record)).map((stage): RequirementsRow => ({
     key: stage.key, activityId: stage.activityId, title: stageTitle(stage), state: stage.pushedSha ? "done" : "running", ...(stage.task === "feedback" ? { task: "feedback" as const } : {}),
     ...(!stage.pushedSha && !stage.expected && stage.task === "stage" ? { unnumbered: true as const } : {}), ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}) })), undefined);
   const row = rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === key);
@@ -147,7 +151,8 @@ function sectionMs(engine: Engine, snapshot: Snapshot, added: Record<string, str
   const { startedAt, phases } = engine.record;
   const times: NonNullable<RunFacts["sectionMs"]> = {};
   if (startedAt === undefined) return times;
-  const until = snapshot.feature.completeUntil ?? snapshot.feature.completedAt ?? new Date().toISOString();
+  const now = new Date().toISOString();
+  const until = snapshot.feature.completeUntil ?? snapshot.feature.completedAt ?? now;
   const keys: Partial<Record<SectionKey, string[]>> = {};
   for (const key of Object.keys(phases)) {
     const part = partOfActivity(key);
@@ -155,7 +160,8 @@ function sectionMs(engine: Engine, snapshot: Snapshot, added: Record<string, str
   }
   for (const [part, own] of Object.entries(keys) as [SectionKey, string[]][]) {
     const { runs } = engine.sessionRuns(own);
-    if (runs.length) times[part] = runTiming(runs, startedAt, until).runningMs;
+    // The merge runs after the build is complete, and a push of new phases' plan can be open beside it.
+    if (runs.length) times[part] = runTiming(runs, startedAt, part === "merge" && !snapshot.feature.completeUntil ? now : until).runningMs;
   }
   const earlier = engine.earlierRuns();
   if (earlier.requirementsMs !== undefined) times.requirements = (times.requirements ?? 0) + earlier.requirementsMs;

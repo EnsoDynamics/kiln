@@ -56,6 +56,8 @@ export interface StartCheckReport {
   repositories: FoundRepository[];
   /** Every named repository in plan order, found or asked about (find repositories anywhere AC-ASK-01). */
   named: NamedRepositoryRow[];
+  /** What is wrong with the repositories the phase documents name, also in `problems`: they are this checkout's plan's, so they give way to an existing branch's own. */
+  repositoryProblems?: string[];
   /** Lines for the terminal the search and the remembered answers gave. */
   lines: string[];
   /**
@@ -318,6 +320,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     ...(github ? { github: `${github.owner}/${github.name}` } : {}),
     repositories,
     named: resolved.named,
+    ...(resolved.problems.length ? { repositoryProblems: resolved.problems } : {}),
     lines,
     ...(uncommitted ? { uncommitted } : {}),
     ...(committed ? { committed } : {}),

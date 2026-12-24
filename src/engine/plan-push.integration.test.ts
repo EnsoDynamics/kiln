@@ -11,7 +11,7 @@ import { terminalOffer } from "../test-support/terminal-offers.js";
 import { git } from "../test-support/git-repositories.js";
 import { observePlan, retainBaseline } from "./plan-reconciliation.js";
 import { recordedPlan } from "./plan-reading.js";
-import { writePrdRecord, type PrdRecord } from "../state/records.js";
+import { SCHEMA_VERSION, writePrdRecord, writeSessionRecord, type PrdRecord } from "../state/records.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
 import { runLine } from "../control/run-line.js";
@@ -286,13 +286,21 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
   it("shows the push on the finished page while it runs, with no live controls, and kiln status says so", async () => {
     const gate = join(tmpdir(), `kiln-push-gate-${process.pid}-${Date.now()}`);
     await finished([pushing([{ waitForFile: gate }]), building]);
+    // Kiln's merge session ran for 12 minutes once the build was complete.
+    const merge = { startedAt: "2026-10-01T12:05:00.000Z", endedAt: "2026-10-01T12:17:00.000Z" };
+    writeSessionRecord(h!.stateDirectory, { schemaVersion: SCHEMA_VERSION, sessionId: "merge-session", phaseId: "merge", kind: "merge", agentId: "claude_code", createdAt: merge.startedAt, model: "opus", modelDisplayName: "Opus", workingDirectory: h!.repository, sleeps: [], steps: [], runs: [{ cause: "launch", ...merge, exitCode: 0 }] });
+    h!.engine.record.phases.merge = { doneAt: merge.endedAt, sessionIds: ["merge-session"], finishedByPerson: false, repositories: {} };
+    const mergeTime = () => buildSnapshot(h!.engine).journey!.parts[3]!.runningMs;
     const proposal = await offer();
+    expect(mergeTime()).toBe(12 * 60_000);
     const finishedExecution = h!.engine.record.executionId!;
     const answer = await pressContinue(proposal.id);
     const key = (answer as { planPush: string }).planPush;
     // Read the page once the internal resume that launched the push has finished dispatching it, as it stays while the push runs.
     await waitFor(() => pushCalls().length === 1 && h!.engine.current?.processRunning === true && !h!.engine.commands.busy);
     const page = buildSnapshot(h!.engine);
+    // Merge keeps its time while the push is open (Kiln Follow Your Run UI AC-JOURNEY-02).
+    expect(mergeTime()).toBe(12 * 60_000);
     expect(page.feature.state).toBe("complete");
     expect(page.afterDelivery?.planPush).toMatchObject({ key, state: "running", proposalId: proposal.id });
     expect(page.phases.at(-1)).toMatchObject({ id: key, kind: "plan_push", title: "Push the plan", state: "implementing" });

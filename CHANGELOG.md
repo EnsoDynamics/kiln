@@ -127,6 +127,12 @@ section to the new version.
   longer by the key Kiln saves it under.
 - A pause set for the end of a phase takes hold there even when the next phase names a repository
   Kiln can't add.
+- Feedback sent while Kiln refreshes a review, from the page or with `kiln feedback`, keeps your
+  choice of what comes next, and so does a pause between the final review and the build.
+- A start on an existing branch lists every problem with that branch at once, and is no longer held
+  by a repository that only your checkout's plan names.
+- A requirements stage marked done with a check waived stays in the plan and says so, and a phase
+  skipped by a waiver counts as done.
 - **Pause now** stops a background command that Antigravity CLI reported just before its
   turn ended, even if the next process scan hadn't run yet.
 - Kiln stays responsive during handback by saving progress once when it replays a Claude Code

@@ -268,6 +268,8 @@ export interface PhaseView {
     reason?: string;
     /** The phase or activity it ran ahead of, when it ran ahead of one. */
     before?: string;
+    /** Its place among the run's preflights, in the order Kiln made them. */
+    sequence?: number;
   };
   /** Identifiers only; a person reads the title and line (Kiln After Delivery AC-AUDIT-01). */
   round?: number;
@@ -735,6 +737,8 @@ export interface Snapshot {
     startBlockedBy?: string;
     /** What failed, when `startBlockedBy` asks for it to be fixed (Kiln Follow Your Run UI AC-START-07). */
     startCheckFailures?: string[];
+    /** Every problem with the chosen existing branch, when there is more than its field says (Kiln Follow Your Run UI AC-START-07). */
+    branchProblems?: string[];
     /** After Start: the commit Kiln started from and what changed since Documents found was drawn (run restart AC-FROM-06). */
     startedFrom?: string;
     /** Models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01): the phases carrying each tier, closed or not. */
@@ -1015,7 +1019,7 @@ export const stageSession = (session: SessionRecord, from: string, doneAt: strin
 export function ranStageRows(engine: Engine, marks: (stageKey: string, model: ModelView) => Pick<RequirementsRow, "savedChoiceUnmatched"> = () => ({})): RequirementsRow[] {
   const state = engine.record.requirements!;
   const plan = engine.requirementsPlan;
-  return state.stages.filter(shownStage).map(stage => {
+  return state.stages.filter(shownStage(engine.record)).map(stage => {
     const key = `req-${stage.activityId}`;
     const facts = engine.record.phases[key];
     // A review stage names the plan's review skill until it runs, so its Change offers to remember it (AC-MODEL-03).
@@ -1048,7 +1052,11 @@ export function requirementsView(engine: Engine): RequirementsView {
   for (const row of rows) if (row.activityId && row.state !== "done" && row.model) Object.assign(row.model, engine.modelControls(`req-${row.activityId}`, row.title, row.model));
   const active = rows.find(row => row.state === "running" || row.state === "waiting" || row.state === "needs_you");
   // Before Start, a record naming a PRD directory will stand unknown: the plan is headed by where it stands, every entry from the first (technical design, "Rows").
-  const willBeUnknown = engine.record.startedAt === undefined && !!engine.record.prdDirectory;
+  // The start page keeps all of it while Kiln sets the run up (Kiln Follow Your Run UI AC-SAME-01).
+  const onStartPage = !engine.isUnderway;
+  // The review Kiln makes again next. Feedback still waiting is worked in on the way to it.
+  const remake = !active && !engine.reviewStop ? state.reviewAgain : undefined;
+  const willBeUnknown = onStartPage && !!engine.record.prdDirectory;
   if (engine.reviewStop !== "final") {
     const unknown = !!state.standing && "unknown" in state.standing || !!state.cursorLost || willBeUnknown;
     const nextRow = (key: string, title: string, skill: string | undefined, modelKey: string): RequirementsRow => {
@@ -1058,6 +1066,12 @@ export function requirementsView(engine: Engine): RequirementsView {
     if (plan) {
       // The plan's entries from the cursor, with Kiln's review rows (technical design, "Rows").
       if (!active && unknown) rows.push(nextRow("kiln:next", "Next stage", undefined, "req-next"));
+      // A review Kiln makes again next comes before what the plan has after it.
+      if (remake) {
+        const key = engine.reviewRowKey(remake);
+        const own = plan.stages[planKeys(plan.stages).indexOf(key)];
+        rows.push(nextRow(key, own?.title ?? (remake === "early" ? "Early stakeholder review" : "Final stakeholder review"), own?.skill ?? plan.reviewSkill.skill, `req-row:${key}`));
+      }
       const currentKey = active && state.stages.find(stage => stage.activityId === active.activityId)?.key;
       // The current row is the one a stop follows when its plan entry is the first to reach it.
       const entryKeys = planKeys(plan.stages);
@@ -1065,9 +1079,11 @@ export function requirementsView(engine: Engine): RequirementsView {
         const first = plan.stages.findIndex(stage => stage.reaches.includes(milestone));
         if (first >= 0 && entryKeys[first] === currentKey && !(kind === "early" && state.earlyReviewHeld)) active.stop = kind;
       }
+      // A stage marked done without a report keeps its one row until the next session says where the PRD stands.
+      const marked = new Set(state.stages.filter(stage => stage.task === "stage" && stage.pushedSha && !stage.ran.length).map(stage => stage.key));
       const behind = new Set((engine.record.requirementsBefore ?? []).map(row => row.key));
-      for (const row of planRows(plan, state, { ...(currentKey ? { currentKey } : {}), next: !active && !unknown, ...(willBeUnknown ? { fromStart: true } : {}) })) {
-        if (behind.has(row.key)) continue;
+      for (const row of planRows(plan, state, { ...(currentKey ? { currentKey } : {}), next: !active && !unknown && !remake, ...(willBeUnknown ? { fromStart: true } : {}) })) {
+        if (behind.has(row.key) || unknown && marked.has(row.key)) continue;
         const modelKey = `req-row:${row.key}`;
         const model = engine.activityModel(modelKey, { finished: false });
         rows.push({ key: row.key, title: row.title, skill: row.skill, reaches: row.reaches, state: row.state, ...(row.addedByKiln ? { addedByKiln: row.addedByKiln } : {}), ...(row.stop ? { stop: row.stop } : {}),
@@ -1077,7 +1093,9 @@ export function requirementsView(engine: Engine): RequirementsView {
     } else if (!active) {
       // A stop's review the driver runs next shows under the key its launch takes, with the skill the report put next (AC-MODEL-01, AC-MODEL-03).
       const review = engine.noPlanReview();
-      if (review) rows.push(nextRow(review.key, review.title, review.skill, `${PLANNED_STAGE_PREFIX}${review.key}`));
+      // One already made, with nothing changed since, isn't made again: what comes next is no stage.
+      const made = !!review && !remake && state.stages.some(stage => stage.key === review.key && stage.pushedSha);
+      if (review) { if (!made) rows.push(nextRow(review.key, review.title, review.skill, `${PLANNED_STAGE_PREFIX}${review.key}`)); }
       else {
         // The row the latest report names resolves under its own stage key, as its launch and its Change do (AC-MODEL-01).
         const next = expectedStage(state);
@@ -1094,7 +1112,7 @@ export function requirementsView(engine: Engine): RequirementsView {
   if (again && atReview.refreshing) again.refreshing = atReview.refreshing;
   rows.forEach((row, i) => { const kind = row.addedByKiln ?? (row.key === "kiln:early" ? "early" : row.key === "kiln:final" ? "final" : reviewKinds.get(row.key)); if (kind && i > 0) rows[i - 1]!.stop ??= kind; });
   // Feedback applied after a row is listed on that row, or on the latest done row when the session that applied it ran nothing (AC-TALK-04).
-  const shown = state.stages.filter(shownStage);
+  const shown = state.stages.filter(shownStage(engine.record));
   for (const message of state.feedback) {
     if (message.state !== "applied" || !message.appliedAt || !message.appliedCommit) continue;
     const by = state.stages.findIndex(stage => stage.activityId === message.appliedBy);
@@ -1111,9 +1129,9 @@ export function requirementsView(engine: Engine): RequirementsView {
     ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}), ...(state.earlyReviewHeld ? { earlyReviewPassed: true as const } : {}),
     ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}), ...optional("refreshing", atReview.refreshing),
       ...(atReview.refreshing === "feedback" && atReview.kind === "final" && engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { refinementNeeded: true as const } : {}) } : {}),
-    ...(engine.record.startedAt === undefined ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
-    ...(engine.record.startedAt === undefined && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
-    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
+    ...(onStartPage ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
+    ...(onStartPage && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
+    ...(!onStartPage && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
     ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
   const last = state.stages.at(-1);
   if (last?.report?.next?.kind === "before_prd" && engine.record.phases[`req-${last.activityId}`]?.stop) view.beforePrd = last.report.next;
@@ -1233,7 +1251,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("location", locationLabel(record)),
       ...optional("branch", record.startedAt === undefined ? undefined : record.settings.featureBranch),
       state,
-      phasesDone: deliveryEnabled(record) ? views.filter(phase => phase.id !== PR_PHASE_KEY && !isAfterDeliveryKey(phase.id) && phase.state === "done").length : leaves.filter((leaf) => effectiveRecordedClosed(record, leaf)).length,
+      phasesDone: deliveryEnabled(record) ? views.filter(phase => phase.id !== PR_PHASE_KEY && !isAfterDeliveryKey(phase.id) && phase.state === "done").length : leaves.filter((leaf) => closedLeaf(engine, leaf)).length,
       phasesTotal: leaves.length,
       ...optional("currentPhaseId", needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
       ...optional("startedAt", record.startedAt),
@@ -1255,7 +1273,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("developmentDeployments", settings.developmentDeployments),
       ...optional("earlyMerges", earlyMergesView(engine)),
       autoMerge: autoMergeView(engine),
-      ...(state === "not_started" ? { ...optional("startBlockedBy", engine.startBlockedBy), ...(engine.startCheckFailures.length ? { startCheckFailures: engine.startCheckFailures } : {}) } : {}),
+      ...(state === "not_started" ? { ...optional("startBlockedBy", engine.startBlockedBy), ...(engine.startCheckFailures.length ? { startCheckFailures: engine.startCheckFailures } : {}), ...optional("branchProblems", engine.branchProblems) } : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...modelHoldsView(engine, state), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
       keepAwake: settings.keepAwake,
@@ -1303,7 +1321,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   };
   if (state === "final_review" && engine.finalStartReport && record.prdDirectory) {
     snapshot.documents = startCheckDocuments(join(engine.worktreePath, record.prdDirectory), engine.paths.folderName,
-      engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory, false);
+      engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory, []);
   }
   if (state === "not_started" && documents) {
     const preview = engine.startPreview;
@@ -1422,7 +1440,7 @@ function batchIsNext(engine: Engine): boolean {
   const { record } = engine;
   const audits = record.completionAudits?.activities ?? [];
   const unfinished = [...audits.map(auditKeyOf), ...(record.preflight?.activities ?? []).map(preflightKeyOf)].some(key => !record.phases[key]?.doneAt);
-  if (unfinished || recordedLeaves(record.plan ?? []).some(leaf => !effectiveRecordedClosed(record, leaf))) return false;
+  if (unfinished || recordedLeaves(record.plan ?? []).some(leaf => !closedLeaf(engine, leaf))) return false;
   const latest = [...audits].sort((a, b) => a.sequence - b.sequence).findLast(hasEffectiveResult);
   const result = latest && effectiveAudit(engine.stateDirectory, latest);
   if (!latest || !result) return false;
@@ -1484,7 +1502,7 @@ function withRepositoriesCheck(found: DocumentsFound, engine: Engine): Documents
   const held = asking > 0 && engine.resetCheckFailing;
   const named = (name: string) => name === REPOSITORIES_FOUND || / repositor(y|ies) to locate$/.test(name);
   // A named repository Kiln couldn't find or check since kiln run started is a failed check, in the terminal's words.
-  const problems = engine.record.startedAt === undefined ? engine.repositoryProblems : [];
+  const problems = engine.repositoriesHoldingStart;
   const checks = found.checks.flatMap((check) => {
     if (!check.passed || !named(check.name)) return [check];
     if (problems.length > 0) return problems.map((problem) => ({ name: problem, passed: false, text: problem }));
@@ -2238,6 +2256,9 @@ function prdTimingFields(total: ReturnType<typeof prdTiming>, startedAt?: string
   return { timing: total.timing, ...(total.since !== startedAt ? { timingSince: total.since } : {}) };
 }
 
+/** A leaf nothing is left to build in, for this run: closed, done or waived here, or carried closed from an earlier run. */
+export const closedLeaf = (engine: Engine, leaf: { id: string; closed: boolean }): boolean => effectiveRecordedClosed(engine.record, leaf) || engine.carriesClosed(leaf.id);
+
 function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean): PhaseView[] {
   const { record } = engine;
   const plan = engine.reviewStop === "final" ? engine.shownPlan : record.plan ?? [];
@@ -2246,7 +2267,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
   for (const key of Object.keys(record.phases)) {
     if (key !== PR_PHASE_KEY && !isPreflightKey(key)) factsByRow.set(judgedKeyFor(plan, key), key);
   }
-  const nextLeaf = recordedLeaves(plan).find((leaf) => !effectiveRecordedClosed(record, leaf));
+  const nextLeaf = recordedLeaves(plan).find((leaf) => !closedLeaf(engine, leaf));
   const multi = engine.multiRepository;
   const rows: PhaseView[] = plan.map((phase) => {
     const base = { id: phase.id, title: phase.title, file: phase.file, finishedByPerson: false, ...optional("attended", phase.attended), ...(multi && phase.repositories.length ? { repositories: phase.repositories } : {}) };
@@ -2266,7 +2287,8 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     else if (facts?.stop) view.state = "needs_you";
     else if (facts?.wait) view.state = "waiting";
     else if (underWay(engine, state, key, phase.id)) view.state = "implementing";
-    else if (phase.closed) view.state = "done";
+    // Skipped under a waived plan problem, or finished or skipped in an earlier run whatever its document says, it is over here too.
+    else if (closedLeaf(engine, phase)) view.state = "done";
     else if (key !== undefined && engine.phasesInProgress().includes(key) && engine.phaseState(key) === "interrupted") Object.assign(view, { state: "next", interrupted: true });
     else if (state === "paused" && nextLeaf?.id === phase.id) view.state = "next";
     const firstSession = key === undefined ? undefined : engine.sessionRecord(key, facts!.sessionIds[0] ?? "");
@@ -2306,7 +2328,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     return view;
   });
 
-  if (recordedLeaves(plan).length > 0 && recordedLeaves(plan).every((leaf) => effectiveRecordedClosed(record, leaf)) && (record.phases[PR_PHASE_KEY]?.sessionIds.length || record.phases[PR_PHASE_KEY]?.stop || record.nextActivityKey === PR_PHASE_KEY && !engine.currentlyComplete || !deliveryEnabled(record) && (record.completionAudits?.policy === "legacy_complete" || record.completedAt))) {
+  if (recordedLeaves(plan).length > 0 && recordedLeaves(plan).every((leaf) => closedLeaf(engine, leaf)) && (record.phases[PR_PHASE_KEY]?.sessionIds.length || record.phases[PR_PHASE_KEY]?.stop || record.nextActivityKey === PR_PHASE_KEY && !engine.currentlyComplete || !deliveryEnabled(record) && (record.completionAudits?.policy === "legacy_complete" || record.completedAt))) {
     const facts = record.phases[PR_PHASE_KEY];
     const firstSession = engine.sessionRecord(PR_PHASE_KEY, facts?.sessionIds[0] ?? "");
     const startedAt = firstSession?.runs[0]?.startedAt;
@@ -2524,15 +2546,15 @@ export function documentsFound(
 /**
  * Documents found on a page a reset built (run restart AC-RESET-04, "Start checks on the page"):
  * the documents the start checks could read, the passed checks, and each failed one in `kiln run`'s
- * words. `adoptsCheckout` lets the uncommitted-files check give way for a selection that adopts the
- * checkout `kiln run` was run from (AC-FROM-03 row 6).
+ * words. `givesWay` names the failed ones the selection passes over (`Engine.checksGivingWay`).
+ * Documents only on an unmerged branch are read as the checks read them there.
  *
- *   startCheckDocuments(prdDirectory, "customer-returns", report, "acme-shop", prdDirectoryFromRoot, false)  // { prd, design, plan, checks, ... }
+ *   startCheckDocuments(prdDirectory, "customer-returns", report, "acme-shop", prdDirectoryFromRoot, [])  // { prd, design, plan, checks, ... }
  */
-export function startCheckDocuments(prdDirectory: string, folderName: string, report: StartCheckReport, repositoryName: string, prdDirectoryFromRoot: string, adoptsCheckout: boolean): DocumentsFound {
-  const problems = report.problems.filter(problem => !(adoptsCheckout && problem === report.uncommitted));
+export function startCheckDocuments(prdDirectory: string, folderName: string, report: StartCheckReport, repositoryName: string, prdDirectoryFromRoot: string, givesWay: readonly string[]): DocumentsFound {
+  const problems = report.problems.filter(problem => !givesWay.includes(problem));
   const failed = [...missingDocumentLines(report, prdDirectoryFromRoot), ...problems];
-  const read = (name: string) => readFileSync(join(prdDirectory, name), "utf8");
+  const read = (name: string) => report.branchDocuments ? report.branchDocuments[`${prdDirectoryFromRoot}/${name}`] ?? "" : readFileSync(join(prdDirectory, name), "utf8");
   const prdFile = `${folderName}-prd.md`;
   let criteria: ReturnType<typeof countPrdCriteria> = { count: 0, labels: [] } as unknown as ReturnType<typeof countPrdCriteria>;
   try { criteria = countPrdCriteria(read(prdFile)); } catch { /* A PRD the checks couldn't read is named among the failed checks. */ }
@@ -2551,7 +2573,7 @@ export function startCheckDocuments(prdDirectory: string, folderName: string, re
     ...(report.found.unfollowedLinks?.length ? { unfollowedLinks: report.found.unfollowedLinks.filter((link, index, all) => all.findIndex(other => other.from === link.from && other.target === link.target && other.reason === link.reason) === index).map(link => ({ target: link.target, from: link.from, reason: link.reason })) } : {}),
     checks: [
       ...(plan ? [{ name: "Every phase cites its criteria", passed: true }, { name: "Dependencies point backward", passed: true }] : []),
-      ...(report.named.length > 0 && !report.problems.some(problem => problem.includes("repositor")) ? [{ name: REPOSITORIES_FOUND, passed: true }] : []),
+      ...(report.named.length > 0 && !problems.some(problem => problem.includes("repositor")) ? [{ name: REPOSITORIES_FOUND, passed: true }] : []),
       // Shown only when the check ran and passed: an adopted worktree's uncommitted PRD files are its own rule's to name.
       ...(report.committed === undefined ? [] : [{ name: cleanName, passed: true }]),
       ...failed.map(text => ({ name: text, passed: false, text })),
@@ -2877,7 +2899,7 @@ function preflightRow(engine: Engine, key: string, state: FeatureState, includeT
     id: key, activityId: activity.activityId, kind: "preflight", title: PREFLIGHT_TITLE, file: "",
     state: facts?.stop || record.billing?.hold?.phaseKey === key ? "needs_you" : facts?.wait ? "waiting" : facts?.doneAt ? "done" : state === "paused" ? "next" : "implementing",
     finishedByPerson: facts?.finishedByPerson ?? false, ...optional("doneAt", facts?.doneAt),
-    preflight: { ...optional("outcome", outcome), ...optional("found", found), ...(facts?.doneAt && outcome === "no_report" && activity.result?.reason ? { reason: activity.result.reason } : {}), ...optional("before", activity.before === undefined ? undefined : activityKeyKind(activity.before) === "phase" ? engine.judgedId(activity.before) : activity.before) },
+    preflight: { ...optional("outcome", outcome), ...optional("found", found), ...(facts?.doneAt && outcome === "no_report" && activity.result?.reason ? { reason: activity.result.reason } : {}), ...optional("before", activity.before === undefined ? undefined : activityKeyKind(activity.before) === "phase" ? engine.judgedId(activity.before) : activity.before), sequence: activity.sequence },
   };
   if (session) {
     const first = facts?.sessionIds[0] ? engine.sessionRecord(key, facts.sessionIds[0]) : undefined;
@@ -3023,10 +3045,9 @@ function preflightPlanned(engine: Engine, state: FeatureState, documents?: Docum
  */
 function requirementsPreflight(engine: Engine, leaves: { id: string; closed?: boolean }[]): Pick<Snapshot, "preflight"> {
   if (!engine.readers[engine.preflightAgent].state.optionalSkills?.buildPreflight) return {};
-  const first = leaves.find(leaf => !leaf.closed)?.id;
-  // At a final review with no phase documents there is no build to sit above (AC-FINAL-06).
-  if (engine.reviewStop === "final" && !first) return {};
-  const before = engine.reviewStop === "final" ? first! : "build";
+  // At the final review it stands above the first phase still to build, or, with every phase closed, the first audit or the pull request. With no phase plan yet it stands above the build.
+  const audit = engine.expectedAuditKinds()[0];
+  const before = engine.reviewStop === "final" && leaves.length ? leaves.find(leaf => !leaf.closed)?.id ?? (audit ? plannedAuditId(audit) : "end") : "build";
   const planned = engine.activityModel(PLANNED_PREFLIGHT_KEY, { finished: false });
   return { preflight: { planned: { before, model: { ...planned, ...engine.preflightOrPullRequestControls(PLANNED_PREFLIGHT_KEY, PREFLIGHT_TITLE, planned) } } } };
 }
@@ -3107,7 +3128,7 @@ export function waivedIn(record: PrdRecord, key: string, done: boolean, waivedRe
   return { counted: [...counting, ...(origin ? [origin] : [])], facts: {
     ...(done && waived > 0 ? { waivedChecks: waived, waivedCompletion: { checks: merged, counts: checkCounts(merged) } } : {}),
     ...(warnings.length ? { warnings } : {}),
-    ...(facts?.skippedByWaiver && !done ? { skippedByWaiver: true as const } : {}),
+    ...(facts?.skippedByWaiver && !facts.doneAt ? { skippedByWaiver: true as const } : {}),
   } };
 }
 

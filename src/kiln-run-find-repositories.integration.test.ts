@@ -222,6 +222,11 @@ describe("kiln run on a plan that names repositories by their address path", () 
     snapshot = await snapshotOf(address, token);
     expect(snapshot.repositories[2]!.question).toMatchObject({ kind: "where", field: displayPath(storefront) });
     expect(readRememberedLocation(f.env, "acme-labs/storefront").kind).toBe("remembered");
+    // Check again returns the row to its answer, and Start then has nothing left to ask (Kiln Follow Your Run UI AC-START-07).
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    snapshot = await snapshotOf(address, token);
+    expect([snapshot.repositories[2]!.question, snapshot.settings.startBlockedBy, snapshot.repositories[2]!.located]).toEqual([undefined, undefined, "answer"]);
+    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toMatchObject({ status: 200 });
     // Change is offered only for a remembered answer.
     expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme/returns-api" })).toMatchObject({ status: 409 });
     // An answer accepted after Change replaces the remembered one.

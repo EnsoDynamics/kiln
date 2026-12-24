@@ -12,10 +12,9 @@ import type { CompletedPlanCheck } from "./engine/completed-plan-discovery.js";
 import type { Engine, UnderwayDecision } from "./engine/engine.js";
 import type { FolderMissingView } from "./engine/folder-facts.js";
 import { recordedLeaves } from "./engine/plan-reading.js";
-import { effectiveRecordedClosed } from "./engine/waivers.js";
 import { PR_PHASE_KEY } from "./state/records.js";
 import { samePull } from "./engine/run-state.js";
-import { buildSnapshot, headerOf } from "./engine/snapshot.js";
+import { buildSnapshot, closedLeaf, headerOf } from "./engine/snapshot.js";
 import { headerNames, headerText } from "./engine/parallel-view.js";
 import { resetClock, type TerminalColors } from "./terminal-output.js";
 
@@ -72,7 +71,7 @@ function standsAlone(engine: Engine): string {
 /** `Customer returns  ·  2 of 5 phases done  ·  phase 2b was interrupted` */
 export function formatSummaryLine(engine: Engine, colors: TerminalColors): string {
   const leaves = recordedLeaves(engine.record.plan ?? []);
-  const done = leaves.filter(leaf => effectiveRecordedClosed(engine.record, leaf) && (!engine.record.developmentAuthorization?.enabled || !engine.record.phases[leaf.id]?.stop && !engine.record.phases[leaf.id]?.wait && engine.current?.phaseKey !== leaf.id)).length;
+  const done = leaves.filter(leaf => closedLeaf(engine, leaf) && (!engine.record.developmentAuthorization?.enabled || !engine.record.phases[leaf.id]?.stop && !engine.record.phases[leaf.id]?.wait && engine.current?.phaseKey !== leaf.id)).length;
   return engine.paths.featureName + colors.grey(`  ·  ${done} of ${leaves.length} phases done  ·  ${whereItStands(engine)}`);
 }
 

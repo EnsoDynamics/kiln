@@ -60,7 +60,8 @@
     row.state === "done" && phase?.finishedByPerson ? "finished by you" : undefined,
     row.state === "done" && phase?.audit?.personItems ? phase.audit.personItems.waiting ? `${plural(phase.audit.personItems.count, "item", "items")} for your review` : `listed ${plural(phase.audit.personItems.count, "item", "items")} for you` : undefined,
     row.state !== "done" ? undefined : phase?.pushedRepositoryCount !== undefined ? phase.pushedRepositoryCount > 0 ? `pushed to ${plural(phase.pushedRepositoryCount, "repository", "repositories")}` : undefined : (phase?.pushedSha ?? stage?.pushedSha) ? `pushed ${(phase?.pushedSha ?? stage?.pushedSha)!.slice(0, 7)}` : undefined,
-    row.state === "done" && stage?.waivedChecks ? `${checksWord(stage.waivedChecks)} waived` : undefined,
+    // A review waived through says so while the run waits at it too.
+    stage?.state === "done" && stage.waivedChecks ? `${checksWord(stage.waivedChecks)} waived` : undefined,
   ].filter(one => one !== undefined));
   const stands = $derived(row.kind === "stage" || row.kind === "review" || row.kind === "next_stage");
 </script>
@@ -89,7 +90,7 @@
       {#if skips}<span class="line">{skips}</span>{/if}
       {#if stage}
         {#if stage.addedByKiln}<span class="line">{stage.addedByKiln === "early" ? "Added by Kiln: the method makes a review here only when asked" : "Added by Kiln: refreshed first only if the phase plan changed what the review is made from"}</span>{/if}
-        {#if stage.key === "kiln:next" && snapshot.requirements?.standsAt}<span class="line">The first session finds where the PRD stands and runs its next stage. When it reports, the rows before that stage are marked Done before Kiln, and Kiln says which stage it continues from.</span>{/if}
+        {#if stage.key === "kiln:next" && row.state !== "done" && snapshot.requirements?.standsAt}<span class="line">The first session finds where the PRD stands and runs its next stage. When it reports, the rows before that stage are marked Done before Kiln, and Kiln says which stage it continues from.</span>{/if}
         {#if stage.savedChoiceUnmatched}<span class="line">A choice saved for <code>{stage.savedChoiceUnmatched.skill}</code> no longer applies, since the plan no longer runs it. This stage runs on its default.</span>{/if}
         {#each stage.feedback ?? [] as applied}<span class="line">Feedback sent at {clockTime(applied.sentAt, new Date(now))}. Worked in and pushed at {clockTime(applied.appliedAt, new Date(now))}, in <code>{applied.commit.slice(0, 7)}</code>.</span>{/each}
       {/if}

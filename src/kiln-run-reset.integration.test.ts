@@ -8,7 +8,7 @@ import type { Snapshot } from "./engine/snapshot.js";
 import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
@@ -323,6 +323,92 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
       expect(await page.evaluate<string>(text)).not.toContain("Every check passed.");
     } finally { await page.close(); }
   }, worktree);
+}, 120_000);
+
+/** The method's skill in the coding agent's configuration, which a run's requirements stages are checked for. */
+function installMethod(h: Harness): void {
+  const skill = join(h.sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+}
+
+/** The page's requests to the `kiln run` at `address`, and Reset pressed on it. */
+function pageOf(h: Harness, address: string) {
+  const token = readPrdRecord(h.stateDirectory)!.token;
+  const origin = new URL(address).origin;
+  const headers = { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" };
+  const snapshot = async () => await (await fetch(`${origin}/api/snapshot`, { headers })).json() as Snapshot & { controlToken: string };
+  const post = async (path: string, body: unknown = {}, more: Record<string, string> = {}) => { const answer = await fetch(`${origin}/api/${path}`, { method: "POST", headers: { ...headers, ...more }, body: JSON.stringify(body) }); return { status: answer.status, body: await answer.json() as Record<string, unknown> }; };
+  const reset = async () => expect(await post("reset", {}, { "X-Kiln-Status": String((await cli(h, ["status"])).body.status_token), "X-Kiln-Command-Id": "page-reset" })).toMatchObject({ status: 200, body: { outcome: "reset" } });
+  return { snapshot, post, reset };
+}
+
+it("after a reset, counts documents only an unmerged branch holds whichever branch is chosen, and keeps the start page whole while Start sets the run up (Kiln Follow Your Run UI AC-START-01, AC-START-06, AC-SAME-01)", async () => {
+  const h = await stoppedPrd();
+  const run = (...args: string[]) => expect(spawnSync(h.tools.git, args, { cwd: h.repository, env: h.sandbox.env, encoding: "utf8" })).toMatchObject({ status: 0 });
+  await withKilnRun(h, async ({ address }) => {
+    const page = pageOf(h, address);
+    // The PRD's folder leaves develop, and one unmerged branch holds it.
+    run("switch", "-qc", "docs/returns"); writeFileSync(join(h.repository, PRD, "notes.md"), "Kept here.\n"); run("add", PRD); run("commit", "-qm", "docs: notes"); run("push", "-q", "-u", "origin", "docs/returns");
+    run("switch", "-q", "develop"); run("rm", "-rq", PRD); run("commit", "-qm", "docs: moved to its branch"); run("push", "-q", "origin", "develop");
+    await page.reset();
+    const criteria = async (start: object) => { expect((await page.post("settings", start)).status).toBe(200); return (await page.snapshot()).start!.checked!.counts; };
+    const onBranch = await criteria({ start: { from: "existing", bringUpToDate: false }, featureBranch: "docs/returns" });
+    expect(onBranch).toMatch(/^[1-9]\d* criteria/);
+    expect(await criteria({ start: { from: "new", bringUpToDate: true }, featureBranch: "feature/another" })).toBe(onBranch);
+    await criteria({ start: { from: "existing", bringUpToDate: false }, featureBranch: "docs/returns", worktreePath: join(h.sandbox.root, "returns-again") });
+    await waitFor(async () => { const now = await page.snapshot(); return now.start!.holds.length === 0 && now.agents.every(agent => !agent.pending); }, 20_000);
+
+    // The worktree is held part-way through being made.
+    const held = join(h.sandbox.root, "setup-held"), release = join(h.sandbox.root, "setup-release");
+    const hook = join(h.repository, ".git", "hooks", "post-checkout");
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\ntouch "${held}"\nwhile [ ! -f "${release}" ]; do sleep 0.05; done\n`, { mode: 0o755 });
+    const before = await page.snapshot();
+    const started = page.post("start", { refinementConfirmed: true, previewId: before.documents!.start!.previewId });
+    try {
+      await waitFor(() => existsSync(held), 20_000);
+      const during = await page.snapshot();
+      expect(during.page).toBe("start");
+      expect(during.start).toMatchObject({ from: "finished_documents", checked: { counts: onBranch } });
+      expect([during.header?.words, during.journey?.parts.length, during.plan?.sections.length, during.modelsTab !== undefined, during.settingsRows !== undefined, during.documents!.start !== undefined]).toEqual([expect.any(String), 4, 4, true, true, true]);
+      expect(during.plan!.sections[1]!.rows.map(row => row.key)).toEqual(before.plan!.sections[1]!.rows.map(row => row.key));
+    } finally { writeFileSync(release, ""); }
+    expect(await started).toMatchObject({ status: 200 });
+    await waitFor(async () => (await page.snapshot()).page === "run", 20_000);
+  });
+}, 120_000);
+
+it("after a reset whose first read fails, a PRD begun by hand still goes on with its requirements, and Check again puts it right (Kiln Follow Your Run UI AC-START-04, AC-START-07)", async () => {
+  harness = await createHarness({ files: { "customer-returns-prd.md": "# PRD: Customer returns\n" }, sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }] });
+  const h = harness;
+  installMethod(h);
+  const { url, bare } = createGithubOrigin(h.sandbox, "acme", "acme-shop");
+  const run = (cwd: string, ...args: string[]) => expect(spawnSync(h.tools.git, args, { cwd, env: h.sandbox.env, encoding: "utf8" })).toMatchObject({ status: 0 });
+  run(h.origin, "push", "-q", "--mirror", bare);
+  run(h.repository, "remote", "set-url", "origin", url);
+  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  await withKilnRun(h, async ({ address }) => {
+    const page = pageOf(h, address);
+    // An open page: its event stream runs the field checks, as the browser's does.
+    const events = await fetch(new URL(`/api/events?token=${readPrdRecord(h.stateDirectory)!.token}`, address));
+    expect((await events.body!.getReader().read()).done).toBe(false);
+    await waitFor(async () => { const now = await page.snapshot(); return now.start?.holds.length === 0 && now.agents.every(agent => !agent.pending); }, 20_000);
+    expect(await page.post("start", { previewId: (await page.snapshot()).requirements!.start!.previewId })).toMatchObject({ status: 200 });
+    await waitFor(async () => (await page.snapshot()).feature.state === "needs_you", 20_000);
+    // Origin can't be named when the reset reads the documents again.
+    run(h.repository, "remote", "remove", "origin");
+    await page.reset();
+    const failed = (await page.snapshot()).start!;
+    expect(failed).toMatchObject({ from: "requirements_begun", button: "Continue the requirements" });
+    expect(failed.holds.length).toBeGreaterThan(0);
+    run(h.repository, "remote", "add", "origin", url);
+    run(h.repository, "fetch", "-q", "origin");
+    expect((await page.post("start/check")).status).toBe(200);
+    const read = await page.snapshot();
+    expect(read.requirements!.standsAt).toBe("PRD written, no technical design yet");
+    expect(read.start).toMatchObject({ from: "requirements_begun", button: "Continue the requirements", holds: [] });
+  });
 }, 120_000);
 
 it("a run from source material reset after its draft continues as its PRD, on the branch that holds it (Kiln Requirements Stages AC-BEGIN-08)", async () => {

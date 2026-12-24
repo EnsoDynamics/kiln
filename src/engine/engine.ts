@@ -7,7 +7,7 @@ import { antigravityClosing, codexSessionPrompt, cursorLivePrompt, cursorPromptT
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { ACCOUNT_READ_FAILED, CLAUDE_MODEL_KEYS, readingFailed } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choice.js";
-import { missingDocumentLines, runStartChecks, startChecksPassed, type StartCheckReport } from "../start-checks.js";
+import { missingDocumentLines, runStartChecks, type StartCheckReport } from "../start-checks.js";
 import { resolvePrdPath } from "../prd-location.js";
 import { inspectSource } from "../requirements/source.js";
 import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type Skill, type StageReport } from "../requirements/stages.js";
@@ -163,7 +163,7 @@ import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { earlierPlan, findFailure, findPlan, methodOf, planRanOn, planChanges, planEntry, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
-import { advanceCursor, finishedRequirementRows, freeKey, passedRequirementRows, plannedNext, plannedRows as plannedRowsOf } from "../requirements/rows.js";
+import { advanceCursor, finishedRequirementRows, freeKey, passedRequirementRows, placeReport, plannedNext, reportPlaces, plannedRows as plannedRowsOf } from "../requirements/rows.js";
 import { platformSleepReader, type SleepReader } from "../platform/sleep-readings.js";
 import {
   claudeAttemptSettled,
@@ -277,6 +277,7 @@ import {
   sourceCopyProblem,
   type SourceMaterial,
 } from "./worktree-setup.js";
+import { adoptStartChecks, documentsAt, setWhereItStands } from "./start-adoption.js";
 import { branchList, catchUpRepository, catchUpSentence, existingBranchPreview, newBranchPreview, otherStartedBranches, readCatchUp, readRepositoryRefs, startedFromNote, startPause, stoppedCatchUpOffer, uncommittedFiles, type BranchChoice, type CatchUpOffer, type StartPause, type StartPreview, type StartRepository } from "./start-from.js";
 import { gitError, isAncestor, shortSha } from "./git-reads.js";
 
@@ -1001,7 +1002,7 @@ export class Engine {
         return undefined;
       },
       admission: instruction => instruction.action === "locate-repository" ? this.inLane(this.laneForInstruction(instruction), () => this.locateAdmission(String(instruction.inputs.repository)))
-        : instruction.action === "feedback" && instruction.inputs.start_build === true && this.reviewStop !== "final" ? "Start the build after feedback is offered only at the final review."
+        : instruction.action === "feedback" && instruction.inputs.start_build === true && this.feedbackChoice !== "final" ? "Start the build after feedback is offered only at the final review."
         : undefined,
       apply: (action, inputs, receipt) => this.applyInLane(action, inputs, receipt),
       markCompleteOffer: phase => phase === undefined ? this.markCompleteOffer() : this.inNamed(phase, () => this.markCompleteOffer()),
@@ -3423,26 +3424,26 @@ export class Engine {
   }
 
   /** What was waived on a phase finished in an earlier execution, from the retained executions' archived records, the latest that ran it winning (Kiln Follow Your Run UI AC-PLAN-04). */
-  earlierExecutionWaived(phaseId: string): Pick<PhaseView, "waivedChecks" | "warnings"> {
+  earlierExecutionWaived(phaseId: string): Pick<PhaseView, "waivedChecks" | "warnings" | "skippedByWaiver"> {
     const executions = this.record.continuation?.executions ?? [];
     const key = executions.map(row => row.executionId).join(",");
     if (this.earlierWaived?.key !== key) {
-      const waived = new Map<string, Pick<PhaseView, "waivedChecks" | "warnings">>();
+      const waived = new Map<string, Pick<PhaseView, "waivedChecks" | "warnings" | "skippedByWaiver">>();
       for (const summary of executions) {
         let archived: PrdRecord;
         try { archived = readExecution(this.stateDirectory, summary).record; } catch { continue; }
         for (const [launched, facts] of Object.entries(archived.phases)) {
           const judged = judgedPhase(archived.plan ?? [], launched);
-          if (!judged || judged.splitInto !== undefined || activityKeyKind(launched) !== "phase" || !facts.doneAt) continue;
-          const { waivedChecks, warnings } = waivedIn(archived, launched, true).facts;
-          waived.set(judged.id, { ...(waivedChecks ? { waivedChecks } : {}), ...(warnings ? { warnings } : {}) });
+          if (!judged || judged.splitInto !== undefined || activityKeyKind(launched) !== "phase" || !facts.doneAt && !facts.skippedByWaiver) continue;
+          const { waivedChecks, warnings, skippedByWaiver } = waivedIn(archived, launched, true).facts;
+          waived.set(judged.id, { ...(waivedChecks ? { waivedChecks } : {}), ...(warnings ? { warnings } : {}), ...(skippedByWaiver ? { skippedByWaiver } : {}) });
         }
       }
       this.earlierWaived = { key, waived };
     }
     return this.earlierWaived.waived.get(phaseId) ?? {};
   }
-  private earlierWaived: { key: string; waived: Map<string, Pick<PhaseView, "waivedChecks" | "warnings">> } | undefined;
+  private earlierWaived: { key: string; waived: Map<string, Pick<PhaseView, "waivedChecks" | "warnings" | "skippedByWaiver">> } | undefined;
 
   /**
    * What a phase finished in an earlier execution was asked to skip and ran anyway, from the retained
@@ -5028,12 +5029,18 @@ export class Engine {
     return this.options.named ?? [];
   }
 
+  /** What is wrong with the repositories the checkout's plan names, while a start is from that plan: an existing branch's own plan gives its repositories, and its preview says what is wrong with them (run restart "Which repositories"). */
+  get repositoriesHoldingStart(): string[] {
+    return this.record.startedAt !== undefined || this.existingChosen ? [] : this.repositoryProblems;
+  }
+  private get existingChosen(): boolean { return this.startPreview?.from === "existing" && this.startChoice.from === "existing"; }
+
   /** Why Start is unavailable while a row asks (find repositories anywhere "Asking Before Start"). */
   get startBlockedBy(): string | undefined {
     // An exit hold keeps Start unavailable on the page as on a press (technical design, "Exit after the current step", Controls).
     if (this.exitHoldReason) return this.exitHoldReason;
     // A named repository Kiln couldn't check holds Start, named on the page as a failed check.
-    if (this.record.startedAt === undefined && (this.repositoryProblems.length > 0 || this.resetCheckFailing)) return FIX_WHAT_FAILED;
+    if (this.repositoriesHoldingStart.length > 0 || this.record.startedAt === undefined && this.resetCheckFailing) return FIX_WHAT_FAILED;
     // Saved settings that can't be read hold the start of a PRD that follows them (Kiln Follow Your Run UI AC-DEFAULTS-01).
     const settingsHold = this.settingsTab.startHold();
     if (settingsHold) return settingsHold;
@@ -6976,17 +6983,26 @@ export class Engine {
     return { forgets: resetForgets(this.record), stays, ...(workspaces.length ? { workspaces } : {}), ...(closedOnBranch === undefined ? {} : { closedOnBranch }) };
   }
 
-  /** Set on an engine a reset built: the latest start-check step (AC-RESET-04). */
+  /** The latest start-check step the page shows: on an engine a reset built from its first page (AC-RESET-04), on one `kiln run` built from the first Check again. */
   resetStart: ResetStartChecks | undefined;
 
   /**
-   * Documents found on a page a reset built, for the current selection: the uncommitted-files check
-   * gives way when the selection adopts the checkout `kiln run` was run from (A reset run from the adopted worktree).
+   * Documents found as the start checks last read them for an open page, for the current selection,
+   * until the run is set up; undefined while the page shows those `kiln run` read.
    */
   resetDocuments(): DocumentsFound | undefined {
-    if (!this.resetStart || this.record.startedAt !== undefined) return undefined;
+    if (!this.resetStart || this.isUnderway) return undefined;
     const checkout = this.paths.suppliedCheckoutPath ?? this.paths.mainCheckoutPath;
-    return startCheckDocuments(join(checkout, this.paths.prdDirectoryFromRoot), this.paths.folderName, this.resetStart.report, this.labelOf(this.paths.repositoryName), this.paths.prdDirectoryFromRoot, this.resetAdoptsCheckout());
+    return startCheckDocuments(join(checkout, this.paths.prdDirectoryFromRoot), this.paths.folderName, this.resetStart.report, this.labelOf(this.paths.repositoryName), this.paths.prdDirectoryFromRoot, this.checksGivingWay(this.resetStart.report));
+  }
+
+  /**
+   * The failed checks the current selection passes over: the checkout's uncommitted files when the
+   * selection adopts that checkout (A reset run from the adopted worktree), and the repositories its
+   * plan names when an existing branch is chosen, whose own plan names them.
+   */
+  private checksGivingWay(report: StartCheckReport): string[] {
+    return [...(report.uncommitted && this.resetAdoptsCheckout() ? [report.uncommitted] : []), ...(this.existingChosen ? report.repositoryProblems ?? [] : [])];
   }
 
   /** Whether the selection adopts the checkout `kiln run` was run from, so its uncommitted files don't fail a check. */
@@ -7007,21 +7023,25 @@ export class Engine {
   private get resetCheckFailures(): string[] {
     const report = this.resetStart?.report;
     if (!report || this.record.startedAt !== undefined) return [];
-    return [...missingDocumentLines(report, this.paths.prdDirectoryFromRoot), ...report.problems.filter((problem) => problem !== report.uncommitted || !this.resetAdoptsCheckout())];
+    const givesWay = this.checksGivingWay(report);
+    return [...missingDocumentLines(report, this.paths.prdDirectoryFromRoot), ...report.problems.filter(problem => !givesWay.includes(problem))];
   }
   /** The checks that failed before Start, in their own words, for a card with no list of checks to say them (Kiln Follow Your Run UI AC-START-07). */
   get startCheckFailures(): string[] {
-    return this.record.startedAt === undefined ? [...new Set([...this.repositoryProblems, ...this.resetCheckFailures])] : [];
+    return this.record.startedAt === undefined ? [...new Set([...this.repositoriesHoldingStart, ...this.resetCheckFailures])] : [];
   }
 
   /**
-   * An engine built by a reset reruns the start-check step before Start, on each event-stream
-   * connection, and replaces its report, PRD tree, plan and named repositories (Start checks on the page).
+   * Reruns the start-check step before Start and replaces its report, PRD tree, plan and named
+   * repositories (Start checks on the page): for an engine a reset built on each event-stream
+   * connection, and for every one when the person presses Check again.
    */
-  async rerunStartChecks(): Promise<boolean> {
+  async rerunStartChecks(asked = false): Promise<boolean> {
     if (this.reviewStop === "final") { await this.readFinalStartChecks(); return true; }
-    if (!this.options.startChecks || this.record.startedAt !== undefined || this.settingUp) return false;
+    if (!this.options.startChecks || !asked && !this.resetStart || this.record.startedAt !== undefined || this.settingUp) return false;
     const checks = await this.options.startChecks();
+    // A Start pressed meanwhile goes on with what it was pressed on.
+    if (this.record.startedAt !== undefined || this.settingUp) return true;
     for (const line of checks.report.lines) this.repositoryLine(line);
     this.resetStart = checks;
     if (checks.prdTree === undefined) delete this.options.prdTree; else this.options.prdTree = checks.prdTree;
@@ -7030,9 +7050,24 @@ export class Engine {
     this.syncNeededAgents();
     this.options.namedRepositories = checks.report.repositories;
     if (checks.report.plan) this.plan = checks.report.plan;
+    this.takeStartChecks(checks.report);
+    // The checks looked for every repository from its remembered answer, so a row being changed returns to it.
+    this.changingLocations.clear();
+    this.locationErrors.clear();
     this.setNamedRows(checks.report.named);
     this.readMissingBilling();
     return true;
+  }
+
+  /** What a later read finds goes in the record, as the first one's does: a PRD begun by hand that couldn't be read gets its requirements once it can (Kiln Follow Your Run UI AC-START-04). */
+  private takeStartChecks(report: StartCheckReport): void {
+    const open = this.requirementsOpen;
+    const before = JSON.stringify([this.record.origin, this.record.requirements]);
+    if (report.github) this.record.repository.github = report.github;
+    adoptStartChecks(this.record, report);
+    if (JSON.stringify([this.record.origin, this.record.requirements]) === before) return;
+    this.save();
+    if (this.requirementsOpen && !open) { this.watchRequirementsPlan(); void this.refreshRequirementsPlan().catch(() => this.changed()); }
   }
 
   /**
@@ -7041,7 +7076,7 @@ export class Engine {
    */
   async checkStartAgain(): Promise<CommandResult> {
     if (this.reviewStop !== "final" && (this.record.startedAt !== undefined || this.settingUp)) return refuse("Kiln checks what holds a start before the run starts, and at the final review.");
-    if (!await this.rerunStartChecks()) await this.resolveRepositoriesBeforeStart(true);
+    if (!await this.rerunStartChecks(true)) await this.resolveRepositoriesBeforeStart(true);
     await this.refreshAgents();
     // A Start pressed meanwhile makes its own checks.
     if (this.reviewStop !== "final" && this.record.startedAt === undefined && !this.settingUp) await this.runFieldChecks();
@@ -10899,7 +10934,8 @@ export class Engine {
     const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree" });
     this.finalStartReport = report;
     await this.readNamedNotSetUp(report.named);
-    this.finalStartProblems = [...missingDocumentLines(report, dir), ...report.problems];
+    const offBranch = (await Promise.all(this.setUpRepositories.map(entry => this.offFeatureBranch(entry)))).filter(one => one !== undefined);
+    this.finalStartProblems = [...missingDocumentLines(report, dir), ...report.problems, ...offBranch];
     this.finalPagesStale = await this.stalePages(dir);
     this.readMissingBilling();
     return report;
@@ -10957,7 +10993,7 @@ export class Engine {
     if (!dir || !plan?.ok) return refuse(plan && !plan.ok ? plan.problem : "No phase documents. Kiln builds from phase documents.");
     if (this.needsRefinementConfirmation && !confirmed) return { ok: false, status: 400, reason: "Confirm the documents have been through requirements refinement first." };
     const report = await this.readFinalStartChecks();
-    if (!report?.plan || !startChecksPassed(report)) { this.changed(); return refuse(this.finalStartProblems.join("\n")); }
+    if (!report?.plan || this.finalStartProblems.length) { this.changed(); return refuse(this.finalStartProblems.join("\n")); }
     if (this.billing.busy) return refuse("Kiln is saving a billing approval. Press Start the build again once it’s saved.");
     // Every build activity needs a permitted route, read fresh, as Start requires (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
     await this.refreshBilling(true);
@@ -11040,12 +11076,22 @@ export class Engine {
     return { kind: review.kind, refreshing: review.feedbackSentAt !== undefined ? "feedback" : "recheck", ...(returns ? { returns: true as const } : {}) };
   }
 
+  /**
+   * The review whose feedback takes a choice of what comes next: the one the person is at, also while
+   * it is refreshed. While feedback is worked in the choice is made, and only
+   * `setAfterFinalFeedback` changes it (Kiln Follow Your Run UI AC-REVIEW-02).
+   */
+  get feedbackChoice(): "early" | "final" | undefined {
+    const at = this.atReview();
+    return at?.refreshing === "feedback" ? undefined : at?.kind;
+  }
+
   /** Whether the PRD was written before this run, by hand or before a reset. A run an earlier Kiln started has only its origin to say so. */
   private get begunBeforeRun(): boolean { return this.record.requirements?.begunBefore === true || this.record.origin?.kind === "prd"; }
 
-  /** Whether the PRD has its technical design. Before Start there is no worktree to look in, so the start checks' reading of the documents says it. */
+  /** Whether the PRD has its technical design. Until the worktree is ready there is nowhere to look, so the start checks' reading of the documents says it. */
   hasRequirementsDesign(): boolean {
-    if (this.record.startedAt === undefined) return !!this.record.requirements?.designFound;
+    if (!this.isUnderway) return !!this.record.requirements?.designFound;
     const dir = this.record.prdDirectory;
     return !!dir && ["technical-design.md", `${basename(dir)}-technical-design.md`].some(file => existsSync(join(this.worktreePath, dir, file)));
   }
@@ -11132,7 +11178,7 @@ export class Engine {
     const state = this.record.requirements;
     if (!state || this.requirementsPlan || this.reviewStop) return undefined;
     const standing = state.standing;
-    if (!standing || "unknown" in standing || state.feedback.some(message => message.state === "waiting")) return undefined;
+    if (!standing || "unknown" in standing || !state.reviewAgain && state.feedback.some(message => message.state === "waiting")) return undefined;
     const kind = reviewDue(standing.milestones, state, this.hasRequirementsDesign());
     if (!kind) return undefined;
     // The report's next names that stop's review only when it reaches review_made (technical design, "Rows"). Otherwise it names the stage
@@ -11553,13 +11599,19 @@ export class Engine {
     } else {
       // A plan that arrives after reports starts at the stage the latest report put next.
       const next = state.standing && "milestones" in state.standing ? state.standing.next : undefined;
-      const index = next?.kind === "requirements" ? plan.stages.findIndex(stage => stage.skill === next.skill) : -1;
+      const stagesRun = state.stages.filter(stage => stage.task === "stage" && stage.pushedSha);
+      const placed = placeReport(plan.stages, 0, stagesRun.flatMap(stage => stage.ran.map(one => one.skill)), next?.kind === "requirements" ? { next: next.skill } : { before: plan.stages.length });
+      const index = next?.kind === "requirements" ? placed.next : -1;
       state.cursor = index >= 0 ? index : 0;
       if (next?.kind === "requirements" && index < 0 && state.stages.length) state.inserted = { skill: next.skill, title: next.title, reaches: next.reaches, key: freeKey(plan, state, next.skill) };
       // Requirements begun before this run whose first report came before this plan: the entries before the first stage Kiln ran are done before Kiln, or before the one that comes next when it ran none yet.
-      const ran = state.stages.filter(stage => stage.task === "stage" && stage.pushedSha).flatMap(stage => stage.ran);
-      const first = ran.map(one => plan.stages.findIndex(stage => stage.skill === one.skill)).find(at => at >= 0) ?? (next?.kind === "build" ? plan.stages.length : state.cursor);
-      if (this.begunBeforeRun && this.record.requirementsBefore === undefined && (ran.length || next)) this.record.requirementsBefore = passedRequirementRows(plan, { ran: [], cursor: first, earlyReview: this.hasRequirementsDesign() && !state.earlyReviewHeld });
+      const first = placed.ran.find(at => at >= 0) ?? (next?.kind === "build" ? plan.stages.length : state.cursor);
+      // Each stage that ran takes the key of the entry it was, so a skill the plan lists twice isn't shown as the other one.
+      const keys = planKeys(plan.stages);
+      let position = 0;
+      const own = stagesRun.map(stage => { const at = stage.ran.length ? placed.ran[position]! : -1; position += stage.ran.length; return at >= 0 ? keys[at]! : stage.key; });
+      stagesRun.forEach((stage, i) => { if (!own.some((key, j) => j < i && key === own[i])) stage.key = own[i]!; });
+      if (this.begunBeforeRun && this.record.requirementsBefore === undefined && (placed.ran.length || next)) this.record.requirementsBefore = passedRequirementRows(plan, { ran: [], cursor: first, earlyReview: this.hasRequirementsDesign() && !state.earlyReviewHeld });
       // The method may have changed since a choice was saved: a row this plan brought in against the computer's earlier plan says so (AC-MODEL-04).
       const earlier = earlierPlan(this.planFile(), method.agentId, method.fingerprint);
       if (earlier) {
@@ -11629,6 +11681,9 @@ export class Engine {
       const dir = this.record.prdDirectory;
       const pages = dir && await reviewPagesState(this.git, this.worktreePath, dir);
       const review = pages && pages.current ? pages.review : undefined;
+      this.noteReviewAgain(due, !!review);
+      // Pause after still holds before launching the build (AC-STAGE-04). The review keeps its feedback until then, so the page says it is worked in.
+      if (review && due === "final" && state.afterFinalFeedback === "build" && this.pauseDue) { this.activatePause(); return false; }
       if (!review) task = "review";
       else {
         const at = this.now().toISOString();
@@ -11649,8 +11704,6 @@ export class Engine {
           delete state.afterFinalFeedbackConfirmed;
           this.save();
         } else if (due === "final" && state.afterFinalFeedback === "build") {
-          // Pause after still holds before launching the build (AC-STAGE-04).
-          if (this.pauseDue) { this.activatePause(); return false; }
           if (this.stopping || this.closed) return false;
           const confirmed = !!state.afterFinalFeedbackConfirmed;
           delete state.refreshAsked;
@@ -11717,6 +11770,13 @@ export class Engine {
     return (await this.settleSession(key)).kind === "done";
   }
 
+  /** Records whether the review Kiln goes on to is one it made before and has to make again, so the plan and the marker name it as what comes next. */
+  private noteReviewAgain(due: "early" | "final" | undefined, current: boolean): void {
+    const state = this.record.requirements!;
+    if (due && !current && state.stages.some(stage => stage.task === "review" && stage.pushedSha && stage.key === this.reviewRowKey(due))) state.reviewAgain = due;
+    else delete state.reviewAgain;
+  }
+
   /**
    * The review as ready at a stop (technical design, "The Two Reviews"). Returning to the stop the
    * person sent feedback at, it keeps when it was first ready and shows what the feedback changed.
@@ -11753,21 +11813,25 @@ export class Engine {
     const unavailable = (reason: string): FeedbackAnswer => ({ ok: false, status: 409, code: "feedback_unavailable", reason });
     if (!this.record.requirements || this.record.startedAt === undefined) return unavailable("Feedback is taken once the run has started.");
     if (!this.requirementsOpen) return unavailable("The build has started. Feedback goes to the requirements before the build.");
-    if (stopAgain && this.reviewStop !== "early") return unavailable("Stop here again is offered only at the early review.");
-    if (startBuild && this.reviewStop !== "final") return unavailable("Start the build after feedback is offered only at the final review.");
+    const choice = this.feedbackChoice;
+    if (stopAgain && choice !== "early") return unavailable("Stop here again is offered only at the early review.");
+    if (startBuild && choice !== "final") return unavailable("Start the build after feedback is offered only at the final review.");
     const state = this.record.requirements;
     const at = this.now().toISOString();
     const message: FeedbackMessage = { id: `m-${state.feedback.length + 1}`, text: text as string, at, state: "waiting", ...(operationId ? { operationId } : {}) };
     state.feedback.push(message);
-    if (this.reviewStop) {
+    // Feedback sent while the review is made again is feedback at that review too; more of it, while the first is worked in, keeps the choice made then.
+    if (choice) {
       if (state.review) state.review.feedbackSentAt = at;
       if (stopAgain) state.stopAgain = true;
-      if (this.reviewStop === "final") {
+      if (choice === "final") {
         state.afterFinalFeedback = startBuild ? "build" : "review";
         if (startBuild && refinementConfirmed) state.afterFinalFeedbackConfirmed = true;
         else delete state.afterFinalFeedbackConfirmed;
         delete state.finalBuildRefusal;
       }
+    }
+    if (this.reviewStop) {
       state.phase = "stages";
       this.save();
       this.changed();
@@ -11991,12 +12055,19 @@ export class Engine {
     return !!dir && (await reviewPagesState(this.git, this.worktreePath, dir)).current;
   }
 
+  /** A worktree on another branch than the run's, or on none, which the requirements and the build's start both refuse. */
+  private async offFeatureBranch(entry: RepositoryEntry): Promise<string | undefined> {
+    const cwd = expandHome(entry.worktreePath);
+    const branch = await gitText(this.git, cwd, ["branch", "--show-current"]);
+    return branch === this.record.settings.featureBranch ? undefined : `${cwd} must be on ${this.record.settings.featureBranch}.`;
+  }
+
   private async requirementsCommitted(): Promise<CheckResult> {
     const facts: string[] = [];
     for (const entry of this.setUpRepositories) {
       const cwd = expandHome(entry.worktreePath);
-      const branch = await gitText(this.git, cwd, ["branch", "--show-current"]);
-      if (branch !== this.record.settings.featureBranch) facts.push(`${cwd} must be on ${this.record.settings.featureBranch}.`);
+      const offBranch = await this.offFeatureBranch(entry);
+      if (offBranch) facts.push(offBranch);
       const changes = await gitText(this.git, cwd, ["status", "--porcelain=v1", "--untracked-files=all"]);
       if (changes) facts.push(...changes.split("\n").map(change => change.endsWith("-prd-refinement-state.md") ? `${change.slice(3)}: finish or stop the PRD refinement. This file is never committed.` : `${entry.name}: ${change}`));
     }
@@ -12096,13 +12167,16 @@ export class Engine {
     this.takePrdTitle();
     const plan = this.requirementsPlan;
     const cursorBefore = state.cursor;
+    // Which of the plan's entries the session's stages were, worked out before the report moves the cursor.
+    let ranAt: number[] | undefined;
     if (stage.task !== "review") {
       if (acceptable && report?.next && !found.missing) {
         // A stage or feedback report moves the cursor through the plan it launched on (technical design, "Rows").
         // Only the first report of a PRD begun before this run says which stages were done before it; a later one passes over stages of Kiln's own run.
         const saysWhatWasBefore = plan && !!state.standing && "unknown" in state.standing && this.begunBeforeRun && this.record.requirementsBefore === undefined;
+        if (plan && stage.task === "stage") ranAt = reportPlaces(plan, state, report, !!stopAt);
         const changes = plan ? advanceCursor(plan, state, stage.task, report, !!stopAt) : [];
-        if (saysWhatWasBefore) this.record.requirementsBefore = passedRequirementRows(plan, { ran: stage.task === "stage" ? report.ran.map(one => one.skill) : [], cursor: state.cursor, earlyReview: this.hasRequirementsDesign() && stopAt !== "early" });
+        if (saysWhatWasBefore) this.record.requirementsBefore = passedRequirementRows(plan, { ran: ranAt ?? [], cursor: state.cursor, earlyReview: this.hasRequirementsDesign() && stopAt !== "early" });
         if (unmetFinish) changes.unshift(`The session reported the requirements finished with no phase plan written and ${report.next.title} next, so Kiln goes on to ${report.next.title}.`);
         if (changes.length) state.notice = { at, changes, ...(state.notice?.added ? { added: state.notice.added } : {}) };
         state.standing = { next: report.next, milestones: report.milestones!, at };
@@ -12126,11 +12200,14 @@ export class Engine {
     if (stage.task === "stage" && firstSkill && stage.expected?.skill !== firstSkill) {
       // A session that ran another stage than expected takes that entry's key when the plan has it.
       const keys = plan ? planKeys(plan.stages) : [];
-      const at = plan ? plan.stages.findIndex((entry, i) => i >= cursorBefore && entry.skill === firstSkill) : -1;
+      const at = ranAt ? ranAt[0]! : plan ? plan.stages.findIndex((entry, i) => i >= cursorBefore && entry.skill === firstSkill) : -1;
       stage.key = at >= 0 && !state.stages.some(one => one !== stage && one.key === keys[at]) ? keys[at]! : plan ? freeKey(plan, state, firstSkill) : nextStageKey(state, firstSkill);
     }
     stage.pushedSha = await gitText(this.git, this.worktreePath, ["rev-parse", "HEAD"]);
     this.settleFeedback(key, stage, report?.next || stage.task === "review" ? report : undefined, true, stage.pushedSha, at);
+    const milestones = state.standing && "milestones" in state.standing ? state.standing.milestones : [];
+    const due = reviewDue(milestones, state, this.hasRequirementsDesign());
+    this.noteReviewAgain(due, !due || !this.record.prdDirectory || (await reviewPagesState(this.git, this.worktreePath, this.record.prdDirectory)).current);
     const facts = this.phaseFacts(key);
     facts.doneAt = at;
     delete facts.stop;
@@ -15346,6 +15423,7 @@ export class Engine {
   }
   private carriedWaivedCache: { id: string; ids: Set<string> } | undefined;
   /** Every carried leaf that counts as closed: carried on a waiver, or finished before Continue (Kiln After Delivery AC-BACK-01). */
+  carriesClosed(phaseId: string): boolean { return this.carriedClosed().has(phaseId); }
   private carriedClosed(): Set<string> { return new Set([...this.carriedWaived(), ...this.carriedFinished()]); }
 
   /**
@@ -16277,6 +16355,8 @@ export class Engine {
   private readonly locationErrors = new Map<string, string>();
   /** Problems the latest resolution before Start found: a remembered folder Kiln couldn't check, a folder name gone. */
   repositoryProblems: string[] = [];
+  /** Every problem with the chosen existing branch, when there is more than its field says. */
+  branchProblems: string[] | undefined;
   private resolveRun = 0;
 
   /** One line about finding a repository, in the terminal. */
@@ -16519,6 +16599,7 @@ export class Engine {
         this.fieldErrors = outcome.errors;
         this.takenBranch = (outcome as FieldCheckOutcome).takenBranch;
         this.baseErrors = outcome.baseErrors;
+        this.branchProblems = (outcome as FieldCheckOutcome).branchProblems;
         // A PRD repository already set up is checked against its feature branch, not the base, so that match doesn't count.
         const prdSetUp = this.record.repositories.some(entry => entry.kind === "prd" && entry.setupCompletedAt !== undefined);
         this.baseDocumentsMatched = preview?.from === "new" && !prdSetUp && outcome.errors.baseBranch === undefined ? preview.previewId : undefined;
@@ -16616,6 +16697,9 @@ export class Engine {
     delete record.startedAt;
     delete record.startedFrom;
     delete record.refinementConfirmedAt;
+    // The bar of a run that never started leaves nothing for the next Start.
+    delete record.journey;
+    this.drawn = undefined;
     this.save();
   }
 
@@ -16764,7 +16848,10 @@ export class Engine {
         if (handRun.length) preview.handRun = handRun;
       }
     } else preview = newBranchPreview(branch, repositories, refs.get(prd.name)!.origin?.branches.get(prd.baseBranch), this.options.startPlan);
+    // A PRD already begun stands where the chosen branch has it (Kiln Follow Your Run UI AC-START-04).
+    const stands = this.requirementsOpen && !this.startsFromSource ? await this.documentsAtStart(preview) : undefined;
     if (run !== this.previewRun) return this.startPreview;
+    if (stands && setWhereItStands(this.record.requirements!, stands.files, this.paths.folderName, stands.cancelled)) this.save();
     this.startPreview = preview;
     this.shownPreviews.delete(preview.previewId);
     this.shownPreviews.set(preview.previewId, preview);
@@ -16777,6 +16864,14 @@ export class Engine {
     if (based) this.save();
     this.changed();
     return preview;
+  }
+
+  /** The names in the PRD's folder at the commit a start would begin from; undefined when it can't be read, which the field checks say. */
+  private async documentsAtStart({ planSource, repositories }: StartPreview): Promise<{ files: string[]; cancelled: string[] } | undefined> {
+    if (!planSource) return undefined;
+    const main = expandHome(repositories[0]!.mainCheckoutPath);
+    if (planSource.kind !== "branch" && await fetchIfMissing(this.git, main, planSource.branch, planSource.sha)) return undefined;
+    return documentsAt(this.git, main, planSource.sha, this.paths.prdDirectoryFromRoot);
   }
 
   /**
@@ -16825,7 +16920,7 @@ export class Engine {
   }
 
   /** The field checks for an existing-branch start: the folders the selection still needs, and the preview's own messages. */
-  private async existingBranchFields(preview: StartPreview): Promise<{ errors: FieldErrors; baseErrors: Record<string, string>; startCommits: Record<string, string> }> {
+  private async existingBranchFields(preview: StartPreview): Promise<FieldCheckOutcome> {
     const { settings } = this.record;
     const errors: FieldErrors = {};
     const baseErrors: Record<string, string> = {};
@@ -16845,6 +16940,7 @@ export class Engine {
     if (preview.fieldError) errors.featureBranch = preview.fieldError;
     for (const repository of preview.repositories) {
       if (repository.hasBranch) { if (repository.mergeBase) startCommits[repository.name] = repository.mergeBase; continue; }
+      // Its preview already says that its base isn't on origin.
       if (!repository.baseTip) continue;
       // A repository that doesn't have the branch is cut from its base, with today's reads and, for the PRD's repository, its document check.
       const fetched = await fetchIfMissing(this.git, repository.mainCheckoutPath, repository.baseBranch, repository.baseTip);
@@ -16857,7 +16953,7 @@ export class Engine {
       if (message) { if (repository.kind === "prd") errors.baseBranch = message; else baseErrors[repository.name] = message; }
       else startCommits[repository.name] = repository.baseTip;
     }
-    return { errors, baseErrors, startCommits };
+    return { errors, baseErrors, startCommits, ...(preview.fieldErrors && preview.fieldErrors.length > 1 ? { branchProblems: preview.fieldErrors } : {}) };
   }
 
   /**
@@ -18133,11 +18229,12 @@ export function spendingHoldsOf(engine: Engine, targets: ReturnType<Engine["spen
     if (required.length ? required.every(allowed) : choices.some(allowed)) continue;
     const blocked = choices.filter(t => t.skipped && canLaunch(t));
     const skips = blocked.filter(t => !alreadySaid(t)).map(t => t.skipped).join(" ");
-    if (skips) { if (!holds.has(skips)) holds.set(skips, `${activity}: ${skips}`); continue; }
+    if (skips && !holds.has(skips)) holds.set(skips, `${activity}: ${skips}`);
     const remedies = choices.filter(t => !allowed(t) && !blocked.includes(t)).flatMap(t => {
       const read = engine["choiceBilling"](t.agentId, t.model);
       if (read.state === "accept") return `Allow separate charges in ${read.card}.`;
-      if (alreadySaid(t)) return [];
+      // Beside a choice skipped for a reason of its own, only the charges are still the person's to settle.
+      if (skips || alreadySaid(t)) return [];
       // A reading that failed says so, never that the account doesn't qualify (AC-ROUTE-05).
       if (read.state === "unusable") return read.about === "model"
         ? `${t.slot === undefined ? "" : `${slotName(t.slot)} on `}${AGENT_NAMES[t.agentId]}: ${read.reason}` : read.about === "reading" ? read.reason : `Read why Kiln can't use the account in ${read.card}.`;

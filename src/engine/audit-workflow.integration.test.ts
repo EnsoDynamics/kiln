@@ -565,8 +565,9 @@ describe("automatic completion activities", () => {
     h.engine.noteJourney(0.97);
     expect(buildSnapshot(h.engine).journey!.fill).toBe(0.97);
     expect(h.engine.record.journey!.furthest).toBe(saved);
-    // Each part over says how long it ran, one built before Kiln only that (AC-JOURNEY-02).
-    expect(journey!.parts.slice(0, 3)).toMatchObject([{ words: "Done before Kiln" }, { words: "Done", runningMs: expect.any(Number) }, { words: "Done", runningMs: expect.any(Number) }]);
+    // Each part over says how long it ran, one built before Kiln only that: the one phase was closed before Start (AC-JOURNEY-02).
+    expect(journey!.parts.slice(0, 3)).toMatchObject([{ words: "Done before Kiln" }, { words: "Done before Kiln" }, { words: "Done", runningMs: expect.any(Number) }]);
+    expect(journey!.parts[1]!.runningMs).toBeUndefined();
     expect(phasesListed).toEqual(new Set(["Return value"]));
     expect(readFileSync(join(h.engine.worktreePath, directory, "phase-1-value.md"), "utf8")).toBe(files["phase-1-value.md"]);
     expect(h.events.flatMap(e=>e.kind==="audit"&&e.event==="started"?[`${e.title} · ${e.line}`]:e.kind==="phase"&&e.event==="started"?[`Phase ${e.phaseId}`]:[])).toEqual(["Delivery audit · Loop 1 · max 4","Phase 2","Phase 2b","Delivery audit · Loop 2 · max 4","Phase 3","Delivery audit · Loop 3 · max 4","Test audit · Loop 1 · max 4"]);

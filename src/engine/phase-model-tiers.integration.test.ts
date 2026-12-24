@@ -143,7 +143,7 @@ it("reads the billing of a choice a changed tier line brings in, with no Refresh
   const resolved = await resolvePrdPath(join(h.repository, DIRECTORY), h.repository, h.tools.git, h.env);
   if ("problem" in resolved) throw new Error(resolved.problem);
   (engine as unknown as { options: EngineOptions }).options.startChecks = async () => ({ report: await runStartChecks(resolved.location, h.tools, h.env), prdTree: undefined });
-  await engine.rerunStartChecks();
+  await engine.rerunStartChecks(true);
   await engine.refreshAgents();
   const onCursor = () => engine.spendingTargets().some(target => target.model === "composer-2.5[fast=false]");
   expect(onCursor()).toBe(false);
@@ -151,7 +151,7 @@ it("reads the billing of a choice a changed tier line brings in, with no Refresh
   const reading = () => engine.billing.routeView({ agentId: "cursor", model: "composer-2.5[fast=false]" }).next;
   expect(reading()).toBeUndefined();
   tier("standard", "mechanical");
-  expect(await engine.rerunStartChecks()).toBe(true);
+  expect(await engine.rerunStartChecks(true)).toBe(true);
   expect(onCursor()).toBe(true);
   await waitFor(() => !!reading() && !!card()?.unusable);
   // So what that account bills is on its card before Start, here that Kiln can't use it.

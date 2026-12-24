@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { activePlanRead, methodOf, planChanges, planKeys, readPlanBlock, readPlanFile, remapCursor, takePlanLock, updatePlanFile, type PlanStage, type RequirementsPlan } from "./plan.js";
 import { rememberedForm } from "../models/model-defaults-edit.js";
-import { advanceCursor, plannedNext, plannedRows } from "./rows.js";
+import { advanceCursor, passedRequirementRows, placeReport, plannedNext, plannedRows, reportPlaces } from "./rows.js";
 import { newRequirements, type StageReport } from "./stages.js";
 
 const block = (value: unknown) => "Here it is.\n```kiln-plan\n" + JSON.stringify(value) + "\n```";
@@ -301,4 +301,40 @@ it("at a stop where the session ran nothing, drops the entries the milestones pu
   expect(advanceCursor(reviewed, atReview, "stage", atRefined([], "stakeholder-review-package"), true)).toEqual(["Passed write, refine, which the method didn't run for this PRD."]);
   expect(atReview.cursor).toBe(3);
   expect(plannedRows(reviewed, atReview, { next: false }).map(row => row.key)).toEqual(["design#1", "kiln:final"]);
+});
+
+// The method makes the technical design overview before and after design refinement. A first report that
+// names it says which one only by what ran beside it and what comes next.
+it("tells a stage the plan lists twice apart by what ran with it and what comes next (Kiln Follow Your Run UI AC-PLAN-01)", () => {
+  const stages = ["write", "design", "review", "overview", "refine", "overview", "split"].map(skill => stage(skill));
+  const twice = plan(stages);
+  // Where each skill ran, and where the run goes on from.
+  const placed: [string[], string, number[], number][] = [
+    [["overview"], "split", [5], 6],
+    [["overview"], "refine", [3], 4],
+    [["refine"], "overview", [4], 5],
+    [["review"], "overview", [2], 3],
+    [["refine", "overview"], "split", [4, 5], 6],
+    [["overview", "refine", "overview"], "split", [3, 4, 5], 6],
+  ];
+  for (const [ran, next, at, cursor] of placed) {
+    expect(placeReport(stages, 0, ran, { next }), `${ran.join(", ")} then ${next}`).toEqual({ ran: at, next: cursor });
+    const state = { ...newRequirements(), standing: { unknown: true as const, at: "2026-11-27T00:00:00Z" } };
+    const said = report(ran, next);
+    const ranAt = reportPlaces(twice, state, said, false);
+    advanceCursor(twice, state, "stage", said, false);
+    expect(state.cursor, `${ran.join(", ")} then ${next}`).toBe(cursor);
+    // Everything passed is done before Kiln, and nothing Kiln ran is, nor what is still to run.
+    const keys = planKeys(stages);
+    expect(passedRequirementRows(twice, { ran: ranAt, cursor, earlyReview: false }).map(row => row.key)).toEqual(keys.slice(0, cursor).filter((_, i) => !at.includes(i)));
+  }
+  // At a stop, whose next is a review and no stage, what ran is the last it can be before the stop.
+  expect(placeReport(stages, 0, ["overview"], { before: stages.length }).ran).toEqual([5]);
+  // A session that made the stop's own review too ran an entry past the stop, and the ones before it stay the nearest.
+  const own = [...stages.slice(0, 6), stage("split", ["requirements_finished"]), stage("review", ["review_made"])];
+  expect(placeReport(own, 0, ["overview", "split", "review"], { before: 7 }).ran).toEqual([5, 6, 7]);
+  // From a known place, the run goes on after what ran, never back at an earlier entry of the same skill.
+  const known = { ...newRequirements(), cursor: 3 };
+  advanceCursor(twice, known, "stage", report(["overview", "refine"], "overview"), false);
+  expect(known.cursor).toBe(5);
 });

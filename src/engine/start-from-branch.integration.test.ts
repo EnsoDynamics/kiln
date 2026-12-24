@@ -13,6 +13,7 @@ import { createBareOrigin, createGithubOrigin, createRepository, git } from "../
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
+import { startCard } from "./start-card.js";
 import { existingBranchPreview, readCatchUp, stoppedCatchUpOffer } from "./start-from.js";
 import { resolvePlanRepositories } from "./plan-repositories.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
@@ -309,6 +310,14 @@ describe("which branches can be chosen (AC-FROM-03)", () => {
     expect(snapshot.settings.fieldErrors.featureBranch).toMatch(/has uncommitted changes in the PRD's directory: docs\/prds\/customer-returns\/draft\.md\. Commit or discard them in that worktree first\.$/);
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, status: 409 });
 
+    // Everything wrong with the branch is said at once (Kiln Follow Your Run UI AC-START-07).
+    git(h.sandbox, existing, "rm", "-q", join(DIRECTORY, "phase-2b-store-credit.md"));
+    git(h.sandbox, existing, "commit", "-qm", "docs: drop phase 2b");
+    expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
+    const said = startCard(buildSnapshot(h.engine, checkoutDocuments(h)))!.holds.map(one => one.text).filter(text => text.startsWith("Feature branch: "));
+    expect(said).toEqual([expect.stringContaining("phase-2-refunds.md lists 2b, which has no file."), expect.stringContaining("draft.md")]);
+    git(h.sandbox, existing, "reset", "-q", "--hard", "HEAD~1");
+
     rmSync(join(existing, DIRECTORY, "draft.md"));
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
     snapshot = buildSnapshot(h.engine, checkoutDocuments(h));
@@ -394,16 +403,27 @@ describe("a repository that has an unavailable branch (AC-FROM-05, several repos
     writeFileSync(join(api, "ahead.txt"), "ahead\n"); git(h.sandbox, api, "add", "ahead.txt"); git(h.sandbox, api, "commit", "-q", "-m", "ahead");
     git(h.sandbox, api, "push", "-q", "origin", `develop:refs/heads/${BRANCH}`);
     git(h.sandbox, api, "reset", "-q", "--hard", "HEAD~1");
+    // acme-web has neither the branch nor its base on origin.
+    const web = createRepository(h.sandbox, "acme-web", createBareOrigin(h.sandbox, "acme-web"));
+    // The start commit's plan lists a phase that has no file.
+    git(h.sandbox, h.repository, "rm", "-q", join(DIRECTORY, "phase-2b-store-credit.md"));
+    git(h.sandbox, h.repository, "commit", "-qm", "docs: drop phase 2b");
+    git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
     const preview = await existingBranchPreview({
       git: { git: h.tools.git, env: h.env }, gh: h.tools.gh, env: h.env, prdDirectoryFromRoot: DIRECTORY, branch: BRANCH, bringUpToDate: false,
       repositories: [
         { name: "acme-shop", kind: "prd", mainCheckoutPath: h.repository, github: "acme/acme-shop", baseBranch: "develop" },
         { name: "acme-api", kind: "added", mainCheckoutPath: api, github: "acme/acme-api", baseBranch: "develop" },
+        { name: "acme-web", kind: "added", mainCheckoutPath: web, github: "acme/acme-web", baseBranch: "develop" },
+        // One only the checkout's plan names says nothing: no plan of this start uses it.
+        { name: "acme-old", kind: "named", mainCheckoutPath: web, github: "acme/acme-old", baseBranch: "develop" },
       ],
       resolve: async () => ({ named: [], problems: [] }), baseOf: () => "", others: [],
     });
     expect(preview.fieldError).toMatch(/^In acme-api: Its local copy is behind or diverged from origin's/);
-    expect(preview.repositories.map(one => ({ name: one.name, hasBranch: one.hasBranch }))).toEqual([{ name: "acme-shop", hasBranch: false }, { name: "acme-api", hasBranch: true }]);
+    expect(preview.repositories.map(one => ({ name: one.name, hasBranch: one.hasBranch }))).toEqual([{ name: "acme-shop", hasBranch: false }, { name: "acme-api", hasBranch: true }, { name: "acme-web", hasBranch: false }, { name: "acme-old", hasBranch: false }]);
+    // Each problem is said at once, whichever repository it is in (Kiln Follow Your Run UI AC-START-07).
+    expect(preview.fieldErrors).toEqual([preview.fieldError, expect.stringContaining("phase-2-refunds.md lists 2b, which has no file."), "In acme-web: develop isn’t on origin."]);
   });
 });
 
@@ -497,11 +517,17 @@ describe("a Start that fails, is retried, or is interrupted (run restart \"Start
     writeFileSync(hook, `#!/bin/sh\nwhile read old new ref; do [ "$ref" = "refs/heads/${BRANCH}" ] && { echo "refused by test" >&2; exit 1; }; done\nexit 0\n`);
     chmodSync(hook, 0o755);
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
+    // The bar gets further while Start sets the run up, as a page that is open then draws it.
+    let furthest = 0;
+    const drew = h.engine.onChange(() => { if (h.engine.record.startedAt) { buildSnapshot(h.engine); furthest = Math.max(furthest, h.engine.record.journey?.furthest ?? 0); } });
     const failed = await h.engine.start({ refinementConfirmed: true, previewId: h.engine.startPreview!.previewId });
     expect(failed).toMatchObject({ ok: false, status: 409, reason: expect.stringMatching(/^Couldn’t bring the branch up to date: /) });
     const record = h.engine.record;
     expect(record.startedAt).toBeUndefined();
     expect(record.branchCatchUps).toBeUndefined();
+    // The next page starts where the run is, not as far as the failed Start drew it (Kiln Follow Your Run UI AC-JOURNEY-03).
+    drew();
+    expect([furthest > 0, record.journey]).toEqual([true, undefined]);
     for (const entry of record.repositories) {
       expect(entry.runStartCommit).toBeUndefined(); expect(entry.baseCommit).toBeUndefined(); expect(entry.catchUp).toBeUndefined(); expect(entry.adoptedWorktree).toBeUndefined(); expect(entry.setupCompletedAt).toBeUndefined();
     }

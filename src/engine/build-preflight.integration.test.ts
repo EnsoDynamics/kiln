@@ -16,6 +16,7 @@ import { formatTerminalEvent } from "../kiln-command.js";
 import { readPrdRecord, SCHEMA_VERSION } from "../state/records.js";
 import { isPreflightKey } from "../state/activity-keys.js";
 import { PREFLIGHT_PAUSE_REASON, PREFLIGHT_STOP_REASON, preflightSettled } from "./preflight.js";
+import { withRunView } from "./run-view.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
 import { Engine } from "./engine.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
@@ -391,6 +392,10 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
     expect(isPreflightPrompt(prompts(h)[2]!)).toBe(true);
     const ids = buildSnapshot(h.engine).activities!.map(row => row.id);
     expect(ids.indexOf(`preflight-${second!.activityId}`)).toBe(ids.indexOf("1") - 1);
+    // The plan's one Preflight row is the later one, whichever is drawn last (Kiln Follow Your Run UI AC-PLAN-01).
+    const drawn = buildSnapshot(h.engine);
+    expect([first, second].map(one => drawn.activities!.find(row => row.id === `preflight-${one!.activityId}`)!.preflight!.sequence)).toEqual([1, 3]); // The phase between them took 2.
+    expect(withRunView(drawn).plan!.sections[1]!.rows.find(row => row.kind === "preflight")).toMatchObject({ session: `preflight-${second!.activityId}` });
     expect(h.engine.record.completedAt).toBeDefined();
   });
 });

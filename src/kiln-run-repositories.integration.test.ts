@@ -7,7 +7,7 @@ import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // github.com through an SSH stand-in, and the stand-in claude and gh.
 
 import { EventEmitter } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { renameSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auditWorkflow from "./audit/workflow.js";
@@ -993,7 +993,20 @@ describe("a repository only the chosen branch's plan names (run restart AC-FROM-
     const kiln = startKiln(f);
     const address = await kiln.address;
     const token = await tokenOf(address);
+    // The repository only the checkout's plan names goes missing: it holds a start on a new branch, and none on the branch whose plan doesn't name it (Kiln Follow Your Run UI AC-START-06).
+    renameSync(f.code["returns-api"]!.checkout, `${f.code["returns-api"]!.checkout}-moved`);
+    const card = async () => { const { start } = await snapshotOf(address, token); return { holds: start!.holds.map(one => one.text).filter(one => one.includes("returns-api")), passed: start!.checked!.passed }; };
+    expect((await api(address, token, "POST", "/api/settings", { start: { from: "new", bringUpToDate: true } })).status).toBe(200);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect(await card()).toMatchObject({ holds: [expect.stringContaining("returns-api")], passed: false });
     expect((await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } })).status).toBe(200);
+    expect(await card()).toEqual({ holds: [], passed: true });
+    // Found again, with an origin Kiln can't reach, it still holds nothing.
+    const api_ = f.code["returns-api"]!;
+    renameSync(`${api_.checkout}-moved`, api_.checkout);
+    renameSync(api_.bare, `${api_.bare}-gone`);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect(await card()).toEqual({ holds: [], passed: true });
     const snapshot = await snapshotWithModelsRead(address, token);
     expect(snapshot.feature.multiRepository).toBe(true);
     expect(snapshot.repositories.map(row => [row.name, row.baseBranch])).toEqual([["product", "develop"], ["notifications", "main"]]);

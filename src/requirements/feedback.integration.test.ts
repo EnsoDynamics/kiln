@@ -672,6 +672,9 @@ it("applies feedback sent while the stop's review is being made, and refreshes t
     { actions: [{ write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report({ ran: ["autonomous-prd-refinement"], next: "technical-design-writing-standards", milestones: ["prd_refined"] }), { exit: 0 }] },
     { actions: [{ touch: join(signals, "reviewing") }, { waitForFile: join(signals, "release") }, { write: { path: review, content: "<h1>Early review</h1>" } }, { commit: "review" }, { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "stakeholder-review-package", title: "Stakeholder review" }], finished: true }) + "\n```" }, { exit: 0 }] },
     { actions: [{ write: { path: prd, content: PRD + "\nRefined.\nWith crates.\n" } }, { write: { path: review, content: "<h1>Early review, with crates</h1>" } }, { commit: "feedback" }, report({ next: "technical-design-writing-standards", milestones: ["prd_refined", "review_made"], messages: [["m-1", "worked_in"]], changes: ["Counts crates."] }), { exit: 0 }] },
+    { actions: [{ touch: join(signals, "refreshing") }, { waitForFile: join(signals, "refreshed") }, ...reviewSession("<h1>Early review, refreshed</h1>").actions] },
+    { actions: [{ touch: join(signals, "working") }, { waitForFile: join(signals, "worked") }, { write: { path: prd, content: PRD + "\nWith pallets.\n" } }, { commit: "pallets" }, report({ next: "technical-design-writing-standards", milestones: ["prd_refined"], messages: [["m-2", "worked_in"]], changes: ["Counts pallets."] }), { exit: 0 }] },
+    reviewSession("<h1>Early review, with pallets</h1>"),
   ] });
   const post = await serve();
   expect(await h.engine.start()).toMatchObject({ ok: true });
@@ -688,6 +691,27 @@ it("applies feedback sent while the stop's review is being made, and refreshes t
   expect(feedback()[0]).toMatchObject({ state: "applied" });
   expect(buildSnapshot(h.engine).requirements!.review).toMatchObject({ kind: "early", whatChanged: { items: ["Counts crates."] } });
   expect(git(h.sandbox, h.engine.worktreePath, "show", "HEAD:" + review)).toContain("with crates");
+
+  // Feedback sent while the early review is refreshed takes the choice to stop there again (Kiln Follow Your Run UI AC-REVIEW-02).
+  writeFileSync(join(h.engine.worktreePath, prd), PRD + "\nEdited by hand.\n");
+  git(h.sandbox, h.engine.worktreePath, "commit", "-qam", "edit by hand");
+  expect(await h.engine.resume()).toMatchObject({ ok: true });
+  await waitFor(() => existsSync(join(signals, "refreshing")));
+  expect((await post("feedback", { text: "Count pallets.", stopAgain: true })).status).toBe(202);
+  expect(buildSnapshot(h.engine).requirements).toMatchObject({ atReview: "early", refreshing: "feedback" });
+  expect(startCard()!.waits).toMatchObject({ for: "feedback", button: "Continue to the technical design", under: "You see this review again once your feedback is in." });
+  writeFileSync(join(signals, "refreshed"), "go");
+  await waitFor(() => existsSync(join(signals, "working")));
+  // Paused before it is made again, the review is what comes next, once, also with no plan read (AC-JOURNEY-03).
+  expect(h.engine.pause()).toEqual({ ok: true });
+  writeFileSync(join(signals, "worked"), "go");
+  await h.engine.settled();
+  const paused = withRunView(buildSnapshot(h.engine));
+  expect(paused).toMatchObject({ feature: { state: "paused" }, journey: { marker: { words: "Paused · before early stakeholder review" } } });
+  expect(paused.requirements!.rows.filter(row => row.key === "kiln:early" && row.state === "next")).toHaveLength(1);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect([h.engine.reviewStop, h.claudeCalls().length]).toEqual(["early", 7]);
 });
 
 it.skipIf(process.platform !== "darwin")("sends a delivered message the session never confirmed back to waiting for a fresh session, with no hold", async () => {
@@ -1252,3 +1276,98 @@ it("clears afterFinalFeedback when final-review feedback returns to an earlier s
   expect(h.engine.record.requirements?.phase).toBe("closed");
   expect(h.engine.record.phases["1"]?.sessionIds).toHaveLength(1);
 }, 120_000);
+
+it("keeps the choice of what comes next for feedback sent while the final review is refreshed, and names the review it makes again as what comes next (Kiln Follow Your Run UI AC-REVIEW-02, AC-JOURNEY-03, AC-START-07)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-refresh-feedback-"));
+  onTestFinished(() => rmSync(signals, { recursive: true, force: true }));
+  const held = (name: string) => [{ touch: join(signals, name) }, { waitForFile: join(signals, `${name}-go`) }];
+  const running = (name: string) => waitFor(() => existsSync(join(signals, name)), 20_000);
+  const letGo = (name: string) => writeFileSync(join(signals, `${name}-go`), "");
+  const release = async (name: string) => { letGo(name); await h.engine.settled(); };
+  const finished = ["prd_refined", "design_ready", "requirements_finished"];
+  const worked = (id: string, page?: string) => [{ write: { path: page ? review : design, content: page ?? DESIGN + `\n${id}\n` } }, { commit: `feedback ${id}` }, report({ next: "build", milestones: [...finished, ...(page ? ["review_made"] : [])], messages: [[id, "worked_in"]], changes: [`Applied ${id}.`] }), { exit: 0 }];
+  // The method's own plan makes the final review an entry of its own.
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "phase-split", title: "Plan the phases", reaches: finished }, { skill: "stakeholder-review-package", title: "Show the stakeholders", reaches: ["review_made"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { write: { path: design, content: DESIGN } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } }, { commit: "requirements" }, report({ ran: ["phase-split"], next: "build", milestones: finished }), { exit: 0 }] },
+    reviewSession("<h1>Final review</h1>"),
+    { actions: [...held("first"), ...worked("m-1")] },
+    { actions: worked("m-2") },
+    reviewSession("<h1>Final review, with both</h1>"),
+    // A refresh after Recheck the documents that ends without its page.
+    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+    { actions: [...held("reply"), ...worked("m-3", "<h1>Final review, with m-3</h1>")] },
+    { actions: [...held("refresh"), ...reviewSession("<h1>Final review, refreshed</h1>").actions] },
+    { actions: [...held("last"), ...worked("m-4", "<h1>Final review, with m-4</h1>")] },
+    { actions: [{ result: "Phase 1 paused for the test." }, { exit: 0 }] },
+  ] });
+  hostOnGithub();
+  const post = await serve();
+  const view = () => withRunView(buildSnapshot(h.engine));
+  const holds = () => view().start!.holds.map(one => one.text);
+  await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+
+  // A worktree on another branch holds the build, on the card and not only once the button is pressed.
+  const worktree = h.engine.worktreePath, branch = h.engine.record.settings.featureBranch;
+  git(h.sandbox, worktree, "switch", "-qc", "somewhere-else");
+  expect((await post("start/check", {})).status).toBe(200);
+  expect(holds()).toContainEqual(expect.stringMatching(new RegExp(`must be on ${branch}\\.$`)));
+  git(h.sandbox, worktree, "switch", "-q", branch);
+  expect((await post("start/check", {})).status).toBe(200);
+  expect(holds().filter(one => one.includes("must be on"))).toEqual([]);
+
+  // Paused between the feedback and the refresh, the review is what comes next: the plan's own entry, still one row.
+  expect((await post("feedback", { text: "Count crates." })).status).toBe(202);
+  await running("first");
+  expect(h.engine.pause()).toEqual({ ok: true });
+  await release("first");
+  expect(view()).toMatchObject({ feature: { state: "paused" }, journey: { marker: { words: "Paused · before stakeholder review" } } });
+  expect(view().plan!.sections[0]!.rows.map(row => row.title)).toEqual(["phase-split", "Stakeholder review"]);
+  // It stays so with one more message waiting to be worked in on the way.
+  expect((await post("feedback", { text: "Count lids." })).status).toBe(202);
+  expect(view()).toMatchObject({ feature: { state: "paused" }, journey: { marker: { words: "Paused · before stakeholder review" } } });
+  expect(view().plan!.sections[0]!.rows.map(row => row.title)).toEqual(["phase-split", "Stakeholder review"]);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect([h.engine.reviewStop, h.engine.record.requirements!.reviewAgain]).toEqual(["final", undefined]);
+
+  const recheck = async (edit: string) => {
+    writeFileSync(join(worktree, prd), `${PRD}\n${edit}\n`);
+    git(h.sandbox, worktree, "commit", "-qam", edit);
+    expect(await h.engine.resume()).toMatchObject({ ok: true });
+  };
+  // A reply on a stopped refresh whose page the person finished is feedback at that review, with the choice it takes at first.
+  await recheck("Edited by hand.");
+  await h.engine.settled();
+  expect(h.engine.stoppedPhaseKey()).toMatch(/^req-/);
+  writeFileSync(join(worktree, review), "<h1>Final review, finished by hand</h1>");
+  git(h.sandbox, worktree, "commit", "-qam", "review by hand");
+  expect(await h.engine.resume({ note: "Count pallets." })).toMatchObject({ ok: true });
+  await running("reply");
+  expect(view().requirements).toMatchObject({ atReview: "final", refreshing: "feedback", afterFinalFeedback: "review" });
+  expect(view().start!.waits).toMatchObject({ for: "feedback", button: "Start when my feedback is in" });
+  await release("reply");
+  expect(h.engine.reviewStop).toBe("final");
+
+  // Sent while the review is refreshed, it takes the same choice, which can still be changed while it is worked in.
+  await recheck("Edited by hand again.");
+  await running("refresh");
+  expect(view().start!.waits).toMatchObject({ for: "recheck" });
+  expect((await post("feedback", { text: "Count shelves.", startBuild: true })).status).toBe(202);
+  expect(view().start!.waits).toMatchObject({ for: "feedback", button: "Starts when your feedback is in" });
+  expect((await post("feedback/after", { after: "review" })).status).toBe(200);
+  expect(view().start!.waits).toMatchObject({ button: "Start when my feedback is in" });
+  expect((await post("feedback/after", { after: "build" })).status).toBe(200);
+  letGo("refresh");
+  await running("last");
+  expect(h.engine.pause()).toEqual({ ok: true });
+  await release("last");
+  // Paused before the build it leads to, the page still says the feedback is in hand, and takes more.
+  expect(view()).toMatchObject({ page: "start", feature: { state: "paused" }, requirements: { atReview: "final", refreshing: "feedback", afterFinalFeedback: "build" } });
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.record.requirements!.phase).toBe("closed");
+}, 60_000);

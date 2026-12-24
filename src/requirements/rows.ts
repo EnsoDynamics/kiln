@@ -35,6 +35,68 @@ const indexReaching = (stages: PlanStage[], from: number, milestone: MilestoneNa
   return -1;
 };
 
+/** The entries `skills` reach in the plan's order from `from`, one after another; -1 for a skill with none left. */
+function placeForward(stages: PlanStage[], from: number, skills: readonly string[]): number[] {
+  let at = from;
+  return skills.map(skill => { const found = indexFrom(stages, at, skill); if (found >= 0) at = found + 1; return found; });
+}
+
+/** The same, as late as they fit before `end`. */
+function placeBackward(stages: PlanStage[], from: number, end: number, skills: readonly string[]): number[] {
+  let before = end;
+  return [...skills].reverse().map(skill => {
+    for (let i = before - 1; i >= from; i--) if (stages[i]!.skill === skill) { before = i; return i; }
+    return -1;
+  }).reverse();
+}
+
+/**
+ * Which of the plan's entries the stages that ran were, and which one comes next, for work whose place
+ * in the plan isn't known yet. A skill the plan lists twice is the occurrence that leaves the fewest
+ * entries between what ran and what comes next, or the stop it ran up to (`before`).
+ *
+ *   placeReport(stages, 0, ["technical-design-overview"], { next: "phase-split" })  // the second overview, not the first
+ */
+export function placeReport(stages: PlanStage[], from: number, ran: readonly string[], to: { next: string } | { before: number }): { ran: number[]; next: number } {
+  const matched = (places: number[]) => places.filter(at => at >= 0).length;
+  const forward = placeForward(stages, from, ran);
+  const last = (places: number[]) => Math.max(from - 1, ...places);
+  if ("before" in to) {
+    // A session that also made the stop's own review ran an entry past the stop.
+    for (let end = to.before; end <= stages.length; end++) {
+      const backward = placeBackward(stages, from, end, ran);
+      if (matched(backward) >= matched(forward)) return { ran: backward, next: -1 };
+    }
+    return { ran: forward, next: -1 };
+  }
+  let best: { ran: number[]; next: number } | undefined;
+  for (let next = indexFrom(stages, from, to.next); next >= 0; next = indexFrom(stages, next + 1, to.next)) {
+    const places = placeBackward(stages, from, next, ran);
+    const more = best ? matched(places) - matched(best.ran) : 1;
+    if (more > 0 || more === 0 && matched(places) > 0 && next - last(places) < best!.next - last(best!.ran)) best = { ran: places, next };
+  }
+  if (best && matched(best.ran) >= matched(forward)) return best;
+  const after = indexFrom(stages, last(forward) + 1, to.next);
+  return { ran: forward, next: after >= 0 ? after : indexFrom(stages, from, to.next) };
+}
+
+/** The entry that ends the work up to a stop: the first from the cursor that reaches its milestone, or the last one at the final review when none does. */
+function stopEntry(stages: PlanStage[], from: number, report: StageReport): number {
+  const final = report.next?.kind === "build" || !!report.milestones?.some(m => m.name === "requirements_finished");
+  const reached = indexReaching(stages, from, final ? "requirements_finished" : "prd_refined");
+  return reached < 0 && final ? stages.length - 1 : reached;
+}
+
+/** The entry each stage a session ran was. From a known place in the plan they are the next ones; from an unknown one, what the report puts next says which. */
+export function reportPlaces(plan: RequirementsPlan, state: RequirementsState, report: StageReport, atStop: boolean): number[] {
+  const { stages } = plan;
+  const ran = report.ran.map(one => one.skill);
+  if (!state.standing || !("unknown" in state.standing)) return placeForward(stages, state.cursor, ran);
+  const next = report.next;
+  if (atStop) return placeReport(stages, state.cursor, ran, { before: Math.max(state.cursor, stopEntry(stages, state.cursor, report) + 1) }).ran;
+  return next?.kind === "requirements" ? placeReport(stages, state.cursor, ran, { next: next.skill }).ran : placeForward(stages, state.cursor, ran);
+}
+
 /**
  * Moves the cursor for a stage or feedback report that set the standing (technical design,
  * "Rows"), and says what changed when the report passed an entry that didn't run, ran a stage the
@@ -48,6 +110,7 @@ export function advanceCursor(plan: RequirementsPlan, state: RequirementsState, 
   const unknown = !!state.standing && "unknown" in state.standing;
   // After a stop that ran nothing in the plan the session ran as the Next stage row, but the plan still had the entry at the cursor next (AC-PLAN-06).
   const expected = unknown ? undefined : state.inserted ? { stage: state.inserted } : stages[pos] && { stage: stages[pos]! };
+  const places = task === "stage" ? reportPlaces(plan, state, report, atStop) : [];
   delete state.inserted;
   delete state.cursorLost;
   const changes: string[] = [];
@@ -57,8 +120,7 @@ export function advanceCursor(plan: RequirementsPlan, state: RequirementsState, 
   let firstRanAt = -1;
   // Entries between two that ran didn't run: they are named as passed.
   const skipped: string[] = [];
-  if (task === "stage") for (const one of report.ran) {
-    const at = indexFrom(stages, ranAt >= 0 ? ranAt + 1 : pos, one.skill);
+  if (task === "stage") for (const at of places) {
     if (at < 0) continue;
     if (ranAt >= 0) skipped.push(...stages.slice(ranAt + 1, at).map(stage => stage.title));
     else firstRanAt = at;
@@ -72,10 +134,7 @@ export function advanceCursor(plan: RequirementsPlan, state: RequirementsState, 
     // The entries the report's milestones put behind the work leave the plan, whatever the session ran: the cursor
     // moves past the first entry from it that reaches the stop's milestone (the last entry at the final review when
     // none does), or past the last entry the session ran when that is later (AC-PLAN-06).
-    const final = next.kind === "build" || !!report.milestones?.some(m => m.name === "requirements_finished");
-    let reached = indexReaching(stages, pos, final ? "requirements_finished" : "prd_refined");
-    if (reached < 0 && final) reached = stages.length - 1;
-    const end = Math.max(reached, ranAt);
+    const end = Math.max(stopEntry(stages, pos, report), ranAt);
     if (end >= pos) {
       // The entry right after the one that reached the stop is the stop's review when it makes one; otherwise Kiln's row stays.
       state.cursor = stages[end + 1]?.reaches.includes("review_made") ? end + 2 : end + 1;
@@ -91,8 +150,9 @@ export function advanceCursor(plan: RequirementsPlan, state: RequirementsState, 
   }
   if (next.kind !== "requirements") return changes;
   const from = ranAt >= 0 ? ranAt + 1 : pos;
-  // The cursor is the first entry at or after its last position whose skill is the standing's next.
-  const found = indexFrom(stages, pos, next.skill);
+  // The cursor is the first entry after what ran whose skill is the standing's next, or, when the method goes back, the first from its last position.
+  const after = indexFrom(stages, from, next.skill);
+  const found = after >= 0 ? after : indexFrom(stages, pos, next.skill);
   if (found >= 0) {
     const passed = [...beforeFirst(found), ...(found > firstRanAt ? skipped : []), ...(found > from ? stages.slice(from, found).map(stage => stage.title) : [])];
     if (unknown) changes.push(`Kiln continues from ${stages[found]!.title}, where the method found this PRD stands.`);
@@ -166,19 +226,14 @@ export const finishedRequirementRows = (plan: RequirementsPlan): RequirementBefo
 
 /**
  * The entries behind a PRD begun by hand once Kiln's first report says where it stands: those before
- * the stage that ran and any it passed up to the cursor. `earlyReview`: Kiln won't stop at the early
+ * the stage that ran and any it passed up to the cursor. `ran`: the entries its stages were, as
+ * `reportPlaces` gives them. `earlyReview`: Kiln won't stop at the early
  * review, because the PRD already has its design.
  */
-export function passedRequirementRows(plan: RequirementsPlan, { ran, cursor, earlyReview }: { ran: readonly string[]; cursor: number; earlyReview: boolean }): RequirementBefore[] {
+export function passedRequirementRows(plan: RequirementsPlan, { ran, cursor, earlyReview }: { ran: readonly number[]; cursor: number; earlyReview: boolean }): RequirementBefore[] {
   const entries = planKeys(plan.stages);
-  // The stages that ran are matched in the plan's order, so a skill it lists twice is taken once.
-  const own = new Set<string>();
-  let from = 0;
-  for (const skill of ran) {
-    const at = plan.stages.findIndex((stage, i) => i >= from && stage.skill === skill);
-    if (at >= 0) { own.add(entries[at]!); from = at + 1; }
-  }
-  const reached = own.size ? Math.max(cursor, from) : cursor;
+  const own = new Set(ran.filter(at => at >= 0).map(at => entries[at]!));
+  const reached = Math.max(cursor, ...ran.map(at => at + 1));
   const passed = new Set(entries.slice(0, reached).filter(key => !own.has(key)));
   return wholePlan(plan).filter(row => row.addedByKiln ? row.addedByKiln === "early" && earlyReview : passed.has(row.key)).map(before);
 }

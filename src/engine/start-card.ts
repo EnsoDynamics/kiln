@@ -245,7 +245,8 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   const prd = repositories.find(row => row.kind === "prd");
   for (const [field, message] of Object.entries(settings.fieldErrors)) {
     if (!message || field === "model") continue;
-    add({ key: `field_${field}`, text: `${field === "baseBranch" && snapshot.feature.multiRepository && prd ? `${prd.label}’s base branch` : FIELD_NAMES[field] ?? field}: ${ended(message)}`, settle: { tab: "settings", checkAgain: true } });
+    // An existing branch says everything that is wrong with it, not only what its field shows.
+    for (const one of field === "featureBranch" && settings.branchProblems || [message]) add({ key: `field_${field}`, text: `${field === "baseBranch" && snapshot.feature.multiRepository && prd ? `${prd.label}’s base branch` : FIELD_NAMES[field] ?? field}: ${ended(one)}`, settle: { tab: "settings", checkAgain: true } });
   }
   for (const row of repositories) if (row.kind !== "prd" && row.fieldErrors.baseBranch) add({ key: `base_${row.name}`, text: `${row.label}’s base branch: ${ended(row.fieldErrors.baseBranch)}`, settle: { tab: "settings", checkAgain: true } });
 

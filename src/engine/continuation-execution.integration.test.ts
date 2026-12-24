@@ -11,6 +11,8 @@ import type { Harness } from "../test-support/engine-harness.js";
 import { landingSession, pullRequestSession, waitFor } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
+import { formatSummaryLine } from "../underway-output.js";
+import { terminalColors } from "../terminal-output.js";
 import { readPrdRecord, SCHEMA_VERSION, writePrdRecord, writeSessionRecord } from "../state/records.js";
 import { newRequirements } from "../requirements/stages.js";
 import { continuationFixture, reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
@@ -30,6 +32,10 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   for (const one of [ran, refined]) writeSessionRecord(h.stateDirectory, { schemaVersion: SCHEMA_VERSION, sessionId: one.sessionId, phaseId: one.phaseId, kind: "phase", agentId: "claude_code", createdAt: one.startedAt, model: "opus", modelDisplayName: "Opus", workingDirectory: h.repository, sleeps: [], steps: [], runs: [{ cause: "launch", startedAt: one.startedAt, endedAt: one.endedAt, exitCode: 0 }] });
   h.engine.record.phases[refined.phaseId] = { doneAt: refined.endedAt, sessionIds: [refined.sessionId], finishedByPerson: false, repositories: {} };
   h.engine.record.phases["7"] = { doneAt: h.engine.record.completedAt!, sessionIds: [ran.sessionId], finishedByPerson: true, outsideConfirmations: [], repositories: {}, completionChecks: [{ name: "Closed", passed: true, facts: [] }, { name: "Pushed", passed: true, waived: true, facts: [] }] } as unknown as (typeof h.engine.record.phases)[string];
+  // Phase 5 was marked done past its open document, and phase 4 left out under a waived plan problem.
+  const reopened = (id: string) => { const row = h.engine.record.plan!.find(one => one.id === id)!; row.closed = false; };
+  h.engine.record.phases["5"] = structuredClone(h.engine.record.phases["7"]);
+  h.engine.record.phases["4"] = { sessionIds: [], finishedByPerson: false, repositories: {}, skippedByWaiver: "waiver-4" } as unknown as (typeof h.engine.record.phases)[string];
   const old = structuredClone(h.engine.record);
   let settingsChange: ReturnType<Engine["changeSettings"]> | undefined;
   const off = h.engine.onChange(() => { if (h.engine.settingUp && !settingsChange) settingsChange = h.engine.changeSettings({ keepAwake: !old.settings.keepAwake }); });
@@ -59,6 +65,14 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   // What was waived in the earlier run still stands on its row (AC-PLAN-04).
   expect(drawn.phases.find(row => row.id === "7")).toMatchObject({ state: "done", waivedChecks: 1 });
   expect(drawn.phases.find(row => row.id === "6")?.waivedChecks).toBeUndefined();
+  // Both are over in this run too, whatever their documents say, with nothing to change on them.
+  for (const id of ["4", "5"]) reopened(id);
+  const carried = buildSnapshot(h.engine).phases;
+  expect(carried.find(row => row.id === "5")).toMatchObject({ state: "done", waivedChecks: 1 });
+  expect(carried.find(row => row.id === "4")).toMatchObject({ state: "done", skippedByWaiver: true });
+  // The terminal counts all eight the same way.
+  expect(formatSummaryLine(h.engine, terminalColors({ isTTY: false }, {}))).toContain("8 of 15 phases done");
+  for (const id of ["4", "5"]) expect(carried.find(row => row.id === id)!.model?.change?.available ?? false, id).toBe(false);
   // Its session page says how long it ran, and so does the stage's (Kiln Follow Your Run UI AC-SESSION-01).
   expect(drawn.phases.find(row => row.id === "7")?.timing).toMatchObject({ runningMs: 48 * 60_000 });
   expect(drawn.plan!.sections[0]!.rows[1]!.timing).toMatchObject({ runningMs: 25 * 60_000 });

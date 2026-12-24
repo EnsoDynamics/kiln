@@ -1,6 +1,6 @@
 import { modelDefaultsPath } from "./models/model-defaults.js";
 import { newRequirements } from "./requirements/stages.js";
-import { documentsStand, standsWithRound } from "./requirements/branches.js";
+import { adoptBuild, adoptStartChecks, adoptStartedByHand } from "./engine/start-adoption.js";
 import { runHome } from "./home/home.js";
 import { prdDeliveries } from "./engine/prd-deliveries.js";
 import { otherStartedBranches } from "./engine/start-from.js";
@@ -38,7 +38,7 @@ import { findExecutable, WINDOWS_CTRL_C_GRACE_MS } from "./platform/helper-proce
 import { isCloudServer } from "./platform/cloud-server.js";
 import { KeepAwake } from "./platform/keep-awake.js";
 import { openBrowser, type BrowserOpening } from "./platform/open-browser.js";
-import { structureOf, type PhasePlan } from "./plan/phase-plan.js";
+import type { PhasePlan } from "./plan/phase-plan.js";
 import { runAddRepository } from "./add-repository-command.js";
 import type { FoundRepository } from "./engine/repositories.js";
 import type { NamedRepositoryRow } from "./engine/plan-repositories.js";
@@ -356,32 +356,6 @@ function saveTypedBranch(run: KilnRun, record: PrdRecord, report: Awaited<Return
 /** The branch the start checks found holding the PRD's later work, when one does. */
 const openBranch = (report: Awaited<ReturnType<typeof runStartChecks>>): string | undefined => (report.startedByHand?.branch ?? report.holdingBranch)?.name;
 
-/** A PRD started by hand: where its documents stand, and the branch that holds it (AC-BEGIN-04). */
-function adoptStartedByHand(record: PrdRecord, report: Awaited<ReturnType<typeof runStartChecks>>): void {
-  if (!report.startedByHand || !record.requirements) return;
-  const files = (report.origin?.files ?? []).map(file => basename(file));
-  const folder = basename(record.prdDirectory!);
-  // A committed round part-way through, which `kiln run` accepts, is named as the home screen names it (AC-BEGIN-04).
-  const cancelled = report.plan ? structureOf(report.plan).filter(phase => phase.cancelled).map(phase => phase.fileName) : [];
-  record.requirements.standsAt = standsWithRound(documentsStand(files, folder, cancelled), file => files.includes(file), folder);
-  if (files.some(file => file === "technical-design.md" || file === `${folder}-technical-design.md`)) record.requirements.designFound = true;
-  else delete record.requirements.designFound;
-  const branch = report.startedByHand.branch;
-  if (branch) record.requirements.holdingBranch = branch.name;
-  else delete record.requirements.holdingBranch;
-}
-
-/**
- * A PRD whose phase plan the start checks found: today's Documents found with no requirements side,
- * even over a never-started record written before the plan existed, since a record never started
- * is not a run (AC-BEGIN-05).
- */
-function adoptBuild(record: PrdRecord, report: Awaited<ReturnType<typeof runStartChecks>>): void {
-  if (report.origin || !report.plan || record.startedAt !== undefined) return;
-  delete record.requirements;
-  if (record.origin?.kind === "prd") delete record.origin;
-}
-
 /** An engine over the PRD's record, with keep-awake for the sessions it runs. */
 function makeEngine(
   run: KilnRun,
@@ -482,6 +456,16 @@ async function afterReset(run: KilnRun, receipt: Receipt): Promise<ResetOutcome>
   }
 }
 
+/** The start checks read afresh for a page already open: a reset's page as it opens, and any start page's Check again. */
+function startChecksAgain(run: KilnRun): () => Promise<ResetStartChecks> {
+  const { location, tools, context } = run;
+  return async () => {
+    // gh is looked up on the PATH again, so installing it clears "gh isn't on the PATH." on reload.
+    const report = await runStartChecks(location, { ...tools, gh: findExecutable("gh", context.env) }, context.env, undefined, startContext(run, readPrdRecord(run.stateDirectory)));
+    return { report, prdTree: await prdTreeAtHead({ git: tools.git, env: context.env }, location.checkoutRoot, location.prdDirectoryFromRoot) };
+  };
+}
+
 /**
  * The not-started engine a reset builds, as `kiln run` builds one for a saved not-started record,
  * without exiting when a check fails: the page shows the failure and Start waits (AC-RESET-04).
@@ -491,25 +475,12 @@ async function resetEngine(run: KilnRun): Promise<Engine> {
   const git = { git: tools.git, env: context.env };
   const fresh = readPrdRecord(run.stateDirectory);
   if (fresh) await followWrittenPrd(location, fresh, context.cwd, tools.git, context.env);
-  const startChecks = async (): Promise<ResetStartChecks> => {
-    // gh is looked up on the PATH again, so installing it clears "gh isn't on the PATH." on reload.
-    const report = await runStartChecks(location, { ...tools, gh: findExecutable("gh", context.env) }, context.env, undefined, startContext(run, readPrdRecord(run.stateDirectory)));
-    return { report, prdTree: await prdTreeAtHead(git, location.checkoutRoot, location.prdDirectoryFromRoot) };
-  };
+  const startChecks = startChecksAgain(run);
   const checks = await startChecks();
   const record = readPrdRecord(run.stateDirectory);
   if (!record) throw new Error("the fresh record is missing");
   if (checks.report.github) record.repository.github = checks.report.github;
-  if (record.origin && (!record.prdDirectory || checks.report.startedByHand)) {
-    // The source material keeps its origin once a PRD was written from it; a PRD started by hand takes the one Kiln read.
-    if (!record.prdDirectory || record.origin.kind === "prd") record.origin = checks.report.origin ?? record.origin;
-    if (!record.prdDirectory) record.featureName = record.origin.title;
-    record.requirements = newRequirements();
-    record.settings.waitAtEarlyReview = true;
-    record.settings.modelChoices.stages = {};
-    adoptStartedByHand(record, checks.report);
-  }
-  adoptBuild(record, checks.report);
+  adoptStartChecks(record, checks.report);
   await fillNamedBases(git, record, checks.report.repositories);
   writePrdRecord(run.stateDirectory, record);
   const engine = makeEngine(run, record, terminalWriter(run), { prdTree: checks.prdTree, plan: checks.report.plan, repositories: checks.report.repositories, named: checks.report.named }, startChecks);
@@ -639,7 +610,7 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   writePrdRecord(run.stateDirectory, record);
 
   const write = terminalWriter(run);
-  const engine = makeEngine(run, record, write, { prdTree, plan: report.plan, repositories: report.repositories, named: report.named });
+  const engine = makeEngine(run, record, write, { prdTree, plan: report.plan, repositories: report.repositories, named: report.named }, startChecksAgain(run));
   for (const text of run.repositoryLinesSaid) engine.repositoryLinesSaid.add(text);
   await engine.openStartFrom({ branch: openBranch(report) });
   if (startError !== undefined) engine.startError = startError;

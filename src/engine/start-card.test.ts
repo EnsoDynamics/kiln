@@ -110,6 +110,9 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
   });
   it("names a branch, a folder and each repository's base that can't be used", () => {
     expect(holds(documentsFoundSnapshot({ settings: { fieldErrors: { featureBranch: "That branch is taken", worktreePath: "That folder isn’t empty." } } }))).toEqual([{ text: "Feature branch: That branch is taken.", settle: settings }, { text: "Worktree: That folder isn’t empty.", settle: settings }]);
+    // An existing branch says everything that is wrong with it (Kiln Follow Your Run UI AC-START-07).
+    const branchProblems = ["It has no phase plan", "storefront isn’t on origin."];
+    expect(holds(documentsFoundSnapshot({ settings: { fieldErrors: { featureBranch: branchProblems[0]! }, branchProblems } }))).toEqual([{ text: "Feature branch: It has no phase plan.", settle: settings }, { text: "Feature branch: storefront isn’t on origin.", settle: settings }]);
     const several = documentsFoundRepositoriesSnapshot();
     several.settings.fieldErrors = { baseBranch: "main isn’t on origin." };
     several.repositories[2] = { ...several.repositories[2]!, fieldErrors: { baseBranch: "Couldn’t reach origin: timed out" } };

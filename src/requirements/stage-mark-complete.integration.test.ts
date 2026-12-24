@@ -132,13 +132,15 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
 });
 
 it("marks a stage whose conversation can't be reopened complete from the hand-back page, without pushing when the push is what it waives (AC-STAGE-04)", async () => {
-  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+  const stages = [["prd-writing-standards", "Write the PRD"], ["autonomous-prd-refinement", "Refine the PRD", "prd_refined"], ["phase-split", "Phase plan", "requirements_finished"]];
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches: reaches ? [reaches] : [] })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [
     { actions: [{ result: "Not finished." }, { exit: 0 }] },
     // Resume reopens nothing: the conversation can't be reopened.
     { noInit: true, actions: [] },
   ] });
   await h.engine.refreshAgents();
-  await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "failed", 20_000);
+  await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   const key = h.engine.stoppedPhaseKey()!;
@@ -165,4 +167,12 @@ it("marks a stage whose conversation can't be reopened complete from the hand-ba
   expect(h.engine.record.phases[key]!.stop).toBeUndefined();
   // A stage marked complete with no report leaves the standing unknown: the next session finds where the PRD stands.
   expect(h.engine.record.requirements!.standing).toMatchObject({ unknown: true });
+  // Its row stays in the plan and says what was waived, on this page and read from the record alone (Kiln Follow Your Run UI AC-PLAN-04).
+  const mine = <T extends { activityId?: string }>(all: readonly T[]) => all.filter(row => `req-${row.activityId}` === key);
+  expect(mine(buildSnapshot(h.engine).requirements!.rows)).toEqual([expect.objectContaining({ state: "done", waivedChecks: 1 })]);
+  // Its entry of the plan isn't listed a second time, as still to do.
+  const keys = buildSnapshot(h.engine).requirements!.rows.map(row => row.key);
+  expect(keys.filter(one => one === "prd-writing-standards#1")).toHaveLength(1);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(mine(recordedRequirementRows(h.engine.record, () => ({})))).toEqual([expect.objectContaining({ state: "done", waivedChecks: 1 })]);
 });

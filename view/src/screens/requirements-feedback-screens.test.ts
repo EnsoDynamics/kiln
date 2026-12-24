@@ -247,4 +247,12 @@ it("keeps a feedback field in the Review tab while a feedback session is stopped
   // While the session runs the card's own field is the feedback field, and there is no second one.
   expect(fields(tab({ task: "feedback" }, false))).toEqual(["Your feedback"]);
   expect(fields(tab({ refreshing: "recheck" } as never))).not.toContain("Your feedback");
+  // Paused with the feedback in and nothing of its own running, before the build it leads to, there is still one (AC-REVIEW-02).
+  const beforeBuild = (refreshing: "feedback" | "recheck"): string => {
+    const held: Snapshot = { ...base, feature: { ...base.feature, state: "paused" }, pause: { pending: false, active: true } };
+    delete held.current;
+    const view = requirements({ rows: [{ key: "build", title: "Build", state: "planned" }], atReview: "final", refreshing, reviewPages: { kind: "final", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 } } as Partial<RequirementsView>);
+    return tabOf(renderPage({ snapshot: { ...held, requirements: view } as Snapshot, config: { token: "t", base: "/count-boxes" }, now: Date.parse("2026-11-27T15:13:00Z") }).body, "review");
+  };
+  expect([fields(beforeBuild("feedback")), fields(beforeBuild("recheck"))]).toEqual([["Your feedback"], []]);
 });

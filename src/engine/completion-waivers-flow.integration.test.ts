@@ -22,6 +22,7 @@ import { writeModelDefaults } from "../test-support/model-choices.js";
 import type { Engine } from "./engine.js";
 import { formatTerminalEvent } from "../kiln-command.js";
 import { formatSummaryLine } from "../underway-output.js";
+import { withRunView } from "./run-view.js";
 import { buildSnapshot } from "./snapshot.js";
 import { checkCounts, countsText, NO_REPORT_WARNING, PLAN_WARNING, type AuditWaiverResult } from "./waivers.js";
 import { AuditStore } from "../audit/storage.js";
@@ -193,6 +194,12 @@ describe("a waived broken plan: Kiln follows its normal order (AC-WAIVE-04)", ()
     const rows = buildSnapshot(h.engine).phases;
     expect(rows.find(row => row.id === "3")).toMatchObject({ state: "done", warnings: [{ kind: "plan_problem_waived", text: PLAN_WARNING }] });
     expect(rows.find(row => row.id === "2b")?.warnings).toEqual([{ kind: "plan_problem_waived", text: PLAN_WARNING }]);
+    // The skipped phase is over: nothing to change on it, nothing said of it as still to do, and Phases is done (Kiln Follow Your Run UI AC-PLAN-03, AC-PLAN-04).
+    const drawn = withRunView(buildSnapshot(h.engine));
+    expect(rows.find(row => row.id === "2b")).toMatchObject({ state: "done", skippedByWaiver: true });
+    expect(rows.find(row => row.id === "2b")!.model?.change?.available ?? false).toBe(false);
+    expect(drawn.plan!.sections[1]!.rows.find(row => row.key === "2b")!.pill).not.toMatch(/Planned|Next|Done before Kiln/);
+    expect(drawn.journey!.parts[1]).toMatchObject({ done: true, words: "Done" });
     expect(status(h).progress.find(row => row.key === "3")?.warnings).toEqual([expect.objectContaining({ kind: "plan_problem_waived", text: PLAN_WARNING })]);
 
     // A restarted Kiln reads the same problem and still does not stop on it.

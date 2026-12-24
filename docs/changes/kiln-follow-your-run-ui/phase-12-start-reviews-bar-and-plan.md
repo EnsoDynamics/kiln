@@ -1,5 +1,7 @@
 # Phase 12: The start page, the reviews, the bar and the plan hold in every state
 
+**Closed:** 2026-12-24
+
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "The Bar", "Which Page", "Tabs, Addresses and Going Back", "The Start Card", "The Review Tab", "The Plan"

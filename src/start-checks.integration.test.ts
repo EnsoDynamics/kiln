@@ -90,7 +90,7 @@ describe("runStartChecks", () => {
     const row = { target: "docs/event-history.md", from: `${prdDirectory}/technical-design.md` };
     const rows = [{ ...row, reason: "in the billing-service repository" }, { ...row, reason: "in the ledger repository" }];
     expect(documents.unfollowedLinks).toEqual(rows);
-    expect(startCheckDocuments(location.prdDirectory, location.folderName, report, location.repositoryName, prdDirectory, false).unfollowedLinks).toEqual(rows);
+    expect(startCheckDocuments(location.prdDirectory, location.folderName, report, location.repositoryName, prdDirectory, []).unfollowedLinks).toEqual(rows);
   });
 
   it("names each missing document; assumptions are optional", async () => {
@@ -145,7 +145,7 @@ describe("runStartChecks", () => {
     expect(report.uncommitted).toBeUndefined();
     expect(report.committed).toBe("prd-folder");
     const location = await locate();
-    const documents = startCheckDocuments(location.prdDirectory, location.folderName, report, "acme-shop", prdDirectory, false);
+    const documents = startCheckDocuments(location.prdDirectory, location.folderName, report, "acme-shop", prdDirectory, []);
     expect(documents.checks.map(check => check.name)).toEqual(["Every phase cites its criteria", "Dependencies point backward", DOCUMENTS_COMMITTED]);
     expect(JSON.stringify(documents)).not.toMatch(/README|cart\.ts|gift-cards|notes\.md/);
   });
@@ -190,7 +190,7 @@ describe("runStartChecks", () => {
     const clean = await finalReview();
     expect(clean.committed).toBe("worktree");
     const location = await locate();
-    expect(startCheckDocuments(location.prdDirectory, location.folderName, clean, "acme-shop", prdDirectory, false).checks.map(check => check.name)).toContain("Working tree is clean");
+    expect(startCheckDocuments(location.prdDirectory, location.folderName, clean, "acme-shop", prdDirectory, []).checks.map(check => check.name)).toContain("Working tree is clean");
     writeFileSync(join(repository, "README.md"), "changed\n");
     writeFileSync(join(repository, "new-file.txt"), "new\n");
     expect((await finalReview()).problems).toEqual([`The checkout ${checkout} has uncommitted changes in 2 files: README.md and new-file.txt.`]);

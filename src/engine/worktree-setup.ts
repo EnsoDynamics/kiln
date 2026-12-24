@@ -134,6 +134,8 @@ export interface FieldCheckOutcome {
   startCommits: Record<string, string>;
   /** When the feature branch name is taken: the next free name, and whether the PRD repository's branch of that name is merged into its base (AC-BEGIN-06). */
   takenBranch?: TakenBranch;
+  /** Every problem with a chosen existing branch, when there is more than the one its field says. */
+  branchProblems?: string[];
 }
 
 export interface TakenBranch {
