@@ -6,6 +6,7 @@ import type { MergeBranch } from "./engine.js";
 import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
 import { atMergeBack, BEHIND_PREFLIGHT, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { ACCOUNT_UNREAD, pressedWork, reviewOf } from "./run-state.js";
+import { CHECK_NAMES } from "./checks.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
@@ -18,7 +19,7 @@ import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { agentResult, conversationBegan, lastRecordedRun, launchFailure, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { agentResult, conversationBegan, failedBesidePlan, lastRecordedRun, launchFailure, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
@@ -849,8 +850,8 @@ export interface Snapshot {
     finalMessage?: string;
     /** What the session asked before it stopped, in its own words (Kiln Follow Your Run UI AC-STOP-01); never at a billing hold. */
     question?: string;
-    /** A plan Kiln couldn't read, recorded on the next work of a run that does one thing at a time: a stop of the whole run, not of that work. */
-    planRead?: true;
+    /** A plan Kiln couldn't read, recorded on the work that met it in a run that does one thing at a time: a stop of the whole run, not of that work. `beside_own`: that work's session left something of its own too, so it keeps its card (Kiln Follow Your Run UI AC-STOP-03). */
+    planRead?: true | "beside_own";
     /** The actions Antigravity CLI asked permission for in this stop's session, which Kiln refused; never on a preflight's stop (Kiln Antigravity CLI AC-RUN-03). */
     refusedActions?: RefusedAction[];
     exitCode?: number;
@@ -1596,9 +1597,8 @@ function judgedKeyFor(plan: RecordedPlanPhase[], launchedKey: string): string {
 
 /** Each phase in progress as the run's screens show one, read as that phase's own, while there is more than one or a preflight runs ahead of it. */
 function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | undefined): PhaseInProgressView[] | undefined {
-  const { workBehind: behind } = engine;
-  const placed = engine.phasesInProgress();
-  const keys = behind === undefined || placed.includes(behind) ? placed : [...placed, behind];
+  const { stoppedBeside, workBehind: behind } = engine;
+  const keys = [...new Set([stoppedBeside, ...engine.phasesInProgress(), behind])].filter(key => key !== undefined);
   if (keys.length < 2 && !engine.wholeRunStops.length && engine.preflightBeside === undefined) return undefined;
   return keys.map(key => inProgressView(engine, reads, key, shown));
 }
@@ -1644,13 +1644,22 @@ function runStops(engine: Engine): RunStopView[] | undefined {
   if (!keys.length) return undefined;
   const billing = engine.record.billing?.hold;
   return keys.map(key => engine.forPhase(key, () => {
-    const stop = needsYouView(engine, key, "run")!;
-    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopHeading(key, stop), found: runStopFound(stop, key === RUN_KEY && stop.checks.some(check => !check.passed && check.name === PLAN_CHECK)), terminal: stopTerminal(engine, key), ...optional("billingAgentId", billing?.phaseKey === key ? billing.observed.agentId : undefined) } as RunStopView;
+    const whole = needsYouView(engine, key, "run")!;
+    // What the work itself still lacks is on its own card, and so is going on without it.
+    const { markComplete, ...own } = whole;
+    const stop = whole.planRead === "beside_own" ? { ...own, checks: whole.checks.filter(check => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) } : { ...own, ...optional("markComplete", markComplete) };
+    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopHeading(key, stop), found: runStopFound(stop, key === RUN_KEY && stop.checks.some(check => !check.passed && check.name === PLAN_CHECK)), terminal: stopTerminal(engine, key, true), ...optional("billingAgentId", billing?.phaseKey === key ? billing.observed.agentId : undefined) } as RunStopView;
   }));
 }
 
 /** Whether this work carries the stop of a plan Kiln couldn't read rather than one of its own. */
 const readsAsPlanStop = (engine: Engine, key: string): boolean => { const facts = engine.record.phases[key]; return !!facts && planReadStop(facts); };
+
+/** Whether work whose stop carries an unread plan has something of its own to settle as well: another failed check, a question or a usage limit. */
+const planBesideOwn = (engine: Engine, key: string): boolean => {
+  const stop = engine.record.phases[key]?.stop;
+  return !!stop && (!!stop.planRead || stop.kind !== "plan") && engine.activityRan(key) && (failedBesidePlan(stop.checks).length > 0 || stop.question !== undefined || stop.limit !== undefined);
+};
 
 /** What a stop of the whole run is, as its card's heading says it. */
 function runStopHeading(key: string, stop: NonNullable<Snapshot["needsYou"]>): string {
@@ -1743,8 +1752,8 @@ function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[
  * line's addition while any phase holds a place.
  */
 function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedule & { alone?: string }) | undefined): HeaderView | undefined {
-  const keys = engine.phasesInProgress();
-  const { chosenMaximum: maximum, wholeRunStops: stops, preflightBeside: preflight } = engine;
+  const { chosenMaximum: maximum, wholeRunStops: stops, preflightBeside: preflight, stoppedBeside } = engine;
+  const keys = [...new Set([stoppedBeside, ...engine.phasesInProgress()])].filter(key => key !== undefined);
   const several = keys.length > 1 || preflight !== undefined;
   if (!schedule && !several || !keys.length || !several && maximum === undefined && !stops.length) return undefined;
   const phases = keys.map(key => ({ key, id: engine.judgedId(key), state: engine.headerPhaseState(key) }));
@@ -1794,7 +1803,7 @@ function headerAddition(engine: Engine, phases: { id: string; state: HeaderPhase
 
 /** Whether a row's phase has a session under way now, its own when several phases do. */
 function underWay(engine: Engine, state: FeatureState, key: string | undefined, rowId: string): boolean {
-  const beside = engine.phasesInProgress().length > 1 || engine.wholeRunStops.length > 0;
+  const beside = engine.phasesInProgress().length > 1 || engine.stoppedBeside !== undefined || engine.wholeRunStops.length > 0;
   const current = beside && key !== undefined ? engine.forPhase(key, () => engine.current) : engine.current;
   return current !== undefined && judgedKeyFor(engine.record.plan ?? [], current.phaseKey) === rowId && (state === "implementing" || beside);
 }
@@ -1928,7 +1937,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...optional("ownStep", hold ? undefined : retainedStop?.ownStep),
     // Under a billing hold the question isn't what the work waits for, whichever card the hold is on (Kiln Follow Your Run UI, "A Session's Question").
     ...optional("question", billing ? undefined : retainedStop?.question),
-    ...optional("planRead", hold || !retainedStop || !readsAsPlanStop(engine, phaseKey) ? undefined : true as const),
+    ...optional("planRead", hold || !retainedStop || !readsAsPlanStop(engine, phaseKey) ? undefined : planBesideOwn(engine, phaseKey) ? "beside_own" as const : true as const),
     ...optional("earlyMergeRequest", billing || !retainedStop || retainedStop.kind === "plan" ? undefined : earlyMergesAsked(engine, phaseKey, judged, retainedStop)),
   };
   // A stop over the plan, a repository or the agent is of no session, but what one had done before it still shows (Kiln Follow Your Run UI AC-SESSION-01).

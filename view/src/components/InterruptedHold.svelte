@@ -10,12 +10,14 @@
 
   let { snapshot, card, reading = false, part }: { snapshot: Snapshot; card: WorkCardView; reading?: boolean; part: "says" | "ways" } = $props();
   const { config, router } = viewContext();
-  const action = $derived(snapshot.restart?.rows.find(row => row.key === card.key)?.action);
+  const row = $derived(snapshot.restart?.rows.find(row => row.key === card.key || row.key === card.entryKey));
+  const action = $derived(row?.action);
   // Once Resume Kiln is pressed, the preflight comes first, and nothing here waits for a press.
   const behind = $derived(!snapshot.restart && !!snapshot.preflightBeside);
-  const goesOn = $derived(card.heldBy === "pause" ? "Resuming the run carries its conversation on." : card.heldBy === "exit" ? "Kiln exits after the current step, so it goes on once you keep Kiln open or open it again."
-    : card.heldBy === "billing" ? "Kiln goes on with it once you have decided about billing." : card.heldBy === "account" ? "Kiln goes on with it once it can check your Claude Code account." : card.heldBy === "preflight" || behind ? "Kiln goes on with it once the preflight is done."
-    : action === "start" ? "Resume Kiln starts it again from the beginning." : action === "wait" ? "Resume Kiln starts its wait for usage again." : "Resume Kiln carries its conversation on.");
+  const heldBy = $derived(card.heldBy ?? row?.then);
+  const goesOn = $derived(heldBy === "pause" ? "Resuming the run carries its conversation on." : heldBy === "exit" ? "Kiln exits after the current step, so it goes on once you keep Kiln open or open it again."
+    : heldBy === "billing" ? "Kiln goes on with it once you have decided about billing." : heldBy === "account" ? "Kiln goes on with it once it can check your Claude Code account." : heldBy === "preflight" || behind ? "Kiln goes on with it once the preflight is done."
+    : action === "start" ? "Resume Kiln starts it again from the beginning." : action === "wait" ? "Resume Kiln starts its wait for usage again." : heldBy === "gone" ? "Its saved conversation can’t be reopened, so Resume Kiln checks the work and stops for you if it isn’t done." : heldBy === "ended" ? "Its saved conversation can’t be reopened, so Resume Kiln goes by what it has reported." : "Resume Kiln carries its conversation on.");
   const path = $derived(phasePath(config.base, card.key));
 </script>
 

@@ -23,10 +23,10 @@ import { reopenSentence } from "./reopen-check.js";
 import { mergesByItself, piecesInProgress, pullRequestsWait, reviewWaits, type WorkItem } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
 import { heldByOf, type HeldBy } from "./work-cards.js";
-import { lastRecordedRun, launchFailure } from "./stopped-phase.js";
+import { failedBesidePlan, lastRecordedRun, launchFailure } from "./stopped-phase.js";
 import { agentStanding, terminalAnswer, type AgentStanding, type TerminalAnswer, type TerminalButton, type TerminalFacts, type TerminalPurpose } from "./terminal-answer.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
-import { HOLD_CHECK, PLAN_CHECK, READINESS_CHECK } from "./waivers.js";
+import { HOLD_CHECK, METHOD_CHECK, PLAN_CHECK, READINESS_CHECK, START_CHECK } from "./waivers.js";
 import { expandHome } from "./worktree-setup.js";
 
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
@@ -150,13 +150,20 @@ interface Settlement {
   /** A new session whatever conversation there is: the problem isn't that session's to settle. */
   always?: true;
   line: string;
+  /** The failed checks it is about, where the work lacks something else as well. */
+  checks?: CheckResult[];
 }
 
 const FOUND = "Starts a new session that already knows the problem. Kiln found this itself, so there’s no session to resume.";
 /** The same where the work has a session of its own, which its card may resume. */
 const FOUND_AFTER_SESSION = "Starts a new session that already knows the problem. Kiln found this itself, so the work’s own session doesn’t know of it.";
 
-function settlementOf(engine: Engine, key: string, checks: readonly CheckResult[], noFolder: boolean): Settlement | undefined {
+/** Kiln's own errors, as it resumed a preparation or handed its checkpoint to the implementation. */
+const PREPARATION_CHECKS = ["Preparation recovery", "Prepared checkpoint"];
+/** What keeps a session from being launched, which the work's own conversation, if a session of it ran, was never told. */
+const LAUNCH_CHECKS = ["Agent selection and readiness", "Codex launch settings", METHOD_CHECK, START_CHECK];
+
+function settlementOf(engine: Engine, key: string, checks: readonly CheckResult[], noFolder: boolean, wholeRun = false): Settlement | undefined {
   const failing = (name: string) => checks.some(check => check.name === name && !check.passed);
   const { settings } = engine.record;
   const waiting = key === RUN_KEY ? "any phase" : engine.nameInSentence(key);
@@ -168,14 +175,27 @@ function settlementOf(engine: Engine, key: string, checks: readonly CheckResult[
   // One saved on work that is already done holds up the step after it.
   const heldUp = key === RUN_KEY ? waiting : engine.heldUpBy(key);
   if (failing(READINESS_CHECK)) return { title: `Get ${heldUp} ready`, opening: `Kiln could not get ${heldUp} ready.`, concerns: [documents, branch], waiting: heldUp, purpose: "fix", always: true, line: found };
+  const { folder, branch: own } = engine.placeOf(key);
+  const { stop } = engine.record.phases[key] ?? {};
+  const launch = checks.filter(check => !check.passed && LAUNCH_CHECKS.includes(check.name));
+  // Work no session ever ran for is started by the person instead, with the same facts.
+  if (launch.length && engine.latestSession(key)?.runs.some(run => run.pid !== undefined)) return { title: `Get ${waiting} started`, opening: `Kiln could not start a session for ${waiting}.`, concerns: [`The folder it works in: ${folder}`, branch], waiting, purpose: "fix", always: true, line: found, checks: launch };
+  if (failing("Main checkout")) return { title: "Get the main checkout ready", opening: `Kiln could not use the main checkout for ${waiting}.`, concerns: [`The main checkout: ${expandHome(engine.record.repository.mainCheckoutPath)}`, documents], waiting, purpose: "fix", always: true, line: found };
+  const unready = key === MERGE_KEY ? engine.record.repositories.filter(one => failing(`${one.name} worktree`)) : [];
+  if (unready.length) return { title: `Get the folder of ${waiting} ready`, opening: `Kiln could not go on with ${waiting} in the folder it uses.`, concerns: [...unready.map(one => `${engine.labelOf(one.name)}'s worktree: ${expandHome(one.worktreePath)}`), `Its branch: ${settings.featureBranch}`], waiting, purpose: "fix", always: true, line: found,
+    checks: checks.filter(check => !check.passed && unready.some(one => check.name === `${one.name} worktree`)) };
+  // Kiln's own errors while it prepared the work or handed its verified preparation on.
+  const preparing = checks.filter(check => !check.passed && PREPARATION_CHECKS.includes(check.name));
+  if (preparing.length) return { title: `Get ${waiting} going again`, opening: `Kiln could not go on with what comes before ${waiting}.`, concerns: [documents, branch], waiting, purpose: "fix", always: true, line: found, checks: preparing };
+  // A finished phase or audit that a later check stops again: its session ended before there was anything to find.
+  if ((stop?.kind === "done_check" || key === PR_PHASE_KEY && stop?.kind === "pull_request_check") && engine.alreadyComplete(key)) return { title: `Settle what Kiln found in ${waiting}`, opening: `Kiln found something still to settle in ${waiting}, which is already done.`, concerns: [documents, branch], waiting: "the work Kiln starts next", purpose: "settle", always: true, line: found };
   // Beside something the session itself left undone, its own conversation still goes on.
-  const always = checks.every(check => check.passed || check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) ? { always: true as const } : {};
+  const always = wholeRun || !failedBesidePlan(checks).length ? { always: true as const } : {};
+  if (stop?.repository && failing(PLAN_CHECK)) return { title: `Get the repository ${waiting} needs added`, opening: `Kiln could not add a repository ${waiting} needs.`, concerns: [documents, branch], waiting, purpose: "fix", ...always, line: found };
   if (failing(PLAN_CHECK)) return { title: "Fix the phase plan", opening: "The phase plan needs fixing.", concerns: [documents, branch], waiting: heldUp, purpose: "fix", ...always, line: found };
   if (failing(CHECK_NAMES.featureBranch)) return { title: "Bring the feature branch up to date", opening: `The feature branch ${settings.featureBranch} is not current.`, concerns: [branch, `Its copy on GitHub: origin/${settings.featureBranch}`], waiting, purpose: "fix", ...always, line: found };
   // Kiln's own push failed after the session's work was finished and committed.
-  const { stop } = engine.record.phases[key] ?? {};
   if (stop?.ownStep && failing(CHECK_NAMES.pushed)) return { title: "Get the feature branch pushed", opening: `Kiln could not push the feature branch ${settings.featureBranch}.`, concerns: [branch, `Where it goes on GitHub: origin/${settings.featureBranch}`], waiting: "the work Kiln starts next", purpose: "fix", always: true, line: found };
-  const { folder, branch: own } = engine.placeOf(key);
   if (failing(CHECK_NAMES.workspace)) return { title: `Get the folder of ${waiting} ready`, opening: `Kiln could not get the folder ${waiting} is built in ready.`, concerns: [`The folder it is built in: ${folder}`, `Its branch: ${own}`, `The PRD's own worktree: ${engine.worktreePath}`], waiting, purpose: "fix", always: true, line: found };
   if (noFolder) {
     return { title: `Settle the missing folder of ${waiting}`, opening: `The folder ${waiting} is built in is missing.`, concerns: [`The folder that should be there: ${folder}`, `Its branch: ${own}`, `The PRD's own worktree: ${engine.worktreePath}`], waiting, purpose: "fix",
@@ -229,8 +249,8 @@ function carryOnButton(engine: Engine, key: string): TerminalButton | undefined 
   return holdOn(engine.record, key)?.history && engine.carryOnControl().offered ? "Send reply & continue" : undefined;
 }
 
-/** The answer of work that needs the person, or of the stop of the whole run `key` carries. */
-export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
+/** The answer of work that needs the person, or with `wholeRun` of the stop of the whole run `key` carries. */
+export function stopTerminal(engine: Engine, key: string, wholeRun = false): TerminalAnswer {
   const { record } = engine;
   const hold = record.billing?.hold?.phaseKey === key ? record.billing.hold : undefined;
   const stop: PhaseStop | undefined = record.phases[key]?.stop;
@@ -260,7 +280,7 @@ export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
   // The account whose limit is used up, though the work may be set to run on another agent since.
   const limited = engine.stoppedAtLimit(key);
   const limit = limited ? { limit: limited.agentId, afterLimit: afterLimit() } : {};
-  const settlement = settlementOf(engine, key, checks, missing);
+  const settlement = settlementOf(engine, key, checks, missing, wholeRun);
   const why = conversation && "moved" in conversation ? `Starts a new session on ${AGENT_NAMES[conversation.moved]}, which this work is set to run on now.`
     : conversation && "gone" in conversation ? "Starts a new session that is told where the work stands, because its conversation can’t be reopened." : FOUND;
   if (settlement) {
@@ -268,7 +288,7 @@ export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
     const items = held.length ? personItems(engine.stateDirectory, record).outstanding.filter(item => held.includes(item.id)) : [];
     return terminalAnswer({ purpose: open && !settlement.always ? "finish" : settlement.purpose, button, ...(open ? { conversation: open } : {}), ...(settlement.always ? { settles: true as const } : {}), ...limit,
       fresh: freshOf(engine, key, folder, { file: key, opening: settlement.opening, line: conversation && !settlement.always ? why : settlement.line,
-        text: terminalSettlePrompt({ title: settlement.title, checks, concerns: settlement.concerns, waiting: settlement.waiting, button, ...(items.length ? { items } : {}) }) }, key === RUN_KEY ? engine.heldBackKey() ?? key : key) });
+        text: terminalSettlePrompt({ title: settlement.title, checks: settlement.checks ?? (wholeRun && !hold && key !== RUN_KEY ? checks.filter(check => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) : checks), concerns: settlement.concerns, waiting: settlement.waiting, button, ...(items.length ? { items } : {}) }) }, key === RUN_KEY ? engine.heldBackKey() ?? key : key) });
   }
   const preflight = engine.preflightActivity(key);
   if (preflight && stop?.kind === "preflight" && !hold) {
@@ -323,7 +343,7 @@ const heldLine = (state: WorkItem["state"], pausable: boolean): string => state 
   : "Kiln can’t pause this session. The command shows here once it needs you, so two sessions never work on it at once.";
 
 /** The scope an activity is read in: a phase's own, or that of the preflight beside phases; any other work is the run's. */
-export const ownScope = (engine: Engine, key: string): string | undefined => activityKeyKind(key) === "phase" || key === engine.preflightBeside ? key : undefined;
+export const ownScope = (engine: Engine, key: string): string | undefined => activityKeyKind(key) === "phase" || key === engine.preflightBeside || engine.stopsBeside(key) ? key : undefined;
 
 /** One piece of work in progress, by its state on the page; undefined for a review or a pull request that waits, which have their own, and for what has no session. */
 export function workTerminal(engine: Engine, snapshot: Snapshot, item: WorkItem): TerminalAnswer | undefined {

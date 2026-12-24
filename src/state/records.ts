@@ -185,6 +185,8 @@ export interface PhaseStop {
    * change to In parallel can make it the run's stop. Absent on a setup stop and on older records.
    */
   planRead?: true;
+  /** A plan stop over a repository the phase names and Kiln couldn't add, while the plan itself reads: the phase's own, never the run's (Kiln Follow Your Run UI AC-STOP-03). */
+  repository?: true;
   /** What the session asked the person, when the run whose end this stop records asked something (Kiln Follow Your Run UI AC-STOP-01). */
   question?: string;
 }

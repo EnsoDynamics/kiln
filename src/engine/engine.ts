@@ -218,7 +218,7 @@ import {
   type StopKind,
   type StopLimit,
 } from "../state/records.js";
-import { applyWaivers, effectiveRecordedClosed, changedItems, checkCounts, checksWord, closedWaiver, completeLabel, effectivePlan, fillAgainst, itemize, knownProblemWaiver, KNOWN_PROBLEM_CHECKS, PLAN_CHECK, UNFINISHED_CHECK, unmetItems, READINESS_CHECK, METHOD_CHECK, HOLD_CHECK, DESCRIPTION_CHECK, type CheckItem, type ItemChange, type MarkCompleteOffer, type MarkCompleteOutcome, type AuditCountedOutcome, type Waiver, type WaiverRef, type WaivedItem, type WaiverSource } from "./waivers.js";
+import { applyWaivers, effectiveRecordedClosed, changedItems, checkCounts, checksWord, closedWaiver, completeLabel, effectivePlan, fillAgainst, itemize, knownProblemWaiver, KNOWN_PROBLEM_CHECKS, PLAN_CHECK, UNFINISHED_CHECK, unmetItems, READINESS_CHECK, METHOD_CHECK, START_CHECK, HOLD_CHECK, DESCRIPTION_CHECK, type CheckItem, type ItemChange, type MarkCompleteOffer, type MarkCompleteOutcome, type AuditCountedOutcome, type Waiver, type WaiverRef, type WaivedItem, type WaiverSource } from "./waivers.js";
 import { goingOnWords, type GoingOn } from "./going-on.js";
 import { runQuestion } from "../session/session-question.js";
 import { userInfo } from "node:os";
@@ -637,6 +637,9 @@ const RUN_PAUSING_REASON = "The run is pausing or paused.";
 /** The instructions that hand a phase back or resume it: each ends the run's Pause now (Kiln Parallel Phases, "The run"). */
 const HANDS_BACK = new Set<JournalAction>(["reply", "resume", "verify-and-advance", "waive-and-advance", "carry-on", "start-again"]);
 
+/** What a stage or a preflight that a usage limit cut short lacks: it has no other check until its session has ended by itself (Kiln Follow Your Run UI AC-STOP-01). */
+const usageRefused = (key: string): CheckResult => ({ name: isPreflightKey(key) ? "Preflight" : "Requirements stage", passed: false, facts: ["The agent reached its usage limit."] });
+
 export class Engine {
   readonly commands: CommandJournal;
   private controlEpoch = randomUUID();
@@ -774,7 +777,9 @@ export class Engine {
     // The phase in the PRD's worktree, named as `kiln status` names it: a split part's id, never a recorded key.
     if (this.record.phases[phase] !== undefined) return phase;
     const alone = this.aloneInProgress();
-    return alone !== undefined && alone !== phase && this.judgedId(alone) === phase ? alone : phase;
+    if (alone !== undefined && alone !== phase && this.judgedId(alone) === phase) return alone;
+    const beside = this.stoppedBeside;
+    return beside !== undefined && this.judgedId(beside) === phase ? beside : phase;
   }
 
   get current() { return this.lane.current; } set current(value: Lane["current"]) { this.lane.current = value; }
@@ -901,6 +906,8 @@ export class Engine {
   private planTurn: Promise<unknown> = Promise.resolve();
   /** How many of those reads are under way or waiting their turn. */
   private planReads = 0;
+  /** Why the plan didn't read, when the last read of it failed. */
+  private unreadPlan: Extract<PlanRead, { ok: false }> | undefined;
   private planCommit: { revision: string; origin?: string; files: PhaseFile[]; documents: Record<string, string> } | undefined;
   private lastFinalCheck: { pullRequests?: PullRequestFacts[] | undefined; mergedBranches?: MergedBranchFacts[] | undefined } | undefined;
 
@@ -1106,7 +1113,12 @@ export class Engine {
    * progress beside the preflight, interrupted or waiting for usage. Phases in folders of their own
    * keep their places, which say so themselves.
    */
-  get workBehind(): string | undefined { return this.phaseLanes.size ? undefined : this.behindPreflight()?.activityKey; }
+  get workBehind(): string | undefined {
+    if (this.phaseLanes.size) return undefined;
+    // One whose wait became a stop needs the person beside the preflight's own stop, so neither loses its card (AC-STOP-01).
+    const before = unfinishedPreflight(this.record)?.before;
+    return before !== undefined && this.record.phases[before]?.stop && !this.isPhaseDone(before) ? before : this.behindPreflight()?.activityKey;
+  }
 
   /** Whether a phase's lane has a conversation to pick up or a usage wait to start again, and no stop or hold of its own. */
   private resumable(lane: Lane): boolean {
@@ -1174,7 +1186,7 @@ export class Engine {
     // A preflight beside phases works in the PRD's worktree, so its controls are the run's there, whatever phase the run is otherwise about.
     if (phase !== undefined && phase === this.preflightBeside) return this.inNamed(phase, () => this.controlViewFor(this.phaseLanes.size < 2 ? "single" : "run"));
     // The phase in the PRD's worktree has the run's lane, and its own controls while its own stop stands.
-    if (phase !== undefined && !this.phaseLanes.has(phase) && phase === this.aloneInProgress()) return this.inNamed(phase, () => this.controlViewFor(this.phaseLanes.size < 2 ? "single" : "run"));
+    if (phase !== undefined && !this.phaseLanes.has(phase) && (this.stopsBeside(phase) || phase === this.aloneInProgress())) return this.inNamed(phase, () => this.controlViewFor(this.phaseLanes.size < 2 ? "single" : "run"));
     if (phase !== undefined && !this.phaseLanes.has(phase)) phase = undefined;
     if (this.phaseLanes.size < 2) return this.inLane(phase === undefined ? this.primaryLane() : this.laneOf(phase), () => this.controlViewFor("single"));
     return phase === undefined ? this.inLane(this.runLane, () => this.controlViewFor("run")) : this.inLane(this.laneOf(phase), () => this.controlViewFor("phase"));
@@ -1216,7 +1228,7 @@ export class Engine {
 
   /** The lane a piece of work in progress holds: a phase's own, or the run's for the phase in the PRD's worktree and for a preflight beside phases. */
   private laneHolding(key: string): Lane | undefined {
-    return this.phaseLanes.get(key) ?? (key === this.aloneInProgress() || key === this.preflightBeside ? this.runLane : undefined);
+    return this.phaseLanes.get(key) ?? (key === this.aloneInProgress() || key === this.preflightBeside || this.stopsBeside(key) ? this.runLane : undefined);
   }
 
   /**
@@ -1232,6 +1244,21 @@ export class Engine {
     const facts = this.record.phases[key];
     return this.runLane.current?.phaseKey === key || facts?.stop || facts?.wait || facts?.sessionIds.length || this.record.billing?.hold?.phaseKey === key ? key : undefined;
   }
+
+  /**
+   * Work in the PRD's worktree that stopped while phases in folders of their own keep their places
+   * and that holds none itself, as a finished phase whose delivery evidence no longer stands (Kiln
+   * Follow Your Run UI AC-STOP-01): it needs the person beside them, with a card and controls of its own.
+   */
+  get stoppedBeside(): string | undefined {
+    if (!this.phaseLanes.size) return undefined;
+    const preflight = unfinishedPreflight(this.record);
+    const elsewhere = new Set([RUN_KEY, this.record.billing?.hold?.phaseKey, preflight && preflightKeyOf(preflight)]);
+    return Object.entries(this.record.phases).find(([key, facts]) => facts.stop && !elsewhere.has(key) && !this.phaseLanes.has(key))?.[0];
+  }
+
+  /** Whether this work's stop stands beside another's in the run's lane, so everything about it is read for it by name. */
+  stopsBeside(key: string): boolean { return key === this.stoppedBeside || key === this.workBehind && this.record.phases[key]?.stop !== undefined; }
 
   /** The run's billing approval is shown on its own card. A held phase shows what that approval is holding back. */
   launchHeldByBilling(key: string): boolean {
@@ -1264,11 +1291,12 @@ export class Engine {
   /**
    * What stands between interrupted or waiting work and Kiln going on with it, the first that has to
    * end (Kiln Follow Your Run UI AC-STOP-03, AC-STOP-04). A usage wait in the PRD's own worktree ends
-   * under an exit hold as it would without one, unless a preflight then comes first.
+   * under an exit hold as it would without one, unless a preflight then comes first. `afterResume`:
+   * what still does once Resume Kiln is pressed, which the card after a restart says beforehand.
    */
-  goesOnHeldBy(key: string): ResumeHeldBy | undefined {
+  goesOnHeldBy(key: string, afterResume = false): ResumeHeldBy | undefined {
     if (this.runPause) return { reason: "pause" };
-    const { review, tried } = this.inLane(this.laneOf(key), () => ({ review: this.inReview, tried: this.lane.recovering && this.lane.pendingResume !== undefined }));
+    const { review, tried } = this.inLane(this.laneOf(key), () => ({ review: !afterResume && this.inReview, tried: afterResume ? !this.record.phases[key]?.wait : this.lane.recovering && this.lane.pendingResume !== undefined }));
     // Resume Kiln carries an interrupted conversation on under another phase's hold, on a billing check of its own; a usage wait stays held.
     if (review && !this.record.phases[key]?.wait) return { reason: "restart" };
     const hold = this.record.billing?.hold?.phaseKey;
@@ -1278,6 +1306,13 @@ export class Engine {
     const behind = preflight !== undefined && preflightKeyOf(preflight) !== key;
     if ((this.exitHold || this.exiting) && (this.phaseLanes.has(key) || behind || this.record.preflight?.due)) return { reason: "exit" };
     return behind ? { reason: "preflight" } : undefined;
+  }
+
+  /** Whether interrupted work's saved conversation can't be reopened, so Resume Kiln checks the work and stops for the person where it isn't done (Kiln Follow Your Run UI AC-STOP-03). */
+  interruptedConversationGone(key: string): boolean {
+    const session = this.latestSession(key);
+    // One that never began is started afresh, so nothing of it is missing.
+    return !!session?.runs.length && (!this.choiceActivity(key) || this.startedSessionOf(key) !== undefined) && this.transcriptMissing(session);
   }
 
   private controlsNow(journalBusy: boolean, deliveryBusy: boolean, checkWholeRun: boolean) {
@@ -1585,7 +1620,8 @@ export class Engine {
    */
   phasesTakingAction(action: string, inputs?: Record<string, unknown>): string[] {
     const actions = action === "waive-and-advance" && inputs?.confirm === false ? ["check-again", "verify-and-advance"] : [action];
-    return this.phasesInProgress().filter(key => this.controlView(key).controls.some(control => actions.includes(control.name) && control.available));
+    const beside = this.stoppedBeside;
+    return [...new Set([...(beside === undefined ? [] : [beside]), ...this.phasesInProgress()])].filter(key => this.controlView(key).controls.some(control => actions.includes(control.name) && control.available));
   }
 
   /** Runs a request's work as one phase's, so everything it reads and answers is that phase's. With none named it is about the run. */
@@ -1597,7 +1633,7 @@ export class Engine {
   private inNamed<T>(phase: string, work: () => T): T {
     phase = this.launchedKey(phase);
     const lane = this.laneOf(phase);
-    return this.inLane(lane, () => lane === this.runLane && phase !== RUN_KEY && (activityKeyKind(phase) === "phase" || phase === this.preflightBeside) ? this.namedContext.run(phase, work) : this.namedContext.exit(work));
+    return this.inLane(lane, () => lane === this.runLane && phase !== RUN_KEY && (activityKeyKind(phase) === "phase" || phase === this.preflightBeside || this.stopsBeside(phase)) ? this.namedContext.run(phase, work) : this.namedContext.exit(work));
   }
 
   /** The phase in the run's lane that the work running was named for, while its own stop stands. */
@@ -4984,6 +5020,18 @@ export class Engine {
     if (agentId === "cursor" && !cursorParent(decided?.choice.launchSpec ?? choice.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
     return undefined;
   }
+  /** Why no fallback can start work that uses one for everything, which `selectionIssue` reads as no problem of the first choice's (Kiln Follow Your Run UI AC-WAIVE-01). */
+  private async fallbackIssue(key: string): Promise<string | undefined> {
+    if (!this.choiceActivity(key) || this.startedSessionOf(key) || this.recoveringAttempt(key)) return undefined;
+    const { policy, alternatives } = this.routesFor(key);
+    if (policy !== "everything" || !alternatives.length) return undefined;
+    const refused = this.unfinishedDispatch(key);
+    const { problem } = await this.decideLaunch(key, false, refused);
+    // The check found no later position left, so the refused dispatch ends here, as `ensureDecision` would end it, and the next launch decides afresh.
+    if (problem && refused && !this.stopping) { refused.launch!.dispatchEnded = true; writeSessionRecord(this.stateDirectory, refused); }
+    return problem;
+  }
+
   private modelsChanged(): void {
     if (this.observedClaude !== this.claude) {
       this.offUsage?.(); this.observedClaude = this.claude;
@@ -5852,7 +5900,9 @@ export class Engine {
         // Resume and carry on judge the stage as Check again does: one the person finished and committed in their
         // terminal moves on, and a reply becomes feedback; with work left, the session resumes or a fresh one carries on (AC-STAGE-04).
         if (action === "verify" || await this.requirementsMovesOn(key)) {
-          const verdict = await this.askedCheck(key, asker, waive, () => this.judgeRequirements(key, true)) ?? { kind: "stopped" as const };
+          // Under a billing hold the check is the hold's, which is the stop shown and gone on from (Kiln Follow Your Run UI AC-WAIVE-01).
+          const hold = this.billingHoldHere;
+          const verdict = await this.askedCheck(key, asker, waive, async () => hold?.phaseKey === key ? { kind: await this.recheckRequirementsHold(key, hold, true) } : await this.judgeRequirements(key, true)) ?? { kind: "stopped" as const };
           // Mark complete's act runs on this rerun, as a phase's does below (waivers "Mark Complete").
           if (verdict.kind !== "done" && waive) return await this.waiveStopped(key, waive);
           if (verdict.kind !== "done") return { ok: true, outcome: "still_stopped", target: target! };
@@ -6019,7 +6069,7 @@ export class Engine {
   }
 
   /** Whether the stopped activity ran: a session of it dispatched a run. */
-  private activityRan(key: string): boolean {
+  activityRan(key: string): boolean {
     return (this.record.phases[key]?.sessionIds ?? []).some(id => this.sessionRecord(key, id)?.runs.some(run => run.pid !== undefined && !codexNotDispatched(run)));
   }
 
@@ -6033,7 +6083,7 @@ export class Engine {
   }
 
   /** A Done activity, or a leaf closed outside Kiln, which no session of Kiln's ran: a development check can still stop it. */
-  private alreadyComplete(key: string): boolean {
+  alreadyComplete(key: string): boolean {
     if (key === PR_PHASE_KEY) return !!this.record.completedAt;
     if (this.record.phases[key]?.doneAt) return true;
     if (this.auditActivity(key) || this.activityRan(key)) return false;
@@ -6185,12 +6235,14 @@ export class Engine {
     const audit = this.auditActivity(key);
     const preview = audit && !complete ? this.auditWaiverPreview(audit) : undefined;
     // The driver chooses a requirements run's next stage, so none is forecast.
-    const nextActivity = continueInOrder || complete || activityKeyKind(key) === "requirements" ? null : this.forecastNext(key, preview);
     const passedOver = rows.filter(check => !check.passed);
+    // Passing over the plan's own problem goes on in the order the documents that read give, not the plan as it last read (Kiln Follow Your Run UI AC-WAIVE-02).
+    const order = passedOver.some(check => check.name === PLAN_CHECK) || unfinished && !this.planAsRead().ok ? this.waivedOrder() : this.scheduledPlan;
+    const nextActivity = continueInOrder || complete || activityKeyKind(key) === "requirements" ? null : this.forecastNext(key, preview, order);
     const waivedTotal = passedOver.length + checkCounts(checks).waived + (complete ? this.waivedCount(key) : 0);
     // A requirements stage's row reads Done, with the waived count after what it pushed.
     const resultingLabel = activityKeyKind(key) === "requirements" ? `Done · ${checksWord(waivedTotal)} waived` : completeLabel(waivedTotal);
-    const goingOn = this.goingOn(key, { passedOver: passedOver.filter(check => check.name !== UNFINISHED_CHECK), unfinished: unfinished?.unfinishedReason, continueInOrder, hold, nextActivity, complete, noReport: preview?.report === "none", items });
+    const goingOn = this.goingOn(key, { passedOver: passedOver.filter(check => check.name !== UNFINISHED_CHECK), unfinished: unfinished?.unfinishedReason, continueInOrder, hold, nextActivity, order, complete, noReport: preview?.report === "none", items });
     return {
       offered: true,
       label, activity: name, ...questionOf(goingOn), continueInOrder, checkRunId: run.id, items, failingChecks: passedOver.length, nextActivity, resultingLabel, noReport: preview?.report === "none",
@@ -6232,9 +6284,9 @@ export class Engine {
   }
 
   /** The facts the question before going on is worded from (Kiln Follow Your Run UI AC-WAIVE-02). */
-  private goingOn(key: string, { passedOver, unfinished, continueInOrder, hold, nextActivity, complete, noReport, items }: {
+  private goingOn(key: string, { passedOver, unfinished, continueInOrder, hold, nextActivity, order, complete, noReport, items }: {
     passedOver: CheckResult[]; unfinished: string | undefined; continueInOrder: boolean; hold: "pull_request_session" | "complete" | undefined;
-    nextActivity: NextActivity | null; complete: boolean; noReport: boolean; items: WaivedItem[];
+    nextActivity: NextActivity | null; order: RecordedPlanPhase[]; complete: boolean; noReport: boolean; items: WaivedItem[];
   }): GoingOn {
     const kind = activityKeyKind(key);
     const base = {
@@ -6266,19 +6318,26 @@ export class Engine {
       const again = kind === "phase" && this.reopened(this.judgedId(key)) && !items.some(item => item.kind === "phase_closed" && item.subject === this.judgedId(key));
       return { ...base, kind: "phase", next: this.afterHold(key, "Kiln then goes on with the run."), phase: { waiting: [], commits: 0, notPushed: false, uncommittedFiles: 0, notClosed: false, built: "something", place: "merged_back", done: true, ...(again ? { again: true as const } : {}) } };
     }
-    if (kind === "requirements") return { ...base, ...work, kind: "stage", next: this.afterHold(key, this.afterRequirements(key)) };
+    if (kind === "requirements") {
+      const { next, review } = this.afterRequirements(key);
+      return { ...base, ...work, ...(items.some(item => item.check === CHECK_NAMES.pushed) ? { notPushed: true as const } : {}), kind: "stage", next: this.afterHold(key, next, review) };
+    }
     // A plan problem this work's own check found leaves the phases after it to the documents Kiln could read.
     const planProblems = [...passedOver.filter(check => check.name === PLAN_CHECK).flatMap(check => check.facts), ...(unfinished !== undefined && !this.planAsRead().ok ? [unfinished] : [])];
     const plan = planProblems.length ? { plan: this.planInQuestion(planProblems.join(" "), kind === "phase" ? this.judgedId(key) : undefined) } : {};
-    if (key === PR_PHASE_KEY) return { ...base, ...work, ...plan, kind: "pull_request", next: `The run then completes${passedOver.some(check => check.name === CHECK_NAMES.pullRequest) ? "" : this.mergesItself()}.` };
+    // Stopped before its session ran, nothing opened one; a check that couldn't finish can't say so.
+    const noPull = key === PR_PHASE_KEY && unfinished === undefined && !this.activityRan(key) && !this.lastFinalCheck?.pullRequests?.length && passedOver.some(check => check.name === CHECK_NAMES.pullRequest);
+    if (key === PR_PHASE_KEY) return { ...base, ...work, ...plan, ...(noPull ? { noPullRequest: true as const } : {}), kind: "pull_request", next: `The run then completes${passedOver.some(check => check.name === CHECK_NAMES.pullRequest) ? "" : this.mergesItself()}.` };
     if (kind === "preflight" && this.record.phases[key]?.stop?.kind === "done_check" && this.activityRan(key)) {
       // Past the safety check Kiln reads the report, and stops again on what it lists.
       const { report } = this.latestPreflightReport(key);
       if (report.outcome === "items") return { ...base, kind: "stage", next: `Kiln then reads the preflight’s report, which lists ${report.items.length === 1 ? "one item" : `${report.items.length} items`} for you, and stops again for ${report.items.length === 1 ? "it" : "them"}.` };
     }
-    const leaves = recordedLeaves(this.record.plan ?? []);
-    const waiting = kind !== "phase" ? [] : phasesWaitingFor(leaves, this.judgedId(key), new Set(leaves.filter(phase => phase.closed || this.waiverClosed(phase.id) || this.record.phases[phase.id]?.doneAt).map(phase => phase.id)));
-    const next = this.afterGoingOn(key, nextActivity, waiting);
+    const leaves = recordedLeaves(order);
+    const free = kind !== "phase" ? [] : phasesWaitingFor(leaves, this.judgedId(key), new Set(leaves.filter(phase => phase.closed || this.waiverClosed(phase.id) || this.record.phases[phase.id]?.doneAt).map(phase => phase.id)));
+    // One at a time only the next one in the plan's order starts.
+    const waiting = this.inParallel ? free : free.filter(id => id === nextActivity?.key);
+    const next = this.afterGoingOn(key, nextActivity, waiting, order);
     if (this.auditActivity(key)) return { ...base, ...work, ...plan, kind: "audit", audit: noReport ? "no_report" : "report", ...(next ? { next } : {}) };
     if (kind !== "phase") return { ...base, ...work, kind: "stage", ...(next ? { next } : {}) };
     const fails = (name: string) => passedOver.some(check => check.name === name);
@@ -6315,26 +6374,26 @@ export class Engine {
     return { commits, uncommittedFiles, built: read ? read.builtNothing ? "nothing" : "something" : "unknown", place: apart ? "own_folder" : own ? "merged_back" : "prd_folder", ...(apart && merged ? { partMerged: true as const } : {}) };
   }
 
-  /** What Kiln does once this requirements session counts as done, by the order `driveRequirements` goes in. */
-  private afterRequirements(key: string): string {
+  /** What Kiln does once this requirements session counts as done, by the order `driveRequirements` goes in. `review`: it reaches a review that waits for the person. */
+  private afterRequirements(key: string): { next: string; review?: true } {
     const stage = this.requirementsStageOf(key);
-    const goesOn = "Kiln then goes on with the requirements.";
-    if (!stage || stage.task === "stage") return goesOn;
+    const goesOn = { next: "Kiln then goes on with the requirements." };
+    if (!stage) return goesOn;
     const state = this.record.requirements!;
-    if (state.feedback.some(message => message.state === "waiting")) return "Kiln then works in the feedback that is still waiting.";
-    if (stage.noStanding) return "Kiln then runs another requirements session, because this one left no report it can use.";
-    // A review leaves the work standing where it stood; feedback stands where its own report puts it.
-    const milestones = stage.task === "feedback" ? stage.report?.milestones ?? [] : state.standing && "milestones" in state.standing ? state.standing.milestones : [];
+    if (state.feedback.some(message => message.state === "waiting")) return { next: "Kiln then works in the feedback that is still waiting." };
+    if (stage.noStanding) return stage.task === "stage" ? goesOn : { next: "Kiln then runs another requirements session, because this one left no report it can use." };
+    // A review leaves the work standing where it stood; any other session's own report says where it stands.
+    const milestones = stage.task !== "review" ? stage.report?.milestones ?? [] : state.standing && "milestones" in state.standing ? state.standing.milestones : [];
     const due = reviewDue(milestones, state, this.hasRequirementsDesign());
     if (!due) return goesOn;
-    if (stage.reviewPage) return `Kiln then runs another session to ${stage.reviewPage === "missing" ? "make the review page, which is missing" : "refresh the review page, which is out of date"}.`;
+    if (stage.reviewPage) return { next: `Kiln then runs another session to ${stage.reviewPage === "missing" ? "make the review page, which is missing" : "refresh the review page, which is out of date"}.` };
     if (due === "early" && (state.refreshAsked || this.record.settings.waitAtEarlyReview === false) && !state.stopAgain) return goesOn;
-    if (due === "final" && state.afterFinalFeedback === "build") return "Kiln then starts the build.";
-    return `The ${due === "final" ? "final " : ""}review then waits for you.`;
+    if (due === "final" && state.afterFinalFeedback === "build") return { next: "Kiln then starts the build." };
+    return { next: `The ${due === "final" ? "final " : ""}review then waits for you.`, review: true };
   }
 
   /** What Kiln does once this work counts as done. `waiting`: the phases the question already says start from it. */
-  private afterGoingOn(key: string, next: NextActivity | null, waiting: readonly string[]): string | undefined {
+  private afterGoingOn(key: string, next: NextActivity | null, waiting: readonly string[], order: RecordedPlanPhase[]): string | undefined {
     if (!next) return undefined;
     if (next.kind === "complete") return "The run then completes.";
     const verb = this.preflightActivity(key)?.before ? "resumes" : undefined;
@@ -6342,16 +6401,15 @@ export class Engine {
     if (next.kind === "audit") return this.afterHold(key, next.title === FIXING_TESTS ? `Kiln then ${verb ?? "runs"} ${verb ? "the" : "a"} session of test fixes.` : `Kiln then ${verb ?? "runs"} the ${next.title.toLowerCase()}.`);
     const others = this.phasesInProgress().filter(one => one !== key);
     // A wait held by this very work is free once it counts as done; one the run's pause lets finish carries on until it has.
-    const goesOn = (one: string) => { const held = this.automaticResumeHeldBy(one); return !held || held.reason === "preflight" || held.reason === "billing" && held.activityKey === this.judgedId(key); };
+    const goesOn = (one: string) => { const held = this.automaticResumeHeldBy(one); return !held || held.reason === "preflight" && this.preflightActivity(key) !== undefined || held.reason === "billing" && held.activityKey === this.judgedId(key); };
     const on = others.filter(one => { const state = this.headerPhaseState(one); return state === "running" || state === "waiting" && goesOn(one) || state === "pausing" && !!this.runPause?.finishing.some(phase => phase.phase === one); });
     const resumed = this.resumedAfter(key);
     // A free place goes to whichever phase can start, not only to one that waited for this work.
-    const starts = this.startsAfter(key, next.key).filter(id => !waiting.includes(id) && !resumed.includes(id));
+    const starts = this.startsAfter(key, next.key, order).filter(id => !waiting.includes(id) && !resumed.includes(id));
     const yours = others.filter(one => ["needs_you", "paused"].includes(this.headerPhaseState(one)));
     const named = (keys: readonly string[]) => sentenceStart(phasesWord(keys.map(one => this.judgedId(one))));
     const carry = !others.length ? [] : on.length === others.length ? ["The other phases in progress carry on."]
-      : on.length ? [`${named(on)} ${on.length > 1 ? "carry" : "carries"} on.`]
-      : starts.length || waiting.length || resumed.length || !yours.length ? [] : [`${named(yours)} still ${yours.length > 1 ? "wait" : "waits"} for you.`];
+      : [...(on.length ? [`${named(on)} ${on.length > 1 ? "carry" : "carries"} on.`] : []), ...(yours.length ? [`${named(yours)} still ${yours.length > 1 ? "wait" : "waits"} for you.`] : [])];
     const held = this.holdAfter(key);
     const said = [...carry, ...(held ? [held] : []), ...(resumed.length ? [`Kiln then resumes ${phasesWord(resumed)}.`] : []), ...(starts.length ? [`Kiln then starts ${phasesWord(starts)}.`] : [])];
     return said.length ? said.join(" ") : undefined;
@@ -6366,25 +6424,32 @@ export class Engine {
   }
 
   /** The phases that start once this work counts as done, with nothing holding the run; `next` is the one the plan's order gives. */
-  private startsAfter(key: string, next: string): string[] {
-    return this.inParallel ? this.scheduleNow(this.scheduledPlan, key, undefined, { finished: activityKeyKind(key) === "phase" }).starts : [next];
+  private startsAfter(key: string, next: string, order = this.scheduledPlan): string[] {
+    return this.inParallel ? this.scheduleNow(order, key, undefined, { finished: activityKeyKind(key) === "phase" }).starts : [next];
   }
 
   /** What keeps anything new from starting once this work counts as done, as the sentence that says so; `next` then follows it. */
-  private afterHold(key: string, next: string): string {
-    const held = this.holdAfter(key);
+  private afterHold(key: string, next: string, review?: true): string {
+    const held = this.holdAfter(key, review);
     return held ? `${held} ${next}` : next;
   }
 
-  private holdAfter(key: string): string | undefined {
+  /** `review`: what comes next is a review that waits for the person, and reaching one drops a pause that was only asked for. */
+  private holdAfter(key: string, review?: true): string | undefined {
     const { pause, phases, billing } = this.record;
-    const asked = this.pauseDue || pause.requestedAt !== undefined && pause.requestedFor === this.judgedId(key);
+    const asked = !review && (this.pauseDue || pause.requestedAt !== undefined && pause.requestedFor === this.judgedId(key));
     if (this.runPause || pause.activeSince !== undefined || asked) return "The run is set to pause, so nothing new starts until you resume it.";
     const run = key === RUN_KEY ? undefined : phases[RUN_KEY]?.stop;
-    if (run) return `${nothingNewStarts([run.checks.some(check => !check.passed && check.name === PLAN_CHECK) ? "plan" : run.checks.some(check => !check.passed && check.name === CHECK_NAMES.featureBranch) ? "branch" : "other"])}.`;
+    // The run's stop over the very problem passed over here goes with it (`dropPassedOverRunStop`).
+    const passedOver = new Set(unmetItems(phases[key]?.stop?.checks ?? []).map(item => item.against));
+    const runItems = unmetItems(run?.checks ?? []);
+    if (run && !(runItems.length && runItems.every(item => passedOver.has(item.against)))) return `${nothingNewStarts([run.checks.some(check => !check.passed && check.name === PLAN_CHECK) ? "plan" : run.checks.some(check => !check.passed && check.name === CHECK_NAMES.featureBranch) ? "branch" : "other"])}.`;
     if (billing?.hold && billing.hold.phaseKey !== key) return `${nothingNewStarts([this.accountUnread ? "account" : "billing"])}.`;
     if (this.exitHold || this.exiting) return "Kiln is set to exit after the current step, so nothing new starts until you open it again.";
-    return this.reviewingRestart ? "Nothing new starts until you press Resume Kiln." : undefined;
+    if (this.reviewingRestart) return "Nothing new starts until you press Resume Kiln.";
+    // A preflight still to finish comes before anything else starts or resumes.
+    const preflight = unfinishedPreflight(this.record);
+    return preflight !== undefined && preflightKeyOf(preflight) !== key ? "Nothing new starts until the preflight is done." : undefined;
   }
 
   /** Whether a critical finding will hold the merge Kiln would start itself: one is open and no audit is left that could settle it (Kiln After Delivery AC-MERGE-11). */
@@ -6403,7 +6468,7 @@ export class Engine {
     const pulls = this.lastFinalCheck?.pullRequests ?? pullRequests;
     if (pulls?.length === 0) return "";
     const several = (pulls?.length ?? 1) > 1 ? "pull requests" : "pull request";
-    return forYou(this.stateDirectory, this.record).items.some(isCritical) ? `, and the merge waits for you, because an audit reported a critical finding` : `, and Kiln merges the ${several} by itself`;
+    return forYou(this.stateDirectory, this.record).items.some(isCritical) ? `, and the merge waits for you, because an audit reported a critical finding` : `, and Kiln merges the ${several} by itself${this.exitHold || this.exiting ? " once it stays open or you open it again" : ""}`;
   }
 
   /**
@@ -6498,13 +6563,13 @@ export class Engine {
    * The next activity Kiln would choose with the waiver in place, forecast from the saved record
    * and the latest run, never by the live choice, so offering Mark complete writes nothing.
    */
-  private forecastNext(key: string, counted?: AuditReportClass): NextActivity {
+  private forecastNext(key: string, counted?: AuditReportClass, order = this.scheduledPlan): NextActivity {
     if (key === PR_PHASE_KEY) return { kind: "complete", key: PR_PHASE_KEY, title: "Complete" };
     const before = this.preflightActivity(key);
     if (before) { const next = this.preflightNextActivity(before); return { kind: next.kind, key: next.key ?? "", title: next.title }; }
     const audit = this.auditActivity(key);
     const stopped = audit ? undefined : this.judgedId(key);
-    const leaf = recordedLeaves(this.record.plan ?? []).find(phase => phase.id !== stopped && !phase.closed && !this.waiverClosed(phase.id) && (!this.record.phases[phase.id]?.doneAt || this.reopened(phase.id)));
+    const leaf = recordedLeaves(order).find(phase => phase.id !== stopped && !phase.closed && !this.waiverClosed(phase.id) && (!this.record.phases[phase.id]?.doneAt || this.reopened(phase.id)));
     if (leaf) return { kind: "phase", key: leaf.id, title: `Phase ${leaf.id} · ${leaf.title}` };
     // A closed kind gets no new audit (AC-LAST-03); saved test work is still worked through. An
     // implementation counts as an audit whose phases are built: a delivery audit follows while one is left.
@@ -6633,6 +6698,7 @@ export class Engine {
         if (this.record.billing?.hold?.phaseKey === key) delete this.record.billing.hold;
         this.record.controlApplied = { operationId: request.operationId, outcome: "continued" };
         if (this.heldHere) { this.resolveMessageHold(); this.dropHeldHere(); }
+        this.dropPassedOverRunStop();
         this.save();
         return { ok: true, outcome: "continued", waiver_id: waiver.waiverId };
       }
@@ -6651,6 +6717,7 @@ export class Engine {
         facts.waiverId = waiver.waiverId;
         if (this.commands?.active) facts.completedByOperation = this.commands.active.id;
         this.record.controlApplied = { operationId: request.operationId, outcome: "marked_complete" };
+        if (this.record.billing?.hold?.phaseKey === key) delete this.record.billing.hold;
         const verdict = await this.judgeRequirements(key, true, false, { pushWaived: !unfinished && items.some(item => item.check === CHECK_NAMES.pushed), unfinished: !!unfinished });
         if (verdict.kind !== "done") throw new Error("The stage did not move on.");
       } else {
@@ -6659,11 +6726,21 @@ export class Engine {
         await this.recordDone(key, { ...done, checks, passed: true }, true, true, takeoverMaterial, waiver);
       }
       if (this.heldHere) { this.resolveMessageHold(); this.dropHeldHere(); this.save(); }
+      if (this.dropPassedOverRunStop()) this.save();
     } catch (error) {
       if (this.phaseLanes.size) this.restoreActivity(key, before); else this.restoreRecord(before);
       throw error;
     }
     return { ok: true, outcome: "marked_complete", waiver_id: waiver.waiverId };
+  }
+
+  /** The run's stop over a problem just passed over on a phase that met it too, such as the same unread plan, goes with it. */
+  private dropPassedOverRunStop(): boolean {
+    const run = this.record.phases[RUN_KEY];
+    if (!run?.stop || !applyWaivers(this.record.waivers ?? [], structuredClone(run.stop.checks)).every(check => check.passed)) return false;
+    delete run.stop;
+    this.dropEmptyFacts(RUN_KEY);
+    return true;
   }
 
   /**
@@ -7457,12 +7534,7 @@ export class Engine {
     // Switched off during a wait, the phase goes to Needs you; once the end of the wait's resume
     // has begun, its failing check is that stop instead (usage-limit recovery AC-AUTO-04).
     // Every piece of work that waits side by side does (Kiln Follow Your Run UI AC-STOP-04).
-    if (change.resumeAfterUsageLimit === false) this.inEachLane(() => {
-      const waiting = this.waitingPhaseKey();
-      if (waiting === undefined || this.checking) return;
-      const wait = this.record.phases[waiting]!.wait!;
-      this.waitToStop(waiting, wait.checks, wait.checkedAt);
-    });
+    if (change.resumeAfterUsageLimit === false) this.inEachLane(() => this.stopWaitsSwitchedOff());
     // Only a base change makes the view say Kiln is checking the base on origin (UI-010 item 4).
     if (fixedFields.length > 0) {
       await this.runFieldChecks(change.baseBranch !== undefined || change.bases !== undefined);
@@ -7488,7 +7560,8 @@ export class Engine {
     for (const [key, facts] of Object.entries(this.record.phases)) {
       if (facts.doneAt || key === RUN_KEY) continue;
       const stop = facts.stop;
-      if (stop && planReadStop(facts)) {
+      // One a session ended on or couldn't resume from stays with that work, whose own checks settle it.
+      if (stop?.kind === "plan" && planReadStop(facts)) {
         delete facts.stop;
         this.phaseFacts(RUN_KEY).stop = stop;
         this.dropEmptyFacts(key);
@@ -10834,6 +10907,7 @@ export class Engine {
       if (!added.ok) {
         this.current = undefined;
         this.recordStop(key, "plan", [{ name: CHECK_NAMES.plan, passed: false, facts: added.facts }], undefined, undefined, undefined, added.locate);
+        this.markRepositoryStop(key);
         return false;
       }
       if (!this.goesOn(key)) return this.laneOver(key);
@@ -10891,7 +10965,13 @@ export class Engine {
         // An exit hold keeps the pending resume and holds before the preflight, which stays due (technical design, "Exit after the current step").
         if (this.holdsHere()) { this.requestedResume.atPreflight = true; this.settleHeldDispatch(); return; }
         // A wait that held when the mark was set: the preflight comes before the waiting session is resumed.
-        if (laneKey === undefined && await this.drivePreflight() !== "go_on") { this.requestedResume = undefined; this.checking = false; this.changed(); return; }
+        if (laneKey === undefined && await this.drivePreflight() !== "go_on") {
+          this.requestedResume = undefined; this.checking = false;
+          // The wait this resume was for stands again, and the setting may have been switched off meanwhile.
+          if (!this.stopping) this.stopWaitsSwitchedOff();
+          this.changed();
+          return;
+        }
       }
       if (this.requestedResume !== undefined) {
         // The one dispatch path: every launch and resume checks the folders first (AC-GONE-01).
@@ -10938,7 +11018,8 @@ export class Engine {
         return;
       }
       // No other phase starts during a wait; its readings, not the loop, end it.
-      if (this.waitingPhaseKey() !== undefined) {
+      // An unfinished preflight comes before the phase behind it, so it goes on first and that phase's wait is watched once it has finished (Kiln Follow Your Run UI AC-STOP-03).
+      if (this.waitingPhaseKey() !== undefined && (this.requirementsOpen || record.pause.activeSince !== undefined || !this.waitBehindPreflight)) {
         this.watchWait();
         return;
       }
@@ -10965,6 +11046,8 @@ export class Engine {
       // The preflight comes before anything else the run starts or resumes (AC-PREFLIGHT-01).
       if (!this.requirementsOpen && await this.drivePreflight() !== "go_on") return;
       if (this.stoppedPhaseKey() !== undefined) return;
+      // The phase the preflight came before still waits for usage, and nothing else starts until it goes on.
+      if (this.waitingPhaseKey() !== undefined && this.pendingResume === undefined) { this.watchWait(); return; }
       const after = await this.resumeAfterPreflight();
       if (after === "stopped") return;
       if (after === "done") continue;
@@ -11028,6 +11111,7 @@ export class Engine {
         if (!added.ok) {
           this.current = undefined;
           this.recordStop(leaf.id, "plan", [{ name: CHECK_NAMES.plan, passed: false, facts: added.facts }], undefined, undefined, undefined, added.locate);
+          this.markRepositoryStop(leaf.id);
           return;
         }
       }
@@ -12477,9 +12561,9 @@ export class Engine {
     const stopAt = reviewDue(report?.milestones ?? [], state, this.hasRequirementsDesign());
     const acceptable = !!report?.finished && (stage.task !== "stage" || report.ran.length > 0 || !!stopAt);
     // What the question before going on past a stop here says follows it (Kiln Follow Your Run UI AC-WAIVE-02).
-    const pages = stage.task !== "stage" && reportedIn ? await reviewPagesState(this.git, this.worktreePath, reportedIn) : undefined;
-    if (stage.task === "stage" || pages?.current) delete stage.reviewPage; else stage.reviewPage = pages?.review.commit ? "out_of_date" : "missing";
-    if (stage.task === "feedback" && !(acceptable && report?.next && !found.missing)) stage.noStanding = true; else delete stage.noStanding;
+    const pages = (stage.task !== "stage" || stopAt) && reportedIn ? await reviewPagesState(this.git, this.worktreePath, reportedIn) : undefined;
+    if (stage.task === "stage" && !stopAt || pages?.current) delete stage.reviewPage; else stage.reviewPage = pages?.review.commit ? "out_of_date" : "missing";
+    if (stage.task !== "review" && !(acceptable && report?.next && !found.missing)) stage.noStanding = true; else delete stage.noStanding;
     if (safety) { const stopped = stop([safety]); if (stopped) return stopped; }
     const committed = waived?.unfinished ? { name: CHECK_NAMES.committed, passed: true, facts: [] } : await this.requirementsCommitted();
     if (report) stage.report = report;
@@ -12803,9 +12887,9 @@ export class Engine {
     // Antigravity CLI saves closing narration and report as one message too, so its report is read from its first heading.
     const fromHeading = session.agentId === "cursor" || session.agentId === "antigravity";
     if (session.agentId === "antigravity" && readPreflightReport(run.result?.text, true).outcome === "no_report") await this.readAntigravityLimit(session, runIndex, "not_done");
-    if (session.agentId === "cursor" && run.limitRefusal) return this.settleRefused(key, session, runIndex, []);
+    if (session.agentId === "cursor" && run.limitRefusal) return this.settleRefused(key, session, runIndex, [usageRefused(key)]);
     if (run.limitRefusal !== undefined && this.record.settings.resumeAfterUsageLimit && !this.transcriptMissing(session) && !(run.cause === "limit_resume" && this.refusedAgain(session, runIndex))) {
-      this.recordWait(key, session, runIndex, []);
+      this.recordWait(key, session, runIndex, [usageRefused(key)]);
       return { kind: "waiting" };
     }
     return this.applyPreflightReport(activity, readPreflightReport(run.result?.text, fromHeading), session.sessionId, runIndex);
@@ -12919,6 +13003,8 @@ export class Engine {
       if (deliveryEnabled(this.record)) for (const activity of this.record.completionAudits?.activities ?? []) {
         // An audit counted from work done by hand owes no development evidence, like a phase closed before the run (AC-DEV-03).
         if (activity.countedResult) continue;
+        // One completed with no session and no snapshot of the work did none.
+        if (activity.waivedResult && !activity.snapshots.length) continue;
         // An audit finished before the settings turned early merges on ran without them (AC-PERMIT-04).
         if (finishedWhileOff(this.record, { kind: "audit", activityId: activity.activityId })) continue;
         const check = ownerDeliveryCheck(this.deliveryContext(auditKey(activity)), { kind: "audit", activityId: activity.activityId });
@@ -13087,8 +13173,11 @@ export class Engine {
       state.activities.push(activity); this.record.nextActivityKey = auditKey(activity);
       this.record.phases[auditKey(activity)] = { sessionIds: [], finishedByPerson: false, repositories: {} };
       const context = this.admissionContext();
-      const initial = await captureSnapshot({ ...context, activity, now: at });
-      activity.snapshots.push(new AuditStore(this.stateDirectory).put(initial));
+      let initial: Awaited<ReturnType<typeof captureSnapshot>> | undefined;
+      try { initial = await captureSnapshot({ ...context, activity, now: at }); }
+      // The person went on past this very failure, so the audit completes with none (Kiln Follow Your Run UI AC-WAIVE-01).
+      catch (error) { if (!withoutSkill || this.stopping || !knownProblemWaiver(this.record.waivers, (error as Error).message)) throw error; }
+      if (initial) activity.snapshots.push(new AuditStore(this.stateDirectory).put(initial));
       if (predecessor) assignAuditObligations(this.deliveryContext(auditKey(activity)), predecessor.activityId, { kind: "audit", activityId: activity.activityId });
       state.revision++;
       // A loop is one run of an audit: counted in the write that allocates an audit Kiln will launch, never
@@ -13426,10 +13515,13 @@ export class Engine {
     this.checking = true; this.changed();
     try {
       const run = session.runs.at(-1)!;
+      // A stop recorded from here on is what this run's own end left, its question included (Kiln Follow Your Run UI AC-STOP-01).
+      this.lane.endedRun = run && { phaseKey: key, run };
       if (!run?.endedAt || run.interruptedAt || run.spawnError) throw new Error("The preparation provider has not settled. Resume it before verification.");
       await this.requirePreparationRelease(key, session);
       const read = await this.readPlan();
-      if (!read.ok) throw new Error(read.problem);
+      // The plan's own problem is the run's, not something this preparation left undone (Kiln Follow Your Run UI AC-STOP-03).
+      if (!read.ok) { if (!this.stopping) this.recordStop(key, "done_check", [planCheck(read)], undefined, this.endedAtLimit(key)); return { kind: "stopped" }; }
       await this.refreshCodexConversations(key);
       if (this.codexSafetyProblems(key).length) throw new Error(this.codexSafetyProblems(key).join(" "));
       if (state.bindings.some(binding => !state.submissions.some(row => row.bindingId === binding.id && row.sessionId === session.sessionId && row.run === session.runs.length - 1))) throw new Error("Submit the pinned source references for every preparation binding, then return from the preparation turn.");
@@ -13468,6 +13560,7 @@ export class Engine {
       const prompt = preparationImplementationPrompt({ phaseId: implementationId, checkpoint: state.verifiedCheckpoint!.id, phasePrompt: phaseSessionPrompt(this.phasePromptValues(this.fileOf(implementationId) ?? "", cwd, implementationId)) });
       const args = session.agentId === "codex" ? [] : resumeArguments(session.sessionId, session.initModel ?? session.model, session.effort, this.addDirs(cwd, key));
       this.checking = false;
+      this.lane.endedRun = undefined;
       await this.runProcess(key, session, args, prompt, "resume", cwd, undefined, () => {
         // runProcess's billing/provider read precedes this final dispatch hook.
         if (this.pauseDue || this.record.pause.activeSince || this.stopping) return false;
@@ -13482,7 +13575,7 @@ export class Engine {
       state.reason = (error as Error).message;
       if (!this.stopping) this.recordStop(key, "done_check", [{ name: "Prerequisite preparation", passed: false, facts: [state.reason] }], undefined, this.endedAtLimit(key));
       return { kind: "stopped" };
-    } finally { this.checking = false; this.current = undefined; this.changed(); }
+    } finally { this.lane.endedRun = undefined; this.checking = false; this.current = undefined; this.changed(); }
   }
 
   private async runPullRequestSession(): Promise<Verdict> {
@@ -14703,7 +14796,7 @@ export class Engine {
       const notResumable = session !== undefined && run !== undefined && run.cause !== "launch" && run.pid !== undefined && (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity" ? this.transcriptMissing(session) : !runReportedInit(this.options.stateDirectory, session, runIndex));
       if (activityKeyKind(phaseKey) === "requirements") {
         if (session?.agentId === "antigravity" && !readStageReport(run?.result?.text ?? "", this.record.requirements!.stages.find(one => `req-${one.activityId}` === phaseKey)!.task)?.finished) await this.readAntigravityLimit(session, runIndex, "not_done");
-        if (!notResumable && run?.limitRefusal && session) return this.settleRefused(phaseKey, session, runIndex, [{ name: "Requirements stage", passed: false, facts: ["The agent reached its usage limit."] }]);
+        if (!notResumable && run?.limitRefusal && session) return this.settleRefused(phaseKey, session, runIndex, [usageRefused(phaseKey)]);
         return await this.judgeRequirements(phaseKey, false, notResumable);
       }
       if (isPreflightKey(phaseKey)) return await this.judgePreflight(phaseKey);
@@ -14713,7 +14806,7 @@ export class Engine {
           this.recordStop(phaseKey, "done_check", [{ name: "Prerequisite preparation", passed: false, facts: ["The preparation turn did not settle successfully. Resume this preparation conversation; dependent implementation remains held."] }], undefined, this.endedAtLimit(phaseKey));
           return { kind: "stopped" };
         }
-        return this.advancePreparation();
+        return await this.advancePreparation();
       }
       if (isAfterDeliveryKey(phaseKey)) return await this.judgeAfterDelivery(phaseKey, notResumable, reopened);
       if (phaseKey === PR_PHASE_KEY) {
@@ -14934,18 +15027,11 @@ export class Engine {
     if (latest?.agentId === "codex" || latest?.agentId === "cursor" || latest?.agentId === "antigravity") await this.stopLiveProcess(latest);
     if (stop.kind === "selection" && stop.checks.some(check => check.name === HOLD_CHECK)) return this.recheckHold(phaseKey, routeAudits);
     if (stop.kind === "selection" && stop.checks.some(check => check.name === READINESS_CHECK)) {
-      // The scheduling decision and, when the next step is an audit, its skill resolution, without allocating an activity.
-      try {
-        const kind = await auditNext(this.admissionContext());
-        if (kind !== "final_delivery") {
-          await this.auditsSkill(kind === "continue_test" ? "test_audit" : kind);
-          // What allocation needs beyond the skill: a continuation's predecessor and a work snapshot, read but never saved.
-          if (kind === "continue_test" && !continuablePredecessor({ record: this.record, stateDirectory: this.stateDirectory })) throw new Error("A test continuation requires its settled accepted predecessor.");
-          await captureSnapshot({ ...this.admissionContext(), activity: { activityId: "readiness-check", sequence: 0, kind: kind === "continue_test" ? "test_audit" : kind, round: 0, continuationIndex: 0, createdAt: this.now().toISOString(), sessionIds: [], reportPath: `${writtenDirectory(this.record)}/kiln-audit-readiness-check.json`, snapshots: [], attempts: [] }, now: this.now().toISOString() });
-        }
-      } catch (error) {
-        if (this.stopping) return "still_stopped";
-        const checks: CheckResult[] = [{ name: READINESS_CHECK, passed: false, facts: [this.readinessFact(error)] }];
+      const problems = await this.readinessProblems();
+      if (this.stopping) return "still_stopped";
+      if (problems.length) {
+        // An item each, so a problem already passed over stays so beside the next one.
+        const checks: CheckResult[] = [{ name: READINESS_CHECK, passed: false, facts: problems, items: problems.map(text => ({ kind: "known_problem" as const, subject: text, text, against: text })) }];
         if (!await this.markChecks(phaseKey, checks)) { this.updateStop(phaseKey, checks, false); return "still_stopped"; }
       }
       return this.clearStop(phaseKey);
@@ -14970,11 +15056,26 @@ export class Engine {
       this.syncNeededAgents();
       await this.readers[this.agentOf(phaseKey)].refresh(this.agentFolders(phaseKey));
       if (this.stopping) return "still_stopped";
-      const issue = this.selectionIssue(phaseKey);
+      const issue = this.selectionIssue(phaseKey) ?? await this.fallbackIssue(phaseKey);
+      if (this.stopping) return "still_stopped";
       const probe = issue ? undefined : await this.methodMissing(phaseKey, stop.checks) ?? (this.agentOf(phaseKey) === "codex" ? await this.probeCodexLaunch(phaseKey, stop.checks.some(check => check.name === "Codex launch settings")) : undefined);
       if (issue || probe) {
         const launch: CheckResult = issue ? { name: "Agent selection and readiness", passed: false, facts: [this.launchStopFact(phaseKey, issue)] } : { ...probe!, facts: probe!.facts.map(fact => typeof fact === "string" ? this.launchStopFact(phaseKey, fact) : fact) };
-        // An activity that has not run: its own completion rows beside the launch check (waivers "Check Runs").
+        // One that ran and isn't complete is judged too, so going on has what it completes with (Kiln Follow Your Run UI AC-WAIVE-01).
+        if (this.activityRan(phaseKey) && !this.alreadyComplete(phaseKey) && ["phase", "audit"].includes(activityKeyKind(phaseKey))) {
+          const outcome = await this.doneCheck(phaseKey);
+          if (outcome === "stopping" || this.stopping) return "still_stopped";
+          if (outcome.unavailable) { this.unfinishedRecheck(phaseKey, outcome.unavailable); throw new CompletionCheckUnavailable(outcome.unavailable); }
+          if (outcome.passed) {
+            if (!this.auditActivity(phaseKey)) delete facts.stop;
+            await this.recordDone(phaseKey, outcome, true);
+            return "done";
+          }
+          const rows = [launch, ...outcome.checks];
+          await this.markChecks(phaseKey, rows);
+          this.updateStop(phaseKey, rows, false);
+          return "still_stopped";
+        }
         // An activity that has not run: its own completion rows beside the launch check, still labelled Why Kiln stopped (AC-STOPCHECK-02, 03).
         const checks = [launch, ...(this.activityRan(phaseKey) ? [] : await this.completionRows(phaseKey))];
         await this.markChecks(phaseKey, checks);
@@ -14993,7 +15094,6 @@ export class Engine {
         const passedOver = await this.markChecks(phaseKey, checks);
         if (passedOver && this.activityRan(phaseKey)) return this.clearStop(phaseKey);
         if (!passedOver) {
-          if (!this.activityRan(phaseKey)) stop.planRead = true;
           // A plan problem is why Kiln stopped, whichever rows carry it (AC-STOPCHECK-02, 03).
           this.updateStop(phaseKey, checks, false);
           return "still_stopped";
@@ -15015,8 +15115,8 @@ export class Engine {
           const asked = [...(planStop.locate ?? []).filter(question => question.phaseFile === undefined), ...added.locate];
           if (asked.length) planStop.locate = asked; else delete planStop.locate;
           // The plan reads now, so what is left is this phase's alone.
-          delete planStop.planRead;
           this.updateStop(phaseKey, checks, false);
+          this.markRepositoryStop(phaseKey);
           return "still_stopped";
         }
         const ready = await this.setUpPlace(phaseKey, this.planOrigin);
@@ -15049,6 +15149,14 @@ export class Engine {
       await this.inDeliveryTurn(() => reconcileDelivery(this.deliveryContext(phaseKey)));
       if (ledger(this.record).sourceUnavailable) { this.unfinishedRecheck(phaseKey, DELIVERY_UNREAD); throw new CompletionCheckUnavailable(DELIVERY_UNREAD); }
       const audit = this.auditActivity(phaseKey);
+      // What a late development grant left to do stopped this work as its own failing checks (Kiln Follow Your Run UI AC-WAIVE-01).
+      const late = this.record.developmentAuthorization?.activationRecovery;
+      const owed = late && recoveryStopKey(late) === phaseKey && !knownProblemWaiver(this.record.waivers, ACTIVATION_MISSING) ? this.activationChecks().filter(check => !check.passed) : [];
+      if (owed.length) {
+        const own = audit && !audit.countedResult && !finishedWhileOff(this.record, { kind: "audit", activityId: audit.activityId }) ? [ownerDeliveryCheck(this.deliveryContext(phaseKey), { kind: "audit", activityId: audit.activityId })].filter(check => !check.passed) : [];
+        const checks = oneRowPerCheck([...own, ...owed]);
+        if (!await this.markChecks(phaseKey, checks)) { this.updateStop(phaseKey, checks, false); return "still_stopped"; }
+      }
       if (audit?.countedResult || audit && finishedWhileOff(this.record, { kind: "audit", activityId: audit.activityId })) return this.clearStop(phaseKey);
       // A stop saved on a phase Closed before this run began, which owes no development evidence (AC-DEV-03), clears.
       if (!audit && !owesDevelopmentEvidence(this.record, phaseKey, (await leavesClosedAtRunBase(this.deliveryContext(phaseKey))).has(phaseKey))) return this.clearStop(phaseKey);
@@ -15081,6 +15189,15 @@ export class Engine {
         return "complete";
       }
       if (routeAudits && this.finalNeedsAudits(check)) return "done";
+      // A plan its session couldn't resume on is read again too, and stays the run's until it reads (Kiln Follow Your Run UI AC-STOP-03).
+      const plan = stop.planRead ? await this.readPlan() : undefined;
+      if (this.stopping) return "still_stopped";
+      if (plan && !plan.ok && !this.planWaiver(plan)) {
+        const checks = [planCheck(plan), ...check.checks.filter(row => row.name !== PLAN_CHECK)];
+        await this.markChecks(phaseKey, checks);
+        this.updateStop(phaseKey, checks, true);
+        return "still_stopped";
+      }
       // Only an out-of-date description stops final delivery: Check again clears the stop and a pull request session starts (AC-LEFT-01). Mark complete's rerun keeps it.
       if (routeAudits && !options.resuming && this.onlyDescriptionFails(check.checks)) return this.clearStop(phaseKey);
       this.updateStop(phaseKey, check.checks, true);
@@ -15096,6 +15213,36 @@ export class Engine {
     if (!this.auditActivity(phaseKey)) delete facts.stop;
     await this.recordDone(phaseKey, outcome, true);
     return "done";
+  }
+
+  /**
+   * What keeps the next audit from being made ready: the scheduling decision, its skill and the work
+   * snapshot, without allocating an activity. A problem the person went on past is followed by the
+   * next one Kiln would meet, so none hides another (Kiln Follow Your Run UI AC-WAIVE-01).
+   */
+  private async readinessProblems(): Promise<string[]> {
+    const found: string[] = [];
+    /** False at a problem nothing covers yet, which is where Kiln itself would stop. */
+    const passes = async (step: () => Promise<void>): Promise<boolean> => {
+      try { await step(); return true; }
+      catch (error) {
+        const fact = this.readinessFact(error);
+        if (!found.includes(fact)) found.push(fact);
+        return !this.stopping && !!knownProblemWaiver(this.record.waivers, fact);
+      }
+    };
+    let next: Awaited<ReturnType<typeof auditNext>> | undefined;
+    if (!await passes(async () => { next = await auditNext(this.admissionContext()); })) return found;
+    const step = next ?? this.auditStepAfterSettled();
+    if (step === "final_delivery") return found;
+    const kind: AuditKind = step === "continue_test" ? "test_audit" : step;
+    if (!await passes(async () => { await this.auditsSkill(kind); })) return found;
+    // What allocation needs beyond the skill: a continuation's predecessor and a work snapshot, read but never saved.
+    await passes(async () => {
+      if (step === "continue_test" && !continuablePredecessor({ record: this.record, stateDirectory: this.stateDirectory })) throw new Error("A test continuation requires its settled accepted predecessor.");
+      await captureSnapshot({ ...this.admissionContext(), activity: { activityId: "readiness-check", sequence: 0, kind, round: 0, continuationIndex: 0, createdAt: this.now().toISOString(), sessionIds: [], reportPath: `${writtenDirectory(this.record)}/kiln-audit-readiness-check.json`, snapshots: [], attempts: [] }, now: this.now().toISOString() });
+    });
+    return found;
   }
 
   /** In a parallel run, a phase stopped before its first session that the plan, read again, no longer has as an open leaf: there is nothing left to start (Kiln Parallel Phases, "Places"). */
@@ -15372,7 +15519,7 @@ export class Engine {
         const read = this.planCommit;
         return read?.origin === read?.revision || await this.closedOnOrigin(phaseKey) === true ? read?.origin : undefined;
       },
-      repositories: place.repositories.map(entry => ({ ...this.checkedRepository(entry), startCommit: facts.repositories[entry.name]!.startCommit })),
+      repositories: place.repositories.map(entry => ({ ...this.checkedRepository(entry), startCommit: facts.repositories[entry.name]!.startCommit, ...(facts.parallel?.removedAt && facts.repositories[entry.name]!.pushedSha ? { finishedAt: facts.repositories[entry.name]!.pushedSha } : {}) })),
       notInWorkspace: this.setUpRepositories.filter(entry => !place.repositories.some(one => one.name === entry.name)).map(entry => this.labelOf(entry.name)),
       phaseBranch: place.branch, featureBranch: this.record.settings.featureBranch,
       knownOrigins: plan.ok ? this.planOrigin : {},
@@ -15481,7 +15628,9 @@ export class Engine {
         }
         const accepted = effectiveAudit(this.stateDirectory, audit)!;
         if (outcome.plan.ok) { this.takeRecordedPlan(outcome.plan.plan); this.record.planReadAt = this.now().toISOString(); this.syncNeededAgents(); }
-        for (const phaseId of accepted.completionPhases()) assignAuditObligations(this.deliveryContext(phaseKey), audit.activityId, { kind: "phase", phaseId });
+        // Past documents that don't read, the phases it added are those of the order Kiln goes on in (Kiln Follow Your Run UI AC-WAIVE-01).
+        const order = outcome.plan.ok ? undefined : this.orderSource();
+        for (const phaseId of accepted.completionPhases()) if (!order || order.some(phase => phase.id === phaseId && !phase.closed)) assignAuditObligations(this.deliveryContext(phaseKey), audit.activityId, { kind: "phase", phaseId }, order);
         for (const entry of this.setUpRepositories) {
           const head = await localBranchCommit(this.git, expandHome(entry.worktreePath), this.record.settings.featureBranch);
           if (!head && outcome.unconfirmed) continue;
@@ -15710,6 +15859,7 @@ export class Engine {
     if (!alreadyStopped) this.emitSessionEvent(phaseKey, "stopped");
     // The account card shows a reading taken after the refusal (usage-limit recovery AC-LIMIT-03).
     if (limit !== undefined) this.askReading();
+    this.notePlanUnread(phaseKey);
   }
 
   /**
@@ -15748,6 +15898,8 @@ export class Engine {
    */
   private updateStop(phaseKey: string, checks: CheckResult[], completion: boolean): void {
     const stop = this.record.phases[phaseKey]!.stop!;
+    // Whether the plan or a repository is still what stops it is said anew by the check that finds so.
+    delete stop.planRead; delete stop.repository;
     stop.run = this.recheckRun(stop, itemize(checks, phaseKey));
     stop.checks = markReasonRows(checks);
     if (completion) stop.rowsAreCompletionChecks = true; else delete stop.rowsAreCompletionChecks;
@@ -15757,6 +15909,7 @@ export class Engine {
     if (hold?.phaseKey === phaseKey) { hold.run = stop.run; hold.checks = structuredClone(stop.checks); if (completion) hold.rowsAreCompletionChecks = true; else delete hold.rowsAreCompletionChecks; }
     this.save();
     this.readStoppedCommits(phaseKey);
+    this.notePlanUnread(phaseKey);
   }
 
   /**
@@ -16096,9 +16249,30 @@ export class Engine {
     const key = this.nextKeyFromRecordedPlan();
     this.current = undefined;
     this.recordStop(key, "plan", [planCheck(read)]);
-    const { stop } = this.record.phases[key] ?? {};
-    if (stop) { stop.planRead = true; this.save(); }
     return { kind: "plan_stop", phaseKey: key };
+  }
+
+  /**
+   * A stop just recorded or checked while the phase plan couldn't be read: the plan is the whole
+   * run's, whichever work met it first (Kiln Follow Your Run UI AC-STOP-03). In the PRD's worktree
+   * the stop itself carries the run's; a phase in a folder of its own keeps its own stop beside the run's.
+   */
+  private notePlanUnread(key: string): void {
+    const read = this.unreadPlan; const stop = this.record.phases[key]?.stop;
+    if (!read || !stop || key === RUN_KEY || this.record.completedAt || this.planWaiver(read)) return;
+    if (!this.phaseLanes.has(key)) {
+      if (stop.planRead || !stop.checks.some(check => !check.passed && (check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) && check.facts.includes(read.problem))) return;
+      stop.planRead = true;
+      this.save();
+    }
+    // One that only couldn't be reached says nothing of the plan itself: the run reads it again before it starts anything.
+    else if (!read.unavailable && !this.record.phases[RUN_KEY]?.stop) this.inLane(this.runLane, () => this.recordRunStop(planCheck(read)));
+  }
+
+  /** A stop just recorded or checked over a repository its phase names and Kiln couldn't add: the plan reads, so it is that phase's alone. */
+  private markRepositoryStop(key: string): void {
+    const stop = this.record.phases[key]?.stop;
+    if (stop) { stop.repository = true; this.save(); }
   }
 
   /**
@@ -16300,6 +16474,30 @@ export class Engine {
     this.watchWait();
   }
 
+  /** Whether this lane's wait is of the work an unfinished preflight comes before. */
+  private get waitBehindPreflight(): boolean {
+    const preflight = this.lane.key === undefined ? unfinishedPreflight(this.record) : undefined;
+    const waiting = this.waitingPhaseKey();
+    return preflight !== undefined && waiting !== undefined && waiting !== preflightKeyOf(preflight);
+  }
+
+  /**
+   * With **Resume after a usage limit** off, every wait of this lane becomes a stop: a preflight's
+   * own and that of the phase it comes before (Kiln Follow Your Run UI AC-STOP-04). A wait whose
+   * end is already being checked or resumed is left to that.
+   */
+  private stopWaitsSwitchedOff(): void {
+    if (this.record.settings.resumeAfterUsageLimit) return;
+    let preflightEnded = false;
+    for (let key = this.waitingPhaseKey(); key !== undefined; key = this.waitingPhaseKey()) {
+      if (this.checking && this.lane.endingWait === key) break;
+      const wait = this.record.phases[key]!.wait!;
+      this.waitToStop(key, wait.checks, wait.checkedAt);
+      preflightEnded ||= isPreflightKey(key) && !!this.record.phases[key]?.doneAt;
+    }
+    if (preflightEnded) this.kick();
+  }
+
   /**
    * Turns the wait into Needs you (the setting switched off, a check that fails Stayed in the
    * workspace, a reading with nothing to wait for): the check's results, `at` now, the limit
@@ -16339,7 +16537,7 @@ export class Engine {
     let checks: CheckResult[];
     if (isPreflightKey(phaseKey) || activityKeyKind(phaseKey) === "requirements") {
       // A waiting stage or preflight has not ended: its result is read once the resumed run ends (Reading the Result).
-      checks = [];
+      checks = [usageRefused(phaseKey)];
     } else if (phaseKey === PR_PHASE_KEY) {
       const check = await this.pullRequestCheck(PR_PHASE_KEY);
       if (this.stopping) return "stopping";
@@ -16408,6 +16606,7 @@ export class Engine {
       return;
     }
     if (this.record.billing?.hold && cause === "limit_resume") return;
+    this.lane.endingWait = phaseKey;
     this.checking = true;
     this.changed();
     let verdict: Awaited<ReturnType<Engine["recheckWait"]>> | undefined;
@@ -16429,7 +16628,7 @@ export class Engine {
     // A wait neither resumes nor stops while a folder is missing; it is checked again after recovery.
     if (this.folderMissing) return;
     const key = this.waitingPhaseKey();
-    if (this.inReview || key === undefined || this.holdsReadings || this.closed || this.stopping || this.waitWatch?.phaseKey === key) return;
+    if (this.inReview || key === undefined || this.waitBehindPreflight || this.holdsReadings || this.closed || this.stopping || this.waitWatch?.phaseKey === key) return;
     this.unwatchWait();
     this.waitWatch = { phaseKey: key, readings: 0 };
     this.watchSleep();
@@ -18418,9 +18617,10 @@ export class Engine {
    * check of a phase that works there.
    */
   private readPlan(options: { workingFiles?: boolean } = {}): Promise<PlanRead> {
-    if (!this.readsPlanAtCommit) return this.readPlanNow();
+    const readNow = async (given?: { workingFiles?: boolean }) => { const read = await this.readPlanNow(given); this.unreadPlan = read.ok ? undefined : read; return read; };
+    if (!this.readsPlanAtCommit) return readNow();
     this.planReads++;
-    const turn = this.planTurn.then(() => this.readPlanNow(options)).finally(() => { this.planReads--; });
+    const turn = this.planTurn.then(() => readNow(options)).finally(() => { this.planReads--; });
     this.planTurn = turn.catch(() => {});
     return turn;
   }
@@ -18840,8 +19040,6 @@ const AUDIT_ALLOCATION = "audit-allocation";
 const FIX_FEATURE_BRANCH = "Fix the feature branch, then Check again";
 const ACTIVATION_MISSING = "The activation-recovery phase is missing from the current plan.";
 const DELIVERY_CHECK = "Required development delivery verified";
-/** The check a stop names when an activity's start is unknown (Kiln Phase Model Tiers, "When an Activity Starts"). */
-const START_CHECK = "Whether the activity has started";
 
 /** How a waived audit would count (AC-WAIVE-12). */
 function previewAuditWaiver(stateDirectory: string, activity: AuditActivity): AuditReportClass {

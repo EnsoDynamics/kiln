@@ -56,6 +56,9 @@ describe("each other kind of work", () => {
 
   it("gives a stage, a pull request and a preflight what comes next", () => {
     expect(words({ kind: "stage", name: "requirements stage 4", checks: one, next: "Stage 5 starts next." })).toMatchObject({ title: "Mark requirements stage 4 done with 1 check waived?", lines: [expect.any(String), "Stage 5 starts next."] });
+    const unpushed = { kind: "stage", name: "requirements stage 4", checks: one, notPushed: true } as const;
+    expect(words({ ...unpushed, resume: true }).lines.slice(1)).toEqual([expect.stringContaining("aren’t pushed"), "To finish it instead, resume requirements stage 4."]);
+    expect(words({ ...unpushed, resume: false }).lines.slice(1)).toEqual([expect.stringContaining("aren’t pushed")]);
     expect(words({ kind: "pull_request", name: "the pull request", checks: one, next: "The run is complete." }).lines.at(-1)).toBe("The run is complete.");
     expect(words({ kind: "pull_request", name: "the final pull request", checks: one, repositories: ["web"], resume: true }).lines).toContain("To finish it instead, resume the final pull request.");
     expect(words({ kind: "preflight", name: "the preflight", checks: [{ name: "Preflight", found: ["Sign in to npm", "Free 4 GB"] }], next: "Phase 1 starts." })).toEqual({ title: "Mark the preflight done with 2 items still open?", lines: ["Phase 1 starts."], confirm: "Yes, mark it done" });

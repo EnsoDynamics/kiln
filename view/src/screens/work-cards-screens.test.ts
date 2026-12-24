@@ -158,6 +158,25 @@ it("draws a card for each piece of work behind Resume Kiln, the phase an interru
   for (const key of ["preflight-1", "3"]) expect(cards).toContain(`id="work-${key}"`);
 });
 
+it("says in the list and on the card what Resume Kiln alone doesn’t get past (AC-STOP-03)", () => {
+  const said = {
+    gone: ["Is checked, and stops for you if it isn’t done, because its saved conversation can’t be reopened", "Its saved conversation can’t be reopened, so Resume Kiln checks the work and stops for you if it isn’t done."],
+    ended: ["Goes by what it has reported, because its saved conversation can’t be reopened", "Its saved conversation can’t be reopened, so Resume Kiln goes by what it has reported."],
+    preflight: ["Goes on once the preflight is done", "Kiln goes on with it once the preflight is done."],
+    billing: ["Waits until you have decided about billing", "Kiln goes on with it once you have decided about billing."],
+    account: ["Waits until Kiln can check your Claude Code account", "Kiln goes on with it once it can check your Claude Code account."],
+  } as const;
+  for (const [afterResume, [row, line]] of Object.entries(said) as [keyof typeof said, readonly [string, string]][]) {
+    const { snapshot, facts } = atWork(["3", "4"], entry => { entry.headerState = "interrupted"; delete entry.current; delete entry.liveControl; });
+    snapshot.restartReview = { activityKey: "3", action: "resume", phases: [{ activityKey: "3", action: "resume" }, { activityKey: "4", action: "resume" }] } as never;
+    const cards = page(snapshot, { ...facts, work: { ...facts.work, "3": { ...facts.work!["3"]!, afterResume } } });
+    // Phase 4 has nothing in its way.
+    expect(sectionOf(cards, "data-restart-review")).toContain(`3 ${row} 4 Carries its conversation on`);
+    expect(text(cardsOf(cards))).toContain(`Interrupted when Kiln stopped. ${line}`);
+    expect(text(cardsOf(cards))).toContain("Interrupted when Kiln stopped. Resume Kiln carries its conversation on.");
+  }
+});
+
 it("says why Resume Kiln waits while billing holds what it would go on with (AC-STOP-03)", () => {
   const { snapshot, facts } = atWork(["3"], entry => { entry.headerState = "interrupted"; delete entry.current; delete entry.liveControl; });
   snapshot.restartReview = { activityKey: "3", action: "resume" };

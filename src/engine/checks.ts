@@ -109,6 +109,8 @@ export async function runDoneCheck(input: DoneCheckInput): Promise<DoneCheckOutc
 export interface ParallelRepository extends CheckedRepository {
   /** The feature tip the phase's branch was cut from. */
   startCommit: string;
+  /** What a finished phase was done at, once Kiln has removed its folder and branch: checked again, that commit stands in for the branch. */
+  finishedAt?: string;
 }
 
 export interface ParallelDoneCheckInput extends Pick<DoneCheckInput, "git" | "launchedLeafId" | "orderSource" | "planWaived" | "originRetryMs" | "lastWakeAt"> {
@@ -178,7 +180,7 @@ export async function runParallelDoneCheck(input: ParallelDoneCheckInput): Promi
 async function mergedBackCheck(input: ParallelDoneCheckInput, repository: ParallelRepository): Promise<RepositoryPushed> {
   const { name, mainCheckoutPath } = repository;
   const fail = (fact: string): RepositoryPushed => ({ name, passed: false, fact });
-  const tip = await localBranchCommit(input.git, mainCheckoutPath, input.phaseBranch);
+  const tip = await localBranchCommit(input.git, mainCheckoutPath, input.phaseBranch) ?? repository.finishedAt;
   if (tip === undefined) return fail(`${input.phaseBranch} is gone, so Kiln can't tell whether its work merged back`);
   if (existsSync(repository.worktreePath)) {
     // Work on another branch, or in a rebase left unfinished, is not on the branch judged here.

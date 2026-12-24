@@ -55,6 +55,8 @@ export class Lane {
   interruptedKey: string | undefined;
   /** The wait being watched in this run of Kiln: how many readings it has judged, and its reset timer. */
   waitWatch: { phaseKey: string; readings: number; resetTimer?: NodeJS.Timeout } | undefined;
+  /** The wait whose end is being checked and resumed, while `checking` holds. */
+  endingWait: string | undefined;
   /** The wait is over, but something holds its resume: the journal, or the run. The scheduler takes it up again. */
   resumeDue = false;
   /** The wait whose fallback choice is being worked out. */

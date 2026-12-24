@@ -204,7 +204,7 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
     expect(words).not.toContain("Claude Code’s 5-hour usage limit");
     // A reading of Codex's account shows which limit holds it, and when that one resets (Kiln Follow Your Run UI AC-STOP-04).
     snapshot.waiting = { ...snapshot.waiting, limit: { ...waitingSnapshot().waiting!.limit, agentId: "codex" } };
-    expect(text(waitingScreen(snapshot))).toMatch(/This now runs on Codex, which has no usage left\. It carries on by itself at [^.]*, when the limit resets\./);
+    expect(text(waitingScreen(snapshot))).toMatch(/This now runs on Codex\. Codex’s 5-hour usage limit is used up\. It carries on by itself at [^.]*, when the limit resets\./);
   });
 });
 

@@ -182,7 +182,7 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
   snapshot.work = workCards(snapshot, run, facts.work ?? {}, sections.flatMap(one => one.rows), next, facts.stepsAhead);
   const heading = workHeading(snapshot, run, next, facts.startsTogether);
   if (heading) snapshot.workHeading = heading;
-  const restart = restartView(snapshot, run, sections.flatMap(one => one.rows), snapshot.work);
+  const restart = restartView(snapshot, run, sections.flatMap(one => one.rows), snapshot.work, facts.work);
   if (restart) snapshot.restart = restart;
   if (snapshot.runStops?.length) snapshot.runStopLine = runStopLine(snapshot.runStops.map(stop => stopOf(stop.title)), (snapshot.inProgress ?? []).map(one => ({ id: one.phaseId, state: one.launchHeldByBilling ? "held" : one.resumeHeldBy ? "held" : finishesFirst(one) ? "running" : one.headerState, mergesBack: one.workspace.branch !== snapshot.settings.featureBranch })));
   if (facts.sessionTerminals) snapshot.sessionTerminals = facts.sessionTerminals;

@@ -106,8 +106,11 @@ describe("a stop over the phase plan or the feature branch", () => {
   it("starts a new session told what Kiln found, though the phase it stands on has a conversation", async () => {
     const landing = landingSession();
     const current = await stoppedAt({ ...landing, actions: [{ bash: "rm docs/prds/customer-returns/phase-2b-store-credit.md" }, ...landing.actions] });
-    // Resume still goes on with the phase's own conversation; the terminal settles the plan.
-    expect(buildSnapshot(current.engine).work).toMatchObject([{ key: "1", state: "needs_you", stop: { resume: true, checkAgain: true, missing: [{ name: "Phase plan reads" }] } }]);
+    // The phase lacks nothing else, so the plan's stop is the whole run's and stands without a card for it (AC-STOP-03).
+    const snapshot = buildSnapshot(current.engine);
+    expect(snapshot.work ?? []).toEqual([]);
+    expect(snapshot.runStops).toMatchObject([{ title: "The phase plan needs fixing", terminal: { kind: "starts_new" } }]);
+    expect(snapshot.runStops![0]!.checks.filter(check => !check.passed).map(check => check.name)).toEqual(["Phase plan reads"]);
     const offer = terminalOffer(current.engine, "1")!;
     expect(offer).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again", line: "Starts a new session that already knows the problem. Kiln found this itself, so the work’s own session doesn’t know of it." });
     expect(offer.told).toContain("phase-2-refunds.md lists 2b, which has no file.");
@@ -115,8 +118,10 @@ describe("a stop over the phase plan or the feature branch", () => {
     // Beside work its own session left undone, that conversation is the one to go on with.
     writeFileSync(join(current.engine.worktreePath, "left-behind.txt"), "half\n");
     await recheck(current);
-    expect(buildSnapshot(current.engine).work![0]!.stop!.missing!.map(one => one.name)).toContain("Phase plan reads");
-    expect(terminalOffer(current.engine, "1")).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${current.engine.latestSession("1")!.sessionId}`) });
+    const beside = buildSnapshot(current.engine);
+    expect(beside.runStops).toMatchObject([{ title: "The phase plan needs fixing" }]);
+    expect(beside.work![0]!.stop!.missing!.flatMap(one => one.facts).join(" ")).toContain("not committed");
+    expect(beside.work![0]!.terminal).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${current.engine.latestSession("1")!.sessionId}`) });
   });
 });
 

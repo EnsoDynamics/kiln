@@ -305,7 +305,9 @@ describe("automatic completion activities", () => {
     const after = current.engine.record.phases[key]!;
     // The finished recheck ran the audit's completion checks, so its rows read as them (checks at a stop AC-STOPCHECK-03).
     expect(after.stop!.rowsAreCompletionChecks).toBe(true);
-    expect({ ...after, stop: { ...after.stop!, rowsAreCompletionChecks: stop!.stop!.rowsAreCompletionChecks, checkedAt: stop!.stop!.checkedAt, checks: stop!.stop!.checks, run: stop!.stop!.run } }).toEqual(stop);
+    // A plan that doesn't read is the whole run's stop, whichever work met it (Kiln Follow Your Run UI AC-STOP-03).
+    expect(after.stop!.planRead).toBe(true);
+    expect({ ...after, stop: { ...after.stop!, planRead: undefined, rowsAreCompletionChecks: stop!.stop!.rowsAreCompletionChecks, checkedAt: stop!.stop!.checkedAt, checks: stop!.stop!.checks, run: stop!.stop!.run } }).toEqual(stop);
     expect(after.stop!.checks).toContainEqual(expect.objectContaining({ name: "Phase plan reads", passed: false, facts: [expect.stringContaining("Missing technical design")] }));
     expect(after.stop!.run).toMatchObject({ origin: "recheck", finished: true });
     expect(current.engine.record.completedAt).toBeUndefined();

@@ -428,10 +428,15 @@ describe("a run with phases in parallel", () => {
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [first, pullRequestSession()] }));
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
-    expect(h.engine.stoppedPhaseKey()).toBe("1");
-    const facts = buildSnapshot(h.engine).needsYou!.checks!.filter(check => !check.passed).flatMap(check => check.facts).join(" ");
+    // A branch that isn't current stops the whole run, beside the phase that met it (Kiln Follow Your Run UI AC-STOP-03).
+    expect(h.engine.record.phases["1"]!.stop).toBeDefined();
+    expect(h.engine.stoppedPhaseKey()).toBe("run");
+    const facts = h.engine.record.phases["1"]!.stop!.checks.filter(check => !check.passed).flatMap(check => check.facts).join(" ");
     for (const tip of [run(prd, "rev-parse", "HEAD"), run(h.origin, "rev-parse", FEATURE)]) expect(facts).toContain(tip.slice(0, 7));
     run(prd, "reset", "-q", "--hard", `origin/${FEATURE}`);
+    expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
+    await h.engine.settled();
+    expect(h.engine.stoppedPhaseKey()).toBe("1");
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "advance"))).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.claudeCalls()).toHaveLength(2);

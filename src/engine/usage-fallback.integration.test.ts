@@ -15,6 +15,7 @@ import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { reviewCodexFixtureWarning, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { question, submit } from "../test-support/stopped-run.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
 import type { AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
@@ -698,6 +699,31 @@ describe("each launch is decided on its own, for every phase, and only a usable 
     await applyChoices(h.engine);
     expect(await decide("2b")).toMatchObject({ choice: { agentId: "claude_code", model: "sonnet" }, launch: { fallback: { used: true, slot: 1, forEverything: true } } });
     expect(h.claudeCalls()).toEqual([]);
+  });
+});
+
+describe("a fallback used for everything that can't start (Kiln Follow Your Run UI AC-WAIVE-01)", () => {
+  it("still stops the work at Check again, whose own choice then goes on past it", async () => {
+    const gate = join(tmpdir(), `kiln-fallback-everything-${process.pid}-${Date.now()}`);
+    const h = await fixture([{ actions: [{ text: "Building phase 1." }, { waitForFile: gate }, ...landingSession("src/one.txt").actions] }], new SetClaude(weekly(10)), { withCodex: true });
+    await applyChoices(h.engine);
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.engine.startedSessionOf("1") !== undefined);
+    // Set while phase 1 runs, on a computer whose Codex is gone since.
+    delete (h.engine as unknown as { options: { tools: { codex?: string } } }).options.tools.codex;
+    writeSettings(h.env, { fallback: { use: "everything" } });
+    await applyChoices(h.engine);
+    writeFileSync(gate, "");
+    await waitFor(() => h.engine.record.phases["2b"]?.stop !== undefined);
+    await h.engine.settled();
+    const { at } = h.engine.record.phases["2b"]!.stop!;
+    expect(h.engine.record.phases["2b"]!.stop).toMatchObject({ kind: "selection" });
+    await submit(h.engine, "check-again");
+    await h.engine.settled();
+    // The same stop, checked by the person, not one Kiln recorded anew.
+    expect(h.engine.record.phases["2b"]!.stop).toMatchObject({ at, run: { origin: "recheck", askedBy: "person" } });
+    expect(await submit(h.engine, "waive-and-advance", { check_run_id: question(h.engine).checkRunId, via: "browser" })).toMatchObject({ outcome: "marked_complete" });
+    expect(h.engine.record.phases["2b"]!.doneAt).toBeDefined();
   });
 });
 

@@ -193,6 +193,8 @@ export function acceptedSnapshot(stateDirectory: string, activity: AuditActivity
 export async function auditCurrentness(context: AdmissionContext, activity: AuditActivity) {
   const effective = effectiveAudit(context.stateDirectory, activity);
   requireAudit(effective, "Audit result has not been accepted.", "missing_evidence");
+  // An audit completed with no snapshot of the work isn't known to cover it. While the work still can't be read, that is the answer.
+  if (effective.waiver && !effective.waiver.snapshotRef) { await captureSnapshot({ ...context, activity, now: new Date().toISOString(), retainedClassification: true }); return { deliveryCurrent: false, testsCurrent: false }; }
   const checked = effective.snapshot();
   if (effective.reportDigest !== undefined) {
     const portable = readFileSync(assignedPath(repositoryFor(context.record, context.record.repository.name), activity.reportPath, context.label?.(context.record.repository.name)), "utf8");

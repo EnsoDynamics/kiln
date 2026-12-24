@@ -67,6 +67,20 @@ nativeIt("says which usage limit ended the preparation, when it resets and how t
   expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", limit: { resetsAt: new Date(resetsAt * 1000).toISOString() }, terminal: { also: { command: "claude auth login" } } });
 }, 120_000);
 
+nativeIt("shows what the preparation asked, also when Kiln was closed before it read the end of it (Kiln Follow Your Run UI AC-STOP-01)", async () => {
+  const f = await fixture(), asked = "Which branch holds the merged catalog work?";
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ result: `Nothing is prepared yet.\n\n\`\`\`kiln-question\n${asked}\n\`\`\`` }, { exit: 0 }] }] }));
+  await f.accept(); await h.engine.settled();
+  expect(h.engine.record.phases["9"]!.stop!.checks).toMatchObject([{ name: "Prerequisite preparation", passed: false }]);
+  expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", stop: { question: asked } });
+  // Its session ended and nothing was judged yet when Kiln was closed.
+  delete h.engine.record.phases["9"]!.stop; writePrdRecord(h.stateDirectory, h.engine.record);
+  h.engine.close(); h.engine = f.make(); await h.engine.prepare(); await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
+  await h.engine.decide(); await h.engine.start(); await h.engine.settled();
+  expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", stop: { question: asked } });
+  expect(h.claudeCalls()).toHaveLength(1);
+}, 120_000);
+
 nativeIt("carries on the preparation phase with its own task and the carry-on facts (run restart AC-CARRY-05)", async () => {
   const f = await fixture();
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ noTranscript: true, actions: [{ result: "Blocked before preparing." }, { exit: 0 }] }, { actions: [{ result: "Still not prepared." }, { exit: 0 }] }] }));

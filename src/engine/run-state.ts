@@ -89,8 +89,8 @@ function wholeRunStop(needsYou: NonNullable<Snapshot["needsYou"]>): RunState["ru
   return failing.includes("Phase plan reads") ? "plan" : failing.includes("Feature branch current") ? "branch" : "other";
 }
 
-/** The work a plan that couldn't be read is recorded on: it hasn't started, so it is no work in progress. */
-export const heldByPlan = (snapshot: Snapshot, key: string): boolean => !!snapshot.needsYou?.planRead && snapshot.needsYou.phaseId === key;
+/** Work that hasn't started and only carries the stop of a plan that couldn't be read, so it is no work in progress. */
+export const heldByPlan = (snapshot: Snapshot, key: string): boolean => !!snapshot.needsYou?.planRead && snapshot.needsYou.kind === "plan" && snapshot.needsYou.phaseId === key;
 
 /** Whether the run is delivered, also while a push of the plan or a merge after it stops or waits, which takes the run out of Complete (Kiln Follow Your Run UI AC-JOURNEY-03), and no longer once a finished run is working again (AC-NOW-02). */
 export const delivered = ({ feature }: Snapshot): boolean => feature.state === "complete" || feature.completedAt !== undefined && !feature.workingAgain;
@@ -161,7 +161,7 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
   // What Resume Kiln would only then start is no work in progress yet.
   const interrupted = snapshot.restartReview ? pressedWork(snapshot.restartReview).filter(one => one.action !== "start") : [];
   if (interrupted.length) return interrupted.map(one => item(one.activityKey, one.action === "wait" ? "waiting" : "interrupted"));
-  if (snapshot.needsYou) return wholeRunStop(snapshot.needsYou) ? [] : [item(snapshot.needsYou.phaseId, "needs_you")];
+  if (snapshot.needsYou) return wholeRunStop(snapshot.needsYou) && snapshot.needsYou.planRead !== "beside_own" ? [] : [item(snapshot.needsYou.phaseId, "needs_you")];
   if (snapshot.restartReview) return [];
   if (snapshot.waiting) return [item(snapshot.waiting.phaseId, "waiting")];
   if (feature.state === "early_review" || feature.state === "final_review") {

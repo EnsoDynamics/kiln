@@ -67,7 +67,9 @@ function awaited(limit: LimitView, now: Date): { named: string; timed: boolean; 
  *   // { limit: "Codex’s 5-hour usage limit is used up.", then: "It carries on by itself at 1:26 AM, in 2h 40m, when the limit resets." }
  */
 export function waitWords({ agent, limit, moved, heldBy }: UsageWaitView, { now, automatic, checking }: { now: Date; automatic: boolean; checking: boolean }): { limit: string; then: string } {
-  const used = moved ? `This now runs on ${agent}, which has no usage left.` : usedUp(limit.label, agent);
+  // Work moved since waits for an agent whose own reading says which limit holds it, once there is one.
+  const named = limitSentence(limit.label).startsWith("the ");
+  const used = !moved ? usedUp(limit.label, agent) : named ? `This now runs on ${agent}. ${usedUp(limit.label, agent)}` : `This now runs on ${agent}, which has no usage left.`;
   if (heldBy) {
     const reset = limit.resetsAt === undefined ? "" : `${resetHasPassed(limit, now) ? "It reset" : "It resets"} ${atTime(limit.resetsAt, now)}. `;
     return { limit: used, then: `${reset}${heldBy === "restart" ? "Resume Kiln starts its wait again." : heldBy === "pause" ? "Resuming the run starts its wait again." : heldBy === "billing" ? "It goes on once you have decided about billing." : heldBy === "account" ? "It goes on once Kiln can check your Claude Code account." : heldBy === "preflight" ? "It goes on once the preflight is done." : "Kiln exits after the current step, so it goes on once you keep Kiln open or open it again."}` };

@@ -9,7 +9,7 @@ import { checkTitle } from "./going-on.js";
 import { phasesWord } from "./parallel-view.js";
 import type { WorkKind } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
-import { HOLD_CHECK, READINESS_CHECK, type MarkCompleteOffer } from "./waivers.js";
+import { HOLD_CHECK, PLAN_CHECK, READINESS_CHECK, type MarkCompleteOffer } from "./waivers.js";
 
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
 
@@ -122,7 +122,9 @@ function wordsOf(stop: NeedsYou, context: StopContext): Words {
   if (stop.kind === "selection") return say(`${capital(name)} hasn’t started`, "Check the selected agent’s model, effort and sign-in, then press Check again. No new session has started.");
   if (stop.kind === "plan") {
     const asked = (stop.locate ?? []).filter(question => question.phaseFile !== undefined);
-    const why = asked.length === 1 ? `Phase ${stop.phaseId} names \`${asked[0]!.repository}\`, and Kiln couldn’t add it to the workspace.` : asked.length ? `Phase ${stop.phaseId} names repositories Kiln couldn’t add to the workspace.` : undefined;
+    // The plan itself reads, or this would be the whole run's stop, so what is left is a repository or the phase's folder.
+    const unaddable = !asked.length && !stop.planRead && failed(stop.checks).some(check => check.name === PLAN_CHECK) ? "It names a repository Kiln couldn’t add to the workspace." : undefined;
+    const why = asked.length === 1 ? `Phase ${stop.phaseId} names \`${asked[0]!.repository}\`, and Kiln couldn’t add it to the workspace.` : asked.length ? `Phase ${stop.phaseId} names repositories Kiln couldn’t add to the workspace.` : unaddable;
     return say(`${capital(name)} hasn’t started`, why);
   }
   if (kind === "stage" && stop.startAgain && !stop.launchFailure) return say("It stopped before its first response");
@@ -209,7 +211,7 @@ export function stopCard(stop: NeedsYou, context: StopContext): StopCardView {
   const listed = !words.noList && (stop.question === undefined || recheck.checked !== undefined || recheck.unfinished !== undefined && stop.checkRun?.askedBy === "person");
   // Items for the person are listed with their actions, so the row that only counts them says nothing more. A phase
   // that built nothing lists no completion checks until a person has them run (Kiln Run Restart AC-CASE-03).
-  const missing = listed ? failed(stop.checks).filter(check => (!context.itemsForPerson || check.name !== HOLD_CHECK) && (!stop.nothingToCheck || check.reason)).map(check => ({ ...check, name: stop.accountCheckFailed && check.name === "Billing approval" ? "Account check" : checkTitle(check.name) })) : [];
+  const missing = listed ? failed(stop.checks).filter(check => !(stop.planRead && check.name === PLAN_CHECK) && (!context.itemsForPerson || check.name !== HOLD_CHECK) && (!stop.nothingToCheck || check.reason)).map(check => ({ ...check, name: stop.accountCheckFailed && check.name === "Billing approval" ? "Account check" : checkTitle(check.name) })) : [];
   // What a failed start got is given once, as its error.
   const notes = notesOf(stop).filter(note => note !== words.error);
   const offer = stop.markComplete?.offered ? stop.markComplete : undefined;

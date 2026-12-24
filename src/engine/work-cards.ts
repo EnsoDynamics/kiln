@@ -42,6 +42,8 @@ export interface WorkFacts {
   steps?: NonNullable<PhaseInProgressView["steps"]>;
   /** What it waits for before Kiln goes on with it, once it was interrupted or while it waits for usage. */
   heldBy?: HeldBy;
+  /** What Resume Kiln alone doesn't get past, while the run waits for it: what still holds the work then, or a saved conversation that can't be reopened. */
+  afterResume?: HeldBy | "gone" | "ended";
   /** Its wait for usage while the run as a whole waits for Resume Kiln, which the snapshot then names nowhere else. */
   waiting?: NonNullable<Snapshot["waiting"]>;
   /** What a terminal can do about it (AC-STOP-02, AC-SESSION-03). */
@@ -64,7 +66,7 @@ export interface UsageWaitView {
 /** The card after a restart: how each piece of work goes on once the person presses Resume Kiln (AC-STOP-03). */
 export interface RestartView {
   heading: string;
-  rows: { key: string; circle: string; action: "start" | "resume" | "wait"; /** The limit a waiting one waits for again. */ limit?: { agent: string; limit: LimitView }; /** The run's Pause now still holds it, so Resume Kiln alone doesn't go on with it. */ paused?: true }[];
+  rows: { key: string; circle: string; action: "start" | "resume" | "wait"; /** The limit a waiting one waits for again. */ limit?: { agent: string; limit: LimitView }; /** The run's Pause now still holds it, so Resume Kiln alone doesn't go on with it. */ paused?: true; /** What still holds it once Resume Kiln is pressed, or that its conversation can't be reopened: work is then checked, and a preflight has `ended` with what it reported. */ then?: "preflight" | "billing" | "account" | "gone" | "ended" }[];
 }
 
 export interface WorkCardView {
@@ -403,7 +405,7 @@ export function workCards(snapshot: Snapshot, run: RunState, facts: Readonly<Rec
  *   restartView(reopened, run, rows, cards)
  *   // { heading: "Kiln was stopped while two phases were in progress", rows: [{ key: "3", circle: "3", action: "resume" }, { key: "4", circle: "4", action: "wait", limit: … }] }
  */
-export function restartView(snapshot: Snapshot, run: RunState, rows: readonly PlanRowView[], cards: readonly WorkCardView[]): RestartView | undefined {
+export function restartView(snapshot: Snapshot, run: RunState, rows: readonly PlanRowView[], cards: readonly WorkCardView[], facts: Readonly<Record<string, WorkFacts>> = {}): RestartView | undefined {
   if (!snapshot.restartReview) return undefined;
   const press = pressedWork(snapshot.restartReview);
   const part = (key: string) => {
@@ -421,10 +423,12 @@ export function restartView(snapshot: Snapshot, run: RunState, rows: readonly Pl
     : interrupted.length ? `Kiln was stopped while ${listed(interrupted.map(item => workName(snapshot, item)))} ${interrupted.length > 1 ? "were" : "was"} in progress`
     : `Kiln was stopped before ${starts} started`;
   return { heading, rows: press.map(one => {
-    const card = cards.find(card => card.key === one.activityKey);
+    // A phase its session split has its card under the part it is on.
+    const card = cards.find(card => card.key === one.activityKey || card.entryKey === one.activityKey);
     const wait = one.action === "wait" ? card?.wait : undefined;
     const paused = (card?.wait ?? card)?.heldBy === "pause";
-    return { key: one.activityKey, circle: part(one.activityKey)?.circle ?? one.activityKey, action: one.action, ...(wait ? { limit: { agent: wait.agent, limit: wait.limit } } : {}), ...(paused ? { paused: true as const } : {}) };
+    const then = facts[card?.key ?? one.activityKey]?.afterResume;
+    return { key: one.activityKey, circle: part(one.activityKey)?.circle ?? one.activityKey, action: one.action, ...(wait ? { limit: { agent: wait.agent, limit: wait.limit } } : {}), ...(paused ? { paused: true as const } : {}), ...(!paused && then && then !== "pause" && then !== "restart" && then !== "exit" ? { then } : {}) };
   }) };
 }
 

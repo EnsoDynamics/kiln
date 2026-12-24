@@ -158,6 +158,8 @@ it("marks a stage whose conversation can't be reopened complete from the hand-ba
   expect(h.engine.record.phases[key]!.stop).toMatchObject({ at: stoppedAt, kind: "not_resumable", run: { origin: "recheck" } });
   const offer = h.engine.markCompleteOffer();
   expect(offer).toMatchObject({ offered: true, failingChecks: 1, items: [expect.objectContaining({ check: "Pushed" })] });
+  // Nothing is uncommitted, so what it leaves behind is the push (Kiln Follow Your Run UI AC-WAIVE-02).
+  expect(offer.offered && offer.sentence.join(" ")).toContain("commits aren’t pushed.");
   const marked = await submit(h.engine, "waive-and-advance", { check_run_id: offer.offered ? offer.checkRunId : "", via: "browser" });
   expect(marked.outcome).toBe("marked_complete");
   expect(h.engine.record.waivers).toEqual([expect.objectContaining({ activityKey: key, activityKind: "requirements", items: [expect.objectContaining({ check: "Pushed" })] })]);
@@ -176,6 +178,38 @@ it("marks a stage whose conversation can't be reopened complete from the hand-ba
   expect(new Set(keys).size).toBe(keys.length);
   expect(mine(recordedRequirementRows(h.engine.record, () => ({})))).toEqual([expect.objectContaining({ state: "done", waivedChecks: 1 })]);
 });
+
+it("goes on past a stage whose check ran under a billing hold, and says a review that waits comes next, whatever pause was asked for (Kiln Follow Your Run UI AC-WAIVE-01, AC-WAIVE-02)", async () => {
+  const review = `${dir}/${folder}-stakeholder-review.html`;
+  const refined = { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "autonomous-prd-refinement", title: "Refine the PRD" }], finished: true, next: { kind: "requirements", skill: "technical-design-writing-standards", title: "Technical design", reaches: [] }, milestones: [{ name: "prd_refined", by: "this_session" }], prdDirectory: dir, messages: [] }) + "\n```" };
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { commit: "refined" }, { write: { path: "scratch.md", content: "Scratch.\n" } }, refined, { exit: 0 }] },
+    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+  ] });
+  const { engine } = h;
+  await engine.refreshAgents();
+  await waitFor(() => buildSnapshot(engine).requirements!.plan.status === "failed", 20_000);
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  const key = engine.stoppedPhaseKey()!;
+  const asked = async () => { await submit(engine, "check-again"); const offer = engine.markCompleteOffer(); if (!offer.offered) throw new Error(offer.reason); return offer; };
+  expect((await asked()).sentence.at(-1)).toBe("Kiln then runs another session to make the review page, which is missing.");
+  writeFileSync(join(engine.worktreePath, review), "<h1>Review</h1>");
+  git(h.sandbox, engine.worktreePath, "add", review); git(h.sandbox, engine.worktreePath, "commit", "-qm", "by hand");
+  expect((await asked()).sentence.at(-1)).toBe("The review then waits for you.");
+  engine.record.pause.requestedAt = new Date().toISOString();
+  expect((await asked()).sentence.join(" ")).not.toContain("set to pause");
+  // Resumed on credentials nobody approved, the stage is held, and what the person checks there is what they go on past.
+  h.env.KILN_STANDIN_API_ORG = "test-api-organization"; h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+  await submit(engine, "resume");
+  await engine.settled();
+  expect(engine.record.billing?.hold?.phaseKey).toBe(key);
+  const offer = await asked();
+  expect(await submit(engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).toMatchObject({ outcome: "marked_complete" });
+  await engine.settled();
+  expect(engine.record.phases[key]!.doneAt).toBeDefined();
+  expect(engine.record.billing?.hold).toBeUndefined();
+}, 60_000);
 
 it("says what really follows a review or feedback session it goes on past, by the page and the report it left (Kiln Follow Your Run UI AC-WAIVE-02)", async () => {
   const review = `${dir}/${folder}-stakeholder-review.html`;

@@ -156,12 +156,17 @@ export function parallelHasStarted(record: PrdRecord): boolean {
 }
 
 /**
- * The phases still to build that wait for one, in plan order: the ones that start
- * once a person goes on without it (Kiln Follow Your Run UI AC-WAIVE-02).
+ * The phases still to build that wait for one and for nothing else, in plan order: the ones that
+ * start once a person goes on without it (Kiln Follow Your Run UI AC-WAIVE-02).
  *
- *   phasesWaitingFor([{ id: "3" }, { id: "4", waits: [] }, { id: "5", waits: ["3"] }], "3", new Set())  // ["5"]
+ *   phasesWaitingFor([{ id: "3" }, { id: "4", waits: [] }, { id: "5", waits: ["3"] }, { id: "6", waits: ["3", "4"] }], "3", new Set())  // ["5"]
  */
 export function phasesWaitingFor(leaves: readonly SchedulePhase[], id: string, done: ReadonlySet<string>): string[] {
   const at = leaves.findIndex(leaf => leaf.id === id);
-  return leaves.filter((leaf, index) => index > at && !done.has(leaf.id) && (leaf.waits === undefined || leaf.waits === "every_earlier" || leaf.waits.some(one => one === id || isAncestorOf(one, id)))).map(leaf => leaf.id);
+  const covers = (one: string, leaf: string) => one === leaf || isAncestorOf(one, leaf);
+  return leaves.filter((leaf, index) => {
+    if (index <= at || done.has(leaf.id)) return false;
+    const waits = leaf.waits === undefined || leaf.waits === "every_earlier" ? leaves.slice(0, index).map(one => one.id) : leaf.waits;
+    return waits.some(one => covers(one, id)) && !leaves.some(other => other.id !== id && !done.has(other.id) && waits.some(one => covers(one, other.id)));
+  }).map(leaf => leaf.id);
 }

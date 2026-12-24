@@ -42,6 +42,10 @@ export interface GoingOn {
   plan?: { id: string; from?: string; leftOut: string[]; repository?: true; built?: true; finishing?: true }[];
   /** Repositories with work that isn't committed and pushed. */
   repositories?: string[];
+  /** A requirements stage's commits that Kiln couldn't push. */
+  notPushed?: true;
+  /** The final pull request stopped before its session ran, so nothing opened one. */
+  noPullRequest?: true;
   /** Resuming would finish it instead. */
   resume: boolean;
 }
@@ -110,16 +114,18 @@ export function goingOnWords(facts: GoingOn): GoingOnWords {
     : [`Kiln passes over ${COUNT[n] ?? n} ${n === 1 ? "check" : "checks"}: ${names}.`];
   const next = facts.next === undefined ? [] : [facts.next];
   // A phase says it with its own work, and only work resuming can add to is worth finishing.
-  const finish = facts.repositories?.length && facts.resume ? [`To finish it instead, resume ${facts.name}.`] : [];
+  const finish = (facts.repositories?.length || facts.notPushed) && facts.resume ? [`To finish it instead, resume ${facts.name}.`] : [];
   const work = facts.repositories?.length ? [`${listed(facts.repositories)} ${facts.repositories.length === 1 ? "has" : "have"} work that isn’t committed and pushed. It will be missing from the final pull request.`, ...finish] : [];
+  const pushed = facts.notPushed && !work.length ? [`${capital(facts.name)}’s commits aren’t pushed.`, ...finish] : [];
+  const pull = facts.noPullRequest ? ["There is no pull request, because its session never ran."] : [];
   const plan = facts.kind === "plan" ? [] : planLines(facts.plan ?? [], facts.kind === "phase");
   const title = `Mark ${facts.name} done ${facts.unfinished !== undefined ? "without Kiln’s check" : `with ${count(n, "check")} waived`}?`;
   const done = (lines: string[]): GoingOnWords => ({ title, lines, confirm: "Yes, mark it done" });
   switch (facts.kind) {
     case "phase": return done([...over, ...phaseLines(facts), ...plan, ...next]);
     case "audit": return done([...over, facts.audit === "no_report" ? "Kiln can’t read a report from this audit, so it can’t tell what the audit found, and counts it as passed." : "Kiln counts the audit as its report says.", ...work, ...plan, ...next]);
-    case "pull_request": return done([...over, ...work, ...plan, facts.unfinished !== undefined ? "Kiln couldn’t confirm the pull request, and the run completes without one confirmed." : facts.next!]);
-    case "stage": return done([...over, ...work, ...next]);
+    case "pull_request": return done([...over, ...work, ...plan, ...pull, facts.unfinished !== undefined ? "Kiln couldn’t confirm the pull request, and the run completes without one confirmed." : facts.next!]);
+    case "stage": return done([...over, ...work, ...pushed, ...next]);
     case "preflight": {
       const items = facts.checks.reduce((total, check) => total + check.found.length, 0);
       return { title: `Mark the preflight done with ${count(items, "item")} still open?`, lines: next, confirm: "Yes, mark it done" };

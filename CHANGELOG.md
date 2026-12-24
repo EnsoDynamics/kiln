@@ -188,6 +188,17 @@ section to the new version.
 - After a pause, and while an agent hasn't answered yet, the plan and the Accounts card go by the work
   that really comes next, a preflight included, when they say what it starts on.
 - Two phases that start at the same moment on one account both start. One of them sometimes never did.
+- A question from the session that prepares a phase's prerequisites is shown on its card.
+- When Kiln itself found the problem, the stop's terminal command always starts a session that is told
+  of it, where some reopened a conversation that knew nothing of it.
+- A phase plan that can't be read stands above the cards whenever Kiln meets it, a repository Kiln
+  can't add stands on its own phase's card, and a finished phase that stops again beside others has a
+  card.
+- After a restart, the card says which work can't carry its conversation on and what still holds each.
+  A preflight goes on ahead of a phase that waits for usage.
+- **Carry on without fixing it** and **Mark … done anyway** come at stops where they never did, or
+  came once, such as an agent that can't start and an audit that can't be made ready. The question
+  names what really starts next.
 - Long PRD, model, tool, folder and repository names no longer push a page wider than a phone, and a
   long command or message that is cut can be opened to the whole of it.
 - On a build whose plan names repositories that aren't set up yet, as when the run began at a

@@ -35,7 +35,7 @@ describe("work waiting for usage", () => {
     expect(wait({ ...unknown, agentId: "codex" }, { agent: "Codex" })).toEqual({ limit: "A Codex usage limit is used up.", then: "It carries on by itself once Codex has usage left. When it resets isn’t known." });
     expect(wait(unknown, { agent: "Antigravity" })).toEqual({ limit: "An Antigravity usage limit is used up.", then: "It carries on by itself once Antigravity has usage left. When it resets isn’t known, so Kiln keeps checking." });
     // Work moved to another agent since waits for that one, whose own reset a reading gives, once there is one.
-    expect(wait({ ...scheduled, agentId: "codex" }, { agent: "Codex", moved: true })).toEqual({ limit: "This now runs on Codex, which has no usage left.", then: "It carries on by itself at 3:00 PM, in 54m, when the limit resets." });
+    expect(wait({ ...scheduled, agentId: "codex" }, { agent: "Codex", moved: true })).toEqual({ limit: "This now runs on Codex. Codex’s 5-hour usage limit is used up.", then: "It carries on by itself at 3:00 PM, in 54m, when the limit resets." });
     expect(wait({ ...unknown, agentId: "codex" }, { agent: "Codex", moved: true })).toEqual({ limit: "This now runs on Codex, which has no usage left.", then: "It carries on by itself once Codex has usage left. When it resets isn’t known." });
   });
 

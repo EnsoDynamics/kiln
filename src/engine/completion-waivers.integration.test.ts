@@ -59,7 +59,7 @@ describe("Mark complete after a failed recheck (AC-WAIVE-01 to 04)", () => {
     expect(offer).toMatchObject({ offered: true, label: "Mark phase 1 done anyway", heading: "Mark phase 1 done with 1 check waived?", failingChecks: 1, resultingLabel: "Complete · 1 check waived" });
     if (!offer.offered) throw new Error("not offered");
     expect(offer.items).toEqual([expect.objectContaining({ check: "Pushed", kind: "repository_work" })]);
-    expect(offer.sentence).toEqual(["Kiln passes over one check: Pushed.", "Phases 2b and 3 start from phase 1’s work as it is now.", "That work stays on the feature branch, in the PRD’s folder.", "The final pull request will be missing commits that aren’t pushed.", "To finish it instead, resume phase 1."]);
+    expect(offer.sentence).toEqual(["Kiln passes over one check: Pushed.", "Phase 2b starts from phase 1’s work as it is now.", "That work stays on the feature branch, in the PRD’s folder.", "The final pull request will be missing commits that aren’t pushed.", "To finish it instead, resume phase 1."]);
     // Rechecking is not waiving (AC-WAIVE-01).
     expect(h.engine.record.waivers ?? []).toEqual([]);
   });

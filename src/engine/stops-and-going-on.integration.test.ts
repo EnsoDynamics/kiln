@@ -14,6 +14,7 @@ import { prdWithClosedPhases } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
 import { drivenRun, gates, LAND, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { card, preflight, question, submit, unpushed } from "../test-support/stopped-run.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { holding } from "../test-support/holds.js";
 import { readWork } from "../control/private-state.js";
@@ -33,23 +34,9 @@ const waitFor = (condition: () => boolean) => poll(condition, 60_000);
 const STOPPED_AT_A_GATE = { stopWaitMs: 500 };
 const parallelRun: typeof drivenRun = async (...given) => { const made = await drivenRun(...given); harness = made.h; return made; };
 
-let commands = 0;
-/** One instruction as a caller sends it, for a phase or for the run, settled. */
-async function submit(engine: Engine, action: string, inputs: Record<string, unknown> = {}, phase?: string) {
-  const id = `going-on-${++commands}`;
-  engine.commands.submit({ command_id: id, execution_id: engine.record.executionId, status_token: engine.controlView(phase).token, action, inputs, ...(phase ? { phase } : {}) }, "caller", true);
-  const receipt = () => engine.commands.all().find(one => one.command_id === id)!;
-  await waitFor(() => !["accepted", "in_progress"].includes(receipt().state));
-  return receipt();
-}
-const card = (engine: Engine, key: string) => buildSnapshot(engine).work!.find(one => one.key === key)!;
 /** What `kiln status --json` answers for this run while its Kiln is open. */
 const statusOf = (h: Harness, engine: Engine) => statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine);
-const question = (engine: Engine) => { const offer = engine.markCompleteOffer(); if (!offer.offered) throw new Error(`Going on not offered: ${offer.reason}`); return offer; };
 const noOrigin = (h: Harness, folder = h.engine.worktreePath) => git(h.sandbox, folder, "remote", "set-url", "origin", join(h.sandbox.root, "missing.git"));
-/** Closes and commits its work and never pushes it. */
-const unpushed: ScenarioSession = { actions: [{ write: { path: "src/intake.txt", content: "intake\n" } }, { close: true }, { commit: "feat: intake" }, { result: "Done; the push is blocked here." }, { exit: 0 }] };
-const preflight = (words: string, before: ScenarioSession["actions"] = []): ScenarioSession => ({ actions: [{ skill: "enso-method:build-preflight" }, ...before, { result: words }, { exit: 0 }] });
 const RESET = Math.floor(Date.now() / 1000) + 7_200;
 
 describe("a check that can't be read", () => {
@@ -173,11 +160,16 @@ describe("Check again tests what stopped Kiln (AC-WAIVE-01)", () => {
     await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined);
     await submit(engine, "check-again", {}, "2");
     expect(facts()).toContain("phase-9-copy-");
+    // The plan is the whole run's, so it stands above the phases too, and passing over it on the phase settles both (AC-STOP-03).
+    expect(buildSnapshot(engine).runStops).toMatchObject([{ phaseId: "run", title: "The phase plan needs fixing" }]);
     const offer = engine.forPhase("2", () => question(engine));
     expect(offer.label).toBe("Carry on without fixing it");
+    // So the question doesn't say that stop still holds the run.
+    expect(offer.sentence.join(" ")).not.toContain("Nothing new starts");
     await submit(engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" }, "2");
     await waitFor(() => facts().includes("no-such-shop") && !engine.commands.busy);
     expect(engine.record.waivers!.flatMap(waiver => waiver.items.map(item => item.check))).toContain("Phase plan reads");
+    expect(buildSnapshot(engine).runStops).toBeUndefined();
     await again();
   });
 
@@ -217,6 +209,26 @@ describe("Check again tests what stopped Kiln (AC-WAIVE-01)", () => {
     await submit(engine, "check-again");
     await engine.settled();
     expect(h.claudeCalls()).toHaveLength(1);
+  });
+});
+
+describe("work that ran and then can't start again (AC-WAIVE-01)", () => {
+  it("is judged by Check again too, so the choice comes and is taken", async () => {
+    harness = await createHarness({ sessions: [unpushed, landingSession("src/credit.txt")] });
+    const { engine } = harness;
+    await engine.start({ refinementConfirmed: true });
+    await engine.settled();
+    vi.spyOn(engine as unknown as { selectionIssue(key?: string): string | undefined }, "selectionIssue").mockImplementation(key => key === "1" ? "The agent isn’t ready." : undefined);
+    // As the launch of another session for it leaves it.
+    Object.assign(engine.record.phases["1"]!.stop!, { kind: "selection", checks: [{ name: "Agent selection and readiness", passed: false, facts: ["The agent isn’t ready."] }] });
+    // The new session is told what kept this one from starting, which the conversation before it never was (AC-STOP-02).
+    expect(terminalOffer(engine, "1")).toMatchObject({ kind: "starts_new", told: expect.stringContaining("The agent isn’t ready.") });
+    await submit(engine, "check-again");
+    expect(engine.record.phases["1"]!.stop!.checks.filter(check => !check.passed).map(check => check.name)).toEqual(["Agent selection and readiness", "Pushed"]);
+    const offer = question(engine);
+    expect(offer.label).toBe("Mark phase 1 done anyway");
+    expect(await submit(engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).toMatchObject({ outcome: "marked_complete" });
+    expect(engine.record.phases["1"]).toMatchObject({ doneAt: expect.any(String) });
   });
 });
 
@@ -397,14 +409,19 @@ describe("an audit Kiln can't get ready, stopped on the one before it (AC-WAIVE-
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [], auditSessions: [{ actions: [{ result: "Audit ended without a report." }, { exit: 0 }] }] }));
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
-    await h.engine.checkAgain(recoveryRequest(h.engine, "verify"));
-    await h.engine.settled();
+    // As another session for it that couldn't start leaves it: its own completion is still judged, so it can be gone on past (AC-WAIVE-01).
+    const audited = h.engine.stoppedPhaseKey()!;
+    const unready = vi.spyOn(h.engine as unknown as { selectionIssue(key?: string): string | undefined }, "selectionIssue").mockImplementation(key => key === audited ? "The agent isn’t ready." : undefined);
+    Object.assign(h.engine.record.phases[audited]!.stop!, { kind: "selection", checks: [{ name: "Agent selection and readiness", passed: false, facts: ["The agent isn’t ready."] }] });
+    await submit(h.engine, "check-again");
+    expect(h.engine.record.phases[audited]!.stop!.checks.filter(check => !check.passed).length).toBeGreaterThan(1);
     const first = question(h.engine);
     const unreadable = "Kiln could not read the work snapshot: git ls-tree failed.";
     const real = auditSnapshots.captureSnapshot;
     // The delivery audit still finishes; only the next audit's own reading fails.
     vi.spyOn(auditSnapshots, "captureSnapshot").mockImplementation(async (...given) => h.engine.record.waivers?.length ? Promise.reject(new Error(unreadable)) : real(...given));
     expect(await submit(h.engine, "waive-and-advance", { check_run_id: first.checkRunId, via: "browser" })).toMatchObject({ outcome: "marked_complete" });
+    unready.mockRestore();
     await h.engine.settled();
     const key = h.engine.stoppedPhaseKey()!;
     expect(h.engine.record.phases[key]!.doneAt).toBeDefined();
@@ -423,6 +440,12 @@ describe("an audit Kiln can't get ready, stopped on the one before it (AC-WAIVE-
     const terminal = terminalOffer(h.engine, key)!;
     expect(terminal).toMatchObject({ kind: "starts_new", command: expect.stringContaining("Kiln could not get the test audit ready.") });
     expect(terminal.told).toContain("Get the test audit ready");
+    // Gone on past, the same problem never stops the run again, though the work still can't be read.
+    expect(await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).toMatchObject({ outcome: "continued" });
+    await h.engine.settled();
+    const { activities } = h.engine.record.completionAudits!;
+    expect(activities.map(one => [one.kind, one.sessionIds.length, h.engine.record.phases[`audit-${one.activityId}`]!.doneAt !== undefined])).toEqual([["delivery_audit", 1, true], ["test_audit", 0, true]]);
+    expect(Object.values(h.engine.record.phases).some(facts => facts.stop?.checks.some(check => !check.passed && check.name === "Audit scheduling and readiness"))).toBe(false);
   });
 });
 
@@ -458,6 +481,20 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
     expect(question(h.engine).sentence.join("\n")).toMatch(/Kiln leaves phase-3-\S+ out\. Phase 3 is already done, so Kiln doesn’t build it again\./);
   });
 
+  it("goes by the documents Kiln could read when the plan is what is passed over, not by the plan as it last read", async () => {
+    const engine = await stopped();
+    expect(question(engine).nextActivity).toMatchObject({ key: "2b" });
+    const folder = join(engine.worktreePath, "docs/prds/customer-returns");
+    // Phase 2b's document is gone since, and two documents for one phase keep the plan from reading.
+    rmSync(join(folder, readdirSync(folder).find(name => name.startsWith("phase-2b-"))!));
+    writeFileSync(join(folder, "phase-3-second-copy.md"), "# Phase 3: A second copy\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone.\n");
+    await submit(engine, "verify-and-advance");
+    const offer = question(engine);
+    expect(offer.nextActivity).toMatchObject({ key: "3" });
+    expect(offer.sentence.join("\n")).not.toMatch(/[Pp]hase 2b (will )?starts?/);
+    expect(offer.sentence.join("\n")).toMatch(/[Pp]hase 3/);
+  });
+
   it("says a done phase whose document is open again is built again", async () => {
     const engine = await stopped();
     engine.record.phases["1"]!.doneAt = new Date().toISOString();
@@ -470,7 +507,7 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
   it("says a pause already set starts nothing new", async () => {
     const engine = await stopped();
     engine.record.pause = { ...engine.record.pause, activeSince: new Date().toISOString() };
-    expect(question(engine).sentence).toEqual(expect.arrayContaining(["Phases 2b and 3 will start from phase 1’s work as it is now.", "The run is set to pause, so nothing new starts until you resume it."]));
+    expect(question(engine).sentence).toEqual(expect.arrayContaining(["Phase 2b will start from phase 1’s work as it is now.", "The run is set to pause, so nothing new starts until you resume it."]));
     delete engine.record.pause.activeSince;
     // One asked for that takes hold at this phase, and an exit after the current step hold it too.
     Object.assign(engine.record.pause, { requestedAt: new Date().toISOString(), requestedFor: "1" });
@@ -507,7 +544,7 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
     delete engine.record.liveControl;
     // A phase that needs the person doesn't carry on, and beside a stop of the whole run nothing starts.
     engine.record.phases["3"]!.stop = structuredClone(engine.record.phases["2"]!.stop!);
-    expect(card(engine, "2").stop!.goingOn!.sentence.at(-1)).toBe("Kiln then starts phase 4.");
+    expect(card(engine, "2").stop!.goingOn!.sentence.at(-1)).toBe("Phase 3 still waits for you. Kiln then starts phase 4.");
     delete engine.record.phases["3"]!.stop;
     engine.record.billing = { ...engine.record.billing!, hold: { phaseKey: "3", action: "launch", reason: "Allow separate charges.", at: new Date().toISOString(), observed: structuredClone(engine.billing.view.next!) } as never };
     expect(card(engine, "2").stop!.goingOn!.sentence.at(-1)).toBe("The other phases in progress carry on. Nothing new starts until billing is decided. Kiln then starts phase 4.");
@@ -571,7 +608,7 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
     await gate.reached("1", "2");
     await h.engine.stop("sigint");
     // The first one gave no verdict, so another comes before the interrupted phases.
-    const engine = h.reopenFromDisk();
+    let engine = h.reopenFromDisk();
     await engine.refreshAgents();
     await engine.decide({ review: true });
     expect(await engine.start()).toMatchObject({ ok: true });
@@ -586,6 +623,12 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
     Object.assign(stop!, { kind: "selection", checks: [{ name: "Preflight started", passed: false, facts: ["It couldn’t start."] }], run: { ...stop!.run!, origin: "recheck", askedBy: "person", finished: true } });
     expect(question(engine).sentence.at(-1)).toContain("Kiln then resumes phases 1 and 2.");
     expect(question(engine).sentence.join(" ")).not.toContain("wait for you");
+    // Closed and opened once more, the card says that stop still holds them both (AC-STOP-03).
+    await engine.stop("sigint");
+    engine = h.reopenFromDisk();
+    await engine.refreshAgents();
+    await engine.decide({ review: true });
+    expect(buildSnapshot(engine).restart!.rows.map(row => [row.key, row.then])).toEqual([["1", "preflight"], ["2", "preflight"]]);
   });
 
   it("names every phase that starts together after a preflight, and that Kiln stops again on its items after a safety check", async () => {
@@ -616,6 +659,9 @@ describe("a final pull request that was never opened (AC-WAIVE-01, AC-WAIVE-02)"
     await engine.settled();
     expect(engine.stoppedPhaseKey()).toBe("pr");
     expect(engine.record.phases.pr!.sessionIds).toEqual([]);
+    // Read, GitHub has none, because no session ever ran to open one.
+    await submit(engine, "check-again");
+    expect(question(engine).sentence).toContain("There is no pull request, because its session never ran.");
     writeFileSync(harness.ghStatePath, "not json");
     expect(await submit(engine, "check-again")).toMatchObject({ outcome: "check_unavailable" });
     const offer = question(engine);
@@ -658,6 +704,9 @@ describe("a delivered run's question (AC-WAIVE-02)", () => {
     // With one open and another check failing there is.
     engine.record.phases.pr!.stop!.checks = [{ name: "Pull request open", passed: true, facts: ["#218"] }, { name: "Current completion audits", passed: false, facts: ["The test audit is out of date."] }];
     expect(question(engine).sentence.at(-1)).toBe("The run then completes, and Kiln merges the pull request by itself.");
+    engine.holdForHomeExit();
+    expect(question(engine).sentence.at(-1)).toBe("The run then completes, and Kiln merges the pull request by itself once it stays open or you open it again.");
+    engine.liftExitHold("home");
     // Every branch is merged already, so none was opened.
     engine.record.pullRequests = [];
     expect(question(engine).sentence.at(-1)).toBe("The run then completes.");

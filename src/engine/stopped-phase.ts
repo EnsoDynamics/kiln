@@ -6,7 +6,8 @@
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { UNREAD_QUESTION } from "../session/session-question.js";
 import { readOutputLines, runReportedInit } from "../session/claude-session.js";
-import type { PhaseFacts, SessionRecord, SessionRun } from "../state/records.js";
+import type { CheckResult, PhaseFacts, SessionRecord, SessionRun } from "../state/records.js";
+import { CHECK_NAMES } from "./checks.js";
 import { runGit, type GitContext } from "./git-reads.js";
 import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
 import { PLAN_CHECK } from "./waivers.js";
@@ -77,7 +78,21 @@ export function latestConversation(stateDirectory: string, sessions: readonly Se
  * repository, on work no session ran for, is one.
  */
 export function planReadStop({ stop, sessionIds }: Pick<PhaseFacts, "stop" | "sessionIds">): boolean {
-  return stop?.kind === "plan" && (!!stop.planRead || !stop.locate?.length && !sessionIds.length && stop.checks.every(check => check.name === PLAN_CHECK));
+  return !!stop && (!!stop.planRead || stop.kind === "plan" && !stop.repository && !stop.locate?.length && !sessionIds.length && stop.checks.every(check => check.name === PLAN_CHECK));
+}
+
+/** Whether a failed row is the unread plan itself, or only repeats its problem because nothing else could be judged without it. */
+const overThePlan = (problems: ReadonlySet<unknown>, check: CheckResult): boolean => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch || check.facts.length > 0 && check.facts.every(fact => problems.has(fact));
+/**
+ * What a stop lacks beside a phase plan Kiln couldn't read or a feature branch that isn't current,
+ * which no session of the work's knows of (Kiln Follow Your Run UI AC-STOP-02, AC-STOP-03).
+ *
+ *   failedBesidePlan([planCheck(unread), { name: "Everything committed", passed: false, … }])  // [the second]
+ */
+export function failedBesidePlan(checks: readonly CheckResult[]): CheckResult[] {
+  const failed = checks.filter(check => !check.passed);
+  const problems = new Set<unknown>(failed.filter(check => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch).flatMap(check => check.facts));
+  return failed.filter(check => !overThePlan(problems, check));
 }
 
 export interface PhaseWork {
