@@ -226,7 +226,7 @@ describe("which branches can be chosen (AC-FROM-03)", () => {
       return buildSnapshot(h.engine).settings.fieldErrors.featureBranch;
     };
     // The base branch.
-    expect(await reasonFor("develop")).toBe("That's the base branch. Choose A new feature branch to start from it.");
+    expect(await reasonFor("develop")).toBe("That's the base branch. Choose A new branch to start from it.");
     // Checked out in the person's own checkout.
     git(h.sandbox, h.repository, "switch", "-q", "-c", "mine");
     expect(await reasonFor("mine")).toMatch(/^That branch is checked out in your own checkout, .+\. Switch that checkout to another branch to start from it\.$/);
@@ -262,7 +262,7 @@ describe("which branches can be chosen (AC-FROM-03)", () => {
     const half = join(h.sandbox.root, "half-made");
     git(h.sandbox, h.repository, "worktree", "add", "-q", "-b", "half", half);
     git(h.sandbox, h.repository, "worktree", "lock", "--reason", "initializing", half);
-    expect(await reasonFor("half")).toMatch(/half-made was left half made\. Remove it with git -C .+ worktree remove -f -f .+half-made, then reload\.$/);
+    expect(await reasonFor("half")).toMatch(/half-made was left half made\. Remove it with git -C .+ worktree remove -f -f .+half-made, then press Check again\.$/);
     // A local copy behind origin's: Kiln's first push would be rejected.
     git(h.sandbox, h.repository, "branch", "behind");
     git(h.sandbox, h.repository, "push", "-q", "origin", "develop:refs/heads/behind");

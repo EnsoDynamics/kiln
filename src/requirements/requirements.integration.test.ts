@@ -131,12 +131,22 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(engine.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringMatching(/^No phase documents/) });
   expect(await engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringMatching(/^No phase documents/) });
   expect(git(h.sandbox, hosted.bare, "rev-parse", engine.record.settings.featureBranch)).toBe(git(h.sandbox, engine.worktreePath, "rev-parse", "HEAD"));
+  // Without a phase plan too, an account reading that failed holds the build, and Check again takes it again (Kiln Follow Your Run UI AC-START-07).
+  h.env.KILN_STANDIN_VERSION_FAILS = "1";
+  await engine.refreshBilling(true);
+  expect(engine.buildRouteRecheck()).toBe(true);
+  expect(buildSnapshot(engine).start!.holds).toContainEqual(expect.objectContaining({ text: expect.stringContaining("Kiln couldn't check the Claude Code account"), settle: expect.objectContaining({ checkAgain: true }) }));
+  delete h.env.KILN_STANDIN_VERSION_FAILS;
+  await engine.refreshBilling(true);
   // The account can no longer be read, so billing can't launch, but the review's terminal resume stays offered.
   const savedAccount = h.env.KILN_STANDIN_ACCOUNT;
   h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "unreadable-account.json");
   writeFileSync(h.env.KILN_STANDIN_ACCOUNT, "unreadable");
   await engine.refreshBilling(true);
   expect(engine.billing.view.canLaunch).toBe(false);
+  // The start card says it beside the missing phase plan (Kiln Follow Your Run UI AC-START-07).
+  expect(engine.buildRouteHolds()).not.toEqual([]);
+  expect(buildSnapshot(engine).start!.holds.map(hold => hold.text)).toEqual(expect.arrayContaining([expect.stringContaining("finished without a phase plan"), expect.stringMatching(/Claude Code/)]));
   const offered = buildSnapshot(engine).requirements?.review;
   expect(offered?.resumeCommand).toContain(`--resume ${offered?.resumeSessionId}`);
   cacheSnapshot(engine, inspectionSnapshot(engine));

@@ -101,6 +101,26 @@ it("asks what comes next once feedback is in, the technical design first at the 
   expect(renderPage({ snapshot: working, config: { token: "t", base: "/count-boxes" }, connected: true }).body).not.toContain('data-action="switch-after-feedback"');
 });
 
+it("offers the same choice under a session's feedback field at a review, on its card and its page, and none elsewhere (Kiln Follow Your Run UI AC-REVIEW-02)", () => {
+  const snapshot = withRequirements(requirements({ atReview: "early", refreshing: "recheck" }));
+  const field = (base: string, message: object, shown = snapshot) => render(PageHost, { props: { component: MessageField, context: { config: { token: "t", base } }, page: { snapshot: shown, message: { available: true, feedback: true, ...message }, agent: "Claude Code", connected: true } } as never }).body;
+  const picked = (markup: string) => text(/<button[^>]*aria-pressed="true"[^>]*>[^<]*/.exec(markup)![0]);
+  const early = field("/early", { choice: "early" });
+  expect(text(early)).toContain("Send, then go on Once it’s in Show me this review again Go on to the technical design Kiln works it in with a fresh session.");
+  expect(picked(early)).toBe("Go on to the technical design");
+  const final = field("/final", { choice: "final" });
+  expect(text(final)).toContain("Send feedback Once it’s in Show me this review again Go on to the build");
+  expect(picked(final)).toBe("Show me this review again");
+  expect(field("/none", {})).not.toContain("data-after-feedback");
+});
+
+it("warns at the final review of each phase the run will stop at because early merges are off, though the page lists no documents (Kiln Follow Your Run UI AC-START-04)", () => {
+  const snapshot = { ...withRequirements(requirements({ review: review("final") })), settingsRows: sampleSettingsRows({ runStarted: true, requirements: { refined: true, early: "passed", final: "ahead" } }) };
+  const page = renderPage({ snapshot, connected: true, facts: { earlyMergeStops: [{ id: "3", branch: "develop" }] } }).body;
+  expect(text(settingRow(page, "early_merges"))).toContain("The run will stop at Phase 3. It merges into develop early.");
+  expect(text(startCardOf(page))).toContain("Waits for you at the early merge of phase 3 and the final pull request");
+});
+
 it("lists applied feedback with its commit on the plan row, and fixes the early review setting once refined", () => {
   const plan = text(renderPage({ snapshot: withRequirements(requirements()), connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body);
   expect(plan).toContain("Feedback sent at 9:40 AM. Worked in and pushed at 9:52 AM, in 5c7d2e0.");

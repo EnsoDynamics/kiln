@@ -457,6 +457,11 @@ describe("a run with phases in parallel", () => {
     await h.engine.settled();
     expect(h.claudeCalls()).toHaveLength(2);
     expect(h.engine.record.completedAt).toBeDefined();
+    // Closed by hand while the run was on, it is done, never done before Kiln (Kiln Follow Your Run UI AC-PLAN-01, AC-JOURNEY-02).
+    expect(h.engine.record.closedBefore).toEqual([]);
+    const { plan, journey } = buildSnapshot(h.engine);
+    expect(plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => row.pill)).toEqual(["Done", "Done"]);
+    expect(journey!.parts[1]!.words).toBe("Done");
   });
 
   it("removes, after a restart, the worktree of a phase that finished just before Kiln stopped", async () => {

@@ -89,20 +89,3 @@ export function agentsHoldStart(snapshot: Snapshot): string | undefined {
   // Names the agent, what to do and the activities that need it, or a choice its agent doesn't offer (AC-PICK-06); then the account's card and what to do there.
   return snapshot.settings.models.problem ?? snapshot.settings.models.spendingHold;
 }
-
-/**
- * The leaves this run will build that carry an `**Early merge:**` line (build preflight
- * AC-ATTEND-05): not closed, and at or after the start point. Each names the branch the line
- * gives, its text up to the first comma, as written.
- *
- *   earlyMergeStops([{ id: "3", earlyMerge: "develop, for AC-RET-04", closed: false, ... }], undefined)
- *   // [{ id: "3", branch: "develop" }]
- */
-export function earlyMergeStops(phases: NonNullable<Documents["plan"]>["phases"], startAt: { id: string } | undefined): { id: string; branch: string }[] {
-  const leaves = phases.filter((phase) => phase.splitInto === undefined);
-  const from = startAt === undefined ? 0 : Math.max(0, leaves.findIndex((leaf) => leaf.id === startAt.id));
-  return leaves
-    .slice(from)
-    .filter((leaf) => !leaf.closed && leaf.earlyMerge !== undefined)
-    .map((leaf) => ({ id: leaf.id, branch: leaf.earlyMerge!.split(",")[0]!.trim() }));
-}

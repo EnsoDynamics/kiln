@@ -100,7 +100,7 @@ export interface SourceMaterial {
 /** Why a run can't start from a commit whose copy of the source material isn't the one the page shows; undefined when Git's trees match. */
 export async function sourceCopyProblem(git: GitContext, cwd: string, material: SourceMaterial, commit: string, branch: string): Promise<string | undefined> {
   const [shown, held] = await Promise.all([material.commit, commit].map(one => runGit(git, cwd, ["rev-parse", "--verify", "--quiet", `${one}:${material.folder}`])));
-  if (shown!.exitCode !== 0) return `Kiln couldn’t read ${material.folder} on ${material.shared}. Reload this page.`;
+  if (shown!.exitCode !== 0) return `Kiln couldn’t read ${material.folder} on ${material.shared}. Press Check again.`;
   if (held!.exitCode !== 0) return `${branch} doesn’t have ${material.folder}. Bring it up to date with ${material.shared}.`;
   if (held!.stdout.trim() === shown!.stdout.trim()) return undefined;
   // The shared branch itself, read at origin's tip: only a push or a pull settles it.

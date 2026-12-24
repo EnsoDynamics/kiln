@@ -89,7 +89,7 @@ export interface WorkCardView {
   /** A stage's skill, in place of steps. */
   skill?: string;
   /** Whether its session can be sent a message now, or the sentence for why it can't be. A stage's field sends feedback. */
-  message: { available: boolean; reason?: string; feedback?: true };
+  message: { available: boolean; reason?: string; feedback?: true; /** At a review, feedback goes with a choice of what comes once it is in (AC-REVIEW-02). */ choice?: "early" | "final" };
   /** Whether it has a session to open. */
   session?: true;
   /** Beside other phases: pausing this one alone, and which phases carry on and which wait for it (AC-SESSION-02). */
@@ -167,10 +167,13 @@ const AT_REST: Partial<Record<CardItem["state"], string>> = {
 
 const CODEX_TAKES_NONE = "Codex can’t be messaged while it runs.";
 
+/** The review whose feedback takes a choice of what comes next, as the engine's `feedbackChoice` has it: while feedback is worked in, the choice is made. */
+const feedbackChoice = ({ requirements }: Snapshot) => requirements?.refreshing === "feedback" ? undefined : requirements?.atReview;
+
 /** Whether this work can be sent a message now, or why not, by the kind of work, where it stands and the agent. */
 function messageOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined, live: Snapshot["liveControl"]): WorkCardView["message"] {
   // A step Kiln doesn't run, before the PRD, has nobody to give feedback to.
-  if (isStage(item.kind)) return snapshot.requirements?.beforePrd ? { available: false, reason: "Kiln doesn’t run this step, so there is no session to message." } : { available: true, feedback: true };
+  if (isStage(item.kind)) return snapshot.requirements?.beforePrd ? { available: false, reason: "Kiln doesn’t run this step, so there is no session to message." } : { available: true, feedback: true, ...(feedbackChoice(snapshot) ? { choice: feedbackChoice(snapshot)! } : {}) };
   if (item.kind === "merge") {
     // Its card also stands while the pull requests wait for the person and once they are merged, when no session has anything to be told.
     const begun = snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done";
@@ -520,7 +523,7 @@ function pauseEach(snapshot: Snapshot, work: readonly WorkItem[], facts: Readonl
  * place back because nothing has been started for them, `decided` once the billing decision that
  * holds their launch is made and `later` at once.
  */
-function underPauseAfter(snapshot: Snapshot, phases: readonly WorkItem[], facts: Readonly<Record<string, WorkFacts>>): Record<"finish" | "decided" | "later", string[]> {
+export function underPauseAfter(snapshot: Snapshot, phases: readonly WorkItem[], facts: Readonly<Record<string, WorkFacts>>): Record<"finish" | "decided" | "later", string[]> {
   const sorted = { finish: [] as string[], decided: [] as string[], later: [] as string[] };
   for (const item of phases) sorted[item.state !== "running" || !facts[item.key]?.givesPlaceBack ? "finish" : heldByBilling(snapshot, item) ? "decided" : "later"].push(item.key);
   return sorted;

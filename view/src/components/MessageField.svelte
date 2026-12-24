@@ -2,14 +2,17 @@
   // The message field of a piece of work, on its card and under its session's output, or the line that
   // says why it can't be messaged (Kiln Follow Your Run UI AC-MESSAGE-01). A phase's or an audit's goes
   // to the session running now, and says whether the agent received it. A requirements stage's is
-  // feedback, whether or not a session is running, and keeps its text apart from any reply.
+  // feedback, whether or not a session is running, and keeps its text apart from any reply. At a review it
+  // goes with a choice of what comes once it is in (AC-REVIEW-02).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import { messageInputProblem, messageReceiptLabel } from "../../../src/live/target.js";
   import { shortAgentName } from "../lib/agents.js";
   import { sendFeedback } from "../lib/api.js";
-  import { feedbackDraft, liveDraft, settleMessage, submitMessage } from "../lib/live-drafts.svelte.js";
+  import { afterFeedbackChoices, feedbackOptions, sendWords } from "../lib/feedback-choice.js";
+  import { afterFeedback, feedbackDraft, liveDraft, settleMessage, submitMessage } from "../lib/live-drafts.svelte.js";
   import { viewContext } from "../lib/view-context.js";
+  import Segments from "./Segments.svelte";
 
   // `agent`: the one this work runs on, or will. `snapshot` as this work sees it, so `liveControl` is its own.
   let { snapshot, message, agent: works, connected }: { snapshot: Snapshot; message: WorkCardView["message"]; agent: string | undefined; connected: boolean } = $props();
@@ -18,6 +21,8 @@
   const view = $derived(snapshot.liveControl);
   const agent = $derived(works ? shortAgentName(works) : view ? view.agent ?? "Claude" : "the agent");
   const feedback = $derived(feedbackDraft(config.base));
+  const kind = $derived(message.choice);
+  const after = $derived(kind && afterFeedback(feedback, kind));
   const live = $derived(view ? liveDraft(view.target) : undefined);
   const last = $derived(view?.messages?.at(-1));
   $effect(() => { if (view && !message.feedback) settleMessage(view); });
@@ -27,6 +32,7 @@
   const busy = $derived(message.feedback ? feedback.busy : !!live && (live.submitting || !!live.instructionId));
   const takes = $derived(connected && !busy && !problem && !!typed.trim() && (!!message.feedback || message.available));
   const hint = $derived(!message.feedback ? undefined
+    : kind ? "Kiln works it in with a fresh session."
     : snapshot.requirements?.feedbackTo !== "running_session" ? "Kiln applies it in a fresh session before the next stage. Nothing stops."
     : typed.length > 4000 && !problem ? "Too long to send to this session: a fresh session applies it before the next stage." : "The session running now reads it at its next opportunity. Nothing stops.");
 
@@ -34,10 +40,10 @@
     if (!takes) return;
     if (!message.feedback) return submitMessage(config, view!);
     feedback.busy = true;
-    const answer = await sendFeedback(config, feedback.text, {});
+    const answer = await sendFeedback(config, feedback.text, kind && after ? feedbackOptions(kind, after, feedback.refined) : {});
     feedback.busy = false;
     feedback.reason = answer.ok ? "" : answer.reason;
-    if (answer.ok) feedback.text = "";
+    if (answer.ok) { feedback.text = ""; feedback.picked = undefined; }
   }
   /** One line when empty, and as tall as what is typed or pasted. */
   function grows(area: HTMLTextAreaElement, _text: string) {
@@ -50,7 +56,9 @@
 {#if message.feedback}
   <div class="message" data-message-field="feedback">
     <div class="row"><textarea class="field" rows="1" aria-label="Your feedback" placeholder="Tell {agent} something" bind:value={feedback.text} use:grows={feedback.text} disabled={!connected || busy}></textarea>
-      <button type="button" class="button" disabled={!takes} onclick={send}>Send</button></div>
+      <button type="button" class="button" disabled={!takes} onclick={send}>{kind && after ? sendWords(kind, after) : "Send"}</button></div>
+    {#if kind && after}<div class="once" data-after-feedback><span class="quiet">Once it’s in</span><Segments label="Once it’s in" options={afterFeedbackChoices(kind)} value={after} disabled={!connected || busy} onpick={(value) => (feedback.picked = { kind, after: value })} /></div>{/if}
+    {#if kind === "final" && after === "on" && snapshot.requirements?.build?.refinementConfirmation === "needed" && !feedback.refined}<p class="quiet">Confirm the refinement on the start card too, or Kiln stops at this review again to ask.</p>{/if}
     {#if hint}<p class="quiet">{hint}</p>{/if}
     {#if feedback.reason}<p class="problem" role="alert">{feedback.reason}</p>{/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -69,6 +77,7 @@
 
 <style>
   .message { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 260px; }
+  .once { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
   .row { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
   .field { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line-stronger); background: var(--field); color: var(--text); font: inherit; font-size: 14px; box-sizing: border-box; }
   textarea.field { padding: 10px 16px; line-height: 22px; resize: none; overflow-y: auto; display: block; }

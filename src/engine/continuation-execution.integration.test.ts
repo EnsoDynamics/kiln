@@ -3,6 +3,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
+import { runFacts } from "./run-facts.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { runLine } from "../control/run-line.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
@@ -488,7 +489,7 @@ it("starts both loop counts at zero on Continue with N phases, keeping the two l
 
 it("after Continue with N phases, the phases a delivery audit adds at its last loop are built and the run moves on (Kiln Deliver When Audit Loops Run Out AC-LAST-01, AC-LAST-03; AC-CONTINUE-05 in part)", async () => {
   const f = await createCometContinuation(); h = f.h; f.integrate();
-  const { writeFileSync } = await import("node:fs"); const { join } = await import("node:path");
+  const { cpSync, rmSync, writeFileSync } = await import("node:fs"); const { join } = await import("node:path");
   const { COMET_DIRECTORY } = await import("../test-support/comet-continuation-fixture.js");
   writeFileSync(join(h.repository, COMET_DIRECTORY, "value.mjs"), "export const value = () => 42;\n");
   writeFileSync(join(h.repository, COMET_DIRECTORY, "value.test.mjs"), "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n");
@@ -517,6 +518,17 @@ it("after Continue with N phases, the phases a delivery audit adds at its last l
     const added = effectiveAudit(h.stateDirectory, audits[0]!)!.completionPhases();
     expect(added).toHaveLength(1);
     expect(h.engine.record.phases[added[0]!]!.doneAt).toBeTruthy();
+    // The time of a phase an audit added counts under Audits, and so does that of the parts it is then split into (Kiln Follow Your Run UI AC-JOURNEY-02).
+    const times = () => runFacts(h!.engine, buildSnapshot(h!.engine), { includeTiming: true }).sectionMs!;
+    const whole = times();
+    expect(whole.audits).toBeGreaterThan(0);
+    const { record } = h.engine; const kept = structuredClone({ plan: record.plan!, phases: record.phases });
+    const parent = record.plan!.find(phase => phase.id === added[0])!; const part = `${added[0]}a`;
+    record.plan = [...record.plan!.map(phase => phase === parent ? { ...phase, splitInto: [part] } : phase), { ...parent, id: part }];
+    record.phases[part] = record.phases[added[0]!]!; delete record.phases[added[0]!];
+    cpSync(join(h.stateDirectory, added[0]!), join(h.stateDirectory, part), { recursive: true });
+    expect([times().audits, times().phases]).toEqual([whole.audits, whole.phases]);
+    Object.assign(record, kept); rmSync(join(h.stateDirectory, part), { recursive: true });
     // Each phase the continuation added, and the phase the delivery audit added, is asked to skip the refactor pass (Kiln Optional Implementation Steps AC-PASS-01).
     const phasePrompts = h.claudeCalls().map(call => call.prompt).filter(prompt => prompt.startsWith("Use the implement-from-requirements skill"));
     expect(phasePrompts.filter(prompt => prompt.includes("phase-9-"))).toHaveLength(1);

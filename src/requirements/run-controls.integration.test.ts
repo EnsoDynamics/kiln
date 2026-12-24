@@ -3,7 +3,7 @@
 // Needs you is and pushes, a review with no plan runs under the key and skill its row shows, and a
 // PRD's first plan says a saved choice no longer applies. Real engine and disposable Git; the
 // scripted stand-in plays each session, the plan read included.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeModelDefaults } from "../test-support/model-choices.js";
@@ -352,8 +352,9 @@ it("rechecks a billing hold on a stage by Everything committed, pushes and moves
   expect(h.engine.latestSession(next)?.runs ?? []).toHaveLength(0);
   expect(h.engine.record.requirements!.standing).toMatchObject({ unknown: true });
   expect(h.claudeCalls()).toHaveLength(1);
-  // A stage that ran nothing is no row of its own.
-  expect(view().rows.filter(row => row.state === "done").map(row => row.key)).toEqual([h.engine.record.requirements!.stages[0]!.key]);
+  // A stage settled by hand is a stage done, on its own row, though no session reported it (Kiln Follow Your Run UI AC-JOURNEY-02).
+  expect(view().rows.filter(row => row.state === "done").map(row => row.key)).toEqual(h.engine.record.requirements!.stages.slice(0, 2).map(stage => stage.key));
+  expect(new Set(view().rows.map(row => row.key)).size).toBe(view().rows.length);
   // Once billing is approved, Check again at the next launch hold clears it and the stage launches.
   const third = `req-${h.engine.record.requirements!.stages[2]!.activityId}`;
   expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: third });
@@ -470,6 +471,74 @@ it("moves a stage whose conversation can't be reopened on when Check again finds
   await h.engine.settled();
   expect(h.claudeCalls()).toHaveLength(3);
   expect(h.claudeCalls()[2]!.args).not.toContain("--resume");
+});
+
+it("counts a stage settled by hand once, on its own row, whatever its session reported (Kiln Follow Your Run UI AC-JOURNEY-02)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-by-hand-"));
+  const unfinished = { result: report(["prd-writing-standards"], "prd-writing-standards", []).result.replace('"finished":true', '"finished":false') };
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: "The stages:\n" + planBlock(TODAY) }, { exit: 0 }] }], sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { commit: "half a draft" }, unfinished, { exit: 0 }] },
+    { actions: [{ result: "No report at all." }, { exit: 0 }] },
+    { actions: [{ touch: join(signals, "third") }, { waitForFile: join(signals, "go") }, report(["autonomous-prd-refinement"], "technical-design-writing-standards", []), { exit: 0 }] },
+    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+  ] });
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const seen = () => { const { plan, journey } = buildSnapshot(h.engine); return { done: journey!.parts[0]!.words, rows: plan!.sections[0]!.rows.filter(row => row.pill === "Done").map(row => row.title), titles: plan!.sections[0]!.rows.map(row => row.title) }; };
+  const all = seen().titles;
+  // The first says its stage isn't finished, and the person's Check again settles it as it stands.
+  expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.claudeCalls()).toHaveLength(2);
+  expect(seen()).toMatchObject({ done: "1 of 8 done", rows: ["prd-writing-standards"] });
+  // The second leaves no report, and is settled the same way.
+  expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+  await waitFor(() => existsSync(join(signals, "third")), 20_000);
+  const { done, rows, titles } = seen();
+  expect([done, rows.length]).toEqual(["2 of 8 done", 2]);
+  expect(h.engine.record.requirements!.stages.slice(0, 2).map(stage => stage.key)).toEqual(["prd-writing-standards#1", "autonomous-prd-refinement#1"]);
+  // Nothing is listed twice: the plan's rows and the one session still finding where the PRD stands.
+  expect(titles).toHaveLength(all.length + 1);
+  // The third finds the second one's stage unfinished and runs it: that stage is still one row, now with its own name.
+  writeFileSync(join(signals, "go"), "");
+  await h.engine.settled();
+  expect(h.claudeCalls()).toHaveLength(4);
+  expect(seen()).toMatchObject({ done: "2 of 8 done", rows: ["prd-writing-standards", "autonomous-prd-refinement"] });
+  expect(seen().titles).toHaveLength(all.length);
+  rmSync(signals, { recursive: true, force: true });
+});
+
+it("keeps every stage's one row when the plan is read while a stage it lists twice runs (Kiln Follow Your Run UI AC-PLAN-01)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-listed-twice-"));
+  const at = (name: string) => join(signals, name);
+  const twice: Stage[] = [["prd-writing-standards", "Write the PRD"], ["technical-design-writing-standards", "Technical design", ["prd_refined"]], ["technical-design-overview", "Design overview"], ["autonomous-design-refinement", "Refine the design", ["design_ready"]], ["technical-design-overview", "Design overview, refined"], ["phase-split", "Phase plan", ["requirements_finished"]]];
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder,
+    planSessions: [{ actions: [{ touch: at("reading") }, { waitForFile: at("read") }, { result: "The stages:\n" + planBlock(twice) }, { exit: 0 }] }],
+    sessions: [
+      { actions: [{ write: { path: prd, content: PRD } }, { commit: "draft" }, { result: "No report." }, { exit: 0 }] },
+      { actions: [report(["technical-design-writing-standards"], "technical-design-overview", []), { exit: 0 }] },
+      { actions: [{ touch: at("overview") }, { waitForFile: at("go") }, { result: "Not finished." }, { exit: 0 }] },
+    ] });
+  await h.engine.refreshAgents();
+  await waitFor(() => existsSync(at("reading")), 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+  await waitFor(() => existsSync(at("overview")), 20_000);
+  // Before any plan is read, the stage done without a report counts beside the one that named itself (AC-JOURNEY-02).
+  expect(buildSnapshot(h.engine).journey!.parts[0]!.words).toBe("2 done");
+  writeFileSync(at("read"), "");
+  await waitFor(() => view().plan.status === "read", 20_000);
+  expect(view().rows.map(row => [row.key, row.state])).toEqual([
+    ["prd-writing-standards#1", "done"], ["technical-design-writing-standards#1", "done"], ["technical-design-overview#1", "running"], ["kiln:early", "planned"], ["autonomous-design-refinement#1", "planned"],
+    ["technical-design-overview#2", "planned"], ["phase-split#1", "planned"], ["kiln:final", "planned"], ["build", "planned"],
+  ]);
+  expect(buildSnapshot(h.engine).journey!.parts[0]!.words).toBe("2 of 8 done");
+  writeFileSync(at("go"), "");
+  await h.engine.settled();
+  rmSync(signals, { recursive: true, force: true });
 });
 
 it("moves the plan past the entries a feedback session's report at a stop puts behind the work, and says where Kiln continues (AC-PLAN-06)", async () => {

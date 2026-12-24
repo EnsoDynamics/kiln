@@ -993,10 +993,20 @@ describe("a repository only the chosen branch's plan names (run restart AC-FROM-
     const kiln = startKiln(f);
     const address = await kiln.address;
     const token = await tokenOf(address);
-    // The repository only the checkout's plan names goes missing: it holds a start on a new branch, and none on the branch whose plan doesn't name it (Kiln Follow Your Run UI AC-START-06).
-    renameSync(f.code["returns-api"]!.checkout, `${f.code["returns-api"]!.checkout}-moved`);
     const card = async () => { const { start } = await snapshotOf(address, token); return { holds: start!.holds.map(one => one.text).filter(one => one.includes("returns-api")), passed: start!.checked!.passed }; };
     expect((await api(address, token, "POST", "/api/settings", { start: { from: "new", bringUpToDate: true } })).status).toBe(200);
+    // A check that can't read the plan takes back no early merge the person agreed to: only a plan that no longer names the repository does (Kiln Follow Your Run UI AC-START-07).
+    const allowed = () => recordOf(f).settings.developmentDeployments!.targets.map(one => one.target.repository.split("/").at(-1));
+    const targets = (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.target!);
+    expect((await api(address, token, "POST", "/api/settings", { earlyMerges: true, earlyMergeTargets: targets })).status).toBe(200);
+    expect(allowed()).toEqual(["product", "returns-api"]);
+    renameSync(phase1, `${phase1}-moved`);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect((await snapshotOf(address, token)).start!.checked!.passed).toBe(false);
+    expect(allowed()).toEqual(["product", "returns-api"]);
+    renameSync(`${phase1}-moved`, phase1);
+    // The repository only the checkout's plan names goes missing: it holds a start on a new branch, and none on the branch whose plan doesn't name it (Kiln Follow Your Run UI AC-START-06).
+    renameSync(f.code["returns-api"]!.checkout, `${f.code["returns-api"]!.checkout}-moved`);
     expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
     expect(await card()).toMatchObject({ holds: [expect.stringContaining("returns-api")], passed: false });
     expect((await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } })).status).toBe(200);

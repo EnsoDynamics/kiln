@@ -176,10 +176,14 @@ describe("a phase waiting for usage", () => {
     let { engine } = h;
     const refused = (id: string): ScenarioSession => ({ actions: [{ touch: `${gate.path(id)}.here` }, { waitForFile: gate.path(id) }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] });
     script({ 1: [refused("1")], 2: [refused("2")] });
+    // Kiln's last line in the terminal names every phase in progress, as the header does (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const lastLine = () => { const { text, grey } = (engine as unknown as { describeStop(): { text: string; grey?: string } }).describeStop(); return `${text} ${grey ?? ""}`; };
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1", "2");
+    expect(lastLine()).toBe("Interrupted phases 1 and 2. Their sessions and uncommitted work are kept.");
     account.fill(); gate.open("1"); gate.open("2");
     await waitFor(() => ["1", "2"].every(id => states(engine)[id] === "waiting"));
+    expect(lastLine()).toBe("Kiln stopped while phases 1 and 2 waited for usage. kiln run checks them and waits again.");
     // Reopened, the run waits for Resume Kiln, not for usage, on every surface (Kiln Follow Your Run UI AC-JOURNEY-04).
     await engine.stop("sigint");
     engine = h.reopenFromDisk();
@@ -192,6 +196,7 @@ describe("a phase waiting for usage", () => {
     const snapshot = buildSnapshot(engine);
     expect(states(engine)).toEqual({ 1: "needs_you", 2: "needs_you" });
     expect(["1", "2"].map(id => engine.record.phases[id]!.wait)).toEqual([undefined, undefined]);
+    expect(lastLine()).toBe("Kiln stopped. Phases 1 and 2 still need you; kiln run checks them again.");
     for (const card of snapshot.work!) {
       expect(card.stop).toMatchObject({ resume: true });
       expect(card.limit).toMatchObject({ resetsAt: new Date(account.reset * 1000).toISOString() });
@@ -904,6 +909,8 @@ describe("after an interruption", () => {
     account.fill(); gate.open("3");
     await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined && h.engine.record.phases["3"]?.wait !== undefined);
     const stepsBefore = buildSnapshot(h.engine).inProgress!.find(one => one.key === "1")!.current!.steps;
+    // Kiln's last line leaves out no phase in progress, whatever each was at (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect((h.engine as unknown as { describeStop(): { text: string } }).describeStop().text).toBe("Interrupted phase 1. Phase 2 needs you. Phase 3 waited for usage.");
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
     const decision = await engine.decide({ review: true });

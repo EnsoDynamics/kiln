@@ -320,7 +320,17 @@ describe("any other item is reported with the delivery (AC-ITEM-03, AC-LAST-05)"
     const current = await fixture([audit(), audit({ items })]);
     // With Auto merge when done on, the critical finding holds the merge (Kiln After Delivery AC-MERGE-11).
     expect((await current.engine.changeSettings({ autoMerge: true })).ok).toBe(true);
+    // The page stops saying it merges by itself once no audit is left that could settle the finding, not only when the merge comes (Kiln Follow Your Run UI AC-JOURNEY-02, AC-PLAN-04).
+    const said: string[] = [];
+    const off = current.engine.onChange(() => {
+      const { journey, plan } = buildSnapshot(current.engine);
+      const words = `${current.engine.current?.phaseKey.replace(/^audit-.*/, "audit") ?? "none"}: ${journey!.parts[3]!.words}, ${plan!.sections[3]!.rows[0]!.tags?.[0]?.text ?? "no tag"}`;
+      if (!said.includes(words)) said.push(words);
+    });
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    off();
+    expect(said.filter(words => words.startsWith("audit"))).toEqual(["audit: Merges by itself, no tag", "audit: Final pull request, Waits for you"]);
+    expect(said.filter(words => words.startsWith("pr:"))).toEqual([expect.not.stringContaining("Merges by itself")]);
     expect(current.engine.record.completedAt, JSON.stringify(current.engine.record.phases)).toBeTruthy();
     await waitFor(() => current.engine.record.afterDelivery?.autoMerge !== undefined);
     expect(current.engine.record.afterDelivery).toMatchObject({ autoMerge: { outcome: "held" } });

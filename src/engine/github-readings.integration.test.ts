@@ -1,7 +1,7 @@
 // What Kiln reads of a delivery's pull requests by itself, and when (Kiln Follow Your Run UI
 // AC-MERGE-03), with real Git, a local bare origin, scripted sessions and the gh stand-in replaying
 // GitHub's recorded answers on a clock the test holds. No paid model calls.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -127,6 +127,12 @@ describe("GitHub's facts while a pull request waits for the person", () => {
     show("closed");
     await h!.engine.checkCompletedPlan({ press: true });
     expect(reading()).toMatchObject({ state: "closed", github: { openedAt: "2026-12-15T10:13:00Z" } });
+    // Closed without merging, the terminal doesn't call the run complete either (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const { grey } = (h!.engine as unknown as { describeStop(): { grey?: string } }).describeStop();
+    expect(grey).toMatch(/needs you: /);
+    // Facts that can't be read never keep Kiln from stopping: the line then says only that.
+    vi.spyOn(h!.engine, "phasesAtOnce").mockImplementationOnce(() => { throw new Error("unreadable"); });
+    expect((h!.engine as unknown as { describeStop(): unknown }).describeStop()).toEqual({ text: "Kiln stopped." });
     expect(reading().github).not.toHaveProperty("checks");
     const before = viewCalls();
     const leave = h!.engine.pageConnected();

@@ -288,7 +288,7 @@ describe("kiln run on a feature underway", () => {
     expect(lines[1]).not.toContain("Plan needs reconciliation");
     expect(lines[1]).not.toContain("No new phases found");
     expect(lines[1]).toMatch(new RegExp(`${opened}$`));
-    expect(lines[2]).toBe("Kiln stopped. Customer returns is complete.");
+    expect(lines[2]).toBe("Kiln stopped. Customer returns needs you: merge #218.");
     expect(result.exitCode).toBe(130);
     expect(h.claudeCalls()).toHaveLength(modelCalls);
     // One reading of the pull request, with its checks and how far behind it is, then the delivery history's three commit reads.

@@ -9,6 +9,7 @@ import { git } from "../test-support/git-repositories.js";
 import { landingSession } from "../test-support/engine-harness.js";
 import { evaluateRepositories } from "./development-delivery.js";
 import { buildSnapshot } from "./snapshot.js";
+import { runFacts } from "./run-facts.js";
 let fixture: Awaited<ReturnType<typeof deliveryFixture>> | undefined;
 afterEach(async () => { await fixture?.h.cleanup(); fixture = undefined; });
 
@@ -95,6 +96,8 @@ it("completes delivered work without inventing a finalization session or row", a
   const calls=f.h.claudeCalls().length;
   await engine.checkAgain(recoveryRequest(engine, "verify")); await engine.settled();
   expect(engine.currentlyComplete).toBe(true);
+  // Its work went into develop by early merges alone, as the header says (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect(runFacts(engine, buildSnapshot(engine), { includeTiming: false }).earlyBases).toEqual(["develop"]);
   expect(engine.latestSession("pr")).toBeUndefined();
   expect(buildSnapshot(engine).phases.some(phase=>phase.id==="pr")).toBe(false);
   expect(f.h.claudeCalls()).toHaveLength(calls);

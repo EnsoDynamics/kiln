@@ -9,10 +9,11 @@
   import { delivered } from "../../../src/engine/run-state.js";
   import { SAVABLE_ROWS, type SettingRowKey } from "../../../src/engine/setting-rows.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
+  import { earlyMergeStops } from "../../../src/engine/start-card.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
   import type { OptionalStep } from "../../../src/state/optional-steps.js";
   import { settingsDefaults } from "../lib/api.js";
-  import { earlyMergeStops, joinAnd } from "../lib/documents-found.js";
+  import { joinAnd } from "../lib/documents-found.js";
   import { answered, auditsCanRun, offLine, OPTIONAL_STEPS, skipQuestion, toggled, underWayLine, type StepKey } from "../lib/optional-steps.js";
   import { earlyMergesHelp, loopsExplained, loopsHelp, mergeQuestion, noBranchToMergeInto, pullRequestHelp, resumeHelp, showsChoice } from "../lib/settings-tab.js";
   import { SettingsSaves } from "../lib/settings-saves.svelte.js";
@@ -71,7 +72,7 @@
     if (!earlyRefused) asking = "early";
   }
   /** The phases at which the run would stop, because early merges aren't allowed (build preflight AC-ATTEND-05). */
-  const stops = $derived(!early && snapshot.documents?.plan ? earlyMergeStops(snapshot.documents.plan.phases, snapshot.documents.start?.startAt) : []);
+  const stops = $derived(early ? [] : snapshot.documents?.plan ? earlyMergeStops(snapshot.documents.plan.phases, snapshot.documents.start?.startAt) : snapshot.start?.earlyMergeStops ?? []);
   const pendingLine = $derived(settings.earlyMerges?.pending ? settings.earlyMerges.on ? "Starts with the next session." : "Off from the next session. Merges already made stay merged." : undefined);
 
   function flipStep(key: StepKey, on: boolean) {

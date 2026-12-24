@@ -124,3 +124,6 @@ export function planStructure(plan: RecordedPlanPhase[]): Omit<RecordedPlanPhase
 export function recordedLeaves(plan: RecordedPlanPhase[]): RecordedPlanPhase[] {
   return plan.filter((phase) => phase.splitInto === undefined);
 }
+
+/** The ids of the phases a plan as read has closed, a split one's parts among them. */
+export const closedLeaves = (plan: RecordedPlanPhase[]): string[] => recordedLeaves(plan).filter(leaf => leaf.closed).map(leaf => leaf.id);

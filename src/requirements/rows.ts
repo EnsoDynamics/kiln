@@ -80,6 +80,12 @@ export function placeReport(stages: PlanStage[], from: number, ran: readonly str
   return { ran: forward, next: after >= 0 ? after : indexFrom(stages, from, to.next) };
 }
 
+/** The method's own entry for a stop's review: the one right after the first entry that reaches the stop, when it makes a review. */
+export function ownReview(plan: RequirementsPlan, kind: "early" | "final"): number | undefined {
+  const at = plan.stages.findIndex(stage => stage.reaches.includes(kind === "early" ? "prd_refined" : "requirements_finished"));
+  return at >= 0 && plan.stages[at + 1]?.reaches.includes("review_made") ? at + 1 : undefined;
+}
+
 /** The entry that ends the work up to a stop: the first from the cursor that reaches its milestone, or the last one at the final review when none does. */
 function stopEntry(stages: PlanStage[], from: number, report: StageReport): number {
   const final = report.next?.kind === "build" || !!report.milestones?.some(m => m.name === "requirements_finished");
@@ -166,6 +172,26 @@ export function advanceCursor(plan: RequirementsPlan, state: RequirementsState, 
   return changes;
 }
 
+/**
+ * Gives each stage that was marked done or settled by hand before its session named what it ran the
+ * plan's entry it stood for, so the plan counts it once: the entry after what ran before it or, for a
+ * PRD begun by hand (`begun`), the one before what ran after it, once a report says where that is.
+ */
+export function placeUnreported(plan: RequirementsPlan, stages: RequirementsState["stages"], begun: boolean): void {
+  const keys = planKeys(plan.stages);
+  const place = (stage: RequirementsState["stages"][number]) => keys.indexOf(stage.key);
+  const unplaced = stages.filter(stage => stage.task === "stage" && stage.pushedSha && stage.key === "kiln:next");
+  for (const stage of begun ? unplaced.reverse() : unplaced) {
+    const at = stages.indexOf(stage);
+    const last = Math.max(-1, ...stages.slice(0, at).map(place));
+    const next = stages.slice(at + 1).map(place).find(one => one >= 0);
+    if (begun && next === undefined) continue;
+    const free = keys.map((_, i) => i).filter(i => i > last && i < (next ?? keys.length) && !plan.stages[i]!.reaches.includes("review_made") && !stages.some(one => one.key === keys[i]));
+    const entry = begun ? free.at(-1) : free[0];
+    if (entry !== undefined) stage.key = keys[entry]!;
+  }
+}
+
 export interface PlannedRow {
   key: string; title: string; skill: string; reaches: MilestoneName[];
   addedByKiln?: "early" | "final"; stop?: "early" | "final"; state: "next" | "planned";
@@ -177,19 +203,23 @@ export interface PlannedRow {
  * shows, which is left out. `next`: the first row is the one Kiln runs next, at a stop or between
  * sessions.
  */
-export function plannedRows(plan: RequirementsPlan, state: RequirementsState, options: { currentKey?: string; next: boolean; fromStart?: boolean }): PlannedRow[] {
+export function plannedRows(plan: RequirementsPlan, state: RequirementsState, options: { currentKey?: string; next: boolean; fromStart?: boolean; /** The PRD has its technical design, so Kiln makes no early review any more. */ designWritten?: boolean }): PlannedRow[] {
   const stages = plan.stages;
   const keys = planKeys(stages);
   const review = plan.reviewSkill;
-  const start = options.fromStart ? 0 : Math.min(state.cursor, stages.length);
+  const recorded = (key: string) => state.stages.some(stage => stage.key === key);
+  const milestones = state.standing && "milestones" in state.standing ? state.standing.milestones.map(m => m.name) : [];
+  // The cursor stands past the method's own review of a stop the work has reached: until Kiln has made it, that review is still ahead.
+  const due = milestones.includes("requirements_finished") ? "final" : milestones.includes("prd_refined") && !state.earlyReviewHeld && !options.designWritten ? "early" : undefined;
+  const own = due && ownReview(plan, due);
+  const cursor = Math.min(state.cursor, stages.length);
+  const start = options.fromStart ? 0 : own !== undefined && own === cursor - 1 && !recorded(keys[own]!) ? own : cursor;
   const rows: PlannedRow[] = [];
   if (!options.fromStart && state.inserted && state.inserted.key !== options.currentKey) rows.push({ ...state.inserted, state: "planned" });
   for (let i = start; i < stages.length; i++) {
     if (keys[i] === options.currentKey) continue;
     rows.push({ key: keys[i]!, title: stages[i]!.title, skill: stages[i]!.skill, reaches: stages[i]!.reaches, state: "planned" });
   }
-  const recorded = (key: string) => state.stages.some(stage => stage.key === key);
-  const milestones = state.standing && "milestones" in state.standing ? state.standing.milestones.map(m => m.name) : [];
   // Early stakeholder review follows the first entry reaching prd_refined, unless the entry after it makes a review or it was already held.
   const refined = stages.findIndex(stage => stage.reaches.includes("prd_refined"));
   if (!state.earlyReviewHeld && !recorded("kiln:early") && (refined < 0 || !stages[refined + 1]?.reaches.includes("review_made"))) {
@@ -228,13 +258,15 @@ export const finishedRequirementRows = (plan: RequirementsPlan): RequirementBefo
  * The entries behind a PRD begun by hand once Kiln's first report says where it stands: those before
  * the stage that ran and any it passed up to the cursor. `ran`: the entries its stages were, as
  * `reportPlaces` gives them. `earlyReview`: Kiln won't stop at the early
- * review, because the PRD already has its design.
+ * review, because the PRD already has its design. `due`: the review Kiln makes next, which nobody made
+ * before it.
  */
-export function passedRequirementRows(plan: RequirementsPlan, { ran, cursor, earlyReview }: { ran: readonly number[]; cursor: number; earlyReview: boolean }): RequirementBefore[] {
+export function passedRequirementRows(plan: RequirementsPlan, { ran, cursor, earlyReview, due }: { ran: readonly number[]; cursor: number; earlyReview: boolean; due?: "early" | "final" | undefined }): RequirementBefore[] {
   const entries = planKeys(plan.stages);
   const own = new Set(ran.filter(at => at >= 0).map(at => entries[at]!));
   const reached = Math.max(cursor, ...ran.map(at => at + 1));
-  const passed = new Set(entries.slice(0, reached).filter(key => !own.has(key)));
+  const ahead = due && ownReview(plan, due);
+  const passed = new Set(entries.filter((key, at) => at < reached && at !== ahead && !own.has(key)));
   return wholePlan(plan).filter(row => row.addedByKiln ? row.addedByKiln === "early" && earlyReview : passed.has(row.key)).map(before);
 }
 

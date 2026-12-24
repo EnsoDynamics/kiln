@@ -407,8 +407,10 @@ it("lists the stages finished by hand as done before Kiln, from finished documen
 
   // The same when the first session worked in feedback, sent before a stage's session began, and ran no stage.
   const sofar = h.claudeCalls().length;
-  commitFiles(h.sandbox, h.repository, "docs/prds/count-labels", { "count-labels-prd.md": PRD, "technical-design.md": DESIGN });
+  commitFiles(h.sandbox, h.repository, "docs/prds/count-labels", { "count-labels-prd.md": PRD });
   git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+  // The design isn't pushed yet. The start goes from the local commit, so that is where the page says the PRD stands (AC-START-04).
+  commitFiles(h.sandbox, h.repository, "docs/prds/count-labels", { "technical-design.md": DESIGN });
   await kilnRun(h, ["docs/prds/count-labels"], async page => {
     await waitFor(async () => (await page.snapshot()).requirements?.start !== undefined);
     // A technical design written by hand is past the early review, so the start card and the plan promise only the final one (AC-START-04, AC-PLAN-04).

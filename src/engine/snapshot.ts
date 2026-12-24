@@ -5,7 +5,7 @@ import type { ModelsTabView } from "./models-tab.js";
 import type { MergeBranch } from "./engine.js";
 import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
 import { atMergeBack, BEHIND_PREFLIGHT, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { ACCOUNT_UNREAD, pressedWork } from "./run-state.js";
+import { ACCOUNT_UNREAD, pressedWork, reviewOf } from "./run-state.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
@@ -86,7 +86,7 @@ import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
 import { activityKeyKind, isPhaseKey, isPreflightKey, RUN_KEY } from "../state/activity-keys.js";
-import { runFacts, shownStage, stageTitle, withRowsBefore } from "./run-facts.js";
+import { passedFinals, runFacts, shownStage, stageTitle, unnumberedRow, withRowsBefore } from "./run-facts.js";
 import { withRunView } from "./run-view.js";
 import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
@@ -227,7 +227,7 @@ export interface DocumentsFound {
   /** A failed row, on a page a reset built, names the check in `kiln run`'s words (run restart AC-RESET-04). */
   /** `locate`: the unpassed "<n> repository to locate", which a question answers rather than a fix (find repositories anywhere AC-SEE-01). */
   checks: { name: string; passed: boolean; text?: string; locate?: true }[];
-  /** On a page a reset built: a start check failed, so Start is unavailable until a reload finds them all passing. */
+  /** On a page a reset built: a start check failed, so Start is unavailable until they all pass. */
   checksFailed?: true;
   /** Where Kiln starts from (run restart AC-FROM-01 to 05, AC-CURRENT-01); absent until the first preview finishes. */
   start?: StartView;
@@ -1042,7 +1042,7 @@ export function ranStageRows(engine: Engine, marks: (stageKey: string, model: Mo
     const current = engine.current?.phaseKey === key;
     const model = engine.activityModel(key, { finished: !!stage.pushedSha, liveSession: current ? engine.current!.session : undefined, current });
     const session = engine.latestSession(key);
-    return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(stage.task === "feedback" ? { task: "feedback" as const } : {}), ...(!stage.pushedSha && !stage.expected && stage.task === "stage" ? { unnumbered: true as const } : {}), ...(stage.ran.length > 1 ? { otherSkills: stage.ran.slice(1).map(skill => skill.title) } : {}), ...(skill ? { skill: skill.skill } : {}),
+    return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(stage.task === "feedback" ? { task: "feedback" as const } : {}), ...(unnumberedRow(engine.record, stage) ? { unnumbered: true as const } : {}), ...(stage.ran.length > 1 ? { otherSkills: stage.ran.slice(1).map(skill => skill.title) } : {}), ...(skill ? { skill: skill.skill } : {}),
       reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
       state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
@@ -1093,10 +1093,10 @@ export function requirementsView(engine: Engine): RequirementsView {
         const first = plan.stages.findIndex(stage => stage.reaches.includes(milestone));
         if (first >= 0 && entryKeys[first] === currentKey && !(kind === "early" && state.earlyReviewHeld)) active.stop = kind;
       }
-      // A stage marked done without a report keeps its one row until the next session says where the PRD stands.
-      const marked = new Set(state.stages.filter(stage => stage.task === "stage" && stage.pushedSha && !stage.ran.length).map(stage => stage.key));
+      // A stage marked done or settled by hand keeps its one row until the next session says where the PRD stands: the cursor didn't move past it.
+      const marked = new Set(state.stages.filter(stage => stage.task === "stage" && stage.pushedSha).map(stage => stage.key));
       const behind = new Set((engine.record.requirementsBefore ?? []).map(row => row.key));
-      for (const row of planRows(plan, state, { ...(currentKey ? { currentKey } : {}), next: !active && !unknown && !remake, ...(willBeUnknown ? { fromStart: true } : {}) })) {
+      for (const row of planRows(plan, state, { ...(currentKey ? { currentKey } : {}), next: !active && !unknown && !remake, designWritten: engine.hasRequirementsDesign(), ...(willBeUnknown ? { fromStart: true } : {}) })) {
         if (behind.has(row.key) || unknown && marked.has(row.key)) continue;
         const modelKey = `req-row:${row.key}`;
         const model = engine.activityModel(modelKey, { finished: false });
@@ -1136,6 +1136,20 @@ export function requirementsView(engine: Engine): RequirementsView {
     if (row) (row.feedback ??= []).push({ sentAt: message.at, appliedAt: message.appliedAt, commit: message.appliedCommit });
   }
   rows.splice(0, rows.length, ...withRowsBefore(engine.record.requirementsBefore, rows, plan));
+  // A final review whose feedback sent the PRD back to an earlier stage comes again after it, in its one row (Kiln Follow Your Run UI AC-PLAN-04).
+  const passed = passedFinals(rows, atReview?.kind !== "final");
+  if (passed.length) {
+    rows.splice(0, rows.length, ...rows.filter(row => !passed.includes(row)));
+    let again = rows.findLast(row => reviewOf(row) === "final");
+    if (!again && plan) {
+      const { key, title, skill, reaches, addedByKiln } = passed.at(-1)!;
+      const model = engine.activityModel(`req-row:${key}`, { finished: false });
+      again = { key, title, ...(skill ? { skill } : {}), ...(reaches ? { reaches } : {}), ...(addedByKiln ? { addedByKiln } : {}), review: "final", state: "planned", model: { ...model, ...engine.modelControls(`req-row:${key}`, title, model) } };
+      rows.push(again);
+    }
+    const feedback = passed.flatMap(row => row.feedback ?? []);
+    if (again && feedback.length) again.feedback = [...feedback, ...(again.feedback ?? [])];
+  }
   rows.push({ key: "build", title: "Build", state: "planned" });
   const view: RequirementsView = { origin: engine.record.origin!, plan: engine.planView(), ...(state.notice ? { notice: { at: state.notice.at, ...(state.notice.methodUpdatedAt ? { methodUpdatedAt: state.notice.methodUpdatedAt } : {}), changes: state.notice.changes } } : {}), rows,
     feedback: state.feedback.map(m => ({ id: m.id, text: m.text, at: m.at, state: m.state, ...(m.readAt ? { readAt: m.readAt } : {}), ...(m.appliedAt ? { appliedAt: m.appliedAt } : {}), ...(m.appliedCommit ? { appliedCommit: m.appliedCommit } : {}) })),
@@ -1288,7 +1302,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       phasesRun: phasesRunOf(settings.phasesRun),
       ...optional("developmentDeployments", settings.developmentDeployments),
       ...optional("earlyMerges", earlyMergesView(engine)),
-      autoMerge: autoMergeView(engine),
+      autoMerge: autoMergeView(engine, reads.auditStore),
       ...(state === "not_started" ? { ...optional("startBlockedBy", engine.startBlockedBy), ...(engine.startCheckFailures.length ? { startCheckFailures: engine.startCheckFailures } : {}), ...optional("branchProblems", engine.branchProblems) } : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...modelHoldsView(engine, state), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
@@ -3353,13 +3367,13 @@ function afterControl(engine: Engine, name: "request-pause" | "cancel-pause"): {
 export interface EarlyMergesView { on: boolean; pending: boolean }
 
 /** Whether this run's pull request merges by itself (Kiln After Delivery AC-MERGE-10). Whether it can still change is the Settings tab's row. */
-export interface AutoMergeView { on: boolean }
+export interface AutoMergeView { on: boolean; /** A critical finding still open once no audit is left to settle it holds the merge for the person (AC-MERGE-11). */ heldByCritical?: true }
 
-function autoMergeView(engine: Engine): AutoMergeView {
+function autoMergeView(engine: Engine, store?: Pick<AuditStore, "read">): AutoMergeView {
   const { record } = engine;
   // Turned on while a finished run offers new phases, it is for the run they start.
   const on = record.settings.autoMerge === true && !record.autoMergeNextRun;
-  return { on };
+  return { on, ...(on && engine.criticalHoldsMerge(store) ? { heldByCritical: true as const } : {}) };
 }
 
 function earlyMergesView(engine: Engine): EarlyMergesView | undefined {

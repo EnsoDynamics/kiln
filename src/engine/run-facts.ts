@@ -14,9 +14,9 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { tierView } from "./activity-models.js";
 import type { Engine } from "./engine.js";
-import { recordedLeaves } from "./plan-reading.js";
-import { pressedWork, reviewWaits, runState, stageNumber, type WorkItem } from "./run-state.js";
+import { pressedWork, reviewOf, reviewWaits, runState, stageNumber, type WorkItem } from "./run-state.js";
 import type { RunFacts, SectionKey } from "./run-view.js";
+import { earlyMergeStops } from "./start-card.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 import { finishedTerminals, ownScope, pullRequestTerminal, reviewTerminal, runAtRest, workTerminal } from "./terminal-view.js";
 import { heldByOf, type WorkFacts } from "./work-cards.js";
@@ -25,9 +25,20 @@ import { planWait, ranStageRows, sessionSteps, stepsAhead, timingFor, waitingVie
 /**
  * Whether a stage is a row of the plan. A finished feedback session is none of its own: what it applied is
  * listed on the row before it (Kiln Requirements Stages AC-TALK-04). Nor is a stage session that ran nothing,
- * unless the person marked it done, which its row says.
+ * unless the person marked it done or settled it by hand, which is a stage done. One that ran again after that
+ * has the same entry of the plan, and only its latest run is the row.
  */
-export const shownStage = (record: PrdRecord) => (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && (stage.ran.length > 0 || record.phases[`req-${stage.activityId}`]?.waiverId !== undefined);
+export const shownStage = (record: PrdRecord) => (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && !ranAgain(record, stage)
+  && (stage.ran.length > 0 || !!stage.settledByHand || record.phases[`req-${stage.activityId}`]?.waiverId !== undefined);
+
+function ranAgain(record: PrdRecord, stage: RequirementsStage): boolean {
+  const stages = record.requirements?.stages ?? [];
+  return stage.key !== "kiln:next" && stages.slice(stages.indexOf(stage) + 1).some(one => one.key === stage.key && one.pushedSha !== undefined);
+}
+
+/** Whether the plan can't number a stage: one that runs before its report names it, or one done without a report while nothing says which entry of the plan it was. */
+export const unnumberedRow = (record: PrdRecord, stage: RequirementsStage): boolean => stage.task === "stage" && (stage.pushedSha
+  ? stage.key === "kiln:next" && !!record.requirements?.planFingerprint && !!record.requirements.standing && "unknown" in record.requirements.standing : !stage.expected);
 
 /** Kiln's own review rows keep Kiln's names for them, before and after they run, whatever the review skill calls itself. */
 export const stageTitle = (stage: RequirementsStage): string => stage.key === "kiln:early" ? "Early stakeholder review" : stage.key === "kiln:final" ? "Final stakeholder review"
@@ -58,16 +69,25 @@ export function withRowsBefore(before: readonly RequirementBefore[] | undefined,
   return result;
 }
 
+/**
+ * The done rows of a final review the PRD was sent back from: a stage follows them, so the review comes again after it
+ * (Kiln Follow Your Run UI AC-PLAN-04). At that second review and once it is over (`ahead` false), a record an earlier
+ * Kiln saved may hold only the first row, which then stands for both.
+ */
+export const passedFinals = (rows: readonly RequirementsRow[], ahead: boolean): RequirementsRow[] => rows.filter((row, i) => reviewOf(row) === "final" && row.state === "done" && !row.doneBefore
+  && rows.slice(i + 1).some(later => later.key !== "build" && later.task !== "feedback" && reviewOf(later) === undefined) && (ahead || rows.slice(i + 1).some(later => reviewOf(later) === "final")));
+const withoutPassedFinals = (record: PrdRecord, rows: RequirementsRow[]): RequirementsRow[] => { const passed = passedFinals(rows, record.requirements?.phase === "stages"); return rows.filter(row => !passed.includes(row)); };
+
 /** The Requirements rows a record keeps: the stages that ran and those done before Kiln. `ran` gives what only the sessions know. */
 export function recordedRequirementRows(record: PrdRecord, ran: (stage: RequirementsStage) => Partial<RequirementsRow>, plan?: RequirementsPlan): RequirementsRow[] {
   const stages = (record.requirements?.stages ?? []).filter(shownStage(record)).filter(stage => stage.task !== "feedback" && stage.pushedSha);
-  return withRowsBefore(record.requirementsBefore, stages.map((stage): RequirementsRow => {
+  return withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, stages.map((stage): RequirementsRow => {
     const facts = record.phases[`req-${stage.activityId}`];
     const skill = stage.ran[0] ?? stage.expected;
     const waived = facts?.waiverId ? waivedIn(record, `req-${stage.activityId}`, true).facts.waivedChecks : undefined;
     return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(skill ? { skill: skill.skill } : {}), reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       state: "done", startedAt: stage.startedAt, ...(facts?.doneAt ? { finishedAt: facts.doneAt } : {}), ...(stage.task === "review" && !facts?.sessionIds.length ? { noSession: true as const } : {}), ...(waived ? { waivedChecks: waived } : {}), ...ran(stage) };
-  }), plan);
+  }), plan));
 }
 
 /** Whether a stage is a review made again, after feedback or a recheck: its first making was pushed. */
@@ -88,9 +108,9 @@ export function unnamedStage(record: PrdRecord, key: string): boolean {
  */
 export function recordedStageNumber(record: PrdRecord, key: string): number | undefined {
   if (!record.requirements?.planFingerprint || unnamedStage(record, key)) return undefined;
-  const rows = withRowsBefore(record.requirementsBefore, record.requirements.stages.filter(shownStage(record)).map((stage): RequirementsRow => ({
+  const rows = withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, record.requirements.stages.filter(shownStage(record)).map((stage): RequirementsRow => ({
     key: stage.key, activityId: stage.activityId, title: stageTitle(stage), state: stage.pushedSha ? "done" : "running", ...(stage.task === "feedback" ? { task: "feedback" as const } : {}),
-    ...(!stage.pushedSha && !stage.expected && stage.task === "stage" ? { unnumbered: true as const } : {}), ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}) })), undefined);
+    ...(unnumberedRow(record, stage) ? { unnumbered: true as const } : {}), ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}) })), undefined));
   const row = rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === key);
   return row && stageNumber(rows, row);
 }
@@ -124,7 +144,7 @@ export function recordedWorkName(record: PrdRecord, key: string): string {
 function requirementRows(engine: Engine): RequirementsRow[] | undefined {
   const { record } = engine;
   if (record.requirements) {
-    const rows = withRowsBefore(record.requirementsBefore, ranStageRows(engine).filter(row => row.task !== "feedback"), engine.requirementsPlan);
+    const rows = withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, ranStageRows(engine).filter(row => row.task !== "feedback"), engine.requirementsPlan));
     return rows.length ? rows : undefined;
   }
   if (record.requirementsBefore?.length) return withRowsBefore(record.requirementsBefore, [], undefined);
@@ -154,9 +174,12 @@ function sectionMs(engine: Engine, snapshot: Snapshot, added: Record<string, str
   const now = new Date().toISOString();
   const until = snapshot.feature.completeUntil ?? (snapshot.feature.workingAgain ? undefined : snapshot.feature.completedAt) ?? now;
   const keys: Partial<Record<SectionKey, string[]>> = {};
+  const plan = engine.record.plan ?? [];
+  // A phase an audit added and that was then split: its parts are the audit's too.
+  const audited = (id: string): boolean => { if (added[id] !== undefined) return true; const parent = plan.find(phase => phase.splitInto?.includes(id)); return !!parent && audited(parent.id); };
   for (const key of Object.keys(phases)) {
     const part = partOfActivity(key);
-    if (part) (keys[part === "phases" && (added[key] ?? added[engine.judgedId(key)]) !== undefined ? "audits" : part] ??= []).push(key);
+    if (part) (keys[part === "phases" && (audited(key) || audited(engine.judgedId(key))) ? "audits" : part] ??= []).push(key);
   }
   for (const [part, own] of Object.entries(keys) as [SectionKey, string[]][]) {
     const { runs } = engine.sessionRuns(own);
@@ -167,6 +190,13 @@ function sectionMs(engine: Engine, snapshot: Snapshot, added: Record<string, str
   if (earlier.requirementsMs !== undefined) times.requirements = (times.requirements ?? 0) + earlier.requirementsMs;
   if (earlier.phasesMs !== undefined) times.phases = (times.phases ?? 0) + earlier.phasesMs;
   return times;
+}
+
+/** The branches that received a repository's work by early merges alone, so no final pull request or finished branch names them. */
+function earlyBases(record: PrdRecord): string[] {
+  const named = new Set([...(record.pullRequests ?? []), ...(record.mergedBranches ?? [])].map(one => one.repository));
+  const targets = new Set(record.repositories.filter(one => one.setupCompletedAt && !named.has(one.name)).map(one => `github.com/${one.github}`.toLowerCase()));
+  return [...new Set((record.developmentDelivery?.checkpoints ?? []).filter(one => one.merge && targets.has(one.target.repository)).map(one => one.target.baseBranch))];
 }
 
 /** The phases planned while the final review is ahead or its feedback is worked in, which the snapshot lists only at that review. */
@@ -252,8 +282,11 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
     if (row.finishedAt) row.timing = timing;
   }
   // The run stops where a phase merges early and early merges aren't allowed, as the Settings tab says before the start (AC-JOURNEY-04).
-  const early = snapshot.settings.earlyMerges?.on ? [] : recordedLeaves(record.plan ?? []).filter(leaf => leaf.earlyMerge !== undefined && !leaf.closed).map(leaf => leaf.id);
+  const early = snapshot.settings.earlyMerges?.on ? [] : earlyMergeStops(engine.shownPlan);
   if (early.length) facts.earlyMergeStops = early;
+  if (record.closedBefore) facts.closedBefore = record.closedBefore;
+  const landed = earlyBases(record);
+  if (landed.length) facts.earlyBases = landed;
   const run = runState(snapshot);
   const atRest = runAtRest(engine, snapshot, run);
   const waits = pullRequestTerminal(engine, snapshot, atRest);

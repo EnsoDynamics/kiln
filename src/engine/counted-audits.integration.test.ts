@@ -139,6 +139,11 @@ it("leaves the PRD not started, Git untouched, when a counted audit can't be rec
   expect(current.engine.record.startedAt).toBeUndefined();
   expect(current.engine.record.completionAudits?.activities ?? []).toEqual([]);
   expect(current.claudeCalls()).toEqual([]);
+  // What was built before Kiln is read again at the next Start: phases closed since the one that failed were closed before this run too (Kiln Follow Your Run UI AC-PLAN-01).
+  const { record } = current.engine;
+  expect(record.closedBefore).toBeUndefined();
+  for (const phase of record.plan!) phase.closed = false;
   await run(current);
-  expect(current.engine.record.completedAt).toBeDefined();
+  expect(record.completedAt).toBeDefined();
+  expect(record.closedBefore).toEqual(record.plan!.filter(phase => !phase.splitInto).map(phase => phase.id));
 });

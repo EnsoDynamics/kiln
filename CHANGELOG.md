@@ -173,6 +173,12 @@ section to the new version.
 - **Check again** tests what stopped Kiln in more cases: a repository or folder it can't get ready, a
   missing Enso Method skill, and a launch Codex refused. If the problem is still there, you can go
   on without fixing it.
+- Feedback sent from a session's card or page during a review also asks what comes next, and a choice
+  to start the build no longer stands once your feedback sends the PRD back to an earlier stage.
+- The terminal's last line says a finished run needs you while its pull request waits or was closed,
+  and names every phase that was in progress, not only one.
+- **Check again** at the start drops early merges agreed for a repository the plan no longer names,
+  so they no longer block the start.
 - When Kiln can't read your account, the run says it keeps trying and carries on by itself, not that
   billing needs a decision.
 - After an audit adds phases, the plan shows the delivery audit that checks them.

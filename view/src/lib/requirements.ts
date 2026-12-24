@@ -12,9 +12,11 @@ export function stageRows(snapshot: Snapshot): RequirementsRow[] {
 /** A stage's place in the plan. The Next stage row, which stands for whichever stage the first session finds, has no number. */
 export interface StagePosition { row: RequirementsRow; number?: number; total: number; mark: string }
 
-/** The stages that count: every row but Build and the Next stage row. */
+const nextStage = (row: RequirementsRow): boolean => row.key === "kiln:next" && (row.state !== "done" || !!row.unnumbered);
+
+/** The stages that count: every row but Build and the Next stage row, which is counted once it is done. */
 function countedRows(snapshot: Snapshot): RequirementsRow[] {
-  return stageRows(snapshot).filter(row => row.key !== "kiln:next");
+  return stageRows(snapshot).filter(row => !nextStage(row));
 }
 
 /**
@@ -24,7 +26,7 @@ function countedRows(snapshot: Snapshot): RequirementsRow[] {
  */
 export function stageMark(snapshot: Snapshot, row: RequirementsRow): string {
   if (row.key === "build") return "B";
-  if (row.key === "kiln:next") return "N";
+  if (nextStage(row)) return "N";
   return `R${countedRows(snapshot).indexOf(row) + 1}`;
 }
 

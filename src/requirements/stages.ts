@@ -62,6 +62,8 @@ export interface RequirementsStage {
   reviewPage?: "missing" | "out_of_date";
   /** A feedback session whose report doesn't say where the work stands, so another session finds out first. */
   noStanding?: true;
+  /** A stage the person settled by hand, with Resume or Check again, whose session left no finished report: it is done, and its row says so. */
+  settledByHand?: true;
 }
 export interface RequirementsState {
   phase: "stages" | "early_review" | "final_review" | "closed";

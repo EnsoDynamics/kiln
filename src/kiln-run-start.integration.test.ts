@@ -339,7 +339,7 @@ describe("kiln run on a feature not started", () => {
     reopened.close();
     kiln.signals.emit("SIGINT");
     expect(await kiln.done).toBe(130);
-    expect(kiln.lines().at(-1)).toBe("Kiln stopped. Customer returns is complete.");
+    expect(kiln.lines().at(-1)).toBe("Kiln stopped. Customer returns needs you: merge #218.");
     // The server closes with Kiln, and the instance lock is released.
     await expect(fetch(address)).rejects.toThrow();
     expect(existsSync(join(stateDirectoryOf(f), "instance.lock"))).toBe(false);

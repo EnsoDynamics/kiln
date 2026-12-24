@@ -14,13 +14,16 @@
   import StartCard from "../components/StartCard.svelte";
   import { neededAgents } from "../lib/agents.js";
   import type { PageConfig } from "../lib/api.js";
+  import { feedbackDraft } from "../lib/live-drafts.svelte.js";
   import { withoutCommands } from "../lib/phases-in-progress.js";
   import type { PageTab } from "../lib/router.svelte.js";
 
   let { snapshot, config, connected, now, lastSeenAt }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now: number; lastSeenAt?: number | undefined } = $props();
   const shown = $derived(connected ? snapshot : withoutCommands(snapshot));
   let saving = $state(false);
-  let refined = $state(false);
+  // The confirmation goes with feedback sent from any field on this page, and leaving the page asks for it again.
+  const feedback = $derived(feedbackDraft(config.base));
+  $effect(() => { const draft = feedback; return () => { draft.refined = false; }; });
   let paused = $state<StartPause | undefined>(undefined);
   // Each agent the run can use and its readiness (Kiln Phase Model Tiers AC-AGENTS-01 to 03). A fallback-only agent's problem is told by the warning instead.
   const agents = $derived(neededAgents(snapshot));
@@ -41,8 +44,8 @@
   </ModelsTab>
 {/snippet}
 {#snippet settingsTab()}<SettingsTab snapshot={shown} {connected} bind:saving changed={paused?.changed} onchange={() => { paused = undefined; }} />{/snippet}
-{#snippet reviewTab()}<ReviewTab snapshot={shown} {connected} {now} {refined} />{/snippet}
-{#snippet startCard(tab: PageTab)}<StartCard snapshot={shown} {connected} {tab} {saving} bind:refined bind:paused />{/snippet}
+{#snippet reviewTab()}<ReviewTab snapshot={shown} {connected} {now} refined={feedback.refined} />{/snippet}
+{#snippet startCard(tab: PageTab)}<StartCard snapshot={shown} {connected} {tab} {saving} bind:refined={feedback.refined} bind:paused />{/snippet}
 {#snippet accountsCard()}<AccountsCard snapshot={shown} {connected} {now} />{/snippet}
 {#snippet below()}{#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}{/snippet}
 

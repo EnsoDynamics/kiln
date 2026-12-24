@@ -79,6 +79,24 @@ describe("what the run will use (AC-START-04)", () => {
     expect(waits(requirements(review("early")))).toBe("Waits for you at the final stakeholder review and the final pull request");
     expect(waits(requirements(review("final")))).toBe("Waits for you at the final pull request");
   });
+  it("names every phase the run will stop at: those that need the person, and each early merge that isn't allowed", () => {
+    const plan = documentsFoundSnapshot().documents!.plan!;
+    const marked = (marks: Record<string, object>) => ({ plan: { ...plan, phases: plan.phases.map(one => ({ ...one, ...marks[one.id] })) } });
+    const of = (marks: Record<string, object>, chosen: Parameters<typeof sampleSettingsRows>[1] = {}) => { const card = startCard(documentsFoundSnapshot({ documents: marked(marks), settingsRows: sampleSettingsRows({}, chosen) }))!; return [card.settings.find(line => /^(Waits|Merges)/.test(line)), card.earlyMergeStops?.map(one => one.id)]; };
+    const merge = { earlyMerge: "develop, for AC-RET-04" };
+    expect(of({ "3": merge }, { autoMerge: true })).toEqual(["Waits for you at the early merge of phase 3", ["3"]]);
+    expect(of({ "3": merge, "4": merge })).toEqual(["Waits for you at the early merges of phases 3 and 4 and the final pull request", ["3", "4"]]);
+    expect(of({ "3": { ...merge, attended: "needs a browser sign-in" } }, { autoMerge: true })).toEqual(["Waits for you at phase 3", ["3"]]);
+    // Allowed, or behind the run already, they stop nothing.
+    expect(of({ "3": merge }, { autoMerge: true, earlyMerges: true })).toEqual(["Merges by itself, without waiting for you", undefined]);
+    expect(of({ "3": { ...merge, closed: true } }, { autoMerge: true })).toEqual(["Merges by itself, without waiting for you", undefined]);
+  });
+  it("names them at the final review too, from the plan the engine read", () => {
+    const at = requirements(review("final"));
+    const card = startCard(at, { plannedPhases: [{ id: "1", state: "done", attended: "a sign-in" }, { id: "2", state: "planned", attended: "a sign-in" }], earlyMergeStops: [{ id: "3", branch: "develop" }] })!;
+    expect(card.settings).toContain("Waits for you at phase 2, the early merge of phase 3 and the final pull request");
+    expect(card.earlyMergeStops).toEqual([{ id: "3", branch: "develop" }]);
+  });
 });
 
 describe("finished documents (AC-START-06)", () => {
@@ -149,7 +167,7 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
     expect(build(reading, "Cursor CLI isn’t installed.")).toEqual([{ text: reading, waiting: true }, { text: "Cursor CLI isn’t installed.", settle: { tab: "models", checkAgain: true } }]);
   });
   it("says what failed on a page with no list of checks, never only that something did", () => {
-    const failed = requirements({}); failed.settings.startBlockedBy = "Fix what failed, then reload."; failed.settings.startCheckFailures = ["Couldn’t reach acme-labs/storefront"];
+    const failed = requirements({}); failed.settings.startBlockedBy = "Fix what failed, then press Check again."; failed.settings.startCheckFailures = ["Couldn’t reach acme-labs/storefront"];
     expect(holds(failed)).toContainEqual({ text: "Couldn’t reach acme-labs/storefront.", settle: { checkAgain: true } });
     expect(holds(failed).some(hold => hold.text.startsWith("Fix what failed"))).toBe(false);
   });

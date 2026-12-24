@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { activePlanRead, methodOf, planChanges, planKeys, readPlanBlock, readPlanFile, remapCursor, takePlanLock, updatePlanFile, type PlanStage, type RequirementsPlan } from "./plan.js";
 import { rememberedForm } from "../models/model-defaults-edit.js";
-import { advanceCursor, passedRequirementRows, placeReport, plannedNext, plannedRows, reportPlaces } from "./rows.js";
-import { newRequirements, type StageReport } from "./stages.js";
+import { advanceCursor, passedRequirementRows, placeReport, placeUnreported, plannedNext, plannedRows, reportPlaces } from "./rows.js";
+import { newRequirements, type RequirementsStage, type StageReport } from "./stages.js";
 
 const block = (value: unknown) => "Here it is.\n```kiln-plan\n" + JSON.stringify(value) + "\n```";
 const stage = (skill: string, reaches: string[] = []): PlanStage => ({ skill, title: skill, reaches: reaches as PlanStage["reaches"] });
@@ -301,6 +301,38 @@ it("at a stop where the session ran nothing, drops the entries the milestones pu
   expect(advanceCursor(reviewed, atReview, "stage", atRefined([], "stakeholder-review-package"), true)).toEqual(["Passed write, refine, which the method didn't run for this PRD."]);
   expect(atReview.cursor).toBe(3);
   expect(plannedRows(reviewed, atReview, { next: false }).map(row => row.key)).toEqual(["design#1", "kiln:final"]);
+});
+
+// The cursor goes past the method's own review entry as the stop is reached, which may be long before Kiln makes that review: a pause, billing or an exit can hold it.
+it("keeps the method's own review ahead until Kiln has made it, and never as done before Kiln (Kiln Follow Your Run UI AC-PLAN-01)", () => {
+  const own = plan([stage("write"), stage("refine", ["prd_refined"]), stage("review", ["review_made"]), stage("design"), stage("split", ["requirements_finished"]), stage("review", ["review_made"])]);
+  const at = (cursor: number, ...milestones: ("prd_refined" | "requirements_finished")[]) => ({ ...newRequirements(), cursor, standing: { next: { kind: "requirements" as const, skill: "review", title: "review", reaches: [] }, milestones: milestones.map(name => ({ name, by: "this_run" as const })), at: "2026-11-27T00:00:00Z" } });
+  const keys = (state: ReturnType<typeof at>, options: Partial<Parameters<typeof plannedRows>[2]> = {}) => plannedRows(own, state as never, { next: false, ...options }).map(row => row.key);
+  expect(keys(at(3, "prd_refined"))).toEqual(["review#1", "design#1", "split#1", "review#2"]);
+  expect(keys(at(6, "prd_refined", "requirements_finished"))).toEqual(["review#2"]);
+  // Made, held already, or no longer coming because the design is written: the row isn't planned again.
+  const made = { ...at(3, "prd_refined"), stages: [{ key: "review#1" } as RequirementsStage] };
+  expect(keys(made)).toEqual(["design#1", "split#1", "review#2"]);
+  expect(keys({ ...at(3, "prd_refined"), earlyReviewHeld: true } as never)).toEqual(["design#1", "split#1", "review#2"]);
+  expect(keys(at(3, "prd_refined"), { designWritten: true })).toEqual(["design#1", "split#1", "review#2"]);
+  // A PRD begun by hand: what Kiln makes next wasn't done before it.
+  const before = (cursor: number, due?: "early" | "final") => passedRequirementRows(own, { ran: [], cursor, earlyReview: false, due }).map(row => row.key);
+  expect([before(3, "early"), before(6, "final"), before(3)]).toEqual([["write#1", "refine#1"], ["write#1", "refine#1", "review#1", "design#1", "split#1"], ["write#1", "refine#1", "review#1"]]);
+});
+
+it("gives a stage done without naming what it ran the entry it stood for, once (Kiln Follow Your Run UI AC-JOURNEY-02, AC-PLAN-01)", () => {
+  const twice = plan([...["write", "design", "review", "overview", "refine", "overview"].map(skill => stage(skill)), stage("split", ["requirements_finished"]), stage("package", ["review_made"])]);
+  const ran = (...keys: string[]) => keys.map((key, i) => ({ key, task: "stage", activityId: `a${i}`, ...(key.endsWith("*") ? { key: key.slice(0, -1) } : { pushedSha: "a".repeat(40) }) }) as RequirementsStage);
+  const placed = (begun: boolean, ...keys: string[]) => { const all = ran(...keys); placeUnreported(twice, all, begun); return all.map(one => one.key); };
+  // From source material: the entry after what ran before it, never a review of Kiln's.
+  expect(placed(false, "kiln:next")).toEqual(["write#1"]);
+  expect(placed(false, "write#1", "kiln:next", "kiln:next")).toEqual(["write#1", "design#1", "review#1"]);
+  expect(placed(false, "split#1", "kiln:next")).toEqual(["split#1", "kiln:next"]);
+  // Begun by hand: the one before what ran after it, once that is known.
+  expect(placed(true, "kiln:next", "overview#2*")).toEqual(["refine#1", "overview#2"]);
+  expect(placed(true, "kiln:next")).toEqual(["kiln:next"]);
+  // One that still runs isn't placed before it says what it ran.
+  expect(placed(false, "write#1", "kiln:next*")).toEqual(["write#1", "kiln:next"]);
 });
 
 // The method makes the technical design overview before and after design refinement. A first report that

@@ -381,7 +381,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.documents!.checks.filter((check) => !check.passed).map((check) => check.name)).toEqual([`phase-3-returns-dashboard.md names billing, which isn’t in ${displayPath(join(f.home, "code", "acme"))}/.`]);
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.some((row) => row.question !== undefined || row.checkoutFolder === displayPath(join(f.home, "code", "archive", "billing")))).toBe(false);
-    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then reload.");
+    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
     // The start card says which check failed (Kiln Follow Your Run UI AC-START-07).
     expect(snapshot.settings.startCheckFailures).toEqual([expect.stringMatching(/^phase-3-returns-dashboard\.md names billing, which isn’t in /)]);
     kiln.signals.emit("SIGINT");
@@ -425,7 +425,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(reset.status, await reset.clone().text()).toBe(200);
     // Change, which would ask again, waits for the failed check too.
     expect((await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")).toMatchObject({ located: "answer" });
-    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then reload." } });
+    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then press Check again." } });
 
     // Kiln no longer remembers the answer, so a reload's checks would ask; the failed check still holds the question.
     // The reset's own check found the repository by that answer: it is let finish first, so the reload starts a check that reads without it.
@@ -442,10 +442,10 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.find((row) => row.name === "storefront")).toMatchObject({ addressPath: "acme-labs/storefront" });
     expect(snapshot.repositories.some((row) => row.question !== undefined)).toBe(false);
-    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then reload.");
+    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
     expect(snapshot.settings.startCheckFailures).toEqual([expect.stringContaining("notes.md")]);
     // An answer waits too.
-    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then reload." } });
+    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then press Check again." } });
     expect(readRememberedLocation(f.env, "acme-labs/storefront")).toEqual({ kind: "none" });
 
     // Fixed, a reload finds every check passing, and the row asks.

@@ -30,11 +30,11 @@ export interface RunState {
 /** Which of the two reviews a row is: Kiln's own row, or the method's entry that makes that review. */
 export const reviewOf = (row: RequirementsRow | undefined): "early" | "final" | undefined => row?.review ?? row?.addedByKiln;
 
-/** A requirements row that is a stage of the plan or a review, as the plan counts them: feedback sessions, a review shown again and the Next stage row are not. */
+/** A requirements row that is a stage of the plan or a review, as the plan counts them: feedback sessions, a review shown again and the Next stage row are not. One that is done without having named its stage is. */
 export function countedStages(rows: readonly RequirementsRow[]): RequirementsRow[] {
   const seen = new Set<string>();
   return rows.filter(row => {
-    if (row.key === "build" || row.key === "kiln:next" || row.unnumbered || row.task === "feedback") return false;
+    if (row.key === "build" || row.key === "kiln:next" && row.state !== "done" || row.unnumbered || row.task === "feedback") return false;
     const review = reviewOf(row);
     if (review) { if (seen.has(review)) return false; seen.add(review); }
     return true;
@@ -105,10 +105,10 @@ export const pullRequestsWait = (snapshot: Snapshot): boolean => {
   return pulls.length > 0 && !(read.length === pulls.length && read.every(pull => pull.state === "merged"));
 };
 
-/** Whether Kiln will merge without the person: chosen, not held back or refused since, and with no merge stopped on the way. */
+/** Whether Kiln will merge without the person: chosen, not held back, by a critical finding still to come included, or refused since, and with no merge stopped on the way. */
 export function mergesByItself(snapshot: Snapshot): boolean {
   const { autoMerge, merge } = snapshot.afterDelivery ?? {};
-  return !!snapshot.settings.autoMerge?.on && (autoMerge?.outcome === undefined || autoMerge.outcome === "started") && merge?.state !== "stopped" && !waitingPulls(snapshot).closed;
+  return !!snapshot.settings.autoMerge?.on && !snapshot.settings.autoMerge.heldByCritical && (autoMerge?.outcome === undefined || autoMerge.outcome === "started") && merge?.state !== "stopped" && !waitingPulls(snapshot).closed;
 }
 
 /**

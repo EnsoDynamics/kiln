@@ -7,7 +7,8 @@
   import { shortAgentName } from "../lib/agents.js";
   import { resumeNow, sendFeedback, switchAfterFinalFeedback, type CommandAnswer } from "../lib/api.js";
   import { plural } from "../lib/documents-found.js";
-  import { feedbackDraft } from "../lib/live-drafts.svelte.js";
+  import { afterFeedbackChoices, feedbackOptions, sendWords } from "../lib/feedback-choice.js";
+  import { afterFeedback, feedbackDraft } from "../lib/live-drafts.svelte.js";
   import { feedbackLine } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
@@ -36,10 +37,7 @@
   const then = $derived(requirements.refreshing !== "feedback" ? undefined : requirements.returnsToReview ? "Then you see this review again." : early ? "Then the technical design starts." : "Then the build starts.");
 
   const draft = $derived(feedbackDraft(config.base));
-  // An early review goes on unless asked to come back; the final one comes back unless asked to go on.
-  let picked = $state<"again" | "on" | undefined>(undefined);
-  const after = $derived(picked ?? (early ? "on" : "again"));
-  const sendWords = $derived(after === "again" ? "Send feedback" : early ? "Send, then go on" : "Send, then build");
+  const after = $derived(afterFeedback(draft, kind));
   let busy = $state(false);
   let reason = $state("");
   async function act(action: () => Promise<CommandAnswer>) {
@@ -52,9 +50,9 @@
     if (draft.busy || !draft.text.trim()) return;
     draft.busy = true;
     try {
-      const answer = await sendFeedback(config, draft.text, early ? { stopAgain: after === "again" } : after === "on" ? { startBuild: true, refinementConfirmed: refined } : {});
+      const answer = await sendFeedback(config, draft.text, feedbackOptions(kind, after, refined));
       draft.reason = answer.ok ? "" : answer.reason;
-      if (answer.ok) { draft.text = ""; picked = undefined; }
+      if (answer.ok) { draft.text = ""; draft.picked = undefined; }
     } finally { draft.busy = false; }
   }
 
@@ -107,8 +105,8 @@
       {/if}
       <textarea bind:value={draft.text} rows="4" aria-label="Your feedback" placeholder="Paste the reply the review gives you, or write it in your own words" disabled={draft.busy}></textarea>
       <div class="send">
-        <div class="once" data-after-feedback><span class="quiet">Once it’s in</span><Segments label="Once it’s in" options={[{ value: "again", name: "Show me this review again" }, { value: "on", name: early ? "Go on to the technical design" : "Go on to the build" }]} value={after} disabled={draft.busy} onpick={(value) => (picked = value as "again" | "on")} /></div>
-        <button type="button" class="button" data-action="send-feedback" disabled={draft.busy || !draft.text.trim()} onclick={send}>{sendWords}</button>
+        <div class="once" data-after-feedback><span class="quiet">Once it’s in</span><Segments label="Once it’s in" options={afterFeedbackChoices(kind)} value={after} disabled={draft.busy} onpick={(value) => (draft.picked = { kind, after: value })} /></div>
+        <button type="button" class="button" data-action="send-feedback" disabled={draft.busy || !draft.text.trim()} onclick={send}>{sendWords(kind, after)}</button>
       </div>
       {#if !early && after === "on" && requirements.build?.refinementConfirmation === "needed" && !refined}<p class="quiet">Confirm the refinement beside this too, or Kiln stops at this review again to ask.</p>{/if}
       {#if draft.reason}<p class="problem" role="alert">{draft.reason}</p>{/if}

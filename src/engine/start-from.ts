@@ -116,7 +116,7 @@ export type Classification =
 /** The first row of AC-FROM-03's table that fits the branch in one repository. */
 export async function classifyBranch(git: GitContext, repository: StartRepository, refs: RepositoryRefs, branch: string, others: OtherPrdBranch[], multi: boolean, predicates = new Map<string, Promise<Awaited<ReturnType<typeof checkFolder>>>>()): Promise<Classification> {
   const say = (reason: string): Classification => ({ kind: "unavailable", reason: multi ? `In ${repository.label ?? repository.name}: ${reason}` : reason });
-  if (branch === repository.baseBranch) return say("That's the base branch. Choose A new feature branch to start from it.");
+  if (branch === repository.baseBranch) return say("That's the base branch. Choose A new branch to start from it.");
   const main = comparable(realPathOfNearestAncestor(expandHome(repository.mainCheckoutPath)));
   const other = others.find(one => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
   if (other?.phaseId !== undefined) return say(`That is Kiln's branch for Phase ${other.phaseId} of ${other.featureName}. Choose another branch.`);
@@ -131,7 +131,7 @@ export async function classifyBranch(git: GitContext, repository: StartRepositor
   const entries = worktrees.filter(entry => entry.branch === branch);
   if (worktrees[0]?.branch === branch) return say(`That branch is checked out in your own checkout, ${displayPath(worktrees[0].path)}. Switch that checkout to another branch to start from it.`);
   const half = entries.find(entry => entry.locked === "initializing");
-  if (half) return say(halfMadeMessage({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, worktreePath: half.path } as RepositoryEntry, "then reload."));
+  if (half) return say(halfMadeMessage({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, worktreePath: half.path } as RepositoryEntry, "then press Check again."));
   const judged: { entry: WorktreeEntry; check: Awaited<ReturnType<typeof checkFolder>> }[] = [];
   for (const entry of entries) {
     let predicate = predicates.get(entry.path);

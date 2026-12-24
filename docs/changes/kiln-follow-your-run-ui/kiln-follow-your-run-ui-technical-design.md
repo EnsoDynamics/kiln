@@ -70,12 +70,17 @@ The four parts are equal quarters. Each part has pieces:
 - A piece that is done counts whole. A piece in progress, in any state, counts half. An audit stays in progress while what it found is built or fixed.
 - The preflight and the push of new phases' plan are not pieces. They add nothing to the fill, so the marker stands at its end, which before the first phase is the start of Phases. A part that is over stays over while a preflight runs.
 - A **Next stage** row is not a piece and adds nothing.
+- A stage that ran is one piece, also when it was settled by hand after a report that said it wasn't finished, gave no usable report, or ran before any plan was read. If a later session runs that stage again, the later run takes its place.
 - With no requirements plan, Requirements fills by a third at each of `prd_refined`, `design_ready` and `requirements_finished`, and work in progress adds nothing.
 - A part with no pieces counts as full once the part before it is full. Phases has none until the plan is written, and stays empty until then.
 - What was finished before Kiln counts as done. So do both pieces of Merge when a run finishes with no pull request.
 - The bar fills to the sum, or to the furthest position saved for this execution, whichever is further. A Start that fails clears the saved position. The engine keeps a further one as it publishes a snapshot and writes it to the record with the next change it saves, so drawing a page never changes the record. A position can fall only through another change, whose save holds the further one.
 
-A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when what it holds was finished before Kiln's run began. A part that became done during the run without a session of Kiln's, such as Merge when Kiln finds the branch already merged, says **Done** with no time. The preflight is not a phase's session, so Phases reads **Done before Kiln** when a preflight is all that ran. Sessions of the PRD's earlier runs are Kiln's too: Requirements and Phases count them, so work an earlier run did reads **Done** with its time. Audits and Merge count this run's alone.
+A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when what it holds was finished before Kiln's run began. A part that became done during the run without a session of Kiln's, such as Merge when Kiln finds the branch already merged, says **Done** with no time. The preflight is not a phase's session, so Phases reads **Done before Kiln** when a preflight is all that ran. Sessions of the PRD's earlier runs are Kiln's too: Requirements and Phases count them, so work an earlier run did reads **Done** with its time. Audits and Merge count this run's alone. A phase an audit added counts under Audits, and so do the sub-phases it splits into.
+
+**Done before Kiln** is for phases already closed in the first plan this run recorded, which the record keeps (`closedBefore`). One closed by hand during the run says **Done**.
+
+Merge says "Merges by itself" only while Kiln would merge. With a critical item open and no audit left to settle it, Kiln holds the merge for the person, and the bar and the row say so.
 
 The marker and the header show the same state, worked out once. It is the first of these that applies, with one piece of work in progress or several:
 
@@ -123,12 +128,14 @@ The state is the one §The Bar works out. Work under way reads **Running** and w
 
 The text beside the state is the first of these that applies:
 
-1. Before Start, what the run starts from. After the merge, the branch it went into and when, except while accepted new phases are being made ready. With no pull request it is only the branch, since Kiln doesn't know when that merge happened.
+1. Before Start, what the run starts from. After the merge, the branch it went into and when, except while accepted new phases are being made ready. With no pull request it is only the branch, since Kiln doesn't know when that merge happened. A branch that received a repository's work by early merges alone is named too.
 2. What Kiln is waiting for the person to do.
-3. A pause they chose that hasn't taken hold, as in "Your pause, after phases 3 and 4" or "Your pause, once phase 4 is done".
-4. The next planned stop for them that still lies ahead: the early review if it waits, the final review, a phase that needs them there, or the final pull request if it waits.
+3. A pause they chose that hasn't taken hold, as in "Your pause, after phases 3 and 4" or "Your pause, once phase 4 is done". It names only work that finishes before the pause, not a phase Kiln is still preparing.
+4. The next planned stop for them that still lies ahead: the early review if it waits, the final review, a phase that needs them there or stops for an early merge that isn't allowed, or the final pull request if it waits. While the final review's feedback is worked in with the build to follow, those phases come from the plan Kiln has read so far.
 5. What starts next, from the schedule.
 6. That nothing is needed from them.
+
+The terminal's last line names every phase in progress and what it was at, and says a run needs the person while its pull request waits or was closed.
 
 The home screen and `kiln status` name the state from the same function. The home screen keeps its two phrases (AC-JOURNEY-04) through its own small map. A run's line carries that state as `line.words` (its kind and label), and `line.preparation_stopped` when making accepted new phases ready has stopped, so the home screen has both without working them out. An older controller sends neither, and its lines read as before.
 
@@ -204,10 +211,12 @@ The snapshot gives the card everything it says:
 - **What it starts from**, which selects the heading and the button from AC-START-04's table.
 - **A summary**: how the models stand and how many changes the Models tab has, then the settings lines in the order the PRD lists them. A change is what that tab's line counts as different. A model chosen on a plan row isn't counted. The words for phases at once are the ones the button over the run's cards uses.
 - **What was checked**, for finished documents: the counts and the list of documents. When some phases are already built on the branch, a line says how many and which phase is first.
-- **What holds it**: a list, each with its text and what settles it, which is a control on the card or a link to the tab that has it. The engine builds the list from the checks that refuse a start today and a saved-settings file it can't read, and Start is refused with the same list. Except while feedback is worked in or the review is refreshed (§The Review Tab), an empty list is the only thing that enables the button.
+- **What holds it**: a list, each with its text and what settles it, which is a control on the card or a link to the tab that has it. The engine builds the list from the checks that refuse a start today and a saved-settings file it can't read, and Start is refused with the same list. An agent that isn't ready or charges to accept is listed at the final review also while the phase plan is missing or can't be read. Early merges agreed for a repository the plan no longer names are dropped whenever the checks are read and pass, never while the plan can't be read, so they never hold a start the card doesn't explain. Except while feedback is worked in or the review is refreshed (§The Review Tab), an empty list is the only thing that enables the button.
 - **Start anyway** takes the button's place when what the page drew has changed, as today.
 - **Where the documents stand and what was checked** follow the starting point chosen in Settings. With an existing branch, that branch's plan names the repositories checked, not the checkout's, and every problem found with the branch is listed. Documents that only an unmerged branch holds are counted from that branch.
-- **Check again** reads the checkout and its documents again, on a page `kiln run` opened as after a reset, and makes the requirements record a failed first read left out.
+- **Where Kiln stops** names the phases that need the person there and those that stop for an early merge that isn't allowed, from the same function the Settings tab uses.
+- **What Kiln may merge into** names every repository's base branch from the plan, also while Kiln is still setting the run up.
+- **Check again** is what every hold on the card tells the person to press once they have fixed it. None says to reload the page. It reads the checkout and its documents again, on a page `kiln run` opened as after a reset, and makes the requirements record a failed first read left out.
 
 The list of what Kiln may do leaves the pages AC-START-05 names. The Folder missing page keeps its own (AC-KEEP-01), and the README keeps one (AC-GUIDE-01). What is recorded as authorized at Start doesn't change.
 
@@ -224,7 +233,7 @@ A start from source material now takes the same settings as a start from finishe
 
 The review's links, open assumptions and time come from today's review facts. The command is the one §Terminal Commands gives a waiting review, and **Recheck the documents** is unchanged.
 
-Feedback keeps its route, its queue and its choice of what comes next. The card of the session working it in is the run page's card. Meanwhile the start card stays, its heading and summary unchanged, and its button follows the choice:
+Feedback keeps its route, its queue and its choice of what comes next. Every field that sends feedback at a review has that choice: the Review tab, the card of a session that refreshes the review, and the session page. When feedback sends the PRD back to an earlier stage, the choice to start the build is dropped at once, also while the run is paused or held for exit, and the final review is planned again. The card of the session working it in is the run page's card. Meanwhile the start card stays, its heading and summary unchanged, and its button follows the choice:
 
 | Review | Comes next | The button | Under it |
 |---|---|---|---|
@@ -387,6 +396,9 @@ Where the Requirements rows come from depends on the run. Their count is the sec
   - If the plan is read only after that report, the entries before the first stage Kiln ran are saved then, or those before the stage that comes next when it ran none.
   - This holds only for a PRD written before the run started, by hand or before a reset, which Start records. In any other run, a stage passed over was never done before Kiln.
   - The count and a stage's number use all these rows. Entries passed later in the run drop out, as today.
+- **The method plan's own review entry** has its row, and stays ahead until that review is made, also while the run is held before it.
+- **A stage the plan lists twice** keeps one row for each entry when the plan is read while it runs.
+- **Waits for you** marks only a review Kiln will stop at: not a final review made again with the build to follow, unless the refinement still has to be confirmed, and not an early review that is only refreshed. A final review passed once is planned again, and stops counting as done, when its feedback sent the PRD back to a stage.
 - **A review** is one row, however often it is refreshed. A refresh puts that row in progress again, and it opens the latest session.
 - **What it runs on** is the started session's route, or for a row that hasn't started the route the launch would choose now. For the next phase the schedule's forecast already takes usage into account, so a fallback shows there and only there. While the final review is made or its feedback worked in, that is the build's first phase. A session that ended before its first answer goes on in its own conversation, so its row keeps that session's choice, and **Change** there says why it can't.
 - **What it waits for** is the schedule's reason for that phase. The schedule is asked as soon as the phases are planned, with nothing in progress. Once **One at a time** is chosen with several still in progress, whatever hasn't started waits for all of them.
@@ -722,11 +734,12 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `journey` | The four parts with their words, state and time; the fill, 0 to 1; the marker's words, state and card key |
 | `header` | State, words, the text beside them |
 | `start` | What it starts from, summary, checks, holds, Start anyway, and what comes next while feedback is worked in or a review is refreshed |
+| `settings.autoMerge.heldByCritical`, `start.earlyMergeStops` | A critical item holds the merge for the person; the phases that stop for an early merge, with the branch each names |
 | `settingsRows`, `modelsTab` | Rows as §Settings and §Models give them, the tab's standing, whether each button applies, and the revision |
 | `plan` | Four sections with rows |
 | `runStops`, `runStopLine` | The stops of the whole run, in order, each with its terminal answer; that nothing new starts and which phases carry on |
 | `restart` | The card after a restart |
-| `work` | One card for each piece of work in progress, or for what is next when none is, with its state, strip, last message, running action, last three actions, steps, question, missing list, usage limit (waited out or stopped at), terminal answer, message availability, going-on facts and controls |
+| `work` | One card for each piece of work in progress, or for what is next when none is, with its state, strip, last message, running action, last three actions, steps, question, missing list, usage limit (waited out or stopped at), terminal answer, message availability and whether feedback goes with a choice, going-on facts and controls |
 | `preflightBeside` | The unfinished preflight beside phases that keep their places, in the same view as each of `inProgress`, which then lists even one phase |
 | `workHeading` | The heading over the cards and what comes next |
 | `sessions` | The sessions of each piece of work that had more than one, oldest first, by its key |
@@ -764,6 +777,8 @@ Each takes `--json` and exits as the commands beside it do. `kiln model-defaults
 | `savingSettingsOver` | While **Save as my defaults** writes the saved settings, the revision they had before it. Left behind only when Kiln closed during that save |
 | `requirementsBefore` | The key, title and skill of each Requirements row done before Kiln: every row at a start from finished documents, or those the first report passed when requirements were begun by hand. Absent at a start from finished documents when no plan was known, which gives the one row. A run that goes on after an earlier one has none of its own and reads that run's |
 | `requirements.begunBefore`, `requirements.designFound` | The PRD was written before this run started; the checks before Start found its technical design |
+| `closedBefore` | The phases already closed in the first plan this run recorded. A Start that fails clears it. A record without it reads as before |
+| A stage: `settledByHand` | The person settled it with **Resume** or **Check again** after a report Kiln couldn't accept |
 | `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks. A run that goes on after an earlier one starts with the entries of the two Requirements rows |
 | A stop: `question` | The question's text, when the run whose end the stop records asked one, in a block or through its question tool. Older stops have none and show the list |
 | A stop's check run: `askedBy`, `unfinishedReason`, `nothingToGoOnWith`, `unchanged` | `person` or `kiln`; why the check couldn't finish, when it couldn't; that such a check read none of the phase plan, so there is nothing to go on with; that a finished check found the same things missing as the one before it |

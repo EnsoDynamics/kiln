@@ -97,6 +97,22 @@ describe("the requirements", () => {
     expect([working(), working("final")]).toEqual([true, false]);
   });
 
+  it("says a review waits for the person only while Kiln will stop there, not one it goes on from (AC-PLAN-04)", () => {
+    // The final review made again before the build that follows it, and the early one only refreshed: between two sessions the row stands planned.
+    const tags = (done: number, more: Partial<RequirementsView>) => drawn(requirements(stages(done), "implementing", more)).row(`s${done + 1}`).tags?.[0]?.text;
+    expect([tags(8, { afterFinalFeedback: "build" }), tags(8, { afterFinalFeedback: "review" }), tags(8, {})]).toEqual([undefined, "Waits for you", "Waits for you"]);
+    // With the refinement still to confirm, Kiln stops there whatever was chosen.
+    expect(tags(8, { afterFinalFeedback: "build", afterFinalFeedbackNeedsConfirmation: true })).toBe("Waits for you");
+    expect([tags(2, { atReview: "early", refreshing: "recheck" }), tags(2, { atReview: "early", refreshing: "recheck", returnsToReview: true })]).toEqual([undefined, "Waits for you"]);
+  });
+
+  it("counts a stage marked done before its session named it, and never one still to be named (AC-JOURNEY-02)", () => {
+    const unread = { plan: { status: "none" } as unknown as RequirementsView["plan"] };
+    const named = (state: RequirementsRow["state"], more: Partial<RequirementsRow> = {}) => drawn(requirements([{ key: "a", title: "Write the PRD", state: "done", activityId: "a1" }, { key: "kiln:next", title: "Next stage", state, activityId: "a2", ...more }], "implementing", unread));
+    expect([named("done").parts[0], named("running").parts[0], named("done", { unnumbered: true }).parts[0]]).toEqual(["2 done", "1 done", "1 done"]);
+    expect([named("done").row("req-a2").circle, named("running").row("req-a2").circle]).toEqual(["R2", "R"]);
+  });
+
   it("between two stages, says the next one is starting, and on the bar that a plan is being read or isn't yet", () => {
     expect(drawn(requirements(stages(3), "implementing")).says).toMatch(/^Starting the next requirements stage \/ Next stop for you: /);
     const unread = (status: string) => drawn(requirements([], "not_started", { plan: { status } as unknown as RequirementsView["plan"] })).parts[0];
@@ -193,6 +209,9 @@ describe("the build", () => {
     expect(beside({ "3": "running" }, { pending: true, waitsFor: "5" })).toEqual(stop("Your pause, after phase 5"));
     expect(beside({}, { pending: true, waitsFor: "5" })).toEqual(stop("Your pause, after phase 5"));
     expect(beside({}, { pending: true })).toEqual(stop("Your pause, before anything new starts"));
+    // A phase Kiln still prepares gives its place back, so the pause comes before it (AC-JOURNEY-04).
+    const preparing = (...keys: string[]) => drawn(building(rows, { "3": "running", "4": "running" }, { pause: { pending: true, active: false } }), { ...DONE_STAGES, work: Object.fromEntries(keys.map(key => [key, { givesPlaceBack: true }])) as RunFacts["work"] & object }).header.beside;
+    expect([preparing("4"), preparing("3"), preparing("3", "4")]).toEqual([stop("Your pause, after phase 3"), stop("Your pause, after phase 4"), stop("Your pause, before phases 3 and 4 start their sessions")]);
     // A phase that needs them comes before any pause.
     expect(beside({ "3": "needs_you", "4": "running" }, { pending: true })!.label).toBe("Waiting for you");
     expect(drawn({ ...requirements(stages(1, "running"), "implementing"), pause: { pending: true, active: false } }).header.beside).toEqual(stop("Your pause, after stage 2"));
@@ -288,6 +307,15 @@ describe("the build", () => {
     expect(part([...byHand.slice(0, 7), phases(8)[7]!])).toEqual(["Done", 4 * 60_000, undefined, 4 * 60_000]);
   });
 
+  it("says a phase closed by hand since the run began is done, and only one built before it done before Kiln (AC-PLAN-01, AC-JOURNEY-02)", () => {
+    // Neither has a session or a time of Kiln's: only what was closed as the run first read its plan tells them apart.
+    const closed = phases(8).map(row => { const { sessionStartedAt: _started, doneAt: _done, ...rest } = row; void _started; void _done; return rest as PhaseView; });
+    const seen = (closedBefore: string[]) => { const view = drawn(building(closed), { ...DONE_STAGES, closedBefore }); return [view.row("7").pill, view.row("8").pill, view.sections.phases.standing, view.parts[1]]; };
+    const every = NAMES.map((_, i) => String(i + 1));
+    expect(seen(every)).toEqual(["Done before Kiln", "Done before Kiln", "Done before Kiln", "Done before Kiln"]);
+    expect(seen(every.slice(0, 7))).toEqual(["Done before Kiln", "Done", "Done", "Done"]);
+  });
+
   it("takes a phase skipped under a waived plan problem as over, so Phases reaches Done (AC-PLAN-03)", () => {
     const view = drawn(building(phases(8).map(row => row.id === "3" ? { id: "3", title: row.title, file: "", state: "done", skippedByWaiver: true, finishedByPerson: false } as PhaseView : row)), DONE_STAGES);
     expect([view.journey.parts[1]!.done, view.parts[1], view.sections.phases.count]).toEqual([true, "Done", "8 of 8 done"]);
@@ -300,7 +328,7 @@ describe("the build", () => {
   });
 
   it("names a phase that may not merge early as the next stop too, whichever comes first, also while it runs (AC-JOURNEY-04)", () => {
-    const next = (earlyMergeStops: string[], attended?: string) => drawn(building(phases(2, ["3"]).map(row => row.id === attended ? { ...row, attended: "needs a browser sign-in" } : row), { "3": "running" }), { ...DONE_STAGES, earlyMergeStops }).header.beside!.value;
+    const next = (stops: string[], attended?: string) => drawn(building(phases(2, ["3"]).map(row => row.id === attended ? { ...row, attended: "needs a browser sign-in" } : row), { "3": "running" }), { ...DONE_STAGES, earlyMergeStops: stops.map(id => ({ id, branch: "develop" })) }).header.beside!.value;
     expect(next(["5"])).toBe("Phase 5, which needs your permission to merge early");
     expect(next(["3", "5"])).toBe("Phase 3, which needs your permission to merge early");
     expect(next(["5"], "4")).toBe("Phase 4, which needs you there");
@@ -314,12 +342,18 @@ describe("the build", () => {
     const view = drawn({ ...base, settings: { ...base.settings, autoMerge: { on: true } as NonNullable<Snapshot["settings"]["autoMerge"]> } }, DONE_STAGES);
     expect([view.parts[3], view.row("merge").tags, view.header.beside?.label]).toEqual(["Merges by itself", undefined, "Next"]);
     expect([view.header.beside?.value, view.row("4").pill]).toEqual(["Phase 4", "Next"]);
+    // A critical finding still open with no audit left holds that merge, so it is the person's again (AC-JOURNEY-02, AC-PLAN-04).
+    const held = drawn({ ...base, settings: { ...base.settings, autoMerge: { on: true, heldByCritical: true } } }, DONE_STAGES);
+    expect([held.parts[3], held.row("merge").tags, held.row("merge").line, held.header.beside]).toEqual(["Final pull request", [{ text: "Waits for you" }], "Into develop · Kiln opens it, then waits for you to press Merge", { label: "Next stop for you", value: "The final pull request, after the audits" }]);
   });
 
   it("with nothing in progress, names the row marked Next on the bar", () => {
     const view = drawn(building(phases(3)), DONE_STAGES);
     expect(view.header.words).toBe("Starting phase 4");
     expect([view.marker.words, view.marker.lastKnown, view.row("4").pill, view.row("5").pill]).toEqual(["Next · phase 4", "Last known: next, phase 4", "Next", "Planned"]);
+    // Pressing the marker leads to that work's own card (AC-JOURNEY-03).
+    expect(view.marker.target).toEqual({ place: "work", key: "4" });
+    expect(view.work!.map(card => card.key)).toEqual(["4"]);
   });
 
   it("keeps Phases open while a preflight is still to run or runs after the last phase, and the part over on the bar", () => {
@@ -392,6 +426,11 @@ describe("the merge", () => {
     delete rest.pullRequests;
     const view = drawn({ ...rest, mergedBranches: [{ base: "main" }] as unknown as NonNullable<Snapshot["mergedBranches"]> });
     expect(view).toMatchObject({ marker: { words: "Merged · the work is in main" }, header: { beside: { value: "Into main" } } });
+    // A branch that received a repository's work by early merges alone is one of them, once (AC-JOURNEY-04).
+    const early = drawn({ ...rest, mergedBranches: [{ base: "main" }] as unknown as NonNullable<Snapshot["mergedBranches"]> }, { earlyBases: ["develop", "main"] });
+    expect([early.header.beside, early.row("merge").line]).toEqual([{ value: "Into main and develop" }, "Into main and develop"]);
+    const beside = drawn(finished({ pullRequests: read("merged") }), { earlyBases: ["main"] });
+    expect(beside.header.beside).toEqual({ value: "Into develop and main", at: "2026-10-17T22:34:00Z" });
     // Kiln found it merged during its own run, so no session's time is known, and it wasn't done before Kiln (AC-JOURNEY-02).
     expect(view.parts[3]).toBe("Done");
   });

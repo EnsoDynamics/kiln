@@ -705,7 +705,16 @@ it("applies feedback sent while the stop's review is being made, and refreshes t
   git(h.sandbox, h.engine.worktreePath, "commit", "-qam", "edit by hand");
   expect(await h.engine.resume()).toMatchObject({ ok: true });
   await waitFor(() => existsSync(join(signals, "refreshing")));
-  expect((await post("feedback", { text: "Count pallets.", stopAgain: true })).status).toBe(202);
+  // Sent from the card of the session that refreshes it, with the choice under the field there.
+  const chrome = await launchChrome();
+  onTestFinished(() => chrome.close());
+  const page = await chrome.open(server!.address);
+  const field = "[data-message-field=feedback]";
+  await page.waitFor(`document.querySelector("${field} [data-after-feedback] [data-value=again]") && document.querySelector("${field} textarea")?.disabled === false`);
+  await page.evaluate(`(() => { const input = document.querySelector("${field} textarea"); input.value = "Count pallets."; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await page.click(`${field} [data-after-feedback] [data-value=again]`);
+  await page.click(`${field} .row button`);
+  await waitFor(() => feedback().length === 2);
   expect(buildSnapshot(h.engine).requirements).toMatchObject({ atReview: "early", refreshing: "feedback" });
   expect(startCard()!.waits).toMatchObject({ for: "feedback", button: "Continue to the technical design", under: "You see this review again once your feedback is in." });
   writeFileSync(join(signals, "refreshed"), "go");
@@ -1179,9 +1188,13 @@ it("clears afterFinalFeedback when final-review feedback returns to an earlier s
   onTestFinished(() => rmSync(signals, { recursive: true, force: true }));
   const fb3Working = join(signals, "fb3-working");
   const fb3Go = join(signals, "fb3-go");
+  const fb1Working = join(signals, "fb1-working");
+  const fb1Go = join(signals, "fb1-go");
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "technical-design-writing-standards", title: "Technical design", reaches: ["design_ready"] }, { skill: "phase-split", title: "Plan the phases", reaches: ["prd_refined", "requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
   h = await createHarness({
     sourceBrief: "# Count boxes\n",
     folder,
+    planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }],
     sessions: [
       // 1. Reach final review with prd_refined achieved outside Kiln -> refinement confirmation needed.
       { actions: [
@@ -1196,6 +1209,8 @@ it("clears afterFinalFeedback when final-review feedback returns to an earlier s
       ] },
       // 2. Feedback #1 (sent with startBuild: true) pushes standing back to an earlier stage (no requirements_finished).
       { actions: [
+        { touch: fb1Working },
+        { waitForFile: fb1Go },
         { write: { path: prd, content: PRD + "\nNeeds new design pass.\n" } },
         { commit: "fb1 back to design" },
         report({ next: "technical-design-writing-standards", milestones: ["prd_refined"], earlier: ["prd_refined"], messages: [["m-1", "worked_in"]], changes: ["Reopened technical design."] }),
@@ -1231,6 +1246,7 @@ it("clears afterFinalFeedback when final-review feedback returns to an earlier s
   });
   hostOnGithub();
   const post = await serve();
+  await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
 
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
@@ -1239,11 +1255,25 @@ it("clears afterFinalFeedback when final-review feedback returns to an earlier s
 
   // Round 1: send with startBuild: true, feedback sends run back to an earlier stage -> next arrival stops at final_review.
   expect((await post("feedback", { text: "Reopen technical design.", startBuild: true, refinementConfirmed: true })).status).toBe(202);
+  await waitFor(() => existsSync(fb1Working), 20_000);
+  // Paused before that stage starts, Kiln is no longer at the review: nothing promises the build, and the review is planned again, once (Kiln Follow Your Run UI AC-REVIEW-02, AC-PLAN-04, AC-JOURNEY-02).
+  expect(h.engine.pause()).toEqual({ ok: true });
+  writeFileSync(fb1Go, "go");
+  await h.engine.settled();
+  const paused = buildSnapshot(h.engine);
+  expect(paused).toMatchObject({ page: "run", feature: { state: "paused" } });
+  expect([paused.start, paused.requirements!.atReview, paused.requirements!.afterFinalFeedback, h.engine.record.requirements!.afterFinalFeedback]).toEqual([undefined, undefined, undefined, undefined]);
+  const finals = paused.plan!.sections[0]!.rows.filter(row => row.kind === "review" && row.title.startsWith("Final"));
+  expect(finals).toMatchObject([{ state: "planned", tags: [{ text: "Waits for you" }] }]);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(h.engine.reviewStop).toBe("final");
   expect(h.engine.record.requirements?.phase).toBe("final_review");
   expect(h.engine.record.requirements?.afterFinalFeedback).toBeUndefined();
   expect(h.engine.record.requirements?.finalBuildRefusal).toBeUndefined();
+  // The review after that stage is the one in the plan, and stays there, done, once the build starts (Kiln Follow Your Run UI AC-PLAN-04).
+  const stages = () => { const { rows } = buildSnapshot(h.engine).plan!.sections[0]!; return rows.map(row => [row.kind, row.state]); };
+  expect(stages()).toEqual([["stage", "done"], ["stage", "done"], ["review", "needs_you"]]);
 
   // Round 2: send with startBuild: true WITHOUT refinementConfirmed -> stops at final_review with refusal.
   expect((await post("feedback", { text: "Minor wording tweak.", startBuild: true })).status).toBe(202);
@@ -1283,6 +1313,7 @@ it("clears afterFinalFeedback when final-review feedback returns to an earlier s
   await h.engine.settled();
   expect(h.engine.record.requirements?.phase).toBe("closed");
   expect(h.engine.record.phases["1"]?.sessionIds).toHaveLength(1);
+  expect(stages()).toEqual([["stage", "done"], ["stage", "done"], ["review", "done"]]);
 }, 120_000);
 
 it("keeps the choice of what comes next for feedback sent while the final review is refreshed, and names the review it makes again as what comes next (Kiln Follow Your Run UI AC-REVIEW-02, AC-JOURNEY-03, AC-START-07)", async () => {
@@ -1297,7 +1328,7 @@ it("keeps the choice of what comes next for feedback sent while the final review
   // The method's own plan makes the final review an entry of its own.
   const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "phase-split", title: "Plan the phases", reaches: finished }, { skill: "stakeholder-review-package", title: "Show the stakeholders", reaches: ["review_made"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [
-    { actions: [{ write: { path: prd, content: PRD } }, { write: { path: design, content: DESIGN } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } }, { commit: "requirements" }, report({ ran: ["phase-split"], next: "build", milestones: finished }), { exit: 0 }] },
+    { actions: [...held("split"), { write: { path: prd, content: PRD } }, { write: { path: design, content: DESIGN } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]!.replace("\n", "\n**Early merge:** develop, for AC-RET-01\n") } }, { commit: "requirements" }, report({ ran: ["phase-split"], next: "build", milestones: finished }), { exit: 0 }] },
     reviewSession("<h1>Final review</h1>"),
     { actions: [...held("first"), ...worked("m-1")] },
     { actions: worked("m-2") },
@@ -1312,11 +1343,21 @@ it("keeps the choice of what comes next for feedback sent while the final review
   hostOnGithub();
   const post = await serve();
   const view = () => withRunView(buildSnapshot(h.engine));
+  const early = () => view().start!.settings.join(" ");
   const holds = () => view().start!.holds.map(one => one.text);
   await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
+  // Paused before Kiln first makes the method's own review, that review is still ahead, on its one row (AC-PLAN-01).
+  await running("split");
+  expect(h.engine.pause()).toEqual({ ok: true });
+  await release("split");
+  expect(view().plan!.sections[0]!.rows).toMatchObject([{ title: "phase-split", pill: "Done" }, { kind: "review", state: "planned", tags: [{ text: "Waits for you" }] }]);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(h.engine.reviewStop).toBe("final");
+
+  // The card names the phase that will stop for an early merge nobody allowed (AC-START-04).
+  expect(early()).toContain("the early merge of phase 1");
 
   // A worktree on another branch holds the build, on the card and not only once the button is pressed.
   const worktree = h.engine.worktreePath, branch = h.engine.record.settings.featureBranch;
@@ -1371,6 +1412,8 @@ it("keeps the choice of what comes next for feedback sent while the final review
   expect((await post("feedback/after", { after: "build" })).status).toBe(200);
   letGo("refresh");
   await running("last");
+  // With the build to follow, that phase is the next stop (AC-JOURNEY-04).
+  expect(buildSnapshot(h.engine).header!.beside).toMatchObject({ value: "Phase 1, which needs your permission to merge early" });
   expect(h.engine.pause()).toEqual({ ok: true });
   await release("last");
   // Paused before the build it leads to, the page still says the feedback is in hand, and takes more.

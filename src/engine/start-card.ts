@@ -5,6 +5,7 @@
 // imports: the page uses its types and the review's names.
 
 import type { AgentView, Snapshot } from "./snapshot.js";
+import { phasesWord } from "./parallel-view.js";
 import { atOnceCards, atOnceWords } from "./phases-at-once.js";
 import { atOnce, type SettingRowKey } from "./setting-rows.js";
 import { OPTIONAL_STEPS, type OptionalStep } from "../state/optional-steps.js";
@@ -53,6 +54,31 @@ export interface StartCardView {
   starting?: true;
   /** Why the last start didn't happen, when no hold says it. */
   refused?: string;
+  /** The phases still to build at which the run will stop for an early merge that isn't allowed, each with the branch it merges into. */
+  earlyMergeStops?: EarlyMergeStop[];
+}
+
+/** What the plan says of the phases to come, when the snapshot has no documents of its own to read it from. */
+export interface StartPlanFacts { plannedPhases?: readonly { id: string; state: string; attended?: string }[]; earlyMergeStops?: readonly EarlyMergeStop[] }
+export interface EarlyMergeStop { id: string; branch: string }
+
+/**
+ * The leaves this run will build that carry an `**Early merge:**` line (build preflight
+ * AC-ATTEND-05): not closed, and at or after the start point. Each names the branch the line
+ * gives, its text up to the first comma, as written.
+ *
+ *   earlyMergeStops([{ id: "3", earlyMerge: "develop, for AC-RET-04", closed: false, ... }], undefined)
+ *   // [{ id: "3", branch: "develop" }]
+ */
+export function earlyMergeStops(phases: readonly { id: string; splitInto?: string[]; closed: boolean; earlyMerge?: string }[], startAt?: { id: string }): EarlyMergeStop[] {
+  return leavesFrom(phases, startAt).flatMap(leaf => leaf.earlyMerge === undefined ? [] : [{ id: leaf.id, branch: leaf.earlyMerge.split(",")[0]!.trim() }]);
+}
+
+/** The leaves still to build, from the start point on. */
+function leavesFrom<Leaf extends { id: string; splitInto?: string[]; closed: boolean }>(phases: readonly Leaf[], startAt?: { id: string }): Leaf[] {
+  const leaves = phases.filter(phase => phase.splitInto === undefined);
+  const from = startAt === undefined ? 0 : Math.max(0, leaves.findIndex(leaf => leaf.id === startAt.id));
+  return leaves.slice(from).filter(leaf => !leaf.closed);
 }
 
 export const REFINEMENT_TICK = "These documents have been through requirements refinement";
@@ -95,11 +121,12 @@ export function startsFrom(snapshot: Snapshot): StartFrom | undefined {
  *
  *   startCard(snapshot)  // { from: "finished_documents", heading: "Ready to build?", button: "Start the build", models: "Your defaults for each kind of work", settings: ["One phase at a time", …], checked: { … }, refinement: true, holds: [] }
  */
-export function startCard(snapshot: Snapshot): StartCardView | undefined {
+export function startCard(snapshot: Snapshot, facts: StartPlanFacts = {}): StartCardView | undefined {
   const from = startsFrom(snapshot);
   if (!from) return undefined;
   const { requirements, documents } = snapshot;
   const waits = startWaits(snapshot, from);
+  const stops = phaseStops(snapshot, facts);
   // What a build is checked for is read once the feedback is in (technical design, "The Review Tab").
   const holds = waits ? [] : startHolds(snapshot, from);
   const refusal = requirements?.build?.startRefusal ?? requirements?.startError ?? documents?.startError;
@@ -107,7 +134,8 @@ export function startCard(snapshot: Snapshot): StartCardView | undefined {
   return {
     from, ...CARDS[from],
     ...(from === "requirements_begun" && requirements?.standsAt ? { standsAt: requirements.standsAt } : {}),
-    models: modelsLine(snapshot), settings: settingsLines(snapshot, from),
+    models: modelsLine(snapshot), settings: settingsLines(snapshot, from, stops),
+    ...(stops.early.length ? { earlyMergeStops: stops.early } : {}),
     ...(from === "finished_documents" && documents ? { checked: checkedDocuments(documents, holds) } : {}),
     ...(refinement ? { refinement: true as const } : {}),
     holds, ...(waits ? { waits } : {}),
@@ -132,12 +160,12 @@ function modelsLine({ modelsTab }: Snapshot): string {
 
 const STEP_NAMES: Record<OptionalStep, string> = { deliverable_review: "deliverable review", test_hardening: "test hardening", refactor_pass: "refactor pass" };
 
-function settingsLines(snapshot: Snapshot, from: StartFrom): string[] {
+function settingsLines(snapshot: Snapshot, from: StartFrom, phases: PhaseStops): string[] {
   const { settingsRows, estimates, settings } = snapshot;
   const value = (key: SettingRowKey) => settingsRows.rows.find(row => row.key === key)?.value;
-  const phases = typeof value("phases_at_once") === "number" ? value("phases_at_once") as 1 | 2 | 3 : settings.phasesRun ? atOnce(settings.phasesRun) : 1;
-  const figures = atOnceCards(estimates).find(one => one.value === phases);
-  const saves = phases > 1 && estimates.basis !== "at_best" && figures?.less ? `, ${figures.time.toLowerCase()}` : "";
+  const together = typeof value("phases_at_once") === "number" ? value("phases_at_once") as 1 | 2 | 3 : settings.phasesRun ? atOnce(settings.phasesRun) : 1;
+  const figures = atOnceCards(estimates).find(one => one.value === together);
+  const saves = together > 1 && estimates.basis !== "at_best" && figures?.less ? `, ${figures.time.toLowerCase()}` : "";
   const delivery = Number(value("delivery_audit_loops") ?? 0); const test = Number(value("test_audit_loops") ?? 0);
   const loops = (number: number) => number === 1 ? "loop" : "loops";
   const audits = delivery && test ? `Max ${delivery} delivery and ${test} test audit ${loops(Math.max(delivery, test))}`
@@ -146,21 +174,35 @@ function settingsLines(snapshot: Snapshot, from: StartFrom): string[] {
   const skipped = OPTIONAL_STEPS.filter(step => off.includes(step)).map(step => STEP_NAMES[step]);
   const into = [...new Set(settingsRows.mergeBranches.filter(branch => branch.covered).map(branch => branch.target?.baseBranch).filter(base => base !== undefined))];
   return [
-    `${atOnceWords(phases)}${saves}`, audits,
+    `${atOnceWords(together)}${saves}`, audits,
     ...(skipped.length ? [`No ${joined(skipped, "or")}`] : []),
-    waitsLine(snapshot, from),
+    waitsLine(snapshot, from, phases),
     ...(value("early_merges") === true && into.length ? [`May merge into ${joined(into)} during the build`] : []),
   ];
 }
 
+interface PhaseStops { attended: string[]; early: EarlyMergeStop[] }
+/** The phases to come at which the run will stop for the person: those that need them there, and those that merge early while early merges aren't allowed. */
+function phaseStops(snapshot: Snapshot, facts: StartPlanFacts): PhaseStops {
+  const { documents, settingsRows } = snapshot;
+  const plan = documents?.plan?.phases; const startAt = documents?.start?.startAt;
+  const attended = plan ? leavesFrom(plan, startAt).filter(leaf => leaf.attended !== undefined) : (facts.plannedPhases ?? snapshot.phases.filter(row => (row.kind ?? "implementation") === "implementation")).filter(row => row.attended !== undefined && row.state !== "split" && row.state !== "done");
+  const allowed = settingsRows.rows.find(row => row.key === "early_merges")?.value === true;
+  return { attended: attended.map(one => one.id), early: allowed ? [] : plan ? earlyMergeStops(plan, startAt) : [...facts.earlyMergeStops ?? []] };
+}
+
 /** Where Kiln waits for the person from this start on. */
-function waitsLine({ settingsRows, requirements }: Snapshot, from: StartFrom): string {
+function waitsLine({ settingsRows, requirements }: Snapshot, from: StartFrom, phases: PhaseStops): string {
   const early = settingsRows.rows.find(row => row.key === "early_review");
   // Begun requirements may be past their early review: Kiln stops there only until the technical design is written.
   const earlyAhead = (from === "source_material" || from === "requirements_begun") && early?.value !== false && early?.mark !== "done" && !requirements?.designWritten;
   const final = from !== "finished_documents" && from !== "final_review";
+  // A phase that needs the person there is named once, whatever else it stops for.
+  const merging = phases.early.map(one => one.id).filter(id => !phases.attended.includes(id));
   const stops = [
     ...(final ? [earlyAhead ? "both stakeholder reviews" : "the final stakeholder review"] : []),
+    ...(phases.attended.length ? [phasesWord(phases.attended)] : []),
+    ...(merging.length ? [`the early ${merging.length > 1 ? "merges" : "merge"} of ${phasesWord(merging)}`] : []),
     ...(settingsRows.rows.find(row => row.key === "pull_request")?.value === true ? [] : ["the final pull request"]),
   ];
   return stops.length ? `Waits for you at ${joined(stops)}` : "Merges by itself, without waiting for you";

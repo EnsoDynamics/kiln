@@ -291,6 +291,8 @@ describe("phases closed before the run started (AC-DEV-03)", () => {
     await h.engine.changeSettings({ developmentDeployments: { enabled: true, targets: [{ target: { repository: target.repository, baseBranch: target.baseBranch } }] } });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
+    // What was built before this run is kept with its first plan (Kiln Follow Your Run UI AC-PLAN-01).
+    expect(h.engine.record.closedBefore).toEqual(["1", "2a"]);
     return h;
   }
   it("launches the first session on the first unclosed phase, with no stop on the phases closed before Start", async () => {

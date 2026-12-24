@@ -7,14 +7,14 @@ import type { ModelView, TierView } from "./activity-models.js";
 import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { countedStages, delivered, heldByPlan, mergeHeldByExit, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stopsAtEarlyReview, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
-import { requirementsBegun, startCard } from "./start-card.js";
+import { requirementsBegun, startCard, type EarlyMergeStop } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
 import type { PhaseInProgressView, PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { activityKeyKind } from "../state/activity-keys.js";
 import { runStopLine } from "./stop-words.js";
 import { ranNoSession } from "./stop-words.js";
 import { HOLD_CHECK } from "./waivers.js";
-import { pausesBeforeNext, pauseWords, restartView, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
+import { pausesBeforeNext, pauseWords, restartView, underPauseAfter, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
 
 export type SectionKey = "requirements" | "phases" | "audits" | "merge";
 export type RunPage = "start" | "run";
@@ -40,7 +40,11 @@ export interface RunFacts {
   /** The steps a phase that hasn't started will go through, the ones it skips marked. */
   stepsAhead?: (phase: string) => WorkCardView["steps"];
   /** The phases still to finish that merge early while early merges aren't allowed: the run stops at each. */
-  earlyMergeStops?: string[];
+  earlyMergeStops?: EarlyMergeStop[];
+  /** The phases closed before this run first read its plan; one closed by hand since was done during it. */
+  closedBefore?: readonly string[];
+  /** The branches a repository's work went into by early merges alone. */
+  earlyBases?: string[];
   /** With no phase in progress, the phases that would start together, when there is more than one. */
   startsTogether?: string[];
   /** The sessions of each activity that had more than one, oldest first, by its key. */
@@ -159,7 +163,7 @@ export function pageOf(snapshot: Snapshot): RunPage {
  */
 export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot {
   const run = runState(snapshot);
-  const start = startCard(snapshot);
+  const start = startCard(snapshot, facts);
   if (start) snapshot.start = start; else delete snapshot.start;
   const reading: Reading = {
     snapshot, facts, run, work: new Map(run.work.map(item => [item.key, item.state])),
@@ -173,7 +177,7 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
   snapshot.journey = journeyOf(reading, sections);
   snapshot.page = pageOf(snapshot);
   // What goes on after a pause or a restart is the work itself: a preflight that would run first is passed over.
-  const next = nextRow(reading, sections, snapshot.feature.state === "paused" || snapshot.pause.active || !!run.resumeKiln);
+  const next = nextUp(reading, sections);
   if (facts.sessions) snapshot.sessions = facts.sessions;
   snapshot.work = workCards(snapshot, run, facts.work ?? {}, sections.flatMap(one => one.rows), next, facts.stepsAhead);
   const heading = workHeading(snapshot, run, next, facts.startsTogether);
@@ -237,10 +241,11 @@ function requirementsSection(reading: Reading): PlanSection {
     const number = pieces.includes(row) ? pieces.indexOf(row) + 1 : undefined;
     const reviewing = review !== undefined && review === at;
     const state: PlanRowState = latest.doneBefore ? "done" : reviewing && reviewWork ? reviewWork.state : reading.work.get(key) ?? (latest.state === "done" ? "done" : latest.state === "needs_you" || latest.state === "waiting" ? latest.state : "planned");
-    const waits = review === "final" || review === "early" && stopsAtEarlyReview(snapshot);
+    // One that is only refreshed, or whose feedback leads on to the build, isn't a stop: Kiln goes on from it.
+    const waits = review === "final" ? snapshot.requirements?.afterFinalFeedback !== "build" || !!snapshot.requirements.afterFinalFeedbackNeedsConfirmation : review === "early" && stopsAtEarlyReview(snapshot) && !(at === "early" && !snapshot.requirements?.returnsToReview);
     const ahead = state === "planned";
     rows.push({
-      key, kind: row.key === "requirements" ? "requirements" : review ? "review" : row.key === "kiln:next" || row.unnumbered ? "next_stage" : "stage",
+      key, kind: row.key === "requirements" ? "requirements" : review ? "review" : number ? "stage" : "next_stage",
       circle: number ? `R${number}` : "R", title: row.title, state, pill: "",
       ...(latest.doneBefore ? { doneBefore: true as const } : {}),
       ...(ahead && waits ? { tags: [{ text: "Waits for you" }] } : {}),
@@ -302,8 +307,8 @@ function phaseRowView(reading: Reading, row: PhaseView, list: "activities" | "do
   const alone = state === "done" ? undefined : row.runsAlone ?? early?.runsAlone;
   const tags = [...(alone ? aloneTag(alone) : [])];
   const line = [addedBy ? `Added by the ${addedBy.kind === "test_audit" ? "test audit" : "delivery audit"}` : undefined, row.tier && TIER_WORDS[row.tier.value]].filter(one => one !== undefined).join(" · ");
-  // Finished with no session of this run's or an earlier run's: it was built before Kiln.
-  const before = state === "done" && !row.doneAt && !row.details && !row.sessionStartedAt && !row.byHand && !row.skippedByWaiver && (row.model === undefined || row.model.state === "none_recorded" || row.model.state === "will_run_on");
+  // Finished with no session of this run's or an earlier run's, and not closed by hand since the run began: it was built before Kiln.
+  const before = state === "done" && facts.closedBefore?.includes(row.id) !== false && !row.doneAt && !row.details && !row.sessionStartedAt && !row.byHand && !row.skippedByWaiver && (row.model === undefined || row.model.state === "none_recorded" || row.model.state === "will_run_on");
   return {
     key: row.id, kind: state === "split" ? "split" : "phase", circle: row.id, title: row.title, state, pill: "",
     ...(before ? { doneBefore: true as const } : {}), ...(tags.length ? { tags } : {}), ...(waits ? { waits: waitsLine(reading, waits) } : {}), ...(line ? { line } : {}),
@@ -436,7 +441,7 @@ function mergeSection(reading: Reading): PlanSection {
   const base = snapshot.settings.baseBranch;
   const unconfirmed = unconfirmedPull(snapshot);
   const line = unconfirmed ? "None confirmed, and you went on without one" : pulls.length > 1 ? capital(pulls.map(one => `#${one.number} into ${one.base} in ${one.label ?? one.repository}`).join(", then "))
-    : pulls.length ? `Into ${pulls[0]!.base} · #${pulls[0]!.number}` : complete ? `Into ${snapshot.mergedBranches?.[0]?.base ?? base}` : `Into ${base} · ${auto ? "Kiln opens it, then merges it by itself" : "Kiln opens it, then waits for you to press Merge"}`;
+    : pulls.length ? `Into ${pulls[0]!.base} · #${pulls[0]!.number}` : complete ? `Into ${listed(landedIn(reading))}` : `Into ${base} · ${auto ? "Kiln opens it, then merges it by itself" : "Kiln opens it, then waits for you to press Merge"}`;
   const shown = merge ?? pull;
   const startedAt = pull?.sessionStartedAt ?? merge?.sessionStartedAt;
   const session = [merge, pull].find(row => row?.sessionStartedAt || row && reading.work.has(row.id));
@@ -482,6 +487,8 @@ function nextRow(reading: Reading, sections: readonly PlanSection[], passPreflig
   }
   return undefined;
 }
+/** The next work, as its card and the marker that leads to it name it: a preflight that a pause or a restart would run first is passed over. */
+const nextUp = (reading: Reading, sections: readonly PlanSection[]) => nextRow(reading, sections, reading.snapshot.feature.state === "paused" || reading.snapshot.pause.active || !!reading.run.resumeKiln);
 function phaseWait(reading: Reading, id: string): PlanWaitView | undefined {
   return planPhases(reading).rows.find(row => row.id === id)?.waits ?? reading.facts.waits?.[id]?.waits;
 }
@@ -680,7 +687,8 @@ function markerOf(reading: Reading, sections: readonly PlanSection[]): JourneyMa
   const target = (): JourneyMarker["target"] => {
     if (run.runStop || run.resumeKiln && run.state === "interrupted") return { place: "stop" };
     const first = run.named[0];
-    if (!first) return { place: "work", key: "next" };
+    // The next work's card goes by its row's key, as every card does.
+    if (!first) return { place: "work", key: nextUp(reading, sections)?.key ?? "next" };
     return first.kind === "checking" || first.kind === "preparing" ? { place: "offer" } : { place: "work", key: first.key };
   };
   if (run.state === "not_started") return { ...readyWords(reading, sections), state: run.state, target: { place: "start" } };
@@ -689,7 +697,7 @@ function markerOf(reading: Reading, sections: readonly PlanSection[]): JourneyMa
   if (run.state === "merged") {
     if (unconfirmedPull(snapshot)) return { words: "Finished · no confirmed pull request", state: run.state, target: { place: "work", key: "merge" } };
     const pulls = pullTarget(snapshot);
-    const base = pulls[0]?.base ?? snapshot.mergedBranches?.[0]?.base ?? snapshot.settings.baseBranch;
+    const base = pulls[0]?.base ?? listed(landedIn(reading));
     return { words: pulls.length ? `Merged · ${pulls.length > 1 ? `${pullNumbers(pulls.map(pull => pull.number))} are merged` : `#${pulls[0]!.number} is in ${base}`}` : `Merged · the work is in ${base}`, state: run.state, target: { place: "work", key: "merge" } };
   }
   if (run.runStop) return { words: `${run.runStop === "account" ? "Waiting" : "Needs you"} · ${STOP_WORDS[run.runStop]}`, state: run.state, target: target() };
@@ -754,7 +762,7 @@ function besideOf(reading: Reading, sections: readonly PlanSection[]): RunHeader
   const { snapshot, run } = reading;
   if (run.state === "folder_missing") return undefined;
   if (run.state === "not_started" || run.state === "setting_up") return { label: "Starting from", value: startsFrom(snapshot, sections) };
-  if (run.state === "merged") return unconfirmedPull(snapshot) ? { value: "Without a confirmed pull request" } : mergedInto(snapshot);
+  if (run.state === "merged") return unconfirmedPull(snapshot) ? { value: "Without a confirmed pull request" } : mergedInto(reading);
   const waiting = waitingFor(reading);
   if (waiting) return { label: "Waiting for you", value: waiting };
   const stop = chosenPause(reading) ?? nextStop(reading, sections);
@@ -787,10 +795,16 @@ function startsFrom(snapshot: Snapshot, sections: readonly PlanSection[]): strin
   return `Finished documents${phases.length ? built ? `, ${built} of ${phases.length} phases built` : `, ${phases.length} ${phases.length === 1 ? "phase" : "phases"} planned` : ""}`;
 }
 
-function mergedInto(snapshot: Snapshot): NonNullable<RunHeaderView["beside"]> {
+/** The branches the work went into: by the final pull requests, by a branch already merged, and by early merges alone. */
+function landedIn({ snapshot, facts }: Reading): string[] {
+  const bases = [...new Set([...pullTarget(snapshot), ...(snapshot.mergedBranches ?? [])].map(one => one.base).concat(facts.earlyBases ?? []))];
+  return bases.length ? bases : [snapshot.settings.baseBranch];
+}
+
+function mergedInto(reading: Reading): NonNullable<RunHeaderView["beside"]> {
+  const { snapshot } = reading;
   const pulls = pullTarget(snapshot);
-  const bases = [...new Set((pulls.length ? pulls : snapshot.mergedBranches ?? []).map(one => one.base))];
-  const value = `Into ${listed(bases.length ? bases : [snapshot.settings.baseBranch])}`;
+  const value = `Into ${listed(landedIn(reading))}`;
   const times = (snapshot.afterDelivery?.pullRequests ?? []).flatMap(one => one.mergedAt ?? []);
   const at = pulls.length ? times.sort().at(-1) ?? snapshot.afterDelivery?.merge?.doneAt : undefined;
   return { value, ...(at ? { at } : {}) };
@@ -846,7 +860,7 @@ function endedHow(snapshot: Snapshot, item: WorkItem): string {
 }
 
 /** The pause the person chose, until it takes hold: it is the first thing that will wait for them. */
-function chosenPause({ snapshot, run }: Reading): RunHeaderView["beside"] {
+function chosenPause({ snapshot, run, facts }: Reading): RunHeaderView["beside"] {
   if (snapshot.pause.waitsFor !== undefined) return { label: "Next stop for you", value: `Your pause, after phase ${snapshot.pause.waitsFor}` };
   if (!run.work.length) return pausesBeforeNext(snapshot) ? { label: "Next stop for you", value: "Your pause, before anything new starts" } : undefined;
   const once = (items: readonly WorkItem[], end: string) => `Your pause, once ${workNames(snapshot, items)} ${items.length > 1 ? "are" : "is"} ${end}`;
@@ -857,7 +871,12 @@ function chosenPause({ snapshot, run }: Reading): RunHeaderView["beside"] {
     const stopping = run.work.filter(item => item.state === "pausing");
     return { label: "Next stop for you", value: once(stopping.length ? stopping : run.work, "stopped") };
   }
-  return snapshot.pause.pending ? { label: "Next stop for you", value: `Your pause, after ${workNames(snapshot, run.work)}` } : undefined;
+  if (!snapshot.pause.pending) return undefined;
+  // A phase Kiln still prepares gives its place back and starts once the run goes on, so the pause isn't after it.
+  const { decided, later } = underPauseAfter(snapshot, run.work.filter(item => item.kind === "phase"), facts.work ?? {});
+  const back = new Set([...decided, ...later]);
+  const ends = run.work.filter(item => !back.has(item.key));
+  return { label: "Next stop for you", value: ends.length ? `Your pause, after ${workNames(snapshot, ends)}` : `Your pause, before ${phasesWord([...back])} ${back.size > 1 ? "start their sessions" : "starts its session"}` };
 }
 
 /** Whether the work is delivered, its merge at most still to finish: nothing planned lies ahead. */
@@ -886,7 +905,7 @@ function nextStop(reading: Reading, sections: readonly PlanSection[]): RunHeader
   const { rows } = planPhases(reading);
   // The person is asked for one before it starts, and a phase that may not merge early stops when it comes to, so that one can be under way.
   const attended = (row: PhaseView) => row.attended !== undefined && !run.work.some(item => item.key === row.id);
-  const stop = rows.find(row => row.state !== "done" && row.state !== "split" && (attended(row) || reading.facts.earlyMergeStops?.includes(row.id)));
+  const stop = rows.find(row => row.state !== "done" && row.state !== "split" && (attended(row) || reading.facts.earlyMergeStops?.some(one => one.id === row.id)));
   if (stop) return { label, value: `Phase ${stop.id}, which ${attended(stop) ? "needs you there" : "needs your permission to merge early"}` };
   if (mergesByItself(snapshot)) return undefined;
   const audits = auditKinds(sections[2]!.rows);

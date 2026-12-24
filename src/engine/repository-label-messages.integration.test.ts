@@ -52,5 +52,5 @@ it("names the repository by its label when an existing branch can't be chosen th
   const { entry, gitContext } = setUp();
   const refs = { local: new Map<string, string>() };
   expect(await classifyBranch(gitContext, { name: NAME, label: LABEL, kind: "named", mainCheckoutPath: entry.mainCheckoutPath, github: LABEL, baseBranch: "develop" }, refs, "develop", [], true))
-    .toEqual({ kind: "unavailable", reason: `In ${LABEL}: That's the base branch. Choose A new feature branch to start from it.` });
+    .toEqual({ kind: "unavailable", reason: `In ${LABEL}: That's the base branch. Choose A new branch to start from it.` });
 });

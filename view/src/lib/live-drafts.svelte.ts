@@ -6,6 +6,7 @@ import { untrack } from "svelte";
 import type { Receipt } from "../../../src/control/commands.js";
 import { messageInputProblem, type LiveTarget, type LiveView } from "../../../src/live/target.js";
 import type { PageConfig } from "./api.js";
+import { afterFeedbackDefault, type AfterFeedback, type ReviewKind } from "./feedback-choice.js";
 
 /** One attempt's message. Its submission belongs to that exact attempt; text not sent yet moves on to the work's next one. */
 class LiveDraft {
@@ -33,6 +34,10 @@ export function liveDraft(target: LiveTarget): LiveDraft {
 
 class FeedbackDraft {
   text = $state("");
+  /** What was picked to come once it is in, for the review it was picked at. */
+  picked = $state<{ kind: ReviewKind; after: AfterFeedback }>();
+  /** The start card's refinement confirmation, for as long as the start page is open. */
+  refined = $state(false);
   busy = $state(false);
   reason = $state("");
 }
@@ -43,6 +48,9 @@ export function feedbackDraft(base: string): FeedbackDraft {
   if (!draft) { draft = new FeedbackDraft(); feedback.set(base, draft); }
   return draft;
 }
+
+/** What comes once feedback at this review is in, as picked or as the review starts out. */
+export const afterFeedback = (draft: FeedbackDraft, kind: ReviewKind): AfterFeedback => draft.picked?.kind === kind ? draft.picked.after : afterFeedbackDefault(kind);
 
 /** Whether a message to this session, or its outcome, is still open: Pause now waits for it. */
 export const messageOpen = (view: LiveView | undefined): boolean =>

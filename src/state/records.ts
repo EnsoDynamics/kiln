@@ -524,6 +524,8 @@ export interface PrdRecord {
   mergedBranches?: MergedBranchFacts[];
   deliveryHistory?: DeliveryHistory;
   plan?: RecordedPlanPhase[];
+  /** The phases already closed when this run first read its plan: they were built before it, and one closed since wasn't (Kiln Follow Your Run UI AC-PLAN-01). Absent on a record from before Kiln kept it until its next plan read. */
+  closedBefore?: string[];
   /** When `plan` was last read and saved (schema 20); absent for records from earlier schemas until the next read. */
   planReadAt?: string;
   /** Append-only; Kiln never edits or removes an entry (AC-WAIVE-08). */
@@ -1024,6 +1026,7 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   assertPreflightState(record.preflight);
   // Schema 36 adds the bar's furthest position, which the first snapshot works out for an older record, and the rows done before Kiln.
   if (record.journey !== undefined && !(Number.isFinite(record.journey?.furthest) && record.journey.furthest >= 0 && record.journey.furthest <= 1)) throw new Error("Malformed furthest position.");
+  if (record.closedBefore !== undefined && !(Array.isArray(record.closedBefore) && record.closedBefore.every(id => typeof id === "string"))) throw new Error("Malformed phases closed before Kiln.");
   if (record.requirementsBefore !== undefined && !(Array.isArray(record.requirementsBefore) && record.requirementsBefore.every(row => typeof row?.key === "string" && typeof row.title === "string" && typeof row.skill === "string"))) throw new Error("Malformed requirements rows done before Kiln.");
   // Until schema 36 a new PRD started with what Kiln ships, so a person changed every setting that differs from it.
   // The models of work already over are filled in by the engine, which reads the settings files.
