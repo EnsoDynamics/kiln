@@ -33,7 +33,7 @@
     {#if latest}<button type="button" class="pill" data-testid="newer-kiln" onclick={() => onShowUpdate?.()}>v{latest} available</button>{/if}
   </div>
   <div class="right">
-    {#if counts && countsHref && !exited}<a class="counts" href={countsHref} data-testid="counts">{countsText(counts)}</a>{/if}
+    {#if connected && counts && countsHref && !exited}<a class="counts" href={countsHref} data-testid="counts">{countsText(counts)}</a>{/if}
     {#if lastEventAt !== undefined}
       <span class="status" data-testid="connection">
         <span class="dot" class:connected={connected && !exited}></span>{#if exited}{exited}{:else if connected}Connected to Kiln{#if ago !== undefined}<span class="dim">· updated {ago}s ago</span>{/if}{:else}<span class="lost">Disconnected from Kiln</span><span class="dim">· last seen {clockTime(new Date(lastEventAt).toISOString(), new Date(now), { afterWord: true })}</span>{/if}

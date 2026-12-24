@@ -149,7 +149,8 @@
         <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
       {/if}
       {#if preparation}
-        <PageNotice tone="working" title="Phase {preparation.phaseId} · {preparation.stage === "preparation" ? "Preparing prerequisites" : preparation.stage === "verification" ? "Verifying prepared work" : "Implementing additional work"}" stacked>
+        {@const prepRunning = connected && preparation.active === true}
+        <PageNotice tone={prepRunning ? "working" : "info"} title="Phase {preparation.phaseId} · {preparation.stage === "preparation" ? (prepRunning ? "Preparing prerequisites" : "Prerequisite preparation") : preparation.stage === "verification" ? (prepRunning ? "Verifying prepared work" : "Preparation verification") : (prepRunning ? "Implementing additional work" : "Additional work")}" stacked>
           {#if preparation.reason}<p>{preparation.reason}</p>{/if}
           {#each preparation.checks as check}<p class="mono">{check.argv.join(" ")}: {check.outcome} · <a href={check.output}>Check output</a></p>{/each}
         </PageNotice>
@@ -168,7 +169,7 @@
     {:else if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
       <ModelDefaults {snapshot} {connected} {now} />
-    {:else if pagePhase && pageSnapshot && (pageSnapshot.needsYou || pageSnapshot.waiting) && !(["pausing", "unconfirmed"].includes(pagePhase.headerState) && pagePhase.current)}
+    {:else if connected && pagePhase && pageSnapshot && (pageSnapshot.needsYou || pageSnapshot.waiting) && !(["pausing", "unconfirmed"].includes(pagePhase.headerState) && pagePhase.current)}
       <!-- One phase's own stop or wait. While it is still pausing with its session, the phase detail keeps showing it. -->
       {#key pagePhase.key}
         {#if pageSnapshot.needsYou?.phaseRecovery && pageSnapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold snapshot={pageSnapshot} {now} page={recoveryPage} />

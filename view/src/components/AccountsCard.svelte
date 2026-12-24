@@ -44,7 +44,7 @@
 <section class="card accounts" class:defaults={!!defaults} aria-labelledby="{uid}-accounts-h" data-accounts>
   <div class="heading">
     <h2 id="{uid}-accounts-h" class="eyebrow">Accounts</h2>
-    {#if accounts.reading}
+    {#if connected && accounts.reading}
       <span class="reading" role="status"><svg class="spin" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Reading usage</span>
     {:else}
       <span class="read"><span>{accounts.readAt ? `Read ${ago(accounts.readAt, new Date(now))}` : "Not read yet"}</span><button type="button" class="linkbtn" data-refresh disabled={!connected || pressing || !!defaults?.disabled} onclick={refresh}>Refresh</button></span>

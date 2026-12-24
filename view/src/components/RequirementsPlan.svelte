@@ -19,9 +19,9 @@
 
   let { snapshot, connected, now: given, heading = "Requirements plan" }: { snapshot: Snapshot; connected: boolean; now?: number; heading?: string } = $props();
   const lock = instructionLock();
-  // The screen before Start passes no clock: the reading time and the running stage's minutes tick here.
+  // The screen before Start passes no clock: the reading time and the running stage's minutes tick here while connected.
   let ticking = $state(Date.now());
-  $effect(() => { if (given !== undefined) return; const timer = setInterval(() => (ticking = Date.now()), 1000); return () => clearInterval(timer); });
+  $effect(() => { if (given !== undefined || !connected) return; const timer = setInterval(() => (ticking = Date.now()), 1000); return () => clearInterval(timer); });
   const now = $derived(given ?? ticking);
   const { config, router } = viewContext();
   const requirements = $derived(snapshot.requirements!);
@@ -60,7 +60,7 @@
   {:else if plan.status === "reading"}
     {#if plan.readAt}<div class="source"><p>{@render shownSource()}</p></div>{/if}
     <div class="source reading" data-plan="reading" role="status">
-      <div class="words"><strong>Reading the plan from the Enso Method installed here{#if plan.readingSince}{" · "}{elapsed(plan.readingSince)}{/if}</strong>
+      <div class="words"><strong>{#if connected}Reading the plan from the Enso Method installed here{#if plan.readingSince}{" · "}{elapsed(plan.readingSince)}{/if}{:else}Last known: reading the plan from the Enso Method installed here{/if}</strong>
         <p>A short session reads the method's own map of what comes after source material and lists the stages, with the skill each one runs. Start doesn't wait for it: each stage's session finds the next stage itself, and the plan fills in here once it is read.</p></div>
     </div>
   {:else if plan.status === "failed"}
@@ -111,7 +111,7 @@
           <span class="state"><Pill tone="dashed">Planned</Pill></span>
         </li>
       {/if}
-      {@const look = rowLook(row, snapshot)}
+      {@const look = rowLook(row, snapshot, connected)}
       {@const tag = row.key === "build" ? undefined : stopTag(row, stages, waits, waitingAt === row.key)}
       {@const facts = rowFacts(row, now)}
       <li data-stage={row.key} data-state={row.state} class:stop={tag !== undefined && row.state !== "done"}>
@@ -125,7 +125,7 @@
           {#if row.key === "build"}
             <span class="what">{snapshot.feature.state === "final_review" ? "You start it from this screen." : "Phases appear once the phase plan is written. You start it from the final review."}</span>
           {:else if row.skill}
-            <span class="what">{skillVerb(row)} <span class="mono skill">{row.skill}</span>{#if row.otherSkills?.length}, and also ran {#each row.otherSkills as skill, at}{at ? ", " : ""}<span class="mono skill">{skill}</span>{/each}{/if}</span>
+            <span class="what">{connected || row.state !== "running" ? skillVerb(row) : "Started"} <span class="mono skill">{row.skill}</span>{#if row.otherSkills?.length}, and also ran {#each row.otherSkills as skill, at}{at ? ", " : ""}<span class="mono skill">{skill}</span>{/each}{/if}</span>
           {/if}
           {#if row.addedByKiln}<span class="small">{row.addedByKiln === "early" ? "Added by Kiln: the method makes a review here only when asked" : "Added by Kiln: refreshed first only if the phase plan changed what the review is made from"}</span>{/if}
           {#if row.model}<RowModel model={row.model} {underway} target={row.state === "done" ? undefined : { stage: row.key }} agents={snapshot.agents} {connected} label={`${row.title} model`} rememberSkill={row.key === "kiln:next" ? undefined : row.skill} decision={row.model.state === "running_on" ? undefined : row.launchDecision} />{/if}

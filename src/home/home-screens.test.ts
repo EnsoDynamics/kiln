@@ -37,7 +37,7 @@ async function setUp() {
       const server = createServer((request, response) => {
         const ok = request.headers["x-kiln-token"] === "stand-in-token";
         response.writeHead(ok ? 200 : 403, { "Content-Type": "application/json" });
-        response.end(JSON.stringify(ok ? { scope: { kind: "repository", name: folder }, runsFrom: { path: `/work/${folder}`, startedAt: "2026-12-17T14:00:00.000Z" }, exit: { state: "open", token: "x", stops: [], keepsRunning: [] } } : { ok: false }));
+        response.end(JSON.stringify(ok ? { scope: { kind: "repository", name: folder }, runsFrom: { path: `/work/${folder}`, startedAt: "2026-12-17T14:00:00.000Z" }, exit: { state: "open", token: "x", stops: folder === "acme-shop" ? [{ title: "Gift cards", kind: "waiting", doing: { text: "Waiting for usage" } }, { title: "Invoices", kind: "unconfirmed", doing: { text: "Checking session" } }] : [], keepsRunning: [] } } : { ok: false }));
       });
       servers.push(server);
       await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
@@ -61,7 +61,7 @@ it("asks a home screen whose process Kiln can't check: one that answers is liste
   const answering = await home("acme-shop", true);
   const silent = await home("garden-planner", false);
   const { rows, errors } = await homeScreens(env, Date.now() + 15_000);
-  expect(rows.find(one => one.address === answering)).toEqual({ name: "acme-shop", path: "/work/acme-shop", address: answering, pid: 4242, started_at: "2026-12-17T14:00:00.000Z", interrupts: [], unknown_reason: null });
+  expect(rows.find(one => one.address === answering)).toEqual({ name: "acme-shop", path: "/work/acme-shop", address: answering, pid: 4242, started_at: "2026-12-17T14:00:00.000Z", interrupts: [{ title: "Gift cards", doing: "Waiting for usage", since: null, unreadable: false, state: "waiting" }, { title: "Invoices", doing: "Checking session", since: null, unreadable: false, state: "unconfirmed" }], unknown_reason: null });
   const quiet = rows.find(one => one.address === silent);
   expect(quiet).toMatchObject({ name: null, path: null, pid: 4242, interrupts: null });
   expect(quiet!.unknown_reason).toContain("Kiln couldn't check whether its process is still running either (Process identity lookup failed: spawn /bin/ps EPERM).");

@@ -13,7 +13,10 @@ const stopped = (state: HeaderPhaseState): HeaderPhaseState => underWay(state) ?
 function interruptedRow(row: PhaseView): PhaseView {
   if (row.state !== "implementing") return row;
   const { unconfirmed: _unconfirmed, ...rest } = row; void _unconfirmed;
-  return { ...rest, state: "next", interrupted: true };
+  const file = rest.file === undefined ? undefined
+    : row.kind === "merge" ? rest.file.replace(/(^| · )merging /, "$1merge ")
+    : row.kind === "plan_push" ? rest.file.replace(/(^| · )pushing /, "$1push ") : rest.file;
+  return { ...rest, ...(file === undefined ? {} : { file }), state: "next", interrupted: true };
 }
 
 function interruptedStage(row: RequirementsRow): RequirementsRow {
@@ -51,12 +54,13 @@ function headerOver(header: HeaderView, phases: PhaseInProgressView[], view: Sna
 export function offlineView(view: Snapshot): Snapshot {
   const inProgress = view.inProgress?.map(interruptedPhase);
   const { merge, planPush } = view.afterDelivery ?? {};
-  const { unconfirmed: _unconfirmed, ...current } = view.current ?? {}; void _unconfirmed;
+  const { unconfirmed: _unconfirmed, deliveryActivity: _deliveryActivity, ...current } = view.current ?? {}; void _unconfirmed; void _deliveryActivity;
   return { ...view,
     // An earlier Kiln's saved snapshot has only what that Kiln wrote.
     ...((view.phases as PhaseView[] | undefined) ? { phases: view.phases.map(interruptedRow) } : {}),
     ...(view.activities ? { activities: view.activities.map(interruptedRow) } : {}),
     ...(view.current ? { current: current as NonNullable<Snapshot["current"]> } : {}),
+    ...(view.continuation?.preparation ? { continuation: { ...view.continuation, preparation: { ...view.continuation.preparation, active: false } } } : {}),
     ...(view.requirements ? { requirements: { ...view.requirements, rows: view.requirements.rows.map(interruptedStage) } } : {}),
     ...(view.afterDelivery ? { afterDelivery: { ...view.afterDelivery, ...(merge && underWay(merge.state) ? { merge: { ...merge, state: "interrupted" as const } } : {}), ...(planPush && underWay(planPush.state) ? { planPush: { ...planPush, state: "interrupted" as const } } : {}) } } : {}),
     ...(inProgress ? { inProgress } : {}),

@@ -11,7 +11,9 @@ import { ControlFailure, errorFact, type ControlError } from "./result.js";
 
 export interface Conversation { phase: string; id: string; record: SessionRecord }
 export interface History { dispose(): void; complete: boolean; errors: ControlError[]; phases: { phase_key: string; phase_id: string; phase_title: string; conversations: Record<string, unknown>[] }[]; sessions: Conversation[] }
-export function readHistory(work: SavedWork, activeId?: string, deadline = Date.now() + 5000): History {
+const hasSession = (ids: string | ReadonlySet<string> | undefined, id: string): boolean => typeof ids === "string" ? ids === id : ids?.has(id) === true;
+
+export function readHistory(work: SavedWork, activeId?: string | ReadonlySet<string>, deadline = Date.now() + 5000, unconfirmedId?: string | ReadonlySet<string>): History {
   const { directory, root, record } = work; const errors: ControlError[] = []; const spool = new InspectionSpool();
   try {
   const sessionList = spool.list<Conversation>(); const sessions = sessionList.values;
@@ -55,16 +57,18 @@ export function readHistory(work: SavedWork, activeId?: string, deadline = Date.
         const provider = typeof rawProvider === "string" && safeSelector(rawProvider) ? rawProvider : null;
         if ((session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity") && rawProvider != null && !provider) unread(`Saved session ${phase}/${id} has a malformed provider conversation ID.`);
         const attempt = session.runs.at(-1);
+        const running = hasSession(activeId, id);
+        const unconfirmed = !running && hasSession(unconfirmedId, id);
         const entry = { session_id: id, provider_session_id: provider, agent: session.agentId ?? "claude_code", activity_kind: session.kind,
           identity_availability: provider ? "known" : "unknown", identity_reason: provider ? null : "Provider conversation ID was never observed.",
           working_directory: session.workingDirectory ?? record.settings.worktreePath, working_directory_provenance: session.workingDirectory ? "recorded" : "derived_legacy",
-          created_at: session.createdAt, latest_attempt_at: attempt?.startedAt ?? null, controller_session_state: activeId === id ? "running" : "stopped",
+          created_at: session.createdAt, latest_attempt_at: attempt?.startedAt ?? null, controller_session_state: running ? "running" : unconfirmed ? "unknown" : "stopped",
           // The launches that ended before this session began, which Kiln made again by itself (Kiln Run It Again AC-RETRY-02).
           // One whose record can't be read is reported unavailable by its own entry.
           earlier_launches: earlierLaunches(session, earlier => { try { return readInspectionSession(work, phase, earlier, deadline); } catch { return undefined; } }),
           provider_history: { state: "unknown", observed_at: null, reason: "Provider history has not been checked by this inventory." },
           attempts: session.runs.map((run, index) => ({ attempt_id: run.control?.attemptId ?? createHash("sha256").update(`${record.executionId}:${id}:${index}`).digest("hex"), started_at: run.startedAt, ended_at: run.endedAt ?? null, cause: run.cause,
-            state: activeId === id && index === session.runs.length - 1 ? "running" : run.endedAt ? "stopped" : "unknown",
+            state: running && index === session.runs.length - 1 ? "running" : unconfirmed && index === session.runs.length - 1 ? "unknown" : run.endedAt ? "stopped" : "unknown",
             requested: session.cursor ? { model: session.cursor.launchSpec } : run.codex?.requested ?? { model: session.model, effort: session.effort ?? null }, effective: run.cursor?.confirmedModel ? { model: run.cursor.confirmedModel } : run.codex?.effective ?? (session.initModel ? { model: session.initModel } : null),
             account: run.codex?.account ? publicProvenance(run.codex.account) : run.account ? publicLegacyAccount(run.account) : null, billing: run.billing ? publicBillingSummary(run.billing, true) : null })) };
         deadlineCheck(deadline);

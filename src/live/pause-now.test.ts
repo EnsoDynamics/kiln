@@ -41,6 +41,10 @@ describe("the pausing row (AC-PAUSE-03)", () => {
     expect(pausingStatusText(view({ running: [{ tool: "Bash", input: "npm test" }, { tool: "Read", input: "a.ts" }] }))).toBe("Pausing — finishing the command it is running. Bash(npm test); Read(a.ts)");
     expect(pausingStatusText(view({ obstacle: { code: "terminal_in_use", reason: "Exit Claude first." } }))).toBe("Pausing — Exit Claude first.");
     expect(pausingStatusText(view({ stopped: true }))).not.toContain("lid");
+    // When Kiln cannot confirm whether the pausing session is still running, report checking rather than a running command (Kiln Run It Again AC-LIVE-01).
+    const unconfirmed = { since: "2026-11-20T15:01:00.000Z", reason: "EPERM" };
+    expect(pausingRow(view({ unconfirmed, running: [{ tool: "Bash", input: "npm test" }] }))).toEqual({ kind: "unconfirmed", title: "Pausing — checking whether the session is still running.", lines: [], lid: false });
+    expect(pausingStatusText(view({ unconfirmed, running: [{ tool: "Bash", input: "npm test" }] }))).toBe("Pausing — checking whether the session is still running (EPERM).");
   });
 });
 

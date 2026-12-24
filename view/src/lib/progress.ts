@@ -78,6 +78,8 @@ export interface HeaderState {
   label: string;
   facts: string[];
   totals?: HeaderTotals;
+  /** False when the header keeps a Pausing label after the session's process has ended, so the pill doesn't spin (Kiln Run It Again AC-LIVE-01). */
+  spinning?: boolean;
 }
 
 /**
@@ -135,7 +137,8 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
   const done = `${snapshot.feature.phasesDone} of ${snapshot.feature.phasesTotal} phases done`;
   // What the state row names, and when it stopped, stand in place of the count (mockup's header).
   const named = [...(line.subject ? [line.subject] : []), ...(line.stoppedAt ? [`Stopped ${clockTime(line.stoppedAt, now, { afterWord: true })}`] : [])];
-  return { kind: PARALLEL_KINDS[ranked.kind], label: line.label, facts: [...(named.length ? named : [done]), ...line.additions] };
+  const pausingRunning = ranked.kind !== "pausing" || (snapshot.inProgress ?? []).some(phase => phase.headerState === "pausing" && phase.current !== undefined && !phase.current.unconfirmed);
+  return { kind: PARALLEL_KINDS[ranked.kind], label: line.label, facts: [...(named.length ? named : [done]), ...line.additions], ...(pausingRunning ? {} : { spinning: false }) };
 }
 
 function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
@@ -157,7 +160,8 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
     const name = phaseName(pauseNow.activityKey, snapshot);
     if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: words, facts: [done, `Paused ${clockTime(pauseNow.releasedAt, now, { afterWord: true })}`, ago(pauseNow.releasedAt, now)] };
     if (!connected) return { kind: "interrupted", label: `Last known: Pausing ${name}`, facts: [done] };
-    return { kind: "pausing", label: words, facts: [done] };
+    const pauseRunning = snapshot.current !== undefined && !snapshot.current.unconfirmed && feature.state === "implementing";
+    return { kind: "pausing", label: words, facts: [done], ...(pauseRunning ? {} : { spinning: false }) };
   }
   // A run in its requirements names the stage running with how many stages are done, or the review it waits at and what the wait means (Kiln Requirements Stages AC-STAGE-03).
   const requirements = snapshot.requirements;
@@ -212,10 +216,22 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
       // After delivery (Kiln After Delivery "Display Contract"): Merging while the merge session runs or starts, Merged once GitHub shows every pull request merged.
       const after = snapshot.afterDelivery;
       if (finishedRunWaits(snapshot)) return { kind: "paused", label: words, facts };
-      if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.merge.state === "interrupted" ? [...facts, "Interrupted · Resume to carry on"] : facts };
+      if (!connected && snapshot.continuation?.acceptance?.state === "preparing" && !snapshot.restartReview) return { kind: "interrupted", label: "Last known: Preparing additional work", facts };
+      if (after?.merge && after.merge.state !== "done") {
+        if (after.merge.state === "interrupted") return { kind: "interrupted", label: words, facts: [...facts, "Interrupted · Resume to carry on"] };
+        if (!connected) return { kind: "interrupted", label: `Last known: ${words}`, facts };
+        return { kind: "implementing", label: words, facts };
+      }
       // Continue's push of the plan: Pushing the plan while its session runs; past Done, the plan check in progress.
-      if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.planPush.state === "interrupted" ? [done, "Interrupted · Resume to carry on"] : [done] };
-      if (after?.planPush?.state === "accepting") return { kind: "implementing", label: words, facts: [done] };
+      if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") {
+        if (after.planPush.state === "interrupted") return { kind: "interrupted", label: words, facts: [done, "Interrupted · Resume to carry on"] };
+        if (!connected) return { kind: "interrupted", label: `Last known: ${words}`, facts: [done] };
+        return { kind: "implementing", label: words, facts: [done] };
+      }
+      if (after?.planPush?.state === "accepting") {
+        if (!connected) return { kind: "interrupted", label: `Last known: ${words}`, facts: [done] };
+        return { kind: "implementing", label: words, facts: [done] };
+      }
       if (after && after.pullRequests.length > 0 && after.pullRequests.length === (snapshot.pullRequests ?? []).length && after.pullRequests.every(pull => pull.state === "merged")) return { kind: "complete", label: words, facts };
       return { kind: "complete", label: words, facts };
     }
@@ -234,19 +250,24 @@ function mergingFact(snapshot: Snapshot): string {
   return `Merging ${pulls.map(pull => `${pull.repository} #${pull.number}`).join(" and ")}`;
 }
 
-export type RowState = PhaseView["state"] | "interrupted" | "paused" | "unconfirmed";
+export type RowState = PhaseView["state"] | "interrupted" | "pausing" | "paused" | "unconfirmed";
 
 /**
  * The interrupted visual tone marks a stale row while disconnected. Its words retain the
  * last-known state rather than claiming the attempt stopped (AC-LIVE-02). The activity under
- * Pause now keeps its running pill while pausing and reads Paused once paused, never Needs you
- * (Kiln Pause Now AC-PAUSE-05).
+ * Pause now keeps its running pill while its session runs, switches to a non-spinning Pausing pill
+ * once its process has ended (Kiln Run It Again AC-LIVE-01), and reads Paused once paused, never
+ * Needs you (Kiln Pause Now AC-PAUSE-05).
  */
 export function rowState(row: PhaseView, connected: boolean, pauseNow?: PauseNowView): RowState {
   // The merge row of a session held at the restart review reads Interrupted (Kiln After Delivery "Display Contract").
   if (row.interrupted) return "interrupted";
   if (row.unconfirmed) return connected ? "unconfirmed" : "interrupted";
-  if (pauseNow && row.id === pauseNow.activityKey) return pauseNow.phase === "paused" ? "paused" : connected ? "implementing" : "interrupted";
+  if (pauseNow && row.id === pauseNow.activityKey) {
+    if (pauseNow.phase === "paused") return "paused";
+    if (!connected) return "interrupted";
+    return row.state === "implementing" ? "implementing" : "pausing";
+  }
   return (row.state === "implementing" || row.state === "waiting") && !connected ? "interrupted" : row.state;
 }
 
@@ -287,7 +308,7 @@ export function openedLabel(snapshot: Snapshot): string | undefined {
 }
 
 /** The pill's words for a row; `opened` is the pull-request session's, from `openedLabel`. */
-export function rowPill(row: PhaseView, state: RowState, opened: string | undefined): string {
+export function rowPill(row: PhaseView, state: RowState, opened: string | undefined, pauseNow?: PauseNowView): string {
   switch (state) {
     case "done":
       // A completion with a waived check reads Complete, its count beside it (waivers AC-WAIVE-10).
@@ -300,8 +321,11 @@ export function rowPill(row: PhaseView, state: RowState, opened: string | undefi
       return `Split into ${(row.splitInto ?? []).join(", ")}`;
     case "implementing":
       return row.kind === "preflight" ? "Checking" : row.kind?.endsWith("audit") ? "Auditing" : "Implementing";
+    case "pausing":
+      return "Pausing";
     case "interrupted":
       if (row.interrupted) return "Interrupted";
+      if (pauseNow && row.id === pauseNow.activityKey && pauseNow.phase === "pausing" && row.state !== "implementing") return "Last known: Pausing";
       return `Last known: ${row.unconfirmed ? CHECKING_SESSION : row.state === "waiting" ? "Waiting for usage" : row.kind === "preflight" ? "Checking" : row.kind?.endsWith("audit") ? "Auditing" : "Implementing"}`;
     case "needs_you":
       return "Needs you";

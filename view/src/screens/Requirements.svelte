@@ -45,7 +45,8 @@
   let savingPhasesRun = $state(false);
   const origin = $derived(requirements.origin);
   const final = $derived(review?.kind === "final");
-  const nowDate = $derived(new Date(now));
+  const shownNow = $derived(connected ? now : (lastSeenAt ?? now));
+  const nowDate = $derived(new Date(shownNow));
   const time = (iso: string) => clockTime(iso, nowDate, { afterWord: true });
   const fileName = (path: string) => path.split("/").at(-1) ?? path;
   // The final review's phase plan, as the screen before Start shows it: each phase's tier and model with Change, the Preflight row above the first (AC-FINAL-02, AC-FINAL-04).
@@ -78,7 +79,7 @@
   const lead = $derived.by(() => {
     const first = requirements.standsAt ? "Started by hand." : "No PRD yet.";
     const plan = requirements.plan.status;
-    if (plan === "reading") return `${first} Kiln is still reading the plan, and you can start now.`;
+    if (plan === "reading") return connected ? `${first} Kiln is still reading the plan, and you can start now.` : `${first} Last known: Kiln was reading the plan.`;
     if (plan === "failed") return `${first} Kiln couldn't read the plan, and you can still start.`;
     return requirements.standsAt ? `${first} Review where the PRD stands and what Kiln will run, then start.` : `${first} Review what Kiln found and what it will write, then start.`;
   });
@@ -185,7 +186,7 @@
 
 <main class="requirements">
   {#if review}
-    <StateHeader {snapshot} {connected} {now} />
+    <StateHeader {snapshot} {connected} now={shownNow} />
     {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
     {@render reviewCard()}
     {#if final}
@@ -193,7 +194,7 @@
         <div class="done-words"><PhaseCircle id="R" tone="done" /><span>Requirements · {stages.filter(row => row.state === "done").length} of {stages.length} stages done{requirementsTook ? ` in ${requirementsTook}` : ""}, all on <span class="mono">{settings.featureBranch}</span></span></div>
         <button type="button" class="button small" aria-expanded={showStages} onclick={() => (showStages = !showStages)}>{showStages ? "Hide" : "Show"} the {plural(stages.length, "stage", "stages")}</button>
       </div>
-      {#if showStages}<RequirementsPlan {snapshot} {connected} {now} heading="Requirements" />{/if}
+      {#if showStages}<RequirementsPlan {snapshot} {connected} now={shownNow} heading="Requirements" />{/if}
       <div class="columns">
         <section class="panel" aria-labelledby="found-h">
           <h2 id="found-h" class="eyebrow">What Kiln will build from</h2>
@@ -233,7 +234,7 @@
             {:else}<span class="value">By Kiln</span><span class="help">Kiln ran the refinements, so it doesn't ask you to confirm the PRD has been refined.</span>{/if}
           </div>
           {@render phaseSettings()}
-          <AccountsCard {snapshot} {connected} {now} />
+          <AccountsCard {snapshot} {connected} now={shownNow} />
           <PhasesRunSettings {snapshot} {config} disabled={!connected || busy} bind:saving={savingPhasesRun} />
           <!-- Allow early merges, as on Documents found, beside Start the build (Kiln Development Deployments AC-PERMIT-01). -->
           <EarlyMergesSetting {snapshot} {connected} choice />
@@ -252,8 +253,8 @@
       </div>
     {:else}
       <div class="columns-main">
-        <div class="column-wide"><RequirementsPlan {snapshot} {connected} {now} heading="Requirements" /></div>
-        <div class="column-side"><SettingsPanel {snapshot} {connected} /><AccountsCard {snapshot} {connected} {now} /></div>
+        <div class="column-wide"><RequirementsPlan {snapshot} {connected} now={shownNow} heading="Requirements" /></div>
+        <div class="column-side"><SettingsPanel {snapshot} {connected} /><AccountsCard {snapshot} {connected} now={shownNow} /></div>
       </div>
     {/if}
   {:else}
@@ -274,7 +275,7 @@
           {/each}
           <li><span class="found-name">Committed</span><span class="found-line"><code class="mono">{origin.commit.slice(0, 8)}</code> on {requirements.start?.holds ?? settings.baseBranch}{requirements.start?.holds ? ", not merged yet" : ""}{origin.committedAt ? `, ${time(origin.committedAt)}` : ""}</span></li>
         </ul>
-        <RequirementsPlan {snapshot} {connected} />
+        <RequirementsPlan {snapshot} {connected} now={connected ? undefined : shownNow} />
         <p class="footnote">Kiln's two stops follow milestones, not this list: the PRD refined, and the requirements finished. When a stage ends, its session says what the method puts next, and Kiln updates this list if the answer differs.</p>
       </section>
 

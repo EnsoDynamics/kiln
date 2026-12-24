@@ -33,6 +33,8 @@
   import { choiceLine } from "../lib/models.js";
 
   let { snapshot, connected, now, lastSeenAt, config }: { snapshot: Snapshot; connected: boolean; now: number; lastSeenAt: number | undefined; config?: import("../lib/api.js").PageConfig } = $props();
+  // While disconnected, times stop at the moment Kiln was last seen (Kiln Run It Again AC-LIVE-01).
+  const shownNow = $derived(connected ? now : (lastSeenAt ?? now));
   const lock = instructionLock();
   const multi = $derived(snapshot.feature.multiRepository);
   const pullRequests = $derived(snapshot.pullRequests ?? []);
@@ -125,18 +127,18 @@
 
 {#snippet pullFacts(pullRequest: PullRequestFacts)}
   {@const reading = readingOf(pullRequest)}
-  {#if reading?.state === "merged"}<span>Merged into {pullRequest.base}{reading.mergedAt ? ` at ${clockTime(reading.mergedAt, new Date(now), { afterWord: true })}` : ""}{reading.mergeCommit ? ` · merge ${reading.mergeCommit.slice(0, 7)}` : ""}</span>
+  {#if reading?.state === "merged"}<span>Merged into {pullRequest.base}{reading.mergedAt ? ` at ${clockTime(reading.mergedAt, new Date(shownNow), { afterWord: true })}` : ""}{reading.mergeCommit ? ` · merge ${reading.mergeCommit.slice(0, 7)}` : ""}</span>
   {:else if reading?.state === "closed"}<span class="warn">Closed without merging</span>
   {:else if reading?.conflicts}<span class="warn">Conflicts with {pullRequest.base}</span>{/if}
 {/snippet}
 
 {#snippet mergePart(url?: string)}
   {#if mergeOpen && mergeActivity}
-    {#if autoStarted && auto?.at}<p class="auto-line" data-auto-merge-line>Auto merge when done is on, so Kiln started the merge session at {clockTime(auto.at, new Date(now))}.</p>{/if}
+    {#if autoStarted && auto?.at}<p class="auto-line" data-auto-merge-line>Auto merge when done is on, so Kiln started the merge session at {clockTime(auto.at, new Date(shownNow))}.</p>{/if}
     <div class="merge-session">
       <p class="merge-line"><span class="eyebrow">Merge session</span> {mergeAgent}{mergeRow?.details?.model ? ` · ${mergeRow.details.model}` : ""}</p>
       {#if mergeRow?.model}<RowModel model={mergeRow.model} underway={true} unnamed={true} decision={mergeRow.launchDecision ?? mergeRow.details} {connected} label="Merge model" />{/if}
-      {#if mergeActivity.startedAt}<p class="note">Started {clockTime(mergeActivity.startedAt, new Date(now), { afterWord: true })} in <span class="mono">{mergeActivity.folder}</span></p>{/if}
+      {#if mergeActivity.startedAt}<p class="note">Started {clockTime(mergeActivity.startedAt, new Date(shownNow), { afterWord: true })} in <span class="mono">{mergeActivity.folder}</span></p>{/if}
       {#if mergeActivity.state === "interrupted"}
         <div class="open"><button class="button solid" type="button" disabled={lock.on || !connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{starting ? resuming ? "Starting…" : "Resume Kiln" : resuming ? "Resuming…" : "Resume"}</button></div>
         <p class="note">{starting ? "Kiln was stopped before the merge session began. Resume Kiln reads GitHub first; if a pull request is still to merge, it starts the session." : snapshot.restartReview?.action === "wait" ? "Kiln was stopped while the merge session waited for usage. Resume reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session." : "Kiln was stopped while the merge session ran. Resume reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped."}</p>
@@ -159,7 +161,7 @@
     <p class="note done-line" data-nothing-left>Nothing is left for Kiln to do on this PRD. Exit Kiln at the top of the page stops it; the {pullRequests.length > 1 ? "worktrees stay" : "worktree stays"} until you remove {pullRequests.length > 1 ? "them" : "it"}.</p>
     {#if url}<div class="open"><a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
     {#if panelShown && !planPush && phasesFound}<p class="note">{offerHeading(found!)}. Continue is at the top of this page.</p>{/if}
-    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} resume={continuationWaits ? { press: pressResume, busy: resuming, problem: resumeProblem } : undefined} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard now={shownNow} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} resume={continuationWaits ? { press: pressResume, busy: resuming, problem: resumeProblem } : undefined} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   {:else if after?.offer.note}
     {#if auto?.outcome === "held" || auto?.outcome === "refused"}
       <div class="held" data-auto-merge-held>
@@ -193,13 +195,13 @@
 
 {#snippet waitingLine()}
   {#if awaiting && !mergeOpen}
-    <p class="note new-phases">{awaitingMergeText(awaiting)}{checkNowLead(awaiting) ? ` ${checkNowLead(awaiting)}` : ""} <button class="link" type="button" disabled={lock.on || !connected || !config || checking || check?.status === "checking"} onclick={() => checkNow(true)}>{checking || check?.status === "checking" ? "Checking…" : "Check now"}</button></p>
+    <p class="note new-phases">{awaitingMergeText(awaiting)}{checkNowLead(awaiting) ? ` ${checkNowLead(awaiting)}` : ""} <button class="link" type="button" disabled={lock.on || !connected || !config || checking || check?.status === "checking"} onclick={() => checkNow(true)}>{connected && (checking || check?.status === "checking") ? "Checking…" : "Check now"}</button></p>
     {#if checkProblem}<p class="history-gap" role="alert">{checkProblem}</p>{/if}
   {/if}
 {/snippet}
 
 {#snippet historyRow(event: DeliveryEvent)}
-  {@const time = deliveryTime(event.occurredAt, now)}
+  {@const time = deliveryTime(event.occurredAt, shownNow)}
   <li>
     <div class="what">
       <a class="pr-title" href={event.url} target="_blank" rel="noopener noreferrer">{event.kind === "pull_request" ? `PR #${event.number}: ` : ""}{event.title}</a>
@@ -210,19 +212,19 @@
 {/snippet}
 
 <main class="page-main roomy">
-  <StateHeader {snapshot} {connected} {now} />
+  <StateHeader {snapshot} {connected} now={shownNow} />
   {#if criticalFirst}<ForYou {snapshot} />{/if}
   {#if planPush}
     <section class="pr" aria-label="Push the plan">
       <h2>Push the plan</h2>
-      {#if pushRow?.file}<p class="note">{pushRow.file}</p>{/if}
+      {#if pushRow?.file}<p class="note">{connected ? pushRow.file : pushRow.file.replace(/(^| · )pushing /, "$1push ")}</p>{/if}
       {#if pushRow?.model}<RowModel model={pushRow.model} underway={true} unnamed={true} decision={pushRow.launchDecision ?? pushRow.details} {connected} label="Push model" />{/if}
       {#if planPush.state === "interrupted"}
         <div class="open"><button class="button solid" type="button" disabled={lock.on || !connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{starting ? "Resume Kiln" : "Resume"}</button></div>
         <p class="note">{planPush.pushed ? "The plan is pushed. Resume Kiln checks for new phases again, and starts the build when the same phases are still ready." : starting ? "Kiln was stopped before the push session began. Resume Kiln reads origin first; if the plan is still to push, it starts the session." : "Kiln was stopped while the push session ran. Resume reads origin first; if the plan is still to push, it picks up the same session where it stopped."}</p>
         {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
       {:else if planPush.state === "accepting"}
-        <p class="note">The plan is pushed. Kiln is checking for new phases again, and starts the build when the same phases are still ready.</p>
+        <p class="note">{connected ? "The plan is pushed. Kiln is checking for new phases again, and starts the build when the same phases are still ready." : "The plan is pushed. Last known: Kiln was checking for new phases again."}</p>
       {:else}
         {#if planPush.unconfirmed && connected}<CheckingSession unconfirmed={planPush.unconfirmed} />{/if}
         <div class="open">{#if pushLink && pushRow?.details}<a class="button solid" href={pushLink} onclick={(event) => routedClick(event, router, pushLink)}>{planPush.unconfirmed && connected ? "Open the session" : "Watch the session"}</a>{/if}</div>
@@ -290,7 +292,7 @@
   <section class="pr" id="delivery-history" aria-label="PRD delivery history">
     <h2>Delivery history</h2>
     <p class="note">Verified PRs, with merge links where no PR represents the work. Some releases also include other work.</p>
-    {#if snapshot.deliveryHistoryPending}<p class="note">Reading delivery history…</p>{/if}
+    {#if connected && snapshot.deliveryHistoryPending}<p class="note">Reading delivery history…</p>{/if}
     {#if snapshot.deliveryHistoryError}<p class="history-gap">{snapshot.deliveryHistoryError}</p>{/if}
     {#if snapshot.deliveryHistory}
       {#each histories as history (history.repository)}
@@ -323,7 +325,7 @@
   {/if}
   <div class="columns-main">
     <div class="column-wide">{#if snapshot.auditHistoryUnavailable}<p class="note">Automatic audit history is unavailable for this historical completion.</p>{/if}
-      <PhasePlan {snapshot} {connected} {now} /></div>
+      <PhasePlan {snapshot} {connected} now={shownNow} /></div>
     <div class="column-side">
       <section class="card" aria-labelledby="set-h">
         <div class="intro"><h2 id="set-h" class="eyebrow">Settings for this PRD</h2><span class="sub">Set before the first phase.</span></div>

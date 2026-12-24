@@ -14,6 +14,7 @@
   const run = $derived(snapshot.pause.run);
   const offer = $derived(snapshot.pause.runOffer);
   const afterLabel = $derived(snapshot.pause.afterLabel ?? "Pause after this phase");
+  const anyRunning = $derived(connected && (snapshot.inProgress?.length ? snapshot.inProgress.some(phase => (phase.headerState === "running" || phase.headerState === "pausing") && !!phase.current && !phase.current.unconfirmed) : !!snapshot.current && !snapshot.current.unconfirmed));
   let pressing = $state(false);
   let reason = $state<string | undefined>();
   async function press(action: "now" | "after" | "cancel") {
@@ -50,7 +51,7 @@
       <section>
         <h3>After</h3>
         <p><strong>Lets the phases in progress finish.</strong> Kiln starts no new phase, and pauses once every phase holding a place is done.</p>
-        {#if snapshot.pause.pending}<p>Will pause once the phases in progress are done. Current work continues.</p>{/if}
+        {#if snapshot.pause.pending}<p>Will pause once the phases in progress are done.{anyRunning ? " Current work continues." : ""}</p>{/if}
         <button type="button" class="button wide" disabled={lock.on || !connected || pressing || snapshot.pause.after?.available === false} onclick={() => press("after")}>{snapshot.pause.pending ? "Cancel end-of-phase pause" : afterLabel}</button>
         {#if connected && snapshot.pause.after?.available === false && snapshot.pause.after.reason}<p>{snapshot.pause.after.reason}</p>{/if}
       </section>

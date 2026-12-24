@@ -10,7 +10,7 @@
   import type { TrackStage, TrackStep } from "../../../src/home/track.js";
   import { STAGE_WIDTHS, trackStatusWords, trackStepLabel } from "../lib/home.js";
 
-  let { track, working = false, lead }: { track: TrackStage[]; working?: boolean; lead?: string } = $props();
+  let { track, working = false, lead, connected = true }: { track: TrackStage[]; working?: boolean; lead?: string; connected?: boolean } = $props();
   let tip = $state<string | undefined>();
 
   const highlighted = (step: TrackStep) => step.status === "next" || step.status === "running_now" || step.status === "waiting_for_usage" || step.status === "needs_you";
@@ -23,14 +23,14 @@
 
 {#snippet piece(step: TrackStep, stage: string, mark: boolean, right: boolean)}
   <span class="holder" class:mark>
-    <button type="button" class="piece" data-step={step.key} data-status={step.status} aria-label={trackStepLabel(step, stage, lead)}
+    <button type="button" class="piece" data-step={step.key} data-status={step.status} aria-label={trackStepLabel(step, stage, lead, connected)}
       onmouseenter={() => (tip = step.key)} onmouseleave={() => hide(step.key)} onfocus={() => (tip = step.key)} onblur={() => hide(step.key)}
       onkeydown={(event) => { if (event.key === "Escape") hide(step.key); }}>
-      <span class="shape {step.status}" class:dot={mark} class:green={working && highlighted(step)}></span>
+      <span class="shape {step.status}" class:dot={mark} class:green={connected && working && highlighted(step)}></span>
     </button>
     {#if tip === step.key}
       <span class="tip" class:right role="tooltip">
-        <span class="tip-status {step.status}" class:green={working && highlighted(step)}>{trackStatusWords(step.status, lead)}</span>
+        <span class="tip-status {step.status}" class:green={connected && working && highlighted(step)}>{trackStatusWords(step.status, lead, connected)}</span>
         <span class="tip-name">{step.title}</span>
         {#if step.skill}<span class="tip-skill mono">{step.skill}</span>{/if}
         {#if step.reason}<span class="tip-why">{step.reason}</span>{/if}

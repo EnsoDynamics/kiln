@@ -14,7 +14,7 @@
   let { snapshot, config, router, connected, now }: { snapshot: Snapshot; config: PageConfig; router?: Router; connected: boolean; now: number } = $props();
   const exit = $derived(snapshot.exit);
   const name = $derived(snapshot.feature.name);
-  const stops = $derived(exit?.working ? [{ key: "run", title: name, line: stopLine({ ...(exit.doing ? { doing: exit.doing } : {}) }, new Date(now)) }] : []);
+  const stops = $derived(exit?.working ? [{ key: "run", title: name, line: stopLine({ ...(exit.doing ? { doing: exit.doing } : {}) }, connected ? new Date(now) : undefined) }] : []);
   let pressing = $state<ExitMode | "keep_open">();
   let problem = $state<string>();
 

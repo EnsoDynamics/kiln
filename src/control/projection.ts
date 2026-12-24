@@ -45,6 +45,8 @@ import { antigravityConversationExists } from "../agents/antigravity-conversatio
 import type { OutputLine } from "../session/session-output.js";
 import type { Timing } from "../session/timing.js";
 import type { Engine, HeldInstruction } from "../engine/engine.js";
+import { processConfirmed } from "../engine/lane.js";
+import type { TakeoverHold } from "../live/target.js";
 import type { HeldBy } from "./held-instruction.js";
 import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, antigravityCommand, antigravityResumeArguments, antigravityResumeCommand, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
@@ -371,11 +373,14 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   try { control = engine ? inspectionReader(engine, deadline).controlView() : undefined; }
   catch { statusErrors.push(errorFact("state_unavailable", "Current controls could not be read; no executable controls are returned.")); }
   const controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = control && engine ? [...control.controls.filter(c => c.name !== "message-review"), ...engine.newPhaseControls()].map(c => ({ ...c, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, work.canonical] })) : unavailableControls(reachable);
-  const active = engine?.current?.processRunning ? engine.current.session?.sessionId : undefined;
-  const history = readHistory(work, active, deadline);
+  const confirmed = engine?.confirmedSessionIds;
+  const unconfirmedIds = engine ? new Set(engine.unconfirmedSessions.map(one => one.sessionId)) : undefined;
+  const active = processConfirmed(engine?.current) ? engine!.current!.session?.sessionId : undefined;
+  const occupied = engine?.current?.processRunning ? engine.current.session?.sessionId : undefined;
+  const history = readHistory(work, confirmed?.size ? confirmed : active, deadline, unconfirmedIds?.size ? unconfirmedIds : undefined);
   try {
   // `kiln handoff` reads saved sessions itself, so it is listed with its own availability, with or without a controller (AC-BOT-01).
-  controls.push(handoffControl(work, history, engine, active));
+  controls.push(handoffControl(work, history, engine, occupied));
   const last = latestActivity({ ...work, record }, history, view, cache?.last_activity, deadline);
   const savedMessage = savedStop && savedStop[1].stop?.kind !== "not_resumable" && !savedStop[1].stop?.interrupted ? modelSession?.runs.at(-1)?.result?.text : undefined;
   const audit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === phase);
@@ -389,9 +394,10 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const pauseLabel = pauseAudit ? auditSentenceStart(recordedAuditName(record, pauseAudit)) : pauseKey && activityKeyKind(pauseKey) === "preflight" ? "Preflight" : pauseKey ? `Phase ${pauseKey}` : "Activity";
   const takeover = view?.liveControl?.takeover;
   const pauseNow = view?.liveControl?.pauseNow;
-  // Under Pause now: "Pausing — …" with its running commands or processes, or "Paused."; with no projection, a launch from the paused page is starting (Kiln Pause Now, "The Pause Now State").
-  const takeoverStatus = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : reachable ? pausingStatusText(pauseNow) : PAUSE_UNFINISHED : "The new session is starting." : record.pause.activeSince ? `${pauseLabel} finished. Paused before the next activity.` : record.pause.requestedAt ? `Will pause after ${pauseLabel} finishes. Current work continues.` : null;
-  const pauseStatus = takeover && record.pause.requestedAt && !record.pause.activeSince ? `${takeoverStatus} Will pause after ${pauseLabel} finishes. Current work continues.` : takeoverStatus;
+  // Under Pause now: "Pausing — …" with its running commands or processes, or "Paused."; with no projection, only say a new session is starting when one actually is (Kiln Pause Now, "The Pause Now State"; Kiln Run It Again AC-LIVE-01).
+  const continues = reachable && engine.workingSessions > 0 ? " Current work continues." : "";
+  const takeoverStatus = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : reachable ? pausingStatusText(pauseNow) : PAUSE_UNFINISHED : takeoverFallbackStatus(takeover, engine) : record.pause.activeSince ? `${pauseLabel} finished. Paused before the next activity.` : record.pause.requestedAt ? `Will pause after ${pauseLabel} finishes.${continues}` : null;
+  const pauseStatus = takeover && record.pause.requestedAt && !record.pause.activeSince ? `${takeoverStatus} Will pause after ${pauseLabel} finishes.${continues}` : takeoverStatus;
   const retainedInstructions = sessionId ? cache?.handoffs?.[sessionId] : undefined;
   if (savedStop && !stop && !retainedInstructions) statusErrors.push(errorFact("state_unavailable", "Saved inspection stop details are unavailable; readable stop facts are retained, but no matching recovery instructions were saved."));
   const savedHumanRequests = modelSession?.agentId === "codex" ? modelSession.runs.at(-1)?.codex?.humanRequests ?? null : modelSession ? [] : null;
@@ -474,7 +480,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
     // Phases side by side (Kiln Parallel Phases AC-CLI-01): the choice, the header's state, each phase in progress with its own controls and token, what each unstarted phase waits for, and the whole run's stops.
-    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline, errors: statusErrors, waived, active }),
+    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline, errors: statusErrors, waived, active: occupied }),
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
   }, [...statusErrors, ...last.errors]);
@@ -531,7 +537,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
     const stopLimit = stop?.limit && !engine ? retainedLimit(stop.limit) : stop?.limit;
     const pauseNow = entry.liveControl?.pauseNow;
     const takeover = entry.liveControl?.takeover;
-    const pause_status = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : engine ? pausingStatusText(pauseNow) : PAUSE_UNFINISHED : "The new session is starting." : null;
+    const pause_status = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : engine ? pausingStatusText(pauseNow) : PAUSE_UNFINISHED : takeoverFallbackStatus(takeover, engine, entry.key) : null;
     const unsent_replies = engine && own ? engine.commands.unsent(own.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : (entry.unsentReplies ?? []).map(r => ({ command_id: null, text: r.text, delivery: null }));
     const markComplete = engine && own ? engine.forPhase(entry.key, () => markCompletePreview(engine.markCompleteOffer(), canonical, own.token, engine.commands.unsent(own.target).length > 0, entry.phaseId)) : { offered: false, reason: "Controller is disconnected; no executable controls." };
     const run = stop?.checkRun;
@@ -674,7 +680,7 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   let selected: Conversation | null;
   try { selected = chooseSession(work, history, phase?.sessionId, activeId); } catch { return control(false, "Saved sessions could not be read."); }
   if (!selected) return control(false, "No saved session.");
-  if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) return control(false, "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.");
+  if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) return control(false, engine?.unconfirmedSessions.some(one => one.sessionId === selected.id) ? "Kiln can't confirm whether this session is still running; a concurrent manual resume is unavailable." : "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.");
   if (!workingDirectoryAvailable(selected.record.workingDirectory ?? work.record.settings.worktreePath)) return control(false, "The recorded working directory is unavailable.");
   const provider = providerConversationId(selected.record);
   if (typeof provider !== "string" || !safeSelector(provider)) return control(false, "Provider conversation identity is unknown.");
@@ -685,6 +691,15 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if ((hold?.target.sessionId === selected.record.sessionId || !!liveRun?.live && !liveRun.endedAt) && (!engine || hold?.state !== "released")) return control(false, !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? "This conversation is still running.");
   return control(true, null);
 }
+/** What a Pause now hold with no pausing projection says: only claim a new session is starting while one is confirmed or launching (Kiln Run It Again AC-LIVE-01). */
+function takeoverFallbackStatus(takeover: TakeoverHold, engine: Engine | undefined, key = takeover.target.activityKey): string {
+  if (engine) {
+    if (engine.unconfirmed(key)) return "Checking whether the session is still running.";
+    if (engine.isStarting(key) || engine.forPhase(key, () => processConfirmed(engine.current))) return "The new session is starting.";
+  }
+  return takeover.releasedAt !== undefined || takeover.state === "released" ? "Paused." : PAUSE_UNFINISHED;
+}
+
 /** Why a saved conversation can't be opened by hand yet: a restarted Kiln couldn't tell whether its process still runs, and left it alone. */
 function processInDoubtOf(session: SessionRecord): string | undefined {
   const run = session.runs.at(-1);
@@ -748,10 +763,13 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     } });
   }
   if (engine?.record.liveControl) await engine.reconcileTakeover();
-  const activeId = engine?.current?.processRunning ? engine.current.session?.sessionId : undefined;
-  const history = readHistory(work, activeId);
+  const confirmed = engine?.confirmedSessionIds;
+  const unconfirmedIds = engine ? new Set(engine.unconfirmedSessions.map(one => one.sessionId)) : undefined;
+  const activeId = processConfirmed(engine?.current) ? engine!.current!.session?.sessionId : undefined;
+  const occupiedId = engine?.current?.processRunning ? engine.current.session?.sessionId : undefined;
+  const history = readHistory(work, confirmed?.size ? confirmed : activeId, undefined, unconfirmedIds?.size ? unconfirmedIds : undefined);
   try {
-  const selected = chooseSession(work, history, selector, activeId);
+  const selected = chooseSession(work, history, selector, occupiedId);
   if (!selected) {
     const view = engine ? inspectionSnapshot(engine) : cached(work)?.snapshot;
     const stop = view?.needsYou;
@@ -774,7 +792,8 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const rawProvider = providerConversationId(session);
   const provider = typeof rawProvider === "string" && safeSelector(rawProvider) ? rawProvider : null;
   let available = false; let reason = "Provider conversation identity is unknown.";
-  if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) reason = "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.";
+  const sessionUnconfirmed = !!engine?.unconfirmedSessions.some(one => one.sessionId === selected.id);
+  if (occupiedId === selected.id || engine?.ownsInspectionSession(selected.id)) reason = sessionUnconfirmed ? "Kiln can't confirm whether this session is still running; a concurrent manual resume is unavailable." : "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.";
   else if (!workingDirectoryAvailable(cwd)) reason = "The recorded working directory is unavailable.";
   else if (provider) {
     try {
@@ -797,7 +816,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const currentStop = view?.needsYou?.sessionId === session.sessionId ? view.needsYou : undefined;
   const instructions = engine && view ? instructionsFor(engine, selected, view) : saved?.handoffs?.[session.sessionId] ?? { continuation_prompt: currentStop?.resumePrompt ?? null, fresh_session_instructions: currentStop?.freshSessionPrompt.trim() ? { command: currentStop.freshSessionCommand, prompt: currentStop.freshSessionPrompt } : null };
   const owned = engine?.ownsInspectionSession(selected.id) ?? false;
-  if (owned) { available = false; reason = "This conversation is currently owned by Kiln; a concurrent manual resume is unavailable."; }
+  if (owned) { available = false; reason = sessionUnconfirmed ? "Kiln can't confirm whether this session is still running; a concurrent manual resume is unavailable." : "This conversation is currently owned by Kiln; a concurrent manual resume is unavailable."; }
   const instructionsRecorded = !!(engine && view || saved?.handoffs && Object.hasOwn(saved.handoffs, session.sessionId) || currentStop?.freshSessionPrompt.trim());
   const instructionReason = !instructionsRecorded || !instructions.fresh_session_instructions ? "Some saved recovery instructions are unavailable; their inspection sidecar or activity context is missing." : null;
   const hold = heldConversation(engine?.record ?? work.record, session.sessionId);

@@ -72,6 +72,11 @@ describe("the card's heading and its one Refresh (AC-ACCT-01, AC-ACCT-06)", () =
     expect(body).toContain('role="status"');
     expect(body).not.toContain("data-refresh");
     expect(words(body)).not.toContain("Read 2 min ago");
+    // When disconnected, the Reading usage spinner stops and Refresh stays disabled (Kiln Run It Again AC-LIVE-01).
+    const lost = sample("reading", { connected: false });
+    expect(words(lost)).not.toContain("Reading usage");
+    expect(lost).not.toMatch(/class="[^"]*\bspin\b/);
+    expect(lost).toMatch(/data-refresh[^>]*disabled/);
   });
 
   it("says the accounts haven't been read before any entry has a reading", () => {

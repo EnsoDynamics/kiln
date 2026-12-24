@@ -110,8 +110,10 @@ it("lists a run by its own latest answer over its line, and leaves out a run tha
 // Catches an exit that would interrupt a run without naming it, or a run hidden, while its session can't be checked (Kiln Run It Again AC-LIVE-01).
 it("lists a run whose session can't be checked among those an exit stops, and won't set it aside", () => {
   const line = { id: "returns", title: "Customer returns", group: "idle", state: { kind: "unconfirmed", words: "Checking session" }, startedHere: true } as HomeItem;
-  expect(homeExit([line], "open").stops).toEqual([{ id: "returns", title: "Customer returns", doing: { text: "Checking session" } }]);
-  expect(homeExit([line], "open", new Map([["returns", { id: "returns", title: "Customer returns", activity: { state: "unconfirmed", doing: { kind: "unconfirmed", words: "Checking session" } } }]])).stops).toEqual([{ id: "returns", title: "Customer returns", doing: { text: "Checking session" } }]);
+  expect(homeExit([line], "open").stops).toEqual([{ id: "returns", title: "Customer returns", kind: "unconfirmed", doing: { text: "Checking session" } }]);
+  expect(homeExit([line], "open", new Map([["returns", { id: "returns", title: "Customer returns", activity: { state: "unconfirmed", doing: { kind: "unconfirmed", words: "Checking session" } } }]])).stops).toEqual([{ id: "returns", title: "Customer returns", kind: "unconfirmed", doing: { text: "Checking session" } }]);
+  const waitingLine = { id: "gift-cards", title: "Gift cards", group: "workingNow", state: { kind: "usage_limit", words: "Waiting for usage" }, startedHere: true } as HomeItem;
+  expect(homeExit([waitingLine], "open").stops).toEqual([{ id: "gift-cards", title: "Gift cards", kind: "waiting", doing: { text: "Waiting for usage" } }]);
   expect(setAsideRefusal(line)).toBe("Kiln is checking whether this run's session is still running; it can't be set aside.");
 });
 
@@ -165,6 +167,21 @@ it("leads kiln status with each home screen, its runs, and what it can't tell (A
     "  http://127.0.0.1:4804/home   process 14   it gave no answer in time.",
     ""].join("\n"));
   expect(homeScreensLead([], now)).toBe("Home screens: none\n");
+  // Waiting for usage and unconfirmed sessions are labelled waiting / checking, never working (Kiln Run It Again AC-LIVE-01).
+  const mixed = homeScreensLead([{
+    name: "shop", path: "/work/shop", address: "http://127.0.0.1:4801/home", pid: 10, started_at: "2026-12-15T14:00:00Z", unknown_reason: null,
+    interrupts: [
+      { title: "Returns", doing: "Implementing phase 1", since: null, unreadable: false, state: "working" },
+      { title: "Gift cards", doing: "Waiting for usage", since: null, unreadable: false, state: "waiting" },
+      { title: "Invoices", doing: "Checking session", since: null, unreadable: false, state: "unconfirmed" },
+      { title: "Credits", doing: null, since: null, unreadable: true },
+    ],
+  }], now);
+  expect(mixed).toContain("    working    Returns      Implementing phase 1");
+  expect(mixed).toContain("    waiting    Gift cards   Waiting for usage");
+  expect(mixed).toContain("    checking   Invoices     Checking session");
+  expect(mixed).toContain("    unknown    Credits      Kiln can't read its state");
+  expect(mixed).not.toMatch(/working\s+Gift cards|working\s+Invoices/);
 });
 
 // Catches a press naming a run started from source material by its PRD folder, so a second Ctrl+C after a late rescan asks again

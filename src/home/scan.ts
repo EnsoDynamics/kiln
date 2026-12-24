@@ -1451,6 +1451,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (unreadable) state = { kind: "unreadable", words: "Kiln can't read its state", ...(probe?.address ? { address: probe.address } : {}) };
     else if (activity.doing) state = activity.doing;
     else if (paused && live?.line?.header) state = { kind: "paused", words: headerWords(live.line.header) };
+    else if (paused && live?.line?.pausing) state = { kind: "paused", words: live.line.pausing };
     else if (paused) state = { kind: "paused", words: hold?.releasedAt ? `Paused in ${record ? activityName(record, hold.target.activityKey).replace(/^Phase /, "phase ") : "the activity"}` : "Paused" };
     else if (live && feature === "not_started") state = { kind: "not_started", words: "Open, not started" };
     // A run that finished its current step and holds until the waiting home exits (technical design, "What a line says", A held line).

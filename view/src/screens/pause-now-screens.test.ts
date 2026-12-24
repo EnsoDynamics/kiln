@@ -184,14 +184,17 @@ describe("Cancel until the stop (AC-PAUSE-04)", () => {
 describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
   const now = new Date(RUNNING_NOW);
 
-  it("reads Pausing {activity} with the arc, last known while disconnected, and Paused in {activity} once paused", () => {
+  it("reads Pausing {activity} with the arc only while running, last known while disconnected, and Paused in {activity} once paused", () => {
     expect(headerState(pausingSnapshot(), true, now)).toMatchObject({ kind: "pausing", label: "Pausing phase 2b", facts: ["2 of 5 phases done"] });
-    expect(headerState(pausingSnapshot({}, { exited: true }), true, now)).toMatchObject({ kind: "pausing", label: "Pausing phase 2b" });
+    expect(headerState(pausingSnapshot({}, { exited: true }), true, now)).toMatchObject({ kind: "pausing", label: "Pausing phase 2b", spinning: false });
     expect(headerState(pausingSnapshot(), false, now)).toMatchObject({ kind: "interrupted", label: "Last known: Pausing phase 2b", facts: ["2 of 5 phases done"] });
     expect(headerState(pausedHoldSnapshot(), true, now)).toMatchObject({ kind: "paused", label: "Paused in phase 2b", facts: ["2 of 5 phases done", "Paused 11:46 AM", "1 min ago"] });
     const pausing = running(pausingSnapshot());
     expect(pausing).toMatch(/<span class="pill amber-outline[^"]* large"><svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing phase 2b<\/span>/);
     expect(text(pausing)).toContain("Pausing phase 2b 2 of 5 phases done");
+    const pausingExited = running(pausingSnapshot({}, { exited: true }));
+    expect(pausingExited).toMatch(/<span class="pill amber-outline[^"]* large">Pausing phase 2b<\/span>/);
+    expect(pausingExited).not.toMatch(/class="[^"]*spin[^"]*"[\s\S]*?Pausing phase 2b/);
     expect(running(pausingSnapshot(), false)).toMatch(/<span class="pill amber-outline[^"]* large">Last known: Pausing phase 2b<\/span>/);
   });
 
@@ -201,11 +204,19 @@ describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
     expect(headerState(snapshot, true, new Date(RUNNING_NOW)).label).toBe("Pausing delivery audit");
   });
 
-  it("keeps the running pill while pausing, never Needs you, and marks the row Paused once paused (frame 3)", () => {
-    const pausingRow = text(running(pausingSnapshot({}, { exited: true }), true));
-    expect(pausingRow).toContain("2b Store credit phase-2b-store-credit.md 49m Implementing");
-    expect(pausingRow).not.toContain("Needs you Phase plan");
-    expect(running(pausingSnapshot({}, { exited: true }), true)).not.toMatch(/>Needs you</);
+  it("keeps the running pill while pausing and alive, switches to non-spinning Pausing once exited, never Needs you, and marks the row Paused once paused (frame 3)", () => {
+    const liveRow = text(running(pausingSnapshot(), true));
+    expect(liveRow).toContain("2b Store credit phase-2b-store-credit.md 49m Implementing");
+    const exitedHtml = running(pausingSnapshot({}, { exited: true }), true);
+    const exitedRow = text(exitedHtml);
+    expect(exitedRow).toContain("2b Store credit phase-2b-store-credit.md Pausing");
+    expect(exitedRow).not.toContain("2b Store credit phase-2b-store-credit.md 49m Implementing");
+    expect(exitedHtml).toMatch(/<li data-phase="2b"[^>]*>(?:(?!<\/li>)[\s\S])*?<span class="circle mono amber[^"]*">2b<\/span>(?:(?!<\/li>)[\s\S])*?<span class="pill amber-outline[^"]*">Pausing<\/span>/);
+    expect(exitedRow).not.toContain("Needs you Phase plan");
+    expect(exitedHtml).not.toMatch(/>Needs you</);
+    // Disconnected after exit keeps Last known: Pausing with no spinner.
+    const offlineExited = running(pausingSnapshot({}, { exited: true }), false);
+    expect(offlineExited).toMatch(/<span class="pill amber-outline[^"]*">Last known: Pausing<\/span>/);
     // The paused page itself, which is what a connected browser shows once paused, carries the plan.
     const html = held(pausedHoldSnapshot());
     expect(html).toMatch(/<li data-phase="2b"[^>]*>(?:(?!<\/li>)[\s\S])*?<span class="circle mono next[^"]*">2b<\/span>(?:(?!<\/li>)[\s\S])*?<span class="pill strong-outline[^"]*">Paused<\/span>/);
@@ -214,10 +225,12 @@ describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
 });
 
 describe("the session page while pausing and once paused", () => {
-  it("shows Pausing with the arc, All phases, the running circle and the pausing panel after Claude has exited", () => {
+  it("shows non-spinning Pausing, All phases, the amber circle and the pausing panel after Claude has exited", () => {
     const html = detail(pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true }));
-    expect(html).toMatch(/<span class="pill amber-outline[^"]*"><svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing<\/span>/);
-    expect(html).toMatch(/<span class="circle mono implementing[^"]*">2b<\/span>/);
+    expect(html).toMatch(/<span class="pill amber-outline[^"]*">Pausing<\/span>/);
+    expect(html).not.toMatch(/<svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing<\/span>/);
+    expect(html).not.toMatch(/<svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing phase 2b<\/span>/);
+    expect(html).toMatch(/<span class="circle mono amber[^"]*">2b<\/span>/);
     expect(text(html)).toContain("All phases");
     expect(text(html)).toContain("Pausing — Claude has stopped; Kiln is checking nothing is still running.");
     expect(html).not.toMatch(/>Needs you</);
@@ -234,12 +247,13 @@ describe("the session page while pausing and once paused", () => {
     expect(text(detail(pausedHoldSnapshot()))).not.toContain("phases done");
   });
 
-  it("shows the Pausing pill and panel on the leaf's page after a split, with the leaf in the header", () => {
+  it("shows the non-spinning Pausing pill and panel on the leaf's page after a split once Claude has exited, with the leaf in the header", () => {
     const snapshot = pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true });
     snapshot.liveControl!.target = { ...snapshot.liveControl!.target, activityKey: "2" };
     const html = detail(snapshot);
     expect(text(html)).toContain("Pausing phase 2b 2 of 5 phases done");
-    expect(html).toMatch(/<\/svg>Pausing<\/span>/);
+    expect(html).toMatch(/<span class="pill amber-outline[^"]*">Pausing<\/span>/);
+    expect(html).not.toMatch(/<svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing<\/span>/);
     expect(text(html)).toContain("Pausing — Claude has stopped; Kiln is checking nothing is still running.");
   });
 

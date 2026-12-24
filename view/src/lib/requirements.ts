@@ -68,18 +68,18 @@ export interface RowLook { circle: "done" | "implementing" | "planned" | "next" 
  * A row's circle and state pill. The review a run waits at reads Waiting for you on its own row;
  * the Build row reads After the plan until the requirements are finished.
  */
-export function rowLook(row: RequirementsRow, snapshot: Snapshot): RowLook {
+export function rowLook(row: RequirementsRow, snapshot: Snapshot, connected = true): RowLook {
   const review = snapshot.requirements?.review;
   const state = snapshot.feature.state;
   if (row.key === "build") return state === "final_review" ? { circle: "next", pill: "strong-outline", text: "Next" } : { circle: "planned", pill: "dashed", text: "After the plan" };
   if (review && row.state === "done" && reviewRow(snapshot)?.key === row.key) return { circle: "implementing", pill: "red", text: "Waiting for you" };
-  if (row.unconfirmed) return { circle: "amber", pill: "amber-outline", text: CHECKING_SESSION };
+  if (row.unconfirmed) return { circle: "amber", pill: "amber-outline", text: connected ? CHECKING_SESSION : `Last known: ${CHECKING_SESSION}` };
   if (row.interrupted) return { circle: "amber", pill: "amber-outline", text: "Interrupted" };
   switch (row.state) {
     case "done": return { circle: "done", pill: "green-tint", icon: "check", text: "Done" };
-    case "running": return { circle: "implementing", pill: "red", icon: "spinner", spin: true, text: "Running" };
+    case "running": return connected ? { circle: "implementing", pill: "red", icon: "spinner", spin: true, text: "Running" } : { circle: "amber", pill: "amber-outline", text: "Last known: Running" };
     case "needs_you": return { circle: "amber", pill: "amber", icon: "warning", text: "Needs you" };
-    case "waiting": return { circle: "next", pill: "strong-outline", icon: "clock", text: "Waiting" };
+    case "waiting": return connected ? { circle: "next", pill: "strong-outline", icon: "clock", text: "Waiting" } : { circle: "amber", pill: "amber-outline", text: "Last known: Waiting" };
     case "next": return { circle: "next", pill: "strong-outline", text: "Next" };
     default: return { circle: "planned", pill: "dashed", text: "Planned" };
   }
@@ -91,9 +91,12 @@ export function reviewRow(snapshot: Snapshot): RequirementsRow | undefined {
   return stageRows(snapshot).filter(row => row.state === "done").at(-1);
 }
 
-/** "Ran", "Running" or "Will run", before the row's skill; "Started" once it has begun and Kiln doesn't know it to run. */
+/** "Ran", "Running" or "Will run", before the row's skill; "Started" once it has begun and isn't confirmed running (Kiln Run It Again AC-LIVE-01). */
 export function skillVerb(row: RequirementsRow): string {
-  return row.unconfirmed || row.interrupted ? "Started" : row.state === "done" ? "Ran" : row.state === "running" || row.state === "needs_you" || row.state === "waiting" ? "Running" : "Will run";
+  if (row.state === "done") return "Ran";
+  if (row.unconfirmed || row.interrupted || row.state === "needs_you" || row.state === "waiting") return "Started";
+  if (row.state === "running") return "Running";
+  return "Will run";
 }
 
 /**

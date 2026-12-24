@@ -48,6 +48,8 @@
     // Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01).
     unconfirmed: { circle: "amber", pill: "amber-outline" },
     needs_you: { circle: "amber", pill: "amber", icon: "warning" },
+    // Pausing after the session's process has ended (Kiln Run It Again AC-LIVE-01): amber outline, no spinner.
+    pausing: { circle: "amber", pill: "amber-outline" },
     // Paused by Pause now (Kiln Pause Now AC-PAUSE-05): the neutral outline, as mockup frame 3 draws it.
     paused: { circle: "next", pill: "strong-outline" },
     waiting: { circle: "next", pill: "strong-outline", icon: "clock" },
@@ -63,7 +65,9 @@
   <div class="head"><h2 id="plan-h" class="eyebrow">Phase plan</h2><span class="count">{snapshot.feature.phasesDone} of {snapshot.feature.phasesTotal} done</span></div>
   <ol>
     {#each rows as row (row.id)}
-      {@const state = rowState(row, connected, snapshot.liveControl?.pauseNow)}
+      {@const rowPauseNow = snapshot.inProgress?.find(phase => phase.phaseId === row.id)?.liveControl?.pauseNow ?? snapshot.liveControl?.pauseNow}
+      {@const state = rowState(row, connected, rowPauseNow)}
+      {@const rowFile = !connected && row.file ? (row.kind === "merge" ? row.file.replace(/(^| · )merging /, "$1merge ") : row.kind === "plan_push" ? row.file.replace(/(^| · )pushing /, "$1push ") : row.file) : row.file}
       {@const pill = preflightPill(row)}
       {@const look = pill?.warning ? { circle: "amber" as const, pill: "amber-outline" as const, icon: "warning" as const } : LOOKS[state]}
       {@const facts = rowFacts(row, state, now)}
@@ -74,10 +78,10 @@
         {#snippet title()}{#if accessible}<a class="title phase-link" href={link} onclick={(event) => routedClick(event, router, link)}>{row.title}<span aria-hidden="true"></span></a>{:else}<span class="title" class:quiet={state === "planned"}>{row.title}</span>{/if}{/snippet}
         <div class="row">
           <PhaseCircle id={circleId(row)} tone={look.circle} />
-          <span class="names">{#if row.attended !== undefined || row.tier || row.runsAlone}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}{" "}{#if row.runsAlone}<span class="alone" title={runsAloneWhy(row.runsAlone)}>Runs alone</span>{/if}</span>{:else}{@render title()}{/if}{#if row.waits}<span class="wait" data-plan-wait>{planWaitLine(row.waits)}</span>{/if}{#if row.runsAlone}<span class="skips" data-runs-alone>Runs alone: {runsAloneWhy(row.runsAlone)}</span>{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.byHand}<span class="by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} decision={row.details ? undefined : row.launchDecision ?? (row.model.state === "ran_on" ? row.model : undefined)} unnamed={row.kind === "merge" || row.kind === "plan_push"} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
+          <span class="names">{#if row.attended !== undefined || row.tier || row.runsAlone}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}{" "}{#if row.runsAlone}<span class="alone" title={runsAloneWhy(row.runsAlone)}>Runs alone</span>{/if}</span>{:else}{@render title()}{/if}{#if row.waits}<span class="wait" data-plan-wait>{planWaitLine(row.waits)}</span>{/if}{#if row.runsAlone}<span class="skips" data-runs-alone>Runs alone: {runsAloneWhy(row.runsAlone)}</span>{/if}{#if rowFile}<span class="file mono">{rowFile}</span>{/if}{#if row.byHand}<span class="by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} decision={row.details ? undefined : row.launchDecision ?? (row.model.state === "ran_on" ? row.model : undefined)} unnamed={row.kind === "merge" || row.kind === "plan_push"} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
           <span class="state">
             {#if facts}<span class="facts">{facts}</span>{/if}
-            <Pill tone={look.pill} icon={look.icon} spin={state === "implementing"}>{rowPill(row, state, opened)}</Pill>
+            <Pill tone={look.pill} icon={look.icon} spin={state === "implementing"}>{rowPill(row, state, opened, rowPauseNow)}</Pill>
             {#if row.waivedChecks || row.warnings?.length}<WaivedStatus {row} />{/if}
           </span>
         </div>
@@ -85,7 +89,7 @@
         {#if row.preflight?.reason}<p class="found"><span class="term">Why</span>{row.preflight.reason}</p>{/if}
         <!-- A finished phase's own worktree that Kiln couldn't remove (Kiln Parallel Phases AC-TREE-02). -->
         {#if row.workspaceKept}<p class="found"><span class="term">Kept</span>{workspaceKeptLine(row.workspaceKept)}</p>{/if}
-        {#if details.length && state !== "implementing" && state !== "unconfirmed" && state !== "interrupted"}<DetailsList rows={details} indent />{/if}
+        {#if details.length && state !== "implementing" && state !== "unconfirmed" && state !== "interrupted" && state !== "pausing"}<DetailsList rows={details} indent />{/if}
       </li>
     {/each}
   </ol>

@@ -1389,6 +1389,11 @@ export class Engine {
   /** How many sessions are working now, across every phase in progress: each being started, or found running at Kiln's last look. */
   get workingSessions(): number { return this.lanes.filter(lane => lane.working).length; }
 
+  /** Session IDs whose processes were confirmed running at Kiln's last look, across every lane (Kiln Run It Again AC-LIVE-01). */
+  get confirmedSessionIds(): Set<string> {
+    return new Set(this.lanes.flatMap(lane => processConfirmed(lane.current) && lane.current?.session ? [lane.current.session.sessionId] : []));
+  }
+
   /** Every session Kiln can't tell the state of, in the order its phases are listed. */
   get unconfirmedSessions(): { key: string; sessionId: string; unconfirmed: LivenessUnconfirmed }[] {
     return this.lanes.flatMap(({ current, unconfirmed }) => unconfirmed && current?.session ? [{ key: current.phaseKey, sessionId: current.session.sessionId, unconfirmed }] : []);
@@ -2290,18 +2295,20 @@ export class Engine {
     const runIndex = session ? session.runs.findIndex((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session, i)) === hold.target.attemptId) : -1;
     const run = runIndex >= 0 ? session!.runs[runIndex] : undefined;
     const attempt = this.current?.session?.runs.at(-1);
-    const processRunning = !!this.current?.processRunning && this.current.session?.sessionId === hold.target.sessionId && !!attempt && (attempt.control?.attemptId ?? this.legacyAttempt(this.current.session!, this.current.session!.runs.length - 1)) === hold.target.attemptId;
+    const sameAttempt = this.current?.session?.sessionId === hold.target.sessionId && !!attempt && (attempt.control?.attemptId ?? this.legacyAttempt(this.current.session!, this.current.session!.runs.length - 1)) === hold.target.attemptId;
+    const confirmedRunning = processConfirmed(this.current) && sameAttempt;
+    const unconfirmed = sameAttempt ? this.lane.unconfirmed : undefined;
     let gate: GateState | undefined;
     try { gate = run?.live ? readGate(run.live.gateDirectory) : undefined; } catch { /* an unreadable gate shows through the hold's obstacle */ }
     const gateStop = gate?.stop?.operationId === hold.operationId ? gate.stop : undefined;
-    const ended = !processRunning;
+    const ended = !confirmedRunning && !unconfirmed;
     const stopped = !!gateStop || ended;
     const phase = hold.releasedAt !== undefined ? "paused" : "pausing";
     const running = gate ? runningOperations(gate) : [];
     const processes = this.pauseNowProcesses?.operationId === hold.operationId ? this.pauseNowProcesses.entries : [];
     // Kind 1 while Claude runs; once its process has exited and Kiln's last observation finished, kind 2 (processes still alive).
     // An Antigravity release never waits on a process: what the attempt left running is stopped, and named (Kiln Antigravity CLI, "Pause now", step 4).
-    const background = !gate || run?.antigravity ? [] : processRunning ? backgroundedWork(gate, stopped) : processes;
+    const background = !gate || run?.antigravity ? [] : confirmedRunning ? backgroundedWork(gate, stopped) : unconfirmed ? [] : processes;
     const lastCommand = gate ? lastCommandOf(gate) : undefined;
     const stoppedCommands = gate && run?.antigravity && phase === "paused" ? stoppedCommandsOf(gate) : [];
     if (phase === "paused" && this.pauseNowSaid?.operationId !== hold.operationId && session && runIndex >= 0) {
@@ -2311,16 +2318,17 @@ export class Engine {
     }
     const lastSaid = this.pauseNowSaid?.operationId === hold.operationId ? this.pauseNowSaid.text : undefined;
     const waited = hold.latestActivityAt ? Math.floor((Date.parse(hold.observedAt) - Date.parse(hold.latestActivityAt)) / 1000) : undefined;
-    const cancelAvailable = phase === "pausing" && !stopped && !this.commands?.busy;
+    const cancelAvailable = phase === "pausing" && !stopped && !unconfirmed && !this.commands?.busy;
     const agent = this.liveAgent(hold.target);
-    const cancelReason = stopped ? `${agent} has stopped, so the pause can no longer be cancelled. Press Resume once it’s paused to carry on.` : phase === "paused" ? ALREADY_PAUSED : this.instructionBusy;
+    const cancelReason = unconfirmed ? SESSION_UNCONFIRMED : stopped ? `${agent} has stopped, so the pause can no longer be cancelled. Press Resume once it’s paused to carry on.` : phase === "paused" ? ALREADY_PAUSED : this.instructionBusy;
     // Named as the running header names it: the leaf a split phase is working on, an audit with its loop (AC-PAUSE-03, Kiln After Delivery AC-AUDIT-01).
     const audit = activityKeyKind(hold.target.activityKey) === "audit";
     const activityKey = audit ? hold.target.activityKey : this.judgedId(hold.target.activityKey);
     return {
       phase, agent, activityKey, label: audit ? label.toLowerCase() : `phase ${activityKey}`, requestedAt: hold.requestedAt, ...(hold.releasedAt !== undefined ? { releasedAt: hold.releasedAt } : {}),
-      stopped, running: processRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(stoppedCommands.length ? { stoppedCommands } : {}), ...(lastSaid ? { lastSaid } : {}),
+      stopped, running: confirmedRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(stoppedCommands.length ? { stoppedCommands } : {}), ...(lastSaid ? { lastSaid } : {}),
       ...(phase === "pausing" && waited !== undefined && waited >= 30 ? { waitingSeconds: waited } : {}), ...(hold.obstacle ? { obstacle: hold.obstacle } : {}),
+      ...(unconfirmed && phase === "pausing" ? { unconfirmed: { since: unconfirmed.since, reason: unconfirmed.reason } } : {}),
       cancel: cancelAvailable ? { available: true } : { available: false, reason: cancelReason }, ...(run && !run.live ? { gateless: true } : {}),
       ...(this.othersCarryOn(hold) ? { othersCarryOn: true as const } : {}),
     };
@@ -2583,25 +2591,36 @@ export class Engine {
         if (hold && hold.instructionId === run.instructionId) {
           targets.push(hold.target);
           const view = this.inLane(this.laneOf(key), () => this.pauseNowView(hold, name(key)));
-          rows.push(view.phase === "paused" ? { activityKey, kind: "paused", text: `${name(key)} is paused.` } : view.stopped ? { activityKey, kind: "paused", text: `${name(key)} has stopped; Kiln is finishing the pause.` } : { activityKey, kind: "pausing", text: `${name(key)} stops after the command it is running.` });
+          rows.push(
+            view.phase === "paused" ? { activityKey, kind: "paused", text: `${name(key)} is paused.` }
+            : view.unconfirmed ? { activityKey, kind: "pausing", text: `${name(key)}: checking whether the session is still running.` }
+            : view.stopped ? { activityKey, kind: "paused", text: `${name(key)} has stopped; Kiln is finishing the pause.` }
+            : { activityKey, kind: "pausing", text: `${name(key)} stops after the command it is running.` },
+          );
         } else rows.push({ activityKey, kind: "at_rest", text: `${name(key)} ${this.atRest(key) && !hold ? restText(key) : "is paused."}` });
       } else if (finishing) {
-        rows.push(this.record.phases[key]?.doneAt ? { activityKey, kind: "finished", text: `${name(key)} finished and merged back.` } : this.atRest(key) ? { activityKey, kind: "at_rest", text: `${name(key)} ${restText(key)}` } : { activityKey, kind: "finishing", text: `${name(key)} finishes its phase first. ${finishing.reason}` });
+        rows.push(
+          this.record.phases[key]?.doneAt ? { activityKey, kind: "finished", text: `${name(key)} finished and merged back.` }
+          : this.unconfirmed(key) ? { activityKey, kind: "finishing", text: `${name(key)}: checking whether the session is still running.` }
+          : this.atRest(key) ? { activityKey, kind: "at_rest", text: `${name(key)} ${restText(key)}` }
+          : { activityKey, kind: "finishing", text: `${name(key)} finishes its phase first. ${finishing.reason}` },
+        );
       } else if (hold && hold.kind !== "delivery_recovery") {
-        rows.push({ activityKey, kind: "on_its_own", text: `${name(key)} is ${hold.releasedAt !== undefined ? "paused" : "pausing"} on its own.` });
+        rows.push({ activityKey, kind: "on_its_own", text: hold.releasedAt === undefined && this.unconfirmed(key) ? `${name(key)}: checking whether the session is still running.` : `${name(key)} is ${hold.releasedAt !== undefined ? "paused" : "pausing"} on its own.` });
       } else {
         const lane = this.phaseLanes.get(key);
         if (lane && !lane.current?.processRunning && !this.record.phases[key]?.stop && (lane.pendingResume !== undefined || lane.resumeDue || lane.launchSeries?.held || this.record.phases[key]?.wait)) rows.push({ activityKey, kind: "starts_after", text: `${name(key)} starts again once the pause ends.` });
       }
     }
-    const first = run.finishing.find(one => !this.atRest(one.phase));
+    const first = run.finishing.find(one => !this.atRest(one.phase) && !this.unconfirmed(one.phase));
+    const anyHeldUnconfirmed = run.held.some(key => { const hold = holdOn(this.record, key); return !!hold && hold.instructionId === run.instructionId && hold.releasedAt === undefined && this.unconfirmed(key) !== undefined; });
     const stopped = this.runPauseStopped;
     // The gate can rule out Cancel before Kiln has recorded each phase's pause.
     const paused = stopped && run.held.every(key => this.headerPhaseState(key) !== "pausing");
     return {
       instructionId: run.instructionId, requestedAt: run.requestedAt, phase: paused ? "paused" : "pausing", rows,
       ...(first ? { finishingFirst: `${name(first.phase)} finishes first: ${first.reason}` } : {}),
-      cancel: stopped ? { available: false, reason: paused ? "Kiln has paused the run. Press Resume on a paused phase to carry on." : "The phases have stopped. Press Resume once Kiln finishes pausing them." } : this.commands?.busy ? { available: false, reason: this.instructionBusy } : { available: true },
+      cancel: stopped ? { available: false, reason: paused ? "Kiln has paused the run. Press Resume on a paused phase to carry on." : "The phases have stopped. Press Resume once Kiln finishes pausing them." } : anyHeldUnconfirmed ? { available: false, reason: SESSION_UNCONFIRMED } : this.commands?.busy ? { available: false, reason: this.instructionBusy } : { available: true },
       targets,
     };
   }
@@ -12941,7 +12960,9 @@ export class Engine {
   preparationStatus(executionId: unknown, phaseId: unknown) {
     const state = typeof executionId === "string" ? this.historicalExecution(executionId)?.record.preparation : undefined;
     if (!state || phaseId !== state.phaseId) return undefined;
-    return { executionId, phaseId, stage: state.stage, bindings: state.bindings, checks: state.attempts.map(({ gateDirectory: _gate, output: _output, ...attempt }) => { void _gate; void _output; return { ...attempt, output: `/api/preparation/output/${attempt.id}?executionId=${executionId}` }; }), reason: state.reason, checkpoint: state.verifiedCheckpoint?.id };
+    // Only true while this Kiln is actually running the preparation phase or its verification (Kiln Run It Again AC-LIVE-01, AC-LIVE-02).
+    const active = executionId === this.record.executionId && !this.record.phases[state.phaseId]?.doneAt && !this.record.phases[state.phaseId]?.stop && !this.record.phases[state.phaseId]?.wait && !holdOn(this.record, state.phaseId) && this.record.pause.activeSince === undefined && !this.restartReview && !this.record.billing?.hold && !this.unconfirmed(state.phaseId) && !this.laneOf(state.phaseId).current?.goneAt && this.underWay(state.phaseId);
+    return { executionId, phaseId, stage: state.stage, active, bindings: state.bindings, checks: state.attempts.map(({ gateDirectory: _gate, output: _output, ...attempt }) => { void _gate; void _output; return { ...attempt, output: `/api/preparation/output/${attempt.id}?executionId=${executionId}` }; }), reason: state.reason, checkpoint: state.verifiedCheckpoint?.id };
   }
 
   async preparationReadStatus(executionId: unknown, phaseId: unknown) {

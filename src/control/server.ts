@@ -10,6 +10,7 @@ import { readWork } from "./private-state.js";
 import { handoffProjection, instanceEpoch, statusProjection } from "./projection.js";
 import { continuationFacts } from "./delivered-facts.js";
 import { startFromChoice } from "../engine/finished-start-from.js";
+import { processConfirmed } from "../engine/lane.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
@@ -64,11 +65,17 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
   route("logs", ["session_id", "max_lines", "older_output_cursor", "format"], c => {
     const max = c.req.query("max_lines") ?? "50";
     if (!/^(?:[1-9]\d?|1\d\d|200)$/.test(max)) throw new ControlFailure("invalid_input", "max_lines must be 1–200.", 2);
-    const saved = work(); const history = readHistory(saved, current().current?.processRunning ? current().current?.session?.sessionId : undefined);
+    const saved = work();
+    const engine = current();
+    const confirmed = engine.confirmedSessionIds;
+    const unconfirmedIds = new Set(engine.unconfirmedSessions.map(one => one.sessionId));
+    const active = processConfirmed(engine.current) ? engine.current?.session?.sessionId : undefined;
+    const occupied = engine.current?.processRunning ? engine.current?.session?.sessionId : undefined;
+    const history = readHistory(saved, confirmed.size ? confirmed : active, undefined, unconfirmedIds.size ? unconfirmedIds : undefined);
     try {
     const selector = c.req.query("session_id");
     const cursor = c.req.query("older_output_cursor");
-    const selected = chooseOutputSession(saved, history, selector, current().current?.processRunning ? current().current?.session?.sessionId : undefined, cursor);
+    const selected = chooseOutputSession(saved, history, selector, occupied, cursor);
     return outputPage(saved, selected ? { phase: selected.phase, id: selected.id } : null, { max: Number(max), json: c.req.query("format") !== "text", ...(selector ? { session: selector } : {}), ...(cursor ? { cursor } : {}) });
     } finally { history.dispose(); }
   });

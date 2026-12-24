@@ -4,6 +4,7 @@
 // change: no relative times, so the home's fingerprint never rebuilds the list for the clock alone.
 
 import type { Engine } from "../engine/engine.js";
+import { processConfirmed } from "../engine/lane.js";
 import { headerLine, nextWords, runSteps, runWords, wordsAreWorking, type NamedStep } from "../engine/run-words.js";
 import { headerLabel, type UnconfirmedView } from "../engine/parallel-view.js";
 import type { Snapshot } from "../engine/snapshot.js";
@@ -12,8 +13,10 @@ export interface RunLine {
   working: boolean;
   /** True from the moment an exit hold arrives: the run starts no new activity (technical design, "Exit after the current step"). */
   held: boolean;
-  /** The run's header reads Paused: a restart review, a Pause after it reached, or a released Pause now hold. */
+  /** The run's header reads Paused: a restart review, a Pause after it reached, a released Pause now hold, or Pause now after its process has ended. */
   paused: boolean;
+  /** The words "Pausing {activity}" after the pausing session's process has ended, until the hold is released (Kiln Run It Again AC-LIVE-01). */
+  pausing?: string;
   doing?: { text: string; since?: string };
   next?: string;
   limit?: { label: string; resets_at?: string };
@@ -61,18 +64,21 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const words = runWords(view);
   const folderMissing = view.feature.state === "folder_missing";
   // Setting up after Start, and Kiln's own checks between sessions, are working too; a run stopped at an exit hold is not.
+  // Once a Pause now session's process has ended, nothing is running for it: it leaves Working now and stops counting time while keeping its Pausing words (Kiln Run It Again AC-LIVE-01).
   // One held back by an instruction waits for the person, whatever step goes on behind it, as one stopped beside a working phase does (Kiln Run It Again AC-HOLD-03).
-  const working = !folderMissing && !engine.heldForExit && (engine.settingUp || wordsAreWorking(words.kind));
+  const unchecked = engine.workingSessions || folderMissing ? undefined : engine.unconfirmedSessions[0]?.unconfirmed;
+  const pausingNotRunning = words.kind === "pausing" && engine.workingSessions === 0 && !processConfirmed(engine.current);
+  const pausingEnded = pausingNotRunning && !unchecked;
+  const working = !folderMissing && !engine.heldForExit && !pausingNotRunning && (engine.settingUp || wordsAreWorking(words.kind));
   const header = folderMissing ? undefined : headerLine(view);
   // Phases interrupted by a restart wait for the one Resume Kiln, as the run's restart review is saved: paused (AC-PAGE-03).
-  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" || words.kind === "interrupted" && !!view.header?.state };
+  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: pausingEnded || words.kind === "paused" || words.kind === "interrupted" && !!view.header?.state, ...(pausingEnded && !header ? { pausing: words.label } : {}) };
   if (header) line.header = { label: header.label, ...(header.subject ? { subject: header.subject } : {}), ...(header.stoppedAt ? { stopped_at: header.stoppedAt } : {}), additions: header.additions };
   // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);
   if (next) line.next = next;
   const steps = words.kind === "setting_up" || engine.settingUp || folderMissing ? {} : runSteps(view);
   if (steps.following) line.following = steps.following;
-  const unchecked = engine.workingSessions || folderMissing ? undefined : engine.unconfirmedSessions[0]?.unconfirmed;
   if (!working && unchecked) line.unconfirmed = { since: unchecked.since, reason: unchecked.reason };
   if (!working && !engine.heldForExit && (engine.phaseWorking || engine.workingBehindWait)) line.going_on = goingOn(engine, view);
   if (!working) return line;
@@ -81,8 +87,7 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const preparing = view.continuation?.acceptance?.state === "preparing";
   const since = view.waiting?.since ?? (preparing ? engine.preparingSince ?? view.continuation!.acceptance!.acceptedAt
     : engine.settingUp || words.kind === "setting_up" ? engine.record.startedAt
-    // Pausing after the session's process ended: the start of the paused activity's latest session run.
-    : sessionOnShow(engine, view)?.runs.at(-1)?.startedAt ?? (words.kind === "pausing" && view.liveControl?.pauseNow ? engine.latestSession(view.liveControl.pauseNow.activityKey)?.runs.at(-1)?.startedAt : undefined));
+    : sessionOnShow(engine, view)?.runs.at(-1)?.startedAt);
   line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : [words.label, ...header?.subject ? [header.subject] : [], ...header?.additions ?? []].join(" · "), ...(since ? { since } : {}) };
   if (view.waiting && words.kind === "waiting") line.limit = { label: view.waiting.limit.label, ...(view.waiting.limit.resetsAt ? { resets_at: view.waiting.limit.resetsAt } : {}) };
   return line;

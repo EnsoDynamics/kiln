@@ -52,7 +52,8 @@
   const mergeRunning = $derived(isMerge && snapshot.afterDelivery?.merge?.state === "running");
   const pushRunning = $derived(row?.kind === "plan_push" && snapshot.afterDelivery?.planPush?.key === phaseId && snapshot.afterDelivery.planPush.state === "running");
   // Kiln can't tell whether the session still runs (Kiln Run It Again AC-LIVE-01): the page says so, and nothing on it is live until it can.
-  const checking = $derived(connected ? current?.unconfirmed ?? (stopped ? undefined : row?.unconfirmed) : undefined);
+  const unconfirmedHere = $derived(current?.unconfirmed ?? (stopped ? undefined : row?.unconfirmed));
+  const checking = $derived(connected ? unconfirmedHere : undefined);
   const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected && !checking);
   const isAudit = $derived(row?.kind === "delivery_audit" || row?.kind === "test_audit");
   // An audit's line, as its row shows it: "Loop 2 · max 4", "From test audit loop 1 · session 2" (Kiln After Delivery AC-AUDIT-01).
@@ -74,7 +75,7 @@
   const grouped = $derived(snapshot.feature.multiRepository ? commitsByRepository(snapshot, session.repositories) : undefined);
   const sinceStart = $derived(row?.timing ? timingText(row.timing, shownNow) : session.startedAt ? elapsed(session.endsAt - Date.parse(session.startedAt)) : undefined);
   /** "10:58 AM · 49 min" on its own; after "Started" a day reads in lowercase (UI-010 item 8). */
-  const started = (afterWord: boolean) => (session.startedAt ? `${clockTime(session.startedAt, new Date(now), { afterWord })} · ${sinceStart}` : undefined);
+  const started = (afterWord: boolean) => (session.startedAt ? `${clockTime(session.startedAt, new Date(shownNow), { afterWord })} · ${sinceStart}` : undefined);
   const back = $derived(config.base);
   // Pause now takes the pill, back link, circle and pause panel from its own state, not the recorded stop (Kiln Pause Now, "The Pause Now State").
   const pauseHere = $derived(snapshot.liveControl?.pauseNow?.activityKey === phaseId ? snapshot.liveControl.pauseNow : undefined);
@@ -97,7 +98,7 @@
 <main class="page-main detail-page">
   {#if pausingHeader}
     <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="detail">
-      <Pill tone="amber-outline" icon={connected ? "spinner" : undefined} spin={connected}>{pausingHeader.label}</Pill>
+      <Pill tone="amber-outline" icon={connected && live ? "spinner" : undefined} spin={connected && live}>{pausingHeader.label}</Pill>
       {#each pausingHeader.facts as fact, index (index)}{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}<span class="header-fact">{fact}</span>{/each}
     </FeatureHeader>
   {:else}
@@ -107,9 +108,9 @@
   <section class="phase">
     <a class="back" href={back} onclick={(event) => routedClick(event, router, back)}><Icon name="back" strokeWidth={1.9} />{paused ? "Paused" : pausing ? "All phases" : waiting ? "Waiting for usage" : stopped ? "Needs you" : "All phases"}</a>
     <div class="name">
-      <PhaseCircle id={isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : stagePosition(snapshot, phaseId)?.mark ?? phaseId} tone={paused ? "next" : pausing ? connected ? "implementing" : "amber" : live ? "implementing" : waiting && connected ? "next" : "amber"} />
+      <PhaseCircle id={isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : stagePosition(snapshot, phaseId)?.mark ?? phaseId} tone={paused ? "next" : pausing ? live ? "implementing" : "amber" : live ? "implementing" : waiting && connected ? "next" : "amber"} />
       <h2>{isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2>
-      {#if checking}<Pill tone="amber-outline">{CHECKING_SESSION}</Pill>{:else if paused}<Pill tone="strong-outline" icon="pause">Paused</Pill>{:else if pausing && connected}<Pill tone="amber-outline" icon="spinner" spin>Pausing</Pill>{:else if pausing}<Pill tone="amber-outline">Last known: Pausing</Pill>{:else if waiting && connected}<Pill tone="strong-outline" icon="clock">Waiting for usage</Pill>{:else if waiting}<Pill tone="amber-outline">Last known: Waiting for usage</Pill>{:else if stopped}<Pill tone="amber" icon="warning">Needs you</Pill>{:else if live}<Pill tone="red" icon="spinner" spin>{isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if current && !connected}<Pill tone="amber-outline">Last known: {isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if row?.state === "done" && donePill?.warning}<Pill tone="amber-outline" icon="warning">{donePill.text}</Pill>{#if row.waivedChecks}<WaivedStatus {row} />{/if}{:else if row?.state === "done"}<Pill tone="green-tint" icon="check">{donePill?.text ?? (row.waivedChecks ? "Complete" : "Done")}</Pill>{#if row.waivedChecks || row.warnings?.length}<WaivedStatus {row} />{/if}{:else if progress?.launchHeldByBilling}<Pill tone="amber-outline">Waiting to launch</Pill>{:else if progress?.state === "working"}<Pill tone="amber-outline">Starting</Pill>{:else}<Pill tone="amber-outline">Interrupted</Pill>{/if}
+      {#if checking}<Pill tone="amber-outline">{CHECKING_SESSION}</Pill>{:else if paused}<Pill tone="strong-outline" icon="pause">Paused</Pill>{:else if pausing && connected}<Pill tone="amber-outline" icon={live ? "spinner" : undefined} spin={live}>Pausing</Pill>{:else if pausing}<Pill tone="amber-outline">Last known: Pausing</Pill>{:else if waiting && connected}<Pill tone="strong-outline" icon="clock">Waiting for usage</Pill>{:else if waiting}<Pill tone="amber-outline">Last known: Waiting for usage</Pill>{:else if stopped}<Pill tone="amber" icon="warning">Needs you</Pill>{:else if live}<Pill tone="red" icon="spinner" spin>{isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if unconfirmedHere && !connected}<Pill tone="amber-outline">Last known: {CHECKING_SESSION}</Pill>{:else if current && !connected}<Pill tone="amber-outline">Last known: {isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if row?.state === "done" && donePill?.warning}<Pill tone="amber-outline" icon="warning">{donePill.text}</Pill>{#if row.waivedChecks}<WaivedStatus {row} />{/if}{:else if row?.state === "done"}<Pill tone="green-tint" icon="check">{donePill?.text ?? (row.waivedChecks ? "Complete" : "Done")}</Pill>{#if row.waivedChecks || row.warnings?.length}<WaivedStatus {row} />{/if}{:else if progress?.launchHeldByBilling}<Pill tone="amber-outline">Waiting to launch</Pill>{:else if progress?.state === "working"}<Pill tone="amber-outline">{connected ? "Starting" : "Last known: Starting"}</Pill>{:else}<Pill tone="amber-outline">Interrupted</Pill>{/if}
     </div>
     <div class="facts"><span>{capitalized(phaseOfTotal(snapshot, phaseId))}</span>{#if loopLabel}<span class="dot" aria-hidden="true">·</span><span class="loop">{loopLabel}</span>{/if}<span class="dot" aria-hidden="true">·</span><span>{byHand ? byHandText(byHand) : identity?.agent ?? row?.model?.choice?.agent ?? inUseAgent(snapshot)?.agent}</span>{#if session.startedAt}<span class="dot" aria-hidden="true">·</span><span>Started {started(true)}</span>{/if}</div>
     {#if chosen}<p class="fallback-note" data-launch-decision>{chosen}</p>{/if}
@@ -118,7 +119,7 @@
     {#if notUsed}<p class="fallback-note" data-fallback-not-used>{notUsed}</p>{/if}
   </section>
   {#if checking}<CheckingSession unconfirmed={checking} />{/if}
-  {#if !byHand}{#key session.id}<SessionOutput sessionId={session.id} {live} {connected} recent={live && !stopped} total={session.total} {now} executionId={row?.executionId} />{/key}{/if}
+  {#if !byHand}{#key session.id}<SessionOutput sessionId={session.id} {live} {connected} recent={live && !stopped} total={session.total} now={shownNow} executionId={row?.executionId} />{/key}{/if}
   {#if mergeRunning}<section class="card"><p>{MERGE_LIVE_REASON}</p></section>{/if}
   {#if pushRunning}<section class="card"><p>{PLAN_PUSH_LIVE_REASON}</p></section>{/if}
   {#if current}
@@ -146,7 +147,7 @@
   {#if row?.waivedCompletion && row.state === "done"}<WaivedCompletion {snapshot} {row} />{/if}
   {#if !byHand}
   <div class="columns-main">
-    {#if !isPr && !isPreflight}<div class="column-wide"><ProgressSteps steps={progress?.steps ?? session.steps} followUp={current?.followUp} {live} reviewerWorking={live && current?.reviewerWorking === true} phaseStarted={row?.skips?.when !== "will_skip"} {now} /></div>{/if}
+    {#if !isPr && !isPreflight}<div class="column-wide"><ProgressSteps steps={progress?.steps ?? session.steps} followUp={current?.followUp} {live} reviewerWorking={live && current?.reviewerWorking === true} phaseStarted={row?.skips?.when !== "will_skip"} now={shownNow} /></div>{/if}
     <div class="column-side">
       <aside class="card side">
         <span class="eyebrow">Session</span>
@@ -157,7 +158,7 @@
           {#if session.startedAt}<div><dt>Started</dt><dd>{started(false)}</dd></div>{/if}
           <!-- Each launch Kiln made again by itself before the session began (Kiln Run It Again AC-RETRY-02). -->
           {#each identity?.earlierLaunches ?? [] as launch, index (index)}
-            <div data-earlier-launch><dt>Earlier launch</dt><dd>Ended before it began, {clockTime(launch.at, new Date(now), { afterWord: true })}. Kiln started the session again.<span class="mono found">{launch.found}</span></dd></div>
+            <div data-earlier-launch><dt>Earlier launch</dt><dd>Ended before it began, {clockTime(launch.at, new Date(shownNow), { afterWord: true })}. Kiln started the session again.<span class="mono found">{launch.found}</span></dd></div>
           {/each}
         </dl>
         {#if identity}<CodexSessionFacts facts={identity} details />{/if}

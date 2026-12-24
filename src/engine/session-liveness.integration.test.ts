@@ -6,10 +6,11 @@
 
 import { ChildProcess, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
+import { cacheSnapshot, handoffProjection, statusProjection } from "../control/projection.js";
 import { processStartTime, type ProcessProbe } from "../platform/process-start-time.js";
 import { writeSessionRecord, type SessionRun } from "../state/records.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -196,7 +197,144 @@ it("counts, names and times only the phases it can confirm beside one it can't, 
   engine["askForPass"]();
   await waitFor(() => buildSnapshot(engine).restartReview !== undefined);
   expect(buildSnapshot(engine).restartReview!.phases).toEqual([{ activityKey: "1", action: "resume" }]);
+  // Saved preparation state is inactive after a restart while held at the restart review (AC-LIVE-02).
+  engine.record.preparation = { formatVersion: 1, phaseId: "1", proposalId: "a".repeat(64), stage: "preparation", bindings: [], submissions: [], attempts: [] };
+  expect(engine.preparationStatus(engine.record.executionId, "1")?.active).toBe(false);
+  delete engine.record.preparation;
   expect(h.claudeCalls()).toHaveLength(2);
   expect(recordsOf(engine, "1").map(one => one.runs.map(each => [each.cause, each.interruptedBy]))).toEqual([[["launch", "kiln_stopped"]]]);
   expect(engine.workingSessions).toBe(1);
 }, 90_000);
+
+it("keeps preparation notices, pause views, history, handoff and after-delivery rows honest when unconfirmed, stopped or disconnected (AC-LIVE-01, AC-LIVE-02)", async () => {
+  await toWork();
+  // Saved preparation state is active (spinning) only while phase 1 is confirmed running.
+  h.engine.record.continuation = { formatVersion: 1, journalIndexed: true, acceptances: [], executions: [] };
+  h.engine.record.preparation = {
+    formatVersion: 1, phaseId: "1", proposalId: "a".repeat(64), stage: "preparation",
+    bindings: [], submissions: [], attempts: [],
+  };
+  h.engine["changed"]();
+  await page.waitFor(`document.body.textContent.includes("Preparing prerequisites")`);
+  expect(buildSnapshot(h.engine).continuation?.preparation?.active).toBe(true);
+  expect(await page.evaluate(`document.querySelector(".notices .spin") !== null`)).toBe(true);
+
+  // Preparation notice is inactive at a stop, a wait, a pause, a Pause now hold or a billing hold (AC-LIVE-01, AC-LIVE-02).
+  const execId = h.engine.record.executionId!;
+  const phaseFacts = h.engine.record.phases["1"]!;
+  phaseFacts.stop = { kind: "crashed", stoppedAt: new Date().toISOString(), checks: [] } as never;
+  expect(h.engine.preparationStatus(execId, "1")?.active).toBe(false);
+  delete phaseFacts.stop;
+  phaseFacts.wait = { since: new Date().toISOString(), limit: { label: "5-hour" } } as never;
+  expect(h.engine.preparationStatus(execId, "1")?.active).toBe(false);
+  delete phaseFacts.wait;
+  h.engine.record.pause.activeSince = new Date().toISOString();
+  expect(h.engine.preparationStatus(execId, "1")?.active).toBe(false);
+  delete h.engine.record.pause.activeSince;
+  const priorBilling = h.engine.record.billing;
+  h.engine.record.billing = { ...priorBilling, hold: { phaseKey: "1", kind: "warning" } } as never;
+  expect(h.engine.preparationStatus(execId, "1")?.active).toBe(false);
+  if (priorBilling) h.engine.record.billing = priorBilling; else delete h.engine.record.billing;
+  expect(h.engine.preparationStatus(execId, "1")?.active).toBe(true);
+
+  const { pid } = lastRun("1");
+  const sessionId = h.engine.record.phases["1"]!.sessionIds[0]!;
+  // Make the session unconfirmed: preparation notice stops spinning and softens its title.
+  unreadable = pid;
+  await page.waitFor(`document.body.textContent.includes("Prerequisite preparation")`);
+  expect(buildSnapshot(h.engine).continuation?.preparation?.active).toBe(false);
+  expect(await page.evaluate(`document.querySelector(".notices .spin") !== null`)).toBe(false);
+
+  // History in status reports "unknown" (never "running"), pending pause omits "Current work continues." when nothing confirmed runs, and handoff still refuses because the session is occupied.
+  const work = { directory: h.stateDirectory, root: h.stateDirectory, record: h.engine.record, canonical: join(h.repository, h.engine.record.prdDirectory!), observedAt: new Date().toISOString() };
+  h.engine.record.pause.requestedAt = new Date().toISOString();
+  const liveStatus = statusProjection(work, h.engine, true) as {
+    pause_status?: string | null;
+    session_history?: { phases: { conversations: { session_id: string; controller_session_state: string; attempts: { state: string }[] }[] }[] };
+  };
+  const statusConv = liveStatus.session_history?.phases.flatMap(p => p.conversations).find(c => c.session_id === sessionId);
+  expect(statusConv?.controller_session_state).toBe("unknown");
+  expect(statusConv?.attempts.at(-1)?.state).toBe("unknown");
+  expect(liveStatus.pause_status).toBe("Will pause after Phase 1 finishes.");
+  expect(liveStatus.pause_status).not.toContain("Current work continues.");
+  const offlineStatus = statusProjection(work, undefined, false) as { pause_status?: string | null };
+  expect(offlineStatus.pause_status).toBe("Will pause after Phase 1 finishes.");
+  expect(offlineStatus.pause_status).not.toContain("Current work continues.");
+  delete h.engine.record.pause.requestedAt;
+
+  const handoff = (await handoffProjection(work, sessionId, h.env, h.engine)) as unknown as {
+    data: { resumable: boolean; reason: string; active_under_kiln: boolean };
+  };
+  expect(handoff.data.resumable).toBe(false);
+  expect(handoff.data.active_under_kiln).toBe(true);
+  expect(handoff.data.reason).toContain("can't confirm whether this session is still running");
+
+  // Pause now while unconfirmed: suppresses an active gate command (not running commands or stopped), cancel unavailable, and runPauseView suppresses finishingFirst and claims checking.
+  const target = h.engine.liveTarget()!;
+  const requestedAt = new Date().toISOString();
+  const gateDirectory = join(h.sandbox.root, "unconfirmed-gate");
+  mkdirSync(gateDirectory, { recursive: true });
+  writeFileSync(join(gateDirectory, "gate.json"), JSON.stringify({
+    version: 2, target, observedAt: requestedAt, tasks: {}, tracked: [],
+    operations: { op1: { name: "Bash", admittedAt: requestedAt, label: { tool: "Bash", input: "npm test" } } },
+  }));
+  const priorLive = lastRun("1").live;
+  editRun("1", run => { run.live = { ...priorLive, gateDirectory, hookCommand: "gate", literalInput: true, checkpointHook: true } as never; });
+  h.engine.record.liveControl = {
+    version: 2, revision: 1,
+    holds: { "1": { operationId: "op-1", instructionId: "ins-1", state: "pending", target, requestedAt, observedAt: requestedAt, reason: "Pause requested." } },
+    run: { operationId: "op-1", instructionId: "ins-1", requestedAt, held: ["1"], finishing: [] },
+  };
+  expect(h.engine.preparationStatus(execId, "1")?.active).toBe(false);
+  const pView = h.engine.liveView()?.pauseNow;
+  expect(pView).toMatchObject({ phase: "pausing", stopped: false, running: [], unconfirmed: { reason: REASON }, cancel: { available: false } });
+  const rpView = h.engine.runPauseView();
+  expect(rpView?.rows.some(one => one.text.includes("checking whether the session is still running."))).toBe(true);
+  expect(rpView?.rows.some(one => one.text.includes("stops after the command it is running."))).toBe(false);
+  expect(rpView?.cancel.available).toBe(false);
+  expect(rpView?.finishingFirst).toBeUndefined();
+  // An unconfirmed finishing phase also suppresses finishingFirst and reports checking.
+  h.engine.record.liveControl.run = { operationId: "op-1", instructionId: "ins-1", requestedAt, held: [], finishing: [{ phase: "1", reason: "Codex finishes its phase first." }] };
+  const finishingView = h.engine.runPauseView();
+  expect(finishingView?.finishingFirst).toBeUndefined();
+  expect(finishingView?.rows.some(one => one.text === "Phase 1: checking whether the session is still running.")).toBe(true);
+  // Status projection with an unconfirmed/offline takeover hold never falls back to "The new session is starting."
+  const heldLiveStatus = statusProjection(work, h.engine, false) as { pause_status?: string | null };
+  expect(heldLiveStatus.pause_status).toContain("checking whether the session is still running");
+  expect(heldLiveStatus.pause_status).not.toContain("The new session is starting.");
+  const cachedView = buildSnapshot(h.engine);
+  delete cachedView.liveControl?.pauseNow;
+  cacheSnapshot(h.engine, cachedView);
+  const heldOfflineStatus = statusProjection(work, undefined, false) as { pause_status?: string | null };
+  expect(heldOfflineStatus.pause_status).toBe("Pausing, interrupted: Kiln stopped before the pause finished.");
+  expect(heldOfflineStatus.pause_status).not.toContain("The new session is starting.");
+
+  // Confirm again: the same gate command now appears as running in pauseNowView, then drop the hold and test disconnect on App.svelte's preparation notice.
+  unreadable = undefined;
+  await waitFor(() => h.engine.unconfirmed("1") === undefined);
+  expect(h.engine.liveView()?.pauseNow?.running).toEqual([{ tool: "Bash", input: "npm test" }]);
+  delete h.engine.record.liveControl;
+  editRun("1", run => { if (priorLive) run.live = priorLive; else delete run.live; });
+  h.engine["changed"]();
+  await page.waitFor(`document.body.textContent.includes("Preparing prerequisites")`);
+  expect(await page.evaluate(`document.querySelector(".notices .spin") !== null`)).toBe(true);
+  await hosted!.server.close(); hosted!.release(); hosted = undefined;
+  await page.waitFor(`document.body.textContent.includes("Prerequisite preparation")`);
+  expect(await page.evaluate(`document.querySelector(".notices .spin") !== null`)).toBe(false);
+
+  // Merge and plan_push rows use "merge"/"push" (not "merging"/"pushing") when stopped, waiting, interrupted or unconfirmed.
+  h.engine.record.completedAt = new Date().toISOString();
+  h.engine.record.pullRequests = [{ repository: "acme-shop", number: 218, base: "develop", url: "https://example.test/218" } as never];
+  h.engine.record.afterDelivery = {
+    pullRequests: [],
+    merge: { operationId: "m-1", requestedAt: new Date().toISOString(), via: "browser", pullRequests: [{ repository: "acme-shop", number: 218 }], pressHeads: [] },
+    planPushes: [{ operationId: "p-1", requestedAt: new Date().toISOString(), via: "browser", proposalId: "a".repeat(64), offered: [] }],
+  };
+  const snap = buildSnapshot(h.engine);
+  const merge = snap.activities?.find(row => row.kind === "merge");
+  const push = snap.activities?.find(row => row.kind === "plan_push");
+  expect(merge?.file).toContain("merge #218 into develop");
+  expect(merge?.file).not.toContain("merging ");
+  expect(push?.file).toContain("push this PRD’s documents");
+  expect(push?.file).not.toContain("pushing ");
+}, 60_000);

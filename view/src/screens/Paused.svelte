@@ -32,6 +32,7 @@
   const nextName = $derived(stageNext ?? (next ? phaseName(next.id, snapshot) : ""));
   // Start launches the next activity on its own agent (Kiln Phase Model Tiers AC-AGENTS-04).
   const nextAgent = $derived(activityAgent(snapshot, next?.id));
+  const shownNow = $derived(connected ? now : (lastSeenAt ?? now));
   let pressing = $state(false);
   let reason = $state<string | undefined>(undefined);
 
@@ -53,7 +54,7 @@
 </script>
 
 <main class="page-main">
-  <StateHeader {snapshot} {connected} now={connected ? now : (lastSeenAt ?? now)} />
+  <StateHeader {snapshot} {connected} now={shownNow} />
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
   {#if failed}
   <section class="held" aria-labelledby="now-h" data-check-failed>
@@ -87,9 +88,9 @@
   </section>
   {/if}
   <div class="columns-main">
-    <div class="column-wide"><PhasePlan {snapshot} {connected} {now} /></div>
+    <div class="column-wide"><PhasePlan {snapshot} {connected} now={shownNow} /></div>
     <div class="column-side">
-      <AccountsCard {snapshot} {connected} {now} />
+      <AccountsCard {snapshot} {connected} now={shownNow} />
       <SettingsPanel {snapshot} {connected} />
       <KilnPanel {connected} text="Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off." />
     </div>

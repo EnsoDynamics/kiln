@@ -1664,7 +1664,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
   if (latestStep) seen = { text: stepLine(latestStep.name, place.own), at: latestStep.startedAt };
   if (session.lastSkill && (!seen || session.lastSkill.at > seen.at)) seen = { text: `${session.lastSkill.name} skill started`, at: session.lastSkill.at };
   return {
-    ...(deliveryEnabled(engine.record) ? { deliveryActivity: observedDeliveryActivity(engine, session, reads.output) } : {}),
+    ...(deliveryEnabled(engine.record) && processConfirmed(current) ? { deliveryActivity: observedDeliveryActivity(engine, session, reads.output) } : {}),
     phaseId: judgedKeyFor(plan, current.phaseKey),
     ...tier,
     choice: sessionChoice(session),
@@ -2422,9 +2422,9 @@ function pushRowFor(engine: Engine, record: Pick<PrdRecord, "phases" | "reposito
   const base = record.repositories.find(entry => entry.kind === "prd")?.baseBranch ?? record.settings.baseBranch;
   const checkout = displayPath(engine.record.repository.mainCheckoutPath);
   const pushed = state === "done" || state === "accepting" || push.doneAt !== undefined;
-  const line = `${pushed ? "pushed" : "pushing"} this PRD’s documents to ${base} from ${checkout}`;
+  const line = `${pushed ? "pushed" : state === "running" ? "pushing" : "push"} this PRD’s documents to ${base} from ${checkout}`;
   const row: PhaseView = { id: key, kind: "plan_push", title: PLAN_PUSH_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line,
-    state: pushed ? "done" : state === "stopped" ? "needs_you" : state === "waiting" ? "waiting" : state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", push.doneAt), ...(state === "interrupted" && !pushed ? { interrupted: true as const } : {}) };
+    state: pushed ? "done" : state === "stopped" ? "needs_you" : state === "waiting" ? "waiting" : state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", push.doneAt), ...(state === "interrupted" && !pushed ? { interrupted: true as const } : {}), ...(state === "unconfirmed" && !archivedIn ? unconfirmedField(engine, key) : {}) };
   const first = ids[0] ? read(ids[0]) : undefined;
   // A push from an archived execution tells its decision from that execution's sessions.
   const started = archivedIn ? ids.map(read).find(one => one?.sessionId === facts?.startedSessionId || one?.firstResponseAt) : undefined;
@@ -2472,8 +2472,8 @@ function mergeRow(engine: Engine, includeTiming: boolean): PhaseView | undefined
   const pulls = merge.pullRequests.map(pull => record.pullRequests?.find(one => one.repository === pull.repository && one.number === pull.number)).filter(pull => pull !== undefined);
   const what = pulls.map(pull => `${pulls.length > 1 ? `${pull.repository} ` : ""}#${pull.number}`).join(" and ");
   const bases = [...new Set(pulls.map(pull => pull.base))];
-  const line = `${view.state === "done" ? "merged" : "merging"} ${what}${bases.length === 1 ? ` into ${bases[0]}` : ""}`;
-  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", facts?.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}) };
+  const line = `${view.state === "done" ? "merged" : view.state === "running" ? "merging" : "merge"} ${what}${bases.length === 1 ? ` into ${bases[0]}` : ""}`;
+  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", facts?.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}), ...(view.unconfirmed ? { unconfirmed: view.unconfirmed } : {}) };
   row.model = rowModel(engine, MERGE_KEY, view.state === "done");
   const first = facts?.sessionIds[0] ? engine.sessionRecord(MERGE_KEY, facts.sessionIds[0]) : undefined;
   const from = first?.runs[0]?.startedAt;

@@ -60,4 +60,19 @@ describe("a saved snapshot with no Kiln running", () => {
     expect(live("pausing", "stale")).toEqual({ activityKey: "1", phase: "interrupted" });
     expect(live("paused", "stale")).toEqual({ activityKey: "1", phase: "paused" });
   });
+
+  it("clears preparation.active, strips current.deliveryActivity, and turns merging/pushing row lines into merge/push", () => {
+    const view = offlineView(saved({
+      phases: [{ id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "implementing" }, { id: "plan-push-1", kind: "plan_push", title: "Push the plan", file: "pushing this PRD’s documents to develop from ~/w", state: "implementing" }],
+      activities: [{ id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "implementing" }, { id: "plan-push-1", kind: "plan_push", title: "Push the plan", file: "pushing this PRD’s documents to develop from ~/w", state: "implementing" }],
+      current: { sessionId: "s", deliveryActivity: { kind: "implementing", label: "Implementing", repository: "acme-shop", environment: "dev" } },
+      continuation: { preparation: { phaseId: "1", stage: "preparation", active: true, checks: [] } },
+    }));
+    expect(view.continuation?.preparation?.active).toBe(false);
+    expect(view.current).toEqual({ sessionId: "s" });
+    expect(view.phases[0]!.file).toBe("Claude Code · Opus 5.5 · merge #218 into develop");
+    expect(view.phases[1]!.file).toBe("push this PRD’s documents to develop from ~/w");
+    expect(view.activities![0]!.file).toBe("Claude Code · Opus 5.5 · merge #218 into develop");
+    expect(view.activities![1]!.file).toBe("push this PRD’s documents to develop from ~/w");
+  });
 });

@@ -84,8 +84,8 @@ export interface HomeExit {
   state: "open" | "waiting";
   /** Made from the runs the caller was shown as stopping; `POST /api/home/exit` refuses a request whose token no longer matches. */
   token: string;
-  /** The runs this home started that are working, or whose state can't be read. */
-  stops: { id: string; title: string; doing?: { text: string; since?: string }; unreadable?: true }[];
+  /** The runs this home started that are working, waiting for usage, unconfirmed, or whose state can't be read. */
+  stops: { id: string; title: string; doing?: { text: string; since?: string }; unreadable?: true; kind?: "working" | "waiting" | "unconfirmed" }[];
   /** Working runs this home didn't start, which keep running (AC-EXIT-03). */
   keepsRunning: { id: string; title: string; doing?: { text: string; since?: string } }[];
 }
@@ -309,7 +309,8 @@ function ownedLines(items: HomeItem[], startedHere: (line: HomeItem) => boolean,
 export function homeExit(lines: HomeItem[], state: HomeExit["state"], owned: ReadonlyMap<string, OwnedRun> = new Map(), ended: Pick<ReadonlySet<string>, "has"> = new Set<string>()): HomeExit {
   const doing = (line: HomeItem) => {
     const step = line.state && (line.state.kind === "working" || line.state.kind === "usage_limit" || line.state.kind === "unconfirmed") ? line.state : line.goingOn;
-    return step ? { doing: { text: step.words, ...(step.since ? { since: step.since } : {}) } } : {};
+    const kind = line.state?.kind === "unconfirmed" ? "unconfirmed" as const : line.state?.kind === "usage_limit" ? "waiting" as const : undefined;
+    return step ? { doing: { text: step.words, ...(step.since ? { since: step.since } : {}) }, ...(kind ? { kind } : {}) } : {};
   };
   // A run still starting can't answer yet: it counts as a run whose state can't be read.
   const unread = (line: HomeItem) => line.state?.kind === "unreadable" || !!line.starting;
@@ -511,7 +512,8 @@ function interruptedRun({ id, title: opened, activity }: OwnedRun, title = opene
   const step = activity?.doing ?? activity?.goingOn;
   if (!step) return undefined;
   const { words, since } = step;
-  return { id, title, doing: { text: words, ...(since ? { since } : {}) } };
+  const kind = activity?.state === "unconfirmed" ? "unconfirmed" as const : activity?.doing?.kind === "usage_limit" ? "waiting" as const : undefined;
+  return { id, title, doing: { text: words, ...(since ? { since } : {}) }, ...(kind ? { kind } : {}) };
 }
 
 /** A live child's saved line, including an unreadable record for work known to have a line of its own. */

@@ -37,14 +37,19 @@
     const check = snapshot.continuation?.check;
     if (snapshot.feature.state !== "complete" || !check || finishedRunWaits(snapshot) || snapshot.afterDelivery?.waiting || check.status === "awaiting_merge" || snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done") return undefined;
     if (snapshot.afterDelivery?.pullRequests.some(pull => pull.state === "closed")) return phasesAdded(check.result) && check.status !== "checking" && check.status !== "failed" ? "New phases found" : undefined;
-    if (check.status === "checking") return "Checking for new phases";
+    if (check.status === "checking") return connected ? "Checking for new phases" : "Last known: Checking for new phases";
     if (check.status === "failed") return "Could not check for new phases";
     return phasesAdded(check.result) ? "New phases found" : undefined;
   });
+  const spins = $derived(connected && (state.kind === "implementing" || (state.kind === "pausing" && state.spinning !== false)));
+  const offlineChecking = $derived(!connected && planCheckLabel === "Last known: Checking for new phases");
+  const pillTone = $derived<PillTone>(offlineChecking ? "amber-outline" : look.tone);
+  const pillIcon = $derived<IconName | undefined>(offlineChecking ? undefined : look.icon === "spinner" ? (spins ? "spinner" : undefined) : look.icon);
+  const pillLabel = $derived(journalHoldsRun(snapshot) ? state.label : snapshot.continuation?.acceptance?.state === "preparing" && !snapshot.restartReview ? (connected ? "Preparing additional work" : "Last known: Preparing additional work") : snapshot.continuation?.acceptance?.state === "blocked" ? "Preparation needs attention" : planCheckLabel ?? state.label);
 </script>
 
 <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="progress">
-  <Pill tone={look.tone} icon={look.icon} spin={state.kind === "implementing" || state.kind === "pausing"} large>{journalHoldsRun(snapshot) ? state.label : snapshot.continuation?.acceptance?.state === "preparing" && !snapshot.restartReview ? "Preparing additional work" : snapshot.continuation?.acceptance?.state === "blocked" ? "Preparation needs attention" : planCheckLabel ?? state.label}</Pill>
+  <Pill tone={pillTone} icon={pillIcon} spin={spins} large>{pillLabel}</Pill>
   {#each state.facts as fact, index (index)}{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}<span class="fact">{fact}</span>{/each}
   {#if state.totals}
     <p class="totals"><span class="label">PRD total</span><span><b>{state.totals.running}</b> running</span><span class="dot" aria-hidden="true">·</span><span><b>{state.totals.waiting}</b> waiting</span><span class="dot" aria-hidden="true">·</span><span class="since">{state.totals.since}</span></p>

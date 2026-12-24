@@ -306,4 +306,11 @@ describe("after an exit (AC-EXIT-07)", () => {
     expect(exitedLabel({ what: "run" }, "Customer returns")).toBe("Customer returns exited");
     expect(exitedLabel({}, "Customer returns")).toBe("Customer returns exited");
   });
+
+  it("freezes stopLine without running duration on the home screen's exit page when disconnected (AC-LIVE-01)", () => {
+    const html = strip(render(Home, { props: { config: { token: "t", base: "/home" }, initial: homeList(), path: "/home/exit", connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW } }).body);
+    const words = text(html);
+    expect(words).toContain("Customer returns Last known: Implementing phase 3");
+    expect(words).not.toContain("on this step");
+  });
 });

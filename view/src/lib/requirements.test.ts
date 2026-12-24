@@ -53,6 +53,13 @@ it("gives each row its state, skill line and facts, with the build after the pla
   expect(rowLook(build!, snapshot).text).toBe("After the plan");
   expect(rowLook(build!, snapshotWith({}, "final_review")).text).toBe("Next");
   expect([done!, running!, early!].map(skillVerb)).toEqual(["Ran", "Running", "Will run"]);
+  // Stages that stopped or wait never claim to still be running (Kiln Run It Again AC-LIVE-01).
+  expect(skillVerb({ ...running!, state: "needs_you" })).toBe("Started");
+  expect(skillVerb({ ...running!, state: "waiting" })).toBe("Started");
+  // Disconnected rows never spin and mark running/waiting/unconfirmed as Last known.
+  expect(rowLook(running!, snapshot, false)).toEqual({ circle: "amber", pill: "amber-outline", text: "Last known: Running" });
+  expect(rowLook({ ...running!, state: "waiting" }, snapshot, false)).toEqual({ circle: "amber", pill: "amber-outline", text: "Last known: Waiting" });
+  expect(rowLook({ ...running!, unconfirmed: { since: "2026-11-27T14:45:00Z", reason: "EPERM" } }, snapshot, false)).toEqual({ circle: "amber", pill: "amber-outline", text: "Last known: Checking session" });
   expect(rowFacts(done!, now)).toBe("38m · pushed 7c2e4f1");
   expect(rowFacts(running!, now)).toBe("Started 9:40 AM · 1h 40m");
   expect(rowFacts(early!, now)).toBeUndefined();

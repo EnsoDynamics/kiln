@@ -95,13 +95,13 @@
 
 <section class="plan-check" class:in-card={inCard} class:on-branch={!!branch} aria-label="Current plan check" aria-live="polite">
   {#if cardLine}<p class="answer">{cardLine} <button class="link" type="button" onclick={refresh} disabled={lock.on || !connected || !config || pending}>Check for new phases</button></p>{:else}
-  <h2>{check?.status === "checking" || pending ? "Checking for new phases" : refreshFailure || check?.status === "failed" ? "Could not check for new phases" : result && offers ? offerHeading(result) : check?.status === "unchanged" ? "No new phases found" : "Check for new phases"}</h2>{/if}
+  <h2>{check?.status === "checking" || pending ? (connected ? "Checking for new phases" : "Last known: checking for new phases") : refreshFailure || check?.status === "failed" ? "Could not check for new phases" : result && offers ? offerHeading(result) : check?.status === "unchanged" ? "No new phases found" : "Check for new phases"}</h2>{/if}
   {#if refreshFailure}<p role="alert">{refreshFailure}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if earlier}<p>Showing earlier results. The current phase count is unknown.</p>{/if}
   {#each check?.errors ?? [] as problem}<p class="problem">{problem}</p>{/each}
   {#if acceptance && ["preparing", "blocked"].includes(acceptance.state)}
-    <h3>{resume ? "Additional work waits for Resume Kiln" : acceptance.state === "preparing" ? "Preparing additional work" : "Preparation needs attention"}</h3>
+    <h3>{resume ? "Additional work waits for Resume Kiln" : acceptance.state === "preparing" ? (connected ? "Preparing additional work" : "Last known: preparing additional work") : "Preparation needs attention"}</h3>
     {#if acceptance.reason}<p class="problem">{acceptance.reason}</p>{/if}
     {#each acceptance.repositories as repository}<p>{repository.label}: {repository.ready ? "Workspace ready" : "Waiting for setup"} · {repository.worktreePath}</p>{/each}
     {#if acceptance.state === "blocked"}<button class="button" class:busy={accepting} aria-busy={accepting} disabled={lock.on || !connected || continuing || pending || !!holds} onclick={() => accept(true)}>Retry preparation</button>{#if accepting}<BusyStatus text={setupText} />{/if}{/if}

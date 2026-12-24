@@ -13,13 +13,18 @@ const pausing = { feature: { state: "implementing", currentPhaseId: "3" }, phase
 const engine = (current: Engine["current"]) => ({ settingUp: false, heldForExit: false, exitHoldBy: undefined, record: { startedAt: "2026-11-20T09:00:00Z" }, current, workingSessions: 0, unconfirmedSessions: [], unconfirmed: () => undefined,
   latestSession: (key: string) => key === "3" ? { runs: [{ startedAt: "2026-12-03T10:00:00Z" }, { startedAt: "2026-12-04T08:15:00Z" }] } : undefined }) as unknown as Engine;
 
-// Catches a "Pausing phase 3" line with no time once the session's process ended.
-it("gives a Pausing line the start of the paused activity's latest session run once its process has ended", () => {
-  expect(runLine(engine(undefined), pausing)).toEqual({ working: true, held: false, paused: false, next: "phase 4", doing: { text: "Pausing phase 3", since: "2026-12-04T08:15:00Z" },
-    current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } });
-  // While the process runs, its own run's start.
+// Catches a "Pausing phase 3" line still counting as working with a running clock once the session's process has ended (Kiln Run It Again AC-LIVE-01).
+it("stops reporting a Pausing line as working once its session process has ended, while keeping the running start while it runs", () => {
+  expect(runLine(engine(undefined), pausing)).toEqual({ working: false, held: false, paused: true, pausing: "Pausing phase 3", next: "phase 4",
+    following: { title: "Phase 4", skill: "implement-from-requirements" } });
+  // While the process runs, its own run's start and working: true.
   const running = { phaseKey: "3", session: { runs: [{ startedAt: "2026-12-04T08:20:00Z" }] } } as unknown as Engine["current"];
-  expect(runLine(engine(running), pausing).doing).toEqual({ text: "Pausing phase 3", since: "2026-12-04T08:20:00Z" });
+  const liveEngine = { ...engine(running), workingSessions: 1 } as unknown as Engine;
+  expect(runLine(liveEngine, pausing)).toMatchObject({ working: true, paused: false, doing: { text: "Pausing phase 3", since: "2026-12-04T08:20:00Z" } });
+  // When the pausing session's process can't be confirmed, it is not reported as working either.
+  const unconfirmed = { phaseKey: "3", unconfirmed: { since: "2026-12-04T08:25:00Z", reason: "EPERM" }, session: { runs: [{ startedAt: "2026-12-04T08:20:00Z" }] } } as unknown as Engine["current"];
+  const checkingEngine = { ...engine(unconfirmed), workingSessions: 0, unconfirmedSessions: [{ key: "3", sessionId: "s-3", unconfirmed: { since: "2026-12-04T08:25:00Z", reason: "EPERM" } }] } as unknown as Engine;
+  expect(runLine(checkingEngine, pausing)).toMatchObject({ working: false, paused: false, unconfirmed: { since: "2026-12-04T08:25:00Z", reason: "EPERM" } });
 });
 
 // Catches a usage-limit wait's line without the limit, its reset or the time it began (AC-GROUP-03).
