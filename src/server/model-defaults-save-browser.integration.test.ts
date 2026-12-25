@@ -40,6 +40,9 @@ function installReadCursor(h: Harness) {
   writeFileSync(panel, JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 60, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null }));
   Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_REPORT: panel, KILN_CURSOR_USAGE_COUNT: join(h.sandbox.root, "usage-reads.txt") });
 }
+/** Waits until nothing reads Cursor CLI: a Refresh joins a read already running, and one the sign-in changes under fails. */
+const cursorQuiet = ({ engine }: Harness) => waitFor(() => !engine.readers.cursor.state.pending && !engine.readers.cursor.readingCursorAccount && !engine.refreshReading("cursor")
+  && !["", ...engine.spendingTargets().filter(route => route.agentId === "cursor").map(route => route.model)].some(model => engine.billing.inFlight(engine.billingTarget("cursor", model))), 20_000);
 const field = `document.querySelector('[data-mark="claude_code"] input')`;
 const note = (page: BrowserPage, scope: string, provider: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(`${scope} [data-value="${provider}"] small`)})?.textContent.trim() ?? ""`);
 const noted = (scope: string, provider: string, text: string) => `document.querySelector(${JSON.stringify(`${scope} [data-value="${provider}"] small`)})?.textContent.trim() === ${JSON.stringify(text)}`;
@@ -271,11 +274,13 @@ it("keeps a provider's percentage when another account signs in to it, whatever 
 
   // Another person signs in to Cursor CLI, and the card's Refresh reads the new account: the percentage belongs to the
   // provider, still 80 on the field, the card's marks and in the file.
+  await cursorQuiet(h);
   writeFileSync(userFile, "other-user");
   await refresh(page);
   await page.waitFor(`${entry}?.innerText.includes("other-user@example.test") && ${entry}.querySelectorAll(".tick").length > 0`);
   expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Pro · Cursor models at 60% now", ticks: ["80"] });
   // An account on another plan: still 80. Kiln hasn't qualified Cursor's Ultra plan, so its usage reads unknown.
+  await cursorQuiet(h);
   writeFileSync(userFile, "ultra-user");
   Object.assign(h.env, { KILN_CURSOR_FIXTURE_TIER: "Ultra" });
   await refresh(page);
