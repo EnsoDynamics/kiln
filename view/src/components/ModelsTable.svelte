@@ -239,8 +239,8 @@
                 {@const on = editing?.row === row && editing.at === at}
                 <button type="button" class="cell" class:on class:add={!choice} class:dim={dimmed(at)} aria-label={`${view.canChange ? "Change " : ""}${ROW_NAMES[row]}, ${POSITION_NAMES[at].toLowerCase()}${choice ? `: ${[choice.agent, choice.text, choice.effort && effortWord(choice.effort)].filter(Boolean).join(" ")}` : view.canChange ? ": add a fallback" : ": none"}`} aria-expanded={view.canChange ? on : undefined} data-at={at} disabled={!view.canChange} onclick={() => open(row, at)}>
                   <small class="place">{POSITION_NAMES[at]}</small>
-                  <span class="choice">{#if choice}<small>{choice.agent}</small><span class="model"><span>{choice.text}</span>{#if choice.effort}{" "}<span class="effort">{effortWord(choice.effort)}</span>{/if}</span>{:else}<span class="model">Add a fallback</span>{/if}</span>
-                  {#if view.canChange}<span class="caret" class:up={on}><Icon name="chevron" size={11} strokeWidth={2} /></span>{/if}
+                  <span class="choice">{#if choice}<small>{choice.agent}</small><span class="model"><span>{choice.text}</span>{#if choice.effort}{"\u00a0"}<span class="effort">{effortWord(choice.effort)}</span>{/if}</span>{:else}<span class="model">Add a fallback</span>{/if}
+                    {#if view.canChange}<span class="caret" class:up={on}><Icon name="chevron" size={11} strokeWidth={2} /></span>{/if}</span>
                 </button>
               {/each}
             </div>
@@ -293,18 +293,21 @@
   .wrap { display: flex; flex-direction: column; gap: 8px; }
   .name { display: flex; flex-direction: column; justify-content: center; min-width: 0; font-size: 14px; font-weight: 500; line-height: 1.35; color: var(--text); }
   .help { font-size: 12.5px; font-weight: 400; line-height: 1.4; color: var(--dim); }
-  .cell { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
+  .cell { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 3px 9px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
   .cell:hover:not(:disabled) { border-color: rgba(237, 232, 221, 0.6); }
   .cell.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
   .cell.add { border-style: dashed; background: none; color: var(--dim); }
   .cell.dim, .cell:disabled { opacity: 0.5; }
   .cell:disabled { cursor: default; }
   .cell small { font-size: 11.5px; color: #a39c8e; }
-  .choice { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.35; }
-  .model { display: flex; flex-wrap: wrap; gap: 0 7px; min-width: 0; overflow-wrap: anywhere; }
-  .effort { color: #a39c8e; }
+  .choice { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.35; }
+  /* The effort stays beside its model at every width: a name too long for the line wraps, and takes the effort along with its last word. */
+  .model { min-width: 0; overflow-wrap: anywhere; }
+  .effort { margin-left: 2px; white-space: nowrap; font-size: 12.5px; color: #a39c8e; }
   .place { display: none; }
-  .caret { flex: none; color: var(--dim); transform: rotate(90deg); }
+  /* On the provider's line, so the model and its effort have the choice's full width. */
+  .caret { position: absolute; top: 2px; right: 0; display: flex; color: var(--dim); transform: rotate(90deg); }
+  .add .caret { top: 3.5px; }
   .caret.up { transform: rotate(-90deg); }
   .link { min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .link:hover { color: var(--text); }
@@ -313,14 +316,14 @@
   .mark label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
   .mark input { width: 62px; height: 36px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line-stronger); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 14px; }
   .mark input:disabled { opacity: 0.5; }
-  @container models (max-width: 779px) {
+  @container models (max-width: 791px) {
     /* The name of the work moves above its choices before any name has to wrap. */
     .row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .row > .name { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: baseline; gap: 0 10px; }
     .head > span:first-child { display: none; }
     .wrap + .wrap { padding-top: 6px; }
   }
-  @container models (max-width: 579px) {
+  @container models (max-width: 611px) {
     /* Narrower still, each choice takes a line of its own and names its place. */
     .head { display: none; }
     .row { grid-template-columns: minmax(0, 1fr); gap: 6px; }

@@ -45,6 +45,10 @@ describe("the person's saved settings", () => {
   it("are what a change on one PRD becomes once saved, and reach every PRD that hasn't started and has none of its own (AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03)", async () => {
     const { first, second, path } = await opened();
     expect(standing(first)).toEqual(["defaults", false, false]);
+    // The branch is each PRD's own, never a default, so a change to it leaves the tab the person's defaults.
+    expect(await first.changeSettings({ featureBranch: "feature/returns-by-hand" })).toEqual({ ok: true });
+    expect([first.record.settings.featureBranch, ...standing(first)]).toEqual(["feature/returns-by-hand", "defaults", false, false]);
+    for (const key of ["ownSettings", "settingsChangedHere"]) expect(first.record).not.toHaveProperty(key);
     // A change is this PRD's alone.
     expect(await first.changeSettings(TWO, { deliveryLimit: 2 })).toEqual({ ok: true });
     expect(standing(first)).toEqual(["own", true, true]);

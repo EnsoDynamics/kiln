@@ -48,6 +48,10 @@ it("changes a choice where it stands: each provider with its usage and the place
   // Opened beneath its row: the provider in use, and the other saying its place and not to be picked again.
   const demanding = await openCell(page, "demanding", 0);
   const first = await editor(page, demanding);
+  expect(await page.evaluate(`(() => {
+    const box = one => document.querySelector(one).getBoundingClientRect(), opened = box('[data-row="demanding"] [data-model-editor]');
+    return [opened.top >= box('[data-row="demanding"] button[data-at="0"]').bottom, opened.bottom <= box('[data-row="standard"]').top];
+  })()`)).toEqual([true, true]);
   expect(first.title).toBe("Demanding, first choice");
   expect(first.providers).toEqual([
     { name: "Claude Code", on: true, notes: [expect.stringMatching(/^.+ \d+% used$/)], disabled: false },
@@ -271,9 +275,9 @@ it("follows the files as they change elsewhere, and says why one can't be read, 
 });
 
 it("keeps the table's shape at every width of its own: names whole, a row's choices the same height, and the name of the work moving above them, then each choice on a line of its own (AC-MODELS-05)", async () => {
-  const { page, open } = await opened(h => writeSettings(h.env, { rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallbacks: [{ agentId: "codex", family: "sol", effort: "xhigh" }] } } }));
+  const { page, open } = await opened(h => writeSettings(h.env, { rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallbacks: [{ agentId: "codex", family: "astra", effort: "xhigh" }] } } }));
   // The window stays 1,200 wide throughout: only the tab narrows.
-  const at = (width: number) => page.evaluate<{ width: number; name: string; heights: number; stacked: boolean; places: string[]; wraps: string[]; lines: boolean; sideways: boolean }>(`(async () => {
+  const at = (width: number) => page.evaluate<{ width: number; name: string; heights: number; stacked: boolean; places: string[]; wraps: string[]; lines: boolean; effortsBelow: string[]; sideways: boolean }>(`(async () => {
     const table = document.querySelector("[data-models-tab] .models"); table.style.width = "${width}px";
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     const box = one => one.getBoundingClientRect();
@@ -287,24 +291,39 @@ it("keeps the table's shape at every width of its own: names whole, a row's choi
       heights: Math.max(...cells.map(row => Math.max(...row.map(one => box(one).height)) - Math.min(...row.map(one => box(one).height)))),
       stacked: cells.every(row => row.every((one, index) => index === 0 || box(row[index - 1]).bottom <= box(one).top)),
       places: [...cells.flat()].filter(one => getComputedStyle(one.querySelector(".place")).display !== "none").slice(0, 2).map(one => one.querySelector(".place").textContent.trim()),
-      wraps: cells.flat().flatMap(one => [one.querySelector(".choice > small"), one.querySelector(".model > span")]).filter(one => one && wrapped(one)).map(one => one.textContent),
+      wraps: [...rows.map(row => row.querySelector(".name").firstChild), ...cells.flat().flatMap(one => [one.querySelector(".choice > small"), one.querySelector(".model > span")])].filter(one => one && wrapped(one)).map(one => one.textContent),
       lines: cells.flat().filter(one => !one.classList.contains("add")).every(one => box(one.querySelector(".choice > small")).bottom <= box(one.querySelector(".model")).top + 1),
+      effortsBelow: cells.flat().filter(one => one.querySelector(".effort") && box(one.querySelector(".effort")).top >= box(one.querySelector(".model > span")).bottom - 2).map(one => one.querySelector(".model").textContent.trim()),
       sideways: table.scrollWidth > table.clientWidth + 1,
     };
   })()`);
   const shapes = [];
-  for (const width of [960, 860, 781, 778, 680, 581, 578, 440, 300]) {
+  for (const width of [960, 860, 794, 790, 680, 613, 610, 440, 300]) {
     const shape = await at(width);
-    expect(shape, String(width)).toMatchObject({ width, wraps: [], lines: true, sideways: false });
+    expect(shape, String(width)).toMatchObject({ width, wraps: [], lines: true, effortsBelow: [], sideways: false });
     expect(shape.heights, String(width)).toBeLessThanOrEqual(1);
     shapes.push([width, shape.name, shape.stacked, shape.places]);
   }
   const PLACES = ["First choice", "Fallback 1"];
   expect(shapes).toEqual([
-    [960, "beside", false, []], [860, "beside", false, []], [781, "beside", false, []],
-    [778, "above", false, []], [680, "above", false, []], [581, "above", false, []],
-    [578, "above", true, PLACES], [440, "above", true, PLACES], [300, "above", true, PLACES],
+    [960, "beside", false, []], [860, "beside", false, []], [794, "beside", false, []],
+    [790, "above", false, []], [680, "above", false, []], [613, "above", false, []],
+    [610, "above", true, PLACES], [440, "above", true, PLACES], [300, "above", true, PLACES],
   ]);
+  // A name too long for its line, or that fills it, wraps and takes the effort along with its last word, clear of the arrow beside the provider.
+  for (const width of [794, 300]) for (const long of ["Gemini 4 Hydrogen", "Claude Opus 4.8 Fast", "Claude Opus 4.8 Thinking", "Claude Opus 4.8 · 300K", "Claude Opus 4.8 · 300K · Thinking"]) {
+    expect(await page.evaluate(`(async () => {
+      document.querySelector("[data-models-tab] .models").style.width = "${width}px";
+      const cell = document.querySelector('[data-models-tab] [data-row="standard"] button[data-at="1"]'), name = cell.querySelector(".model > span"), named = name.textContent;
+      name.textContent = "${long}";
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const text = document.createRange(); text.selectNodeContents(name);
+      const lines = [...text.getClientRects()], effort = cell.querySelector(".effort").getClientRects(), arrow = cell.querySelector(".caret svg").getBoundingClientRect(), provider = cell.querySelector(".choice > small").getBoundingClientRect();
+      const last = lines.at(-1), gap = effort[0].left - last.right;
+      name.textContent = named;
+      return { efforts: effort.length, beside: effort[0].top < last.bottom && gap > 2 && gap < 10, arrow: arrow.top >= provider.top - 1 && arrow.bottom <= lines[0].top + 1 };
+    })()`), `${long} at ${width}`).toEqual({ efforts: 1, beside: true, arrow: true });
+  }
   expect(page.problems).toEqual([]);
   // On a computer's screen the start page leaves the tab room enough, beside its own column, for the names to stand beside the choices.
   const wide = await open("?tab=models", { width: 1280 });

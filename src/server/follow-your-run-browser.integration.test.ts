@@ -13,6 +13,7 @@ import { CUT_WORDS } from "../test-support/cut-words.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
 import { atWork } from "../test-support/work-in-progress.js";
+import { mergedSnapshot } from "../test-support/merge-samples.js";
 import { atReview, building, DONE_STAGES, phases, requirements, stages } from "../test-support/run-states.js";
 import { closingAuditsSnapshot, completeSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, pausedSnapshot, PHASE_DETAIL_LINES, runningSnapshot, RUNNING_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleModelsTab, sampleSettingsRows } from "../test-support/sample-tabs.js";
@@ -39,6 +40,9 @@ const open = async (address: string, width = 1280) => {
 };
 const openedTab = `document.querySelector("[role=tab][aria-selected=true]")?.id.replace("tab-", "")`;
 const tabs = `[...document.querySelectorAll("[role=tab]")].map(tab => tab.id.replace("tab-", "")).join(" ")`;
+/** The tabs as a person reads them, without the plan's count. */
+const tabNames = `[...document.querySelectorAll("[role=tab]")].map(tab => tab.firstChild.textContent.trim())`;
+const TAB_NAMES: Record<string, string> = { plan: "Plan", models: "Models", settings: "Settings", review: "Review" };
 const address = `location.pathname + location.search`;
 /** Whether an element's top is on the screen. */
 const inView = (selector: string) => `(() => { const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return !!box && box.height > 0 && box.top >= -1 && box.top < innerHeight; })()`;
@@ -90,6 +94,7 @@ const STATES: { name: string; snapshot: () => Snapshot; facts?: RunFacts; page: 
   { name: "a run waiting for usage", snapshot: waitingSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 37.5, marker: "Waiting for usage · phase 2b" },
   { name: "an audit's added phases", snapshot: () => closingAuditsSnapshot(), page: "run", tabs: "plan models settings", opens: "plan", fill: 56.3, marker: "Now · phase 10" },
   { name: "a pull request to merge", snapshot: completeSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 93.8, marker: "Needs you · merge #218" },
+  { name: "a merged run", snapshot: mergedSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 100, marker: "Merged · #218 is in develop" },
 ];
 
 /** The rows the open tab draws, by the names a person reads, and the kinds of control in each one that can be changed (AC-SAME-01). */
@@ -120,7 +125,7 @@ const LAYOUT = `(() => {
     totals: document.querySelector("[data-journey] [data-totals]")?.innerText.replace(/\\s+/g, " ").trim(),
     nameLargest: shown.filter(element => element !== name && size(element) >= size(name)).map(element => element.textContent.trim()),
     tabs: box(".tabbed"), side: box(".columns > .side"), cards: box(".columns > .cards"),
-    card: box("#start-card"), accounts: box(".side > :last-child"),
+    card: box("#start-card"), accounts: box(".columns > .side [data-accounts]"),
     cut: ${CUT_WORDS},
     scrolls: document.documentElement.scrollWidth > innerWidth,
   };
@@ -148,6 +153,7 @@ it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wid
   const [wide, phone] = await Promise.all([open(server.address), open(server.address, 390)]);
   for (const [page, width] of [[wide, 1280], [phone, 390]] as const) {
     expect(await page.evaluate(`[${tabs}, ${openedTab}]`)).toEqual([shown, opens]);
+    expect(await page.evaluate(tabNames)).toEqual(shown.split(" ").map(tab => TAB_NAMES[tab]));
     const at = await page.evaluate<Layout>(LAYOUT);
     expect([at.page, at.markerWords]).toEqual([which, marker]);
     expect(at.percent).toBe(fill);
@@ -159,6 +165,9 @@ it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wid
     if (width === 390) expect(under.top).toBeGreaterThanOrEqual((which === "start" ? at.card! : side).bottom);
     else if (which === "start") expect(side.left).toBeGreaterThan(under.right);
     else { expect(side.left).toBeGreaterThan(cards!.right); expect(under.top).toBeGreaterThanOrEqual(Math.max(side.bottom, cards!.bottom)); expect(under.width).toBe(at.bar.width); }
+    // The Accounts card itself stands in the right-hand column of both pages (AC-ACCOUNTS-01).
+    expect(at.accounts).toBeDefined();
+    if (width === 1280) expect(at.accounts!.left).toBeGreaterThan((which === "start" ? under : cards!).right);
     // On a start page the start card comes first, with the accounts under it, and on a phone under the tabs; the run page's cards come before both there.
     if (which === "start") expect(at.accounts!.top).toBeGreaterThanOrEqual((width === 390 ? under : at.card!).bottom);
     else if (width === 390) expect(side.top).toBeGreaterThanOrEqual(cards!.bottom);
@@ -179,6 +188,14 @@ it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wid
     }
     // The open tab's own link goes, and nothing else on the start card moves (AC-START-04).
     if (which === "start") expect([...card]).toHaveLength(1);
+    // Each of its links opens the tab it names.
+    if (name === "finished documents before Start") for (const [kept, other] of [["settings", "models"], ["models", "settings"]] as const) {
+      const shows = (part: string) => `getComputedStyle(document.querySelector("#start-card [data-kept=${part}] [data-opens]")).visibility === "visible"`;
+      await openTab(page, other);
+      await page.click(`#start-card [data-kept=${kept}] [data-opens]`);
+      await page.waitFor(`${openedTab} === "${kept}"`);
+      expect(await page.evaluate(`[document.querySelector("#panel-${kept}").hidden, ${shows(kept)}, ${shows(other)}]`)).toEqual([false, false, true]);
+    }
     expect(page.problems).toEqual([]);
   }
 }, 60_000);
@@ -202,6 +219,28 @@ it("keeps the start card in view as its page scrolls, and shows a part's name in
   expect(await phone.evaluate(`${name}.scrollWidth > ${name}.clientWidth`)).toBe(true);
   await phone.click('[data-part="requirements"]');
   await phone.waitFor(`${name}.scrollWidth <= ${name}.clientWidth && getComputedStyle(${name}).whiteSpace === "normal"`);
+}, 60_000);
+
+it("draws All work, Back to the run and the way back from Model defaults as one button, at the top left of the page (AC-BACK-01)", async () => {
+  const snapshot = runningSnapshot();
+  snapshot.home = { address: "http://127.0.0.1:41250/home", name: "Home", needsYou: 0, working: 1, startedHere: true };
+  const server = await serve(snapshot);
+  const looks: unknown[] = [];
+  for (const [path, words] of [["", "All work"], ["/phase/2b", "Back to the run"], ["/model-defaults", "Back to Customer returns"]] as const) {
+    const page = await open(server.address + path);
+    await page.waitFor(`document.querySelector("[data-back]") && document.fonts.status === "loaded"`);
+    const back = await page.evaluate<{ words: string; look: unknown; first: boolean; atLeft: boolean }>(`(() => {
+      const back = document.querySelector("[data-back]"), box = back.getBoundingClientRect(), style = getComputedStyle(back);
+      const main = document.querySelector("main"), column = main.getBoundingClientRect().left + parseFloat(getComputedStyle(main).paddingLeft);
+      const heading = document.querySelector("h1").getBoundingClientRect();
+      return { words: back.innerText.trim(), first: box.bottom <= heading.top, atLeft: Math.abs(box.left - column) < 1,
+        look: [box.left, box.top, box.height, !!back.querySelector("svg"), ...["fontSize", "fontWeight", "color", "backgroundColor", "borderTopWidth", "borderTopStyle", "borderTopColor", "borderRadius", "paddingLeft"].map(one => style[one])] };
+    })()`);
+    expect(back).toMatchObject({ words, first: true, atLeft: true });
+    looks.push(back.look);
+  }
+  expect(looks[1]).toEqual(looks[0]);
+  expect(looks[2]).toEqual(looks[0]);
 }, 60_000);
 
 it("keeps the header, the bar and the way back on a session's page, and every page whole on a phone", async () => {
@@ -306,6 +345,16 @@ describe("moving around", () => {
     await page.waitFor(`document.querySelector("main").dataset.page === "run" && ${openedTab} === "plan" && ${inView("#plan-merge")}`);
     // What the person opened stays open, on whichever page of the PRD.
     expect(await page.evaluate(`document.querySelector("#plan-requirements-rows").hidden`)).toBe(false);
+    // An open section closes too, stays closed as the run moves on, and opens again.
+    const phasesShown = `[!document.querySelector("#plan-phases-rows").hidden, document.querySelector("#plan-phases .head").getAttribute("aria-expanded")].join(" ")`;
+    expect(await page.evaluate(phasesShown)).toBe("true true");
+    await page.click("#plan-phases .head");
+    await page.waitFor(`${phasesShown} === "false false"`);
+    server.send("snapshot", published(building(phases(3, ["4"]), { "4": "running" })));
+    await page.waitFor(`document.querySelector("[data-marker]").innerText.trim() === "Now · phase 4"`);
+    expect(await page.evaluate(phasesShown)).toBe("false false");
+    await page.click("#plan-phases .head");
+    await page.waitFor(`${phasesShown} === "true true"`);
   }, 60_000);
 
   it("opens the new page's own tab when Start or a review moves the PRD, and no other change moves a tab", async () => {

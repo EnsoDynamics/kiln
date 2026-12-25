@@ -75,6 +75,20 @@ describe("a stop's card (Kiln Follow Your Run UI AC-STOP-01)", () => {
     expect(restarted).toContain("claude --resume");
   });
 
+  it("shows what is still missing under the session's question once the person's own check has looked, and only the question after Kiln's (AC-STOP-01)", () => {
+    const question = "Should a refund give the shipping charge back?";
+    const card = (checkRun: Partial<NonNullable<NonNullable<Snapshot["needsYou"]>["checkRun"]>>) => text(workCard(needsYou(stopped({ question, checkRun: { id: "run-1", at: "2026-10-17T15:52:00Z", origin: "recheck", finished: true, askedBy: "person", ...checkRun } }))));
+    const rows = "Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed";
+    const reason = "origin can’t be reached";
+    const inOrder = (words: string, parts: string[]) => { const at = parts.map(part => words.indexOf(part)); expect([parts, at.includes(-1), at]).toEqual([parts, false, [...at].sort((a, b) => a - b)]); };
+    inOrder(card({}), ["The session ended with a question", question, `Still missing ${rows}`, "Resume"]);
+    inOrder(card({ finished: false, unfinishedReason: reason }), [question, `Kiln couldn’t finish checking: ${reason}`, `Still missing ${rows}`, "Resume"]);
+    for (const byKiln of [card({ askedBy: "kiln" }), card({ askedBy: "kiln", finished: false, unfinishedReason: reason })]) {
+      expect(byKiln).toContain(question);
+      expect(byKiln).not.toMatch(/Still missing|Not yet/);
+    }
+  });
+
   it("speaks of the pull request, or the pull requests, when their session stopped (AC-PR-05)", () => {
     const snapshot = stopped({ phaseId: "pr", kind: "pull_request_check", checks: [{ name: "Pull request open", passed: false, facts: ["No open pull request from feature/customer-returns into develop"] }] });
     snapshot.phases.push({ id: "pr", title: "Final pull request", file: "pull request session", state: "needs_you", finishedByPerson: false });

@@ -308,6 +308,21 @@ it("keeps a complete second Cursor preset through a fallback's removal and the A
   await pick(page, standard, PRESET_1M);
   await waitFor(() => existsSync(defaults));
   expect(fallbacks()).toEqual([expect.objectContaining({ agentId: "codex" }), cursor]);
+  // The row's other two places say which one it holds, and don't offer it again.
+  for (const at of [0, 1] as const) {
+    await openCell(page, "standard", at);
+    const held = (await editor(page, standard)).providers.find(one => one.name === "Cursor CLI")!;
+    expect([at, held.disabled, held.notes.at(-1)]).toEqual([at, true, "Already Fallback 2"]);
+  }
+  // Fallback 2 is removed by itself, and filled again.
+  await openCell(page, "standard", 2);
+  await pressText(page, "Remove this fallback", standard);
+  await waitFor(() => fallbacks().length === 1);
+  expect(fallbacks()).toEqual([expect.objectContaining({ agentId: "codex" })]);
+  await page.waitFor(`document.querySelector('${cell("standard", 2)}').classList.contains("add")`);
+  await add();
+  await pick(page, standard, PRESET_1M);
+  await waitFor(() => fallbacks().length === 2);
   // Removing Fallback 1 moves the preset up whole.
   await openCell(page, "standard", 1);
   await pressText(page, "Remove this fallback", standard);

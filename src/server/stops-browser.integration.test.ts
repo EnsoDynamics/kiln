@@ -86,6 +86,15 @@ function restarted(): Snapshot {
     restartReview: { activityKey: "2b", action: "resume", phases: [{ activityKey: "2b", action: "resume" }] } } as Snapshot;
 }
 
+/** A delivery audit that stopped before it had recorded its result. */
+function auditStop(): Snapshot {
+  const id = "audit-da1", snapshot = stopping(needsYouMessageSnapshot(), { phaseId: id, checks: [{ name: "Audit result recorded", passed: false, facts: ["The audit report hasn’t been recorded."] }] });
+  snapshot.feature.currentPhaseId = id;
+  snapshot.phases = snapshot.phases.map(row => ({ ...row, state: "done" }));
+  snapshot.activities = [...snapshot.phases, { id, activityId: "da1", kind: "delivery_audit", title: "Delivery audit", file: "", round: 1, state: "needs_you", finishedByPerson: false, sessionStartedAt: "2026-10-17T14:58:00Z", loops: [{ kind: "delivery", number: 1, limit: 4 }] }];
+  return snapshot;
+}
+
 const TERMINAL = "Or finish it in a terminal, then check again";
 /** Each stop and wait the mockups draw (states 4.11 and 5.1 to 5.7): what its card says, in the order it says it, and what it leaves out. */
 const STOPS: { name: string; snapshot: () => Snapshot; clock?: number; says: string[]; not?: RegExp }[] = [
@@ -94,6 +103,8 @@ const STOPS: { name: string; snapshot: () => Snapshot; clock?: number; says: str
   { name: "ended-early", snapshot: needsYouMessageSnapshot, not: /Pushed|done anyway/,
     says: ["It ended before the phase was done", "Phase document closed", "Not yet", "No Closed line", "Everything committed", "12 files", "Claude said last", "Critical finding", "Resume", TERMINAL, "claude --resume", "Check again"] },
   { name: "crashed", snapshot: needsYouCrashedSnapshot, says: ["Needs you · phase 3", "Not yet", "last lines of the session", "Check again"] },
+  { name: "delivery-audit", snapshot: auditStop, not: /before the phase was done/,
+    says: ["Needs you · delivery audit", "It ended before the audit was done", "Audit result recorded", "Not yet", "Claude said last", "Resume", TERMINAL, "claude --resume", "Check again"] },
   { name: "checked-again", snapshot: () => handBackSnapshot({ rechecked: true }), says: ["Not yet", TERMINAL, "Check again", "Checked", "Mark phase 2b done anyway"] },
   { name: "usage-limit", clock: USAGE_LIMIT_NOW, snapshot: needsYouUsageLimitSnapshot, says: ["Claude Code reported that this account’s 5-hour usage limit is used up", "Resets at 3:40 PM", "Not yet", "Resume", TERMINAL, "claude --resume", "another Claude Code account", "claude auth login"] },
   { name: "usage-wait", clock: USAGE_LIMIT_NOW, snapshot: waitingSnapshot, says: ["Waiting for usage · phase 2b", "5-hour", "3:40 PM", "Resume now", "another Claude Code account", "claude auth login"], not: /Not yet|Check again|claude --resume/ },

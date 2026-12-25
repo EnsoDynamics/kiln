@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, findRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleModelsTab, sampleSettingsRows } from "../test-support/sample-tabs.js";
+import { phasesAtOnceEstimate } from "./parallel-estimate.js";
 import type { RequirementsView, Snapshot } from "./snapshot.js";
 import { startButtonOf, startCard } from "./start-card.js";
 
@@ -50,7 +51,7 @@ describe("what the run will use (AC-START-04)", () => {
     expect(models(sampleModelsTab({ change: { changes: 3 } }))).toBe("Your defaults, with 3 changes for this PRD");
     const one = sampleModelsTab();
     one.table = { ...one.table!, mode: "one_model" };
-    expect(models(one)).toMatch(/^Claude Code \S+.*, for everything$/);
+    expect(models(one)).toBe("Claude Code Opus high, for everything");
   });
   it("says whose models can't be read", () => {
     const unreadable = (source: "prd" | "defaults", table: boolean) => { const tab = sampleModelsTab(); if (!table) delete tab.table; return models({ ...tab, unreadable: { source, path: "models.json", reason: "It isn’t JSON.", canReplace: true } }); };
@@ -63,9 +64,14 @@ describe("what the run will use (AC-START-04)", () => {
     expect(lines(sampleSettingsRows())).toEqual(["One phase at a time", "Max 4 delivery and 4 test audit loops", "Waits for you at the final pull request"]);
     const covered = { mergeBranches: [{ label: "acme-shop", target: { repository: "github.com/acme/acme-shop", baseBranch: "develop" }, covered: true, setUp: false }] };
     const changed = lines(sampleSettingsRows({}, { phasesRun: { choice: "in_parallel", atMost: 2 }, stepsOff: ["test_hardening", "refactor_pass"], auditLoops: { deliveryLimit: 1, testLimit: 0 }, autoMerge: true, earlyMerges: true }, covered));
-    expect(changed[0]).toMatch(/^Up to 2 phases at once, .*less time/);
+    expect(changed[0]).toBe("Up to 2 phases at once, a fifth less time");
     expect(changed.slice(1)).toEqual(["Max 1 delivery audit loop, no test audit", "No test hardening or refactor pass", "Merges by itself, without waiting for you", "May merge into develop during the build"]);
     expect(lines(sampleSettingsRows({}, { auditLoops: { deliveryLimit: 0, testLimit: 0 } }))[1]).toBe("No audits");
+  });
+  it("gives each number of phases at once its own time saved", () => {
+    const threeTogether = Array.from({ length: 3 }, (_, at) => ({ id: String(at + 1), title: "", file: "", closed: false, repositories: [], waits: [] }));
+    const said = (atMost: 2 | 3) => startCard(documentsFoundSnapshot({ settingsRows: sampleSettingsRows({}, { phasesRun: { choice: "in_parallel", atMost } }), estimates: phasesAtOnceEstimate(threeTogether, new Set()) }))!.settings[0];
+    expect([said(2), said(3)]).toEqual(["Up to 2 phases at once, a third less time", "Up to 3 phases at once, half the time"]);
   });
   it("gives no time saved before the phases are planned", () => {
     const rows = sampleSettingsRows({ requirements: { refined: false, early: "ahead", final: "ahead" } }, { phasesRun: { choice: "in_parallel", atMost: 2 } });

@@ -17,6 +17,7 @@ import { saveSettings, useDefaults } from "../models/model-defaults-edit.js";
 import type { Engine } from "../engine/engine.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
+import { atOnceCards } from "../engine/phases-at-once.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { terminalColors } from "../terminal-output.js";
 import { formatDecisionLine, whereItStands } from "../underway-output.js";
@@ -92,10 +93,15 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(await engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "Start the build is available only at the final review." });
   expect(h.claudeCalls()).toHaveLength(0);
   const rowsBefore = tabRows(buildSnapshot(engine));
+  // Until its phases are planned, each number of phases at once says the most it can do (Kiln Follow Your Run UI AC-SETTINGS-03).
+  const atBest = () => { const { estimates } = buildSnapshot(engine); return [estimates.basis, ...atOnceCards(estimates).slice(1).map(one => [one.time, one.tokens])]; };
+  const AT_BEST = ["at_best", ["As little as half the time", "Up to 6% more tokens"], ["As little as a third of the time", "Up to 8% more tokens"]];
+  expect(atBest()).toEqual(AT_BEST);
   expect(await engine.start()).toMatchObject({ ok: true });
   await engine.settled();
   // The early review offers the rows that were there before the start (Kiln Follow Your Run UI AC-SAME-01).
   expect(tabRows(buildSnapshot(engine))).toEqual(rowsBefore);
+  expect(atBest()).toEqual(AT_BEST);
   expect(await changedAtReview(engine)).toEqual({ fixedSettings: ["early_review", "final_review", "branch"], fixedModels: [] });
   expect(buildSnapshot(engine).requirements?.review?.kind, JSON.stringify({ facts: engine.record.phases, events: h.events, session: engine.latestSession(Object.keys(engine.record.phases)[0]!)?.runs.at(-1) })).toBe("early");
   // The terminal's last line names the review, never the pull request (Kiln Follow Your Run UI AC-JOURNEY-04).
@@ -425,6 +431,8 @@ it("keeps an unfinished stage stopped across restart, then checks a hand-finishe
       const page = await chrome.open(server.address);
       await page.waitFor('document.body.innerText.includes("Divide the initiative")');
       expect(await page.evaluate<string>("document.body.innerText")).toContain("The Enso Method puts initiative-breakdown next for this work, and Kiln starts at the PRD. Run it, commit what it writes, then reset Kiln for this PRD below and start again.");
+      // None of a stop's own ways on are there (Kiln Follow Your Run UI AC-STOP-01).
+      expect(await page.evaluate(`[document.querySelectorAll("[data-work-card=needs_you]").length, document.querySelectorAll("[data-stop-reply], [data-resume], [data-check-again]").length]`)).toEqual([1, 0]);
     } finally { await chrome.close(); }
   } finally { await server.close(); }
 });
@@ -560,6 +568,8 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   writeFileSync(go("review"), "");
   await engine.settled();
   expect(engine.reviewStop).toBe("final");
+  // The PRD's own figures, now that its phases are planned (Kiln Follow Your Run UI AC-SETTINGS-03).
+  expect(buildSnapshot(engine).estimates.basis).toBe("remaining");
   // A Kiln opened again here names the plan's repositories too, from the plan (AC-SETTINGS-04).
   engine = h.reopen();
   await waitFor(() => merges().length === 2);

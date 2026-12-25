@@ -8,6 +8,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import AccountsCard from "./AccountsCard.svelte";
 import AccountEntry from "./AccountEntry.svelte";
+import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
 import type { AccountEntry as Entry, AccountsView } from "../../../src/engine/accounts-view.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { billingHeading, type BillingCard } from "../../../src/billing/cards.js";
@@ -15,6 +16,7 @@ import { accountsSample, API_CARD, documentsFoundSnapshot, pausedSnapshot, runni
 import { defaultsEntries, failedLine, fallsLine, handedOverLine, headlineLine, closenessWords, pickerHeadline, resetDay, tagText, thresholdLine } from "../lib/accounts.js";
 import { antigravityAccountOf, attemptOutcome } from "../../../src/agents/metadata.js";
 import { accountReadingOf } from "../../../src/engine/account-readings.js";
+import { button } from "../test-support/page-parts.js";
 import { buildAccounts } from "../../../src/engine/accounts.js";
 
 /**
@@ -389,6 +391,12 @@ describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)"
     expect(words(claude)).toContain("Falls back to Codex at 95% 11 points from falling back to Codex Use another Claude account");
     expect(claude).toMatch(/aria-expanded="false" data-switch-account/);
     expect(words(entry(sample("near_limit"), "Codex"))).not.toMatch(/points from|Use another/);
+  });
+
+  it.each([["claude_code", "Claude", "claude auth login"], ["codex", "Codex", "codex login"], ["cursor", "Cursor", "agent login"], ["antigravity", "Antigravity", "agy login"]] as const)("offers another %s account by its agent's name, with the command that signs in to one", (agentId, name, command) => {
+    const close: Entry = { ...accountsSample("near_limit").entries[0]!, agentId, closeness: { state: "close", points: 4, mark: 95, percent: 91, limit: "Weekly", activity: "phase 6", fallback: true } };
+    expect(words(button(render(AccountEntry, { props: { entry: close, now: RUNNING_NOW, connected: true, launched: true } }).body, "account"))).toBe(`Use another ${name} account`);
+    expect(/data-command="([^"]*)"/.exec(render(SwitchAccountCommand, { props: { agentId } }).body)?.[1]).toBe(command);
   });
 
   it("stands under an entry on one line too, with the other account", () => {

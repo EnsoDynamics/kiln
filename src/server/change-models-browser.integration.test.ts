@@ -47,6 +47,10 @@ it("changes a phase on its row of the plan and gives the choice up there, then c
   expect(h.engine.record.settings.modelChoices).toEqual({ phases: { 3: { agentId: "claude_code", model: "haiku", effort: "low" } } });
   await openTab(page, "models");
   expect(await words(page, "[data-models-tab] [data-tab-line]")).toMatch(/^These are your defaults\./);
+  // Nor does the start card count it.
+  const kept = await words(page, "#start-card [data-kept=models]");
+  expect(kept).toContain("Your defaults for each kind of work");
+  expect(kept).not.toContain("for this PRD");
 
   // Use the model from the Models tab, in the same editor, returns it to its tier's choice.
   await openTab(page, "plan");

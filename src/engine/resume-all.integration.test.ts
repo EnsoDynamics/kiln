@@ -10,6 +10,7 @@ import * as ownership from "../live/ownership.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { drivenRun, LAND } from "../test-support/parallel-run.js";
+import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import type { Receipt } from "../control/commands.js";
 import { cliRunner } from "../test-support/built-cli.js";
@@ -119,6 +120,22 @@ it("goes on with the phases the run's pause stopped, never the one paused on its
   await done("2");
   expect([causes(engine, "1"), causes(engine, "2")]).toEqual([["launch"], ["launch", "person_resume"]]);
   expect(holdOn(engine.record, "1")).toMatchObject({ instructionId: "own-1" });
+});
+
+it("goes on with one phase as soon as it has stopped, while the run's pause still waits for the other (AC-PAUSE-03)", async () => {
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  const second = holdOn(engine.record, "2")!;
+  delete second.releasedAt;
+  second.state = "pending";
+  const now = buildSnapshot(engine);
+  expect([now.pause.run?.phase, now.pause.resumeAll]).toEqual(["pausing", undefined]);
+  expect(engine.controlView("1").controls.find(one => one.name === "resume")).toMatchObject({ available: true });
+  const origin = `http://127.0.0.1:${hosted!.port}`;
+  const response = await fetch(`${origin}/api/resume`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": engine.record.token, "X-Kiln-Phase": "1", "Content-Type": "application/json" }, body: JSON.stringify(engine.forPhase("1", () => recoveryRequest(engine))) });
+  expect([response.status, await response.json()]).toMatchObject([200, { ok: true }]);
+  await done("1");
+  expect([causes(engine, "1"), causes(engine, "2")]).toEqual([["launch", "person_resume"], ["launch"]]);
+  expect(holdOn(engine.record, "2")).toMatchObject({ instructionId: "run-1", state: "pending" });
 });
 
 it("goes on after a second pause with the phase the first one still held too (AC-PAUSE-03)", async () => {

@@ -227,6 +227,12 @@ describe("the build", () => {
     const stopped = needsYouMessageSnapshot();
     const view = drawn(building(phases(2), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "3", kind: "plan", planRead: true } }), DONE_STAGES);
     expect([view.says, view.marker.words, view.marker.target]).toEqual(["Needs you / Waiting for you: Fix the phase plan", "Needs you · the phase plan needs fixing", { place: "stop" }]);
+    // Nothing new starts until it is settled, so no row says Next: with nothing in progress, or beside a phase that carries on with a place free (AC-PLAN-03).
+    const nextRows = (one: ReturnType<typeof drawn>) => one.plan.sections.flatMap(section => section.rows).filter(row => row.pill === "Next").map(row => row.key);
+    const beside = building(phases(2, ["3"]), { "3": "running" });
+    for (const one of beside.inProgress!) one.workspace = { branch: `wt/${one.phaseId}` } as typeof one.workspace;
+    const runStops = [{ phaseId: "run", kind: "plan", title: "The phase plan doesn't read", stoppedAt: "2026-12-14T21:40:00Z", checks: [] }] as unknown as NonNullable<Snapshot["runStops"]>;
+    expect([nextRows(view), nextRows(drawn(beside, DONE_STAGES)), nextRows(drawn({ ...beside, runStops }, DONE_STAGES))]).toEqual([[], ["4"], []]);
     const behind = drawn(building(phases(2), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "run", checks: [{ name: "Feature branch current", passed: false }] } as NonNullable<Snapshot["needsYou"]> }), DONE_STAGES);
     expect([behind.marker.words, behind.marker.target]).toEqual(["Needs you · the feature branch isn't current", { place: "stop" }]);
     const billing = drawn(building(phases(2, ["3"]), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "3", kind: "billing" } }), DONE_STAGES);
@@ -265,6 +271,11 @@ describe("the build", () => {
     expect(drawn(building(phases(2, ["3"]), { "3": "running" }), { ...DONE_STAGES, furthest: 0.5 }).percent).toBe(50);
     const off = drawn({ ...building(phases(2, ["3"]), { "3": "running" }), activities: [...phases(2, ["3"]), ...audits().map(row => ({ ...row, skippedByLimit: true as const }))] }, DONE_STAGES);
     expect([off.parts[2], off.sections.audits.standing, off.sections.audits.rows.map(row => row.pill), off.header.beside?.value]).toEqual(["Skipped", "Skipped", ["Skipped", "Skipped"], "The final pull request, after the last phase"]);
+  });
+
+  it("names the one audit that will run when the other is turned off (AC-JOURNEY-02)", () => {
+    const without = (off: PhaseView["kind"]) => drawn({ ...building(phases(2, ["3"]), { "3": "running" }), activities: [...phases(2, ["3"]), ...audits().map(row => row.kind === off ? { ...row, skippedByLimit: true as const } : row)] }, DONE_STAGES).parts[2];
+    expect([without("delivery_audit"), without("test_audit")]).toEqual(["Test audit", "Delivery audit"]);
   });
 
   it("keeps a skipped delivery audit above the test audit once that has started (AC-PLAN-04)", () => {

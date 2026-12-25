@@ -260,9 +260,9 @@ it("keeps a feedback field in the Review tab while a feedback session is stopped
     return tabOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, now: Date.parse("2026-11-27T15:13:00Z") }).body, "review");
   };
   // Paused by the person, the session's card holds the note that goes with Resume.
-  const paused = (): string => {
+  const paused = (row: Partial<RequirementsView["rows"][number]> = { task: "feedback" }, refreshing?: "recheck"): string => {
     const held = pausedHoldSnapshot({ activityKey: "req-fb-1", label: "your feedback" });
-    const view = requirements({ rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: "needs_you", startedAt: "2026-11-27T15:10:00Z", task: "feedback" }, { key: "build", title: "Build", state: "planned" }], atReview: "early", reviewPages: { kind: "early", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 } });
+    const view = requirements({ rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: "needs_you", startedAt: "2026-11-27T15:10:00Z", ...row }, { key: "build", title: "Build", state: "planned" }], atReview: "early", reviewPages: { kind: "early", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 }, ...(refreshing ? { refreshing } : {}) });
     const snapshot = { ...held, feature: { ...held.feature, currentPhaseId: "req-fb-1" }, requirements: view, needsYou: { ...held.needsYou!, phaseId: "req-fb-1" } } as Snapshot;
     return tabOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, now: Date.parse("2026-11-27T15:13:00Z") }).body, "review");
   };
@@ -284,6 +284,7 @@ it("keeps a feedback field in the Review tab while a feedback session is stopped
   expect(fields(tab({ refreshing: "recheck" } as never))).not.toContain("Your feedback");
   // The refresh that follows feedback takes more once it is paused or stopped, and the one after Recheck the documents takes none.
   expect([fields(tab({ refreshing: "feedback" } as never, true, "feedback")), fields(tab({ refreshing: "recheck" } as never, true, "recheck"))]).toEqual([["Your reply to Claude", "Your feedback"], ["Your reply to Claude"]]);
+  expect(fields(paused({ refreshing: "recheck" }, "recheck"))).toEqual(["Note for Claude (optional)"]);
   // Paused with the feedback in and nothing of its own running, before the build it leads to, there is still one (AC-REVIEW-02).
   const beforeBuild = (refreshing: "feedback" | "recheck"): string => {
     const held: Snapshot = { ...base, feature: { ...base.feature, state: "paused" }, pause: { pending: false, active: true } };

@@ -45,6 +45,8 @@ describe("the cards", () => {
   it("name a stage's skill in place of steps, and send its messages as feedback (AC-MESSAGE-01)", () => {
     const { work } = drawn(requirements(stages(1, "running"), "implementing"), { "req-a2": working() });
     expect(work![0]).toMatchObject({ kind: "stage", eyebrow: "requirements stage 2 of 9", title: "Refine the PRD", message: { available: true, feedback: true } });
+    // Whichever agent it runs on, also one that takes no messages.
+    for (const agent of ["codex", "cursor", "antigravity"] as const) expect([agent, drawn(requirements(stages(1, "running"), "implementing"), { "req-a2": working(agent, { takesNoMessages: true }) }).work![0]!.message]).toEqual([agent, { available: true, feedback: true }]);
     // At a review, its feedback goes with a choice of what comes next, until feedback is being worked in: then the choice is made (AC-REVIEW-02).
     const choice = (more: object) => drawn(requirements(stages(2, "running"), "implementing", more), { "req-a3": working() }).work![0]!.message.choice;
     expect([choice({}), choice({ atReview: "early", refreshing: "recheck" }), choice({ atReview: "final" }), choice({ atReview: "early", refreshing: "feedback" })]).toEqual([undefined, "early", "final", undefined]);

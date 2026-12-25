@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { Snapshot } from "../engine/snapshot.js";
 import { CUT_WORDS } from "../test-support/cut-words.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { requirements, stages } from "../test-support/run-states.js";
@@ -134,6 +135,8 @@ describe("pausing (AC-PAUSE-01 to AC-PAUSE-03)", () => {
     const server = await serve(pausedWork(), { respond: async command => ({ status: 202, body: { ok: true, receipt: command.includes("resume-all") ? { resume_all: { phases: ["3", "4"], released: ["3"], refused } } : {} } }) });
     const page = await open(server.address);
     expect(await said(page, "[data-pause-band=held]")).toBe("Paused by you. Nothing is running, and both conversations are kept. Resume them all");
+    // It stands over both cards.
+    expect(await page.evaluate(`(() => { const under = document.querySelector("[data-resume-all]").getBoundingClientRect().bottom, cards = [...document.querySelectorAll("[data-work-card]")]; return cards.map(card => card.getBoundingClientRect().top >= under); })()`)).toEqual([true, true]);
     await shot(page, "paused");
     await page.click("[data-resume-all]");
     expect(await until(server, 1)).toEqual([["POST /api/live/resume-all", { pauseInstructionId: "run-1" }]]);
@@ -144,6 +147,19 @@ describe("pausing (AC-PAUSE-01 to AC-PAUSE-03)", () => {
     const [path, body] = (await until(server, 2))[1] as [string, Record<string, unknown>];
     expect(path).toMatch(/^POST \/api\//);
     expect(JSON.stringify(body)).toContain("Use the carrier’s sandbox.");
+    expect(JSON.stringify(body)).toContain("session-3");
+  });
+
+  it("resumes a phase that has stopped while the run's pause still waits for the one beside it", async () => {
+    const work = pausedWork("3");
+    work.snapshot.pause = { pending: false, active: false, run: { instructionId: "run-1", requestedAt: new Date(RUNNING_NOW - 180_000).toISOString(), phase: "pausing", rows: [{ activityKey: "3", kind: "paused", text: "Phase 3 is paused." }, { activityKey: "4", kind: "finishing", text: "Phase 4 finishes its phase first." }], cancel: { available: false }, targets: [targetOf("3")] } } as unknown as Snapshot["pause"];
+    const server = await serve(work);
+    const page = await open(server.address);
+    expect(await said(page, "[data-pause-band=stopping]")).toContain("Phase 4 finishes its phase first.");
+    expect(await page.evaluate(`document.querySelector("[data-resume-all]")`)).toBeNull();
+    await press(page, "Resume phase 3");
+    const [path, body] = (await until(server, 1))[0] as [string, Record<string, unknown>];
+    expect(path).toBe("POST /api/resume");
     expect(JSON.stringify(body)).toContain("session-3");
   });
 });

@@ -7,9 +7,9 @@ import { expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { withRunView, type RunFacts } from "../../../src/engine/run-view.js";
 import { requirements, stages } from "../../../src/test-support/run-states.js";
-import { needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { needsYouCrashedSnapshot, needsYouMessageSnapshot, runningSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import { atWork, SAID, targetOf } from "../../../src/test-support/work-in-progress.js";
-import { button, cardsOf, text } from "../test-support/page-parts.js";
+import { button, cardsOf, text, workCard } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const page = (snapshot: Snapshot, facts?: RunFacts) => renderPage({ snapshot, ...(facts ? { facts } : {}), now: RUNNING_NOW }).body;
@@ -21,10 +21,13 @@ function lastOfTwo() {
   return work;
 }
 
-it("offers Pause once: over the cards while phases run side by side, and on the card of the last one left", () => {
+it("offers Pause once: over the cards while phases run side by side, and on the card of the last one left (AC-NOW-02)", () => {
   const two = atWork(["3", "4"]), one = lastOfTwo();
-  expect(pauses(page(two.snapshot, two.facts))).toEqual(["Pause the run"]);
-  expect(pauses(page(one.snapshot, one.facts))).toEqual(["Pause"]);
+  const both = page(two.snapshot, two.facts), last = page(one.snapshot, one.facts);
+  expect(pauses(both)).toEqual(["Pause the run"]);
+  expect(cardsOf(both).indexOf("Pause the run")).toBeLessThan(cardsOf(both).indexOf('<section class="nowcard'));
+  expect(pauses(last)).toEqual(["Pause"]);
+  expect(workCard(last)).toMatch(/<button[^>]*data-pause[ =>]/);
 });
 
 it("draws a finished run that works again as a run in progress, on the page and its settings (AC-NOW-02)", () => {
@@ -42,6 +45,39 @@ it("shows what the agent said and when, and its last three actions on the large 
   for (const body of [large, compact]) expect(text(body)).toContain(`Claude said · 1 min ago ${SAID["3"]}`);
   one.facts.work!["3"]!.activity!.lastMessage!.at = new Date(RUNNING_NOW - 20_000).toISOString();
   expect(text(cardsOf(page(one.snapshot, one.facts)))).toContain("Claude said · 20s ago");
+});
+
+it("leads each card with its message, then its own command and for how long, under a strip of its own (AC-NOW-01, AC-NOW-02)", () => {
+  const command: Record<string, string> = { "3": "Now Run npm test -- returns/refund 12s", "4": "Now Run npm test -- returns/labels 12s" };
+  const runsOn: Record<string, string> = { "3": "Agent Claude Code Model Fable 5.2 Effort High Running 1h 2m", "4": "Agent Claude Code Model Opus 5.5 Effort Medium Running 1h 2m" };
+  for (const ids of [["3"], ["3", "4"]]) {
+    const { snapshot, facts } = atWork(ids), body = page(snapshot, facts);
+    ids.forEach((id, at) => {
+      const card = text(workCard(body, at));
+      expect(card).toContain(runsOn[id]);
+      expect(card.split(/Now Run/)).toHaveLength(2);
+      const order = [runsOn[id]!, `Claude said · 1 min ago ${SAID[id]}`, command[id]!].map(words => card.indexOf(words));
+      expect([order.includes(-1), order]).toEqual([false, [...order].sort((one, other) => one - other)]);
+    });
+  }
+});
+
+it("shows no output on a card that runs, or that stopped with a question and no message (AC-NOW-01)", () => {
+  const running = runningSnapshot(), line = "canary: 3 tests passed";
+  running.current!.latestLine = { ...running.current!.latestLine!, text: line };
+  const runningCard = cardsOf(page(running));
+  expect(runningCard).toContain('data-work-card="running"');
+  expect(runningCard).not.toMatch(new RegExp(`${line}|data-last-output`));
+  const asked = needsYouCrashedSnapshot(), question = "Which port should the dev server use?";
+  asked.needsYou!.question = question;
+  const card = cardsOf(page(asked));
+  expect(text(card)).toContain(`The session ended with a question ${question}`);
+  expect(card).not.toMatch(/The last lines of the session|data-last-output|EADDRINUSE/);
+  // Nor beside what a session said before it ended without a final message.
+  const spoke = { work: { "3": { agentId: "claude_code", stage: "checking", activity: { lastMessage: { text: "The labels print. Next, the dev server.", at: new Date(RUNNING_NOW - 60_000).toISOString(), line: 40 }, lastActions: [] } } } } as RunFacts;
+  const said = cardsOf(page(needsYouCrashedSnapshot(), spoke));
+  expect(text(said)).toContain("The labels print. Next, the dev server.");
+  expect(said).not.toMatch(/The last lines of the session|data-last-output|EADDRINUSE/);
 });
 
 it("keeps a phase's own pause, and Cancel, once the phase beside it has ended", () => {
