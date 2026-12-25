@@ -135,6 +135,8 @@ describe("a stopped merge session (AC-MERGE-06, state 4)", () => {
 
 // Phase 2b of Kiln After Delivery: the merge session held at the restart review, its usage wait, and the PRD's totals.
 describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
+  // The reset in the clock of the machine the tests run on, as the page shows it.
+  const RESET = new Date(waitingSnapshot().waiting!.limit.resetsAt!).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   it("keeps the finished page after Ctrl+C: the Merge row reads Interrupted, the restart card offers Resume Kiln, the header reads Interrupted", () => {
     const snapshot = finished({ merge: { state: "interrupted", startedAt: "2026-10-17T19:02:00Z", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } });
     snapshot.phases = [...snapshot.phases, { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "next", finishedByPerson: false, interrupted: true }];
@@ -149,7 +151,7 @@ describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
     snapshot.restartReview = { activityKey: "merge", action: "wait" };
     const waits = { stage: "preparing" as const, agentId: "claude_code" as const, waiting: { ...waitingSnapshot().waiting!, phaseId: "merge" }, terminal: terminalAnswer({ purpose: "finish", waitsFor: "claude_code", button: "Resume Kiln" }) };
     const held = text(workCard(renderPage({ snapshot, now: USAGE_LIMIT_NOW, facts: { work: { merge: waits } } }).body));
-    expect(held).toMatch(/^PR Waiting for usage · merge .*Claude Code’s 5-hour usage limit is used up\. It resets at 3:40 PM\. Resume Kiln starts its wait again\./);
+    expect(held).toMatch(new RegExp(`^PR Waiting for usage · merge .*Claude Code’s 5-hour usage limit is used up\\. It resets at ${RESET}\\. Resume Kiln starts its wait again\\.`));
     expect(held).toContain("claude auth login");
     expect(held).not.toContain("Resume now");
   });
@@ -158,7 +160,7 @@ describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
     snapshot.phases = [...snapshot.phases.map(row => ({ ...row, state: row.state === "waiting" ? "done" as const : row.state })), { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "waiting", finishedByPerson: false }];
     snapshot.waiting = { ...snapshot.waiting!, phaseId: "merge" };
     const words = text(renderPage({ snapshot, now: USAGE_LIMIT_NOW }).body);
-    expect(words).toMatch(/Waiting for usage · merge .*Claude Code’s 5-hour usage limit is used up\. It carries on by itself at 3:40 PM, in 1h 12m, when the limit resets\. Resume now/);
+    expect(words).toMatch(new RegExp(`Waiting for usage · merge .*Claude Code’s 5-hour usage limit is used up\\. It carries on by itself at ${RESET}, in 1h 12m, when the limit resets\\. Resume now`));
     expect(header(snapshot)).toMatch(/^Waiting for usage /);
   });
   it("keeps the PRD's totals counting while a merge activity is open, and stands still once it closed", () => {
