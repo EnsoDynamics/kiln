@@ -158,6 +158,8 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   expect(await shown(page, '#plan-requirements')).toMatch(/r3 early stakeholder review .*needs you/);
   expect(early).not.toMatch(PHASE_WORDING);
 
+  // The review can show while Kiln is still finishing the stage, and Continue pressed then is refused. The reset line opens once Kiln has finished.
+  await page.waitFor(`document.querySelector(".open-reset").disabled === false`);
   await page.click('[data-action="continue"]');
   await waitFor(() => state() === "final_review", 90_000);
   await page.waitFor(`document.querySelector('[data-review="final"]')`);
