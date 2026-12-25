@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 2,
+  "executionId": "29246572-fce6-46ee-b54d-a08d5baf0140",
+  "activityId": "726f72f0-1667-4c65-ae01-6b0710b4cbea",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "All seven criteria in the first of two batches of test fixes went from Weak to Adequate, graded by fresh reviewers, and every new test was seen to fail with the behavior broken. One fault in the code was fixed: the run-again card counted a phase document merged in from the base branch as one the stopped audit had added (AC-PAGE-03). The full suite ran once (npm run verify, 1 h 31 min) with three failures, and all three tests have passed since. One was a timing fault in a pausing test that develop had already fixed, so this branch now has develop's copy of that file. The other two failed only because this session inherited KILN_HOME_ environment variables from the Kiln that started it. The second batch, eight criteria, is left for the next session.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "No Cursor CLI session has run the live proof that Kiln launches a session again: Kiln has qualified only Cursor's Pro plan for it.",
+      "action": "Signed in to Cursor CLI on a Pro plan, run: npm run build && node scripts/proof-run/launch-again-provider-proof.mjs cursor"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": true,
+  "raised": [
+    "AC-PAGE-04",
+    "AC-RETRY-04",
+    "AC-HOLD-03",
+    "AC-PAGE-02",
+    "AC-RETRY-01",
+    "AC-AGAIN-02",
+    "AC-PAGE-03"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-RETRY-02",
+        "AC-PAGE-01",
+        "AC-AGAIN-01",
+        "AC-RETRY-03",
+        "AC-PAGE-05",
+        "AC-HOLD-01",
+        "AC-HOLD-02",
+        "AC-LIVE-01"
+      ]
+    }
+  ]
+}
