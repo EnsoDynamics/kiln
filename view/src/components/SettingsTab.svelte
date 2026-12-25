@@ -75,8 +75,8 @@
     earlyRefused = nowhereToMerge !== undefined;
     if (!earlyRefused) asking = "early";
   }
-  /** The phases at which the run would stop, because early merges aren't allowed (build preflight AC-ATTEND-05). */
-  const stops = $derived(early ? [] : snapshot.documents?.plan ? earlyMergeStops(snapshot.documents.plan.phases, snapshot.documents.start?.startAt) : snapshot.start?.earlyMergeStops ?? []);
+  /** The phases at which the run would stop, because early merges aren't allowed there (build preflight AC-ATTEND-05). */
+  const stops = $derived(snapshot.documents?.plan ? earlyMergeStops(snapshot.documents.plan.phases, snapshot.documents.start?.startAt, early ? branches : undefined) : snapshot.start?.earlyMergeStops ?? []);
   const pendingLine = $derived(settings.earlyMerges?.pending ? settings.earlyMerges.on ? "Starts with the next session." : "Off from the next session. Merges already made stay merged." : undefined);
 
   function flipStep(key: StepKey, on: boolean) {
@@ -180,7 +180,7 @@
     <AskFirst {...question} body={`${question.body}${snapshot.feature.state === "implementing" ? " The session working now carries on without it; the next one can merge." : ""}`} onyes={() => allowEarly(askedEarly)} onno={() => (asking = undefined)} />
   {/if}
   {#if stops.length}
-    <p class="note amber" role="note" data-early-stops><strong>The run will stop at {joinAnd(stops.map(one => `Phase ${one.id}`))}.</strong>{" "}{stops.map(one => `${stops.length > 1 ? `Phase ${one.id}` : "It"} merges${one.branch ? ` into ${one.branch}` : ""} early.`).join(" ")} Turn on Allow early merges to keep it going.</p>
+    <p class="note amber" role="note" data-early-stops><strong>The run will stop at {joinAnd(stops.map(one => `Phase ${one.id}`))}.</strong>{" "}{stops.map(one => `${stops.length > 1 ? `Phase ${one.id}` : "It"} merges${one.branch ? ` into ${one.branch}` : ""} early.`).join(" ")}{early ? uncovered.some(one => one.target) ? " Allow early merges there too to keep it going." : "" : " Turn on Allow early merges to keep it going."}</p>
   {/if}
   {#if !delivered(snapshot)}<DevelopmentDelivery {snapshot} {config} {connected} part="record" />{/if}
 {/snippet}

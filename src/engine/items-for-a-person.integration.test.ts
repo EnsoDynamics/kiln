@@ -139,6 +139,22 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
   });
 });
 
+describe("the header's next stop while an item an audit left holds the pull request (Kiln Follow Your Run UI AC-JOURNEY-04)", () => {
+  it("is that item while a later audit runs, and the pull request once that audit settles it", { timeout: 180_000 }, async () => {
+    const current = await fixture([audit({ items: [blocker] }), audit({ settle: "The key is set." })]);
+    const { engine } = current; const said: string[] = [];
+    const off = engine.onChange(() => {
+      const [delivery, test] = engine.record.completionAudits?.activities ?? [];
+      if (!delivery || !engine.record.phases[auditKey(delivery)]?.doneAt || engine.record.completedAt) return;
+      const words = `${test?.acceptedResult ? "settled" : "open"}: ${buildSnapshot(engine).header!.beside!.value}`;
+      if (!said.includes(words)) said.push(words);
+    });
+    await engine.start({ refinementConfirmed: true }); await engine.settled(); off();
+    expect(said).toEqual(["open: The item an audit left for you, before the final pull request", "settled: The final pull request, after the audits", "settled: The final pull request"]);
+    expect(engine.record.completedAt, JSON.stringify(engine.record.phases)).toBeTruthy();
+  });
+});
+
 describe("what going on past a stopped audit leads to (Kiln Follow Your Run UI AC-WAIVE-02)", () => {
   const goingOn = (current: Harness) => async (next: string) => {
     await control(current, "check-again");
@@ -286,8 +302,13 @@ describe("a waived item holds nothing again; a new one stops the run on its own 
     if (!first.offered) throw new Error(first.reason);
     // A delivery loop raised before the pull request session starts reopens the kind: the phase built since its latest run is audited (AC-CHOICE-02).
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 2, testLimit: 1 } })).ok).toBe(true);
+    // Waived, it is no stop to come while the delivery audit runs, until that audit lists one of its own (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const said = new Set<string>();
+    const off = current.engine.onChange(() => { const third = current.engine.record.completionAudits!.activities[2]; if (third && current.engine.current?.phaseKey === auditKey(third) && !current.engine.record.phases[auditKey(third)]?.doneAt) said.add(`${third.acceptedResult ? "listed" : "running"}: ${buildSnapshot(current.engine).header!.beside!.value}`); });
     const headAtWaiver = git(current.sandbox, current.engine.worktreePath, "rev-parse", "HEAD").trim();
     expect((await control(current, "waive-and-advance", { check_run_id: first.checkRunId, via: "browser" })).outcome).toBe("continued");
+    off();
+    expect([...said]).toEqual(["running: The final pull request, after the audits", "listed: The item an audit left for you, before the final pull request"]);
     // Delivery audit loop 2 ran after the waiver and listed a new item; no pull request session has started.
     expect(current.engine.record.completionAudits!.activities.map(a => a.kind)).toEqual(["delivery_audit", "test_audit", "delivery_audit"]);
     // The phase it added was built by a session, so the feature head moved since the waiver.

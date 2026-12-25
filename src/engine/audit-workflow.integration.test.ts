@@ -663,16 +663,23 @@ describe("automatic completion activities", () => {
     expect(buildSnapshot(h.engine).feature.phasesTotal).toBe(mode === "direct fix" ? 1 : 2);
   });
 
-  it("persists the pending continuation across a boundary pause and restart without a duplicate activity", { timeout: 120_000 }, async () => {
+  it("persists the pending continuation across a boundary pause and restart without a duplicate activity, named as test fixes throughout (Kiln Follow Your Run UI AC-JOURNEY-02, AC-JOURNEY-03)", { timeout: 120_000 }, async () => {
     const h = await fixture([auditSession(),auditSession({ continueTest:true }),auditSession()]); let requested=false;
     const off=h.engine.onChange(()=>{if(!requested&&h.engine.current?.session?.kind==="test_audit"){requested=true;h.engine.pause();}});
-    await h.engine.start({refinementConfirmed:true});await h.engine.settled();off();
+    // From the moment the test audit is over, the bar and the plan name the session that goes on with it, and its loop, before Kiln has made it too.
+    const said = new Set<string>();
+    const reading = (engine: typeof h.engine) => { const { journey, plan } = buildSnapshot(engine); const row = plan!.sections[2]!.rows.at(-1)!; return `${journey!.parts[2]!.words}: ${row.title}, ${row.line}`; };
+    const listen = (engine: typeof h.engine) => engine.onChange(() => { const [, test, fixes] = engine.record.completionAudits?.activities ?? []; if (test && engine.record.phases[auditKey(test)]?.doneAt && !(fixes && engine.record.phases[auditKey(fixes)]?.doneAt)) said.add(`${fixes ? "made" : "to come"} · ${reading(engine)}`); });
+    const quiet = listen(h.engine);
+    await h.engine.start({refinementConfirmed:true});await h.engine.settled();off();quiet();
     const pending=h.engine.record.completionAudits!.activities.at(-1)!;
     expect(pending).toMatchObject({kind:"test_audit",round:1,continuationIndex:2,sessionIds:[]});
     expect(h.engine.record.nextActivityKey).toBe(auditKey(pending));expect(h.claudeCalls()).toHaveLength(2);
     const port=Number(new URL(server!.address).port);await server!.close();const again=h.reopenFromDisk();await again.refreshAgents();
     server=await startLocalServer({engine:again,port,folderName:"proof",featureName:"Audit value",token:again.record.token});
-    expect((await again.decide()).kind).toBe("paused");await again.start();await again.settled();
+    const unheard = listen(again);
+    expect((await again.decide()).kind).toBe("paused");await again.start();await again.settled();unheard();
+    expect([...said]).toEqual(["to come", "made"].map(when => `${when} · Fixing tests: Fixing tests, From test audit loop 1 · session 1`));
     expect(again.record.completedAt,JSON.stringify(again.record.phases)).toBeTruthy();expect(again.record.completionAudits!.activities).toHaveLength(3);
     expect(again.record.completionAudits!.activities.at(-1)!.activityId).toBe(pending.activityId);
   });

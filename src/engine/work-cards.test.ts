@@ -50,6 +50,9 @@ describe("the cards", () => {
     expect([choice({}), choice({ atReview: "early", refreshing: "recheck" }), choice({ atReview: "final" }), choice({ atReview: "early", refreshing: "feedback" })]).toEqual([undefined, "early", "final", undefined]);
     // A review that waits for the person has it on its session page too.
     expect(drawn(requirements(stages(8, "needs_you"), "final_review", { atReview: "final" }), { "req-a9": working() }).work?.map(card => card.message.choice)).toEqual(["final"]);
+    // The next work's card at a review has the same choice, as after Recheck the documents while the plan is read again.
+    const upNext = drawn(requirements(stages(3), "implementing", { atReview: "early", returnsToReview: true, refreshing: "recheck" }));
+    expect(upNext.work?.map(card => [card.state, card.message])).toEqual([["next", { available: true, feedback: true, choice: "early" }]]);
     expect(work![0]!.steps).toBeUndefined();
   });
 

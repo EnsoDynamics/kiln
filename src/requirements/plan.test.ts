@@ -8,6 +8,8 @@ import { expect, it } from "vitest";
 import { activePlanRead, methodOf, planChanges, planKeys, readPlanBlock, readPlanFile, remapCursor, takePlanLock, updatePlanFile, type PlanStage, type RequirementsPlan } from "./plan.js";
 import { rememberedForm } from "../models/model-defaults-edit.js";
 import { advanceCursor, passedRequirementRows, placeReport, placeUnreported, plannedNext, plannedRows, reportPlaces } from "./rows.js";
+import { recordedRequirementRows } from "../engine/run-facts.js";
+import type { PrdRecord } from "../state/records.js";
 import { newRequirements, type RequirementsStage, type StageReport } from "./stages.js";
 
 const block = (value: unknown) => "Here it is.\n```kiln-plan\n" + JSON.stringify(value) + "\n```";
@@ -369,4 +371,39 @@ it("tells a stage the plan lists twice apart by what ran with it and what comes 
   const known = { ...newRequirements(), cursor: 3 };
   advanceCursor(twice, known, "stage", report(["overview", "refine"], "overview"), false);
   expect(known.cursor).toBe(5);
+});
+
+it("plans the early review again when its feedback sent the PRD back, and only while it comes again (Kiln Follow Your Run UI AC-PLAN-04)", () => {
+  const back = (cursor: number, more: Partial<ReturnType<typeof newRequirements>> = {}) => ({ ...newRequirements(), earlyReviewHeld: true, stopAgain: true as const, cursor, standing: { next: { kind: "requirements" as const, skill: "refine", title: "refine", reaches: [] }, milestones: [], at: "2026-12-24T00:00:00Z" }, ...more });
+  const keys = (shown: RequirementsPlan, state: ReturnType<typeof back>, designWritten = false) => plannedRows(shown, state, { next: false, designWritten }).map(row => row.key);
+  const kilns = plan([stage("write"), stage("refine", ["prd_refined"]), stage("design"), stage("split", ["requirements_finished"])]);
+  const made = [{ key: "kiln:early", task: "review" } as RequirementsStage];
+  expect(keys(kilns, back(1, { stages: made }))).toEqual(["refine#1", "kiln:early", "design#1", "split#1", "kiln:final"]);
+  // The method's own review entry comes again too, though the cursor stood past it.
+  const own = plan([stage("write"), stage("refine", ["prd_refined"]), stage("review", ["review_made"]), stage("design"), stage("split", ["requirements_finished"]), stage("review", ["review_made"])]);
+  const ownMade = [{ key: "review#1", task: "review" } as RequirementsStage];
+  expect(keys(own, back(1, { stages: ownMade }))).toEqual(["refine#1", "review#1", "design#1", "split#1", "review#2"]);
+  // After a stage the method put in between, which the plan has nowhere.
+  const inserted = back(3, { stages: ownMade, inserted: { skill: "extra", title: "extra", reaches: [], key: "extra#1" } });
+  expect(keys(own, inserted)).toEqual(["extra#1", "review#1", "design#1", "split#1", "review#2"]);
+  // With the design written, or nothing asking for it again, it doesn't.
+  expect(keys(kilns, back(1, { stages: made }), true)).toEqual(["refine#1", "design#1", "split#1", "kiln:final"]);
+  const { stopAgain: _asked, ...settled } = back(1, { stages: made }); void _asked;
+  expect(keys(kilns, settled as ReturnType<typeof back>)).toEqual(["refine#1", "design#1", "split#1", "kiln:final"]);
+});
+
+it("leaves the entries Kiln still runs out of what was done before it when a report puts the PRD back (Kiln Follow Your Run UI AC-PLAN-01)", () => {
+  const shown = plan(["write", "refine", "design", "review", "split"].map(skill => stage(skill)));
+  // The review ran, and its report goes back to the refinement.
+  expect(passedRequirementRows(shown, { ran: [3], cursor: 1, earlyReview: false }).map(row => row.key)).toEqual(["write#1"]);
+});
+
+it("keeps the method's own review entry that was made twice as one row once the build runs, whatever the plan says by then (Kiln Follow Your Run UI AC-PLAN-01)", () => {
+  const ran = (key: string, task: "stage" | "review", reaches: string[] = []) => ({ activityId: `${key}-${counted++}`, key, task, reaches, ran: [{ skill: key.split("#")[0]!, title: key }], startedAt: `2026-12-24T0${counted}:00:00Z`, pushedSha: "a".repeat(40) }) as unknown as RequirementsStage;
+  let counted = 0;
+  const rows = (stages: RequirementsStage[]) => recordedRequirementRows({ phases: {}, requirements: { ...newRequirements(), phase: "closed", stages } } as unknown as PrdRecord, () => ({})).map(row => [row.key, row.review]);
+  const finalTwice = [ran("write#1", "stage"), ran("split#1", "stage", ["requirements_finished"]), ran("review#1", "review"), ran("refine#1", "stage"), ran("review#1", "review")];
+  expect(rows(finalTwice)).toEqual([["write#1", undefined], ["split#1", undefined], ["refine#1", undefined], ["review#1", "final"]]);
+  const earlyTwice = [ran("write#1", "stage"), ran("review#1", "review"), ran("refine#1", "stage"), ran("review#1", "review"), ran("split#1", "stage", ["requirements_finished"]), ran("review#2", "review")];
+  expect(rows(earlyTwice)).toEqual([["write#1", undefined], ["refine#1", undefined], ["review#1", "early"], ["split#1", undefined], ["review#2", "final"]]);
 });

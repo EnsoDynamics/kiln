@@ -162,9 +162,11 @@ describe("what a row offers (AC-SETTINGS-01)", () => {
   });
 
   it("names the phases at which the run would stop while early merges are off (Kiln Build Preflight AC-ATTEND-05, AC-KEEP-01)", () => {
-    const stopping = (values: Partial<SettingValues>) => { const snapshot = rowsAt(documentsFoundSnapshot(), {}, values); snapshot.documents!.plan!.phases = snapshot.documents!.plan!.phases.map(phase => phase.id === "3" ? { ...phase, earlyMerge: "develop, for AC-RET-04" } : phase); return settingRow(draw(snapshot), "early_merges"); };
+    const stopping = (values: Partial<SettingValues>, covered = false) => { const snapshot = rowsAt(documentsFoundSnapshot(), {}, values); snapshot.settingsRows = { ...snapshot.settingsRows, mergeBranches: snapshot.settingsRows.mergeBranches.map(one => ({ ...one, covered })) }; snapshot.documents!.plan!.phases = snapshot.documents!.plan!.phases.map(phase => phase.id === "3" ? { ...phase, earlyMerge: "develop, for AC-RET-04" } : phase); return settingRow(draw(snapshot), "early_merges"); };
     expect(text(stopping({}))).toContain("The run will stop at Phase 3. It merges into develop early. Turn on Allow early merges to keep it going.");
-    expect(stopping({ earlyMerges: true })).not.toContain("data-early-stops");
+    expect(stopping({ earlyMerges: true }, true)).not.toContain("data-early-stops");
+    // On, but not for this phase's branch (AC-START-04).
+    expect(text(stopping({ earlyMerges: true }))).toContain("The run will stop at Phase 3. It merges into develop early. Allow early merges there too to keep it going.");
   });
 });
 

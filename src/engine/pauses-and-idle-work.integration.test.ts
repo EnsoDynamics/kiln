@@ -40,6 +40,9 @@ function pressedDuring(engine: Engine, step: "addNamedRepositories" | "launchRea
 }
 const atGate = (path: string): ScenarioSession["actions"] => [{ touch: `${path}.here` }, { waitForFile: path }];
 
+/** Each phase of the plan as the run's page lists it: where it stands and what it waits for. */
+const rowsOf = (engine: Engine) => buildSnapshot(engine).plan!.sections.flatMap(section => section.rows).filter(row => row.kind === "phase").map(row => [row.key, row.state, row.waits]);
+
 describe("a pause carried through Start from the base branch (AC-PAUSE-02)", () => {
   it("lets the phase it names keep its place and finish beside another, says it waits for that one, and holds once it is done", async () => {
     const { h, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"]);
@@ -83,6 +86,36 @@ describe("a pause carried through Start from the base branch (AC-PAUSE-02)", () 
     expect(engine.record.pause.activeSince).toBeDefined();
     expect(engine.record.phases["2b"]?.stop).toBeUndefined();
     expect(buildSnapshot(engine)).toMatchObject({ feature: { state: "paused" }, workHeading: { next: "Phase 2b starts when you resume" } });
+  });
+});
+
+describe("what holds the planned phases before the build (Kiln Follow Your Run UI AC-PLAN-03)", () => {
+  it("is said on each phase that waits for no other: a pause asked for, then Resume Kiln", async () => {
+    const folder = "count-boxes", dir = `docs/prds/${folder}`;
+    const report = (skill: string, next: "requirements" | "build", milestones: string[]) => ({ result: `\`\`\`kiln-report\n${JSON.stringify({ kilnReport: 1, ran: [{ skill, title: skill }], finished: true, next: { kind: next, skill: "stakeholder-review-package", title: "Stakeholder review", reaches: [] }, milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir })}\n\`\`\`` });
+    const written = planOf(["None", "None", "1"]);
+    const h = harness = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [], engineOptions: STOPPED_AT_A_GATE });
+    const gate = gates(h);
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [
+      { actions: [...Object.entries(written).map(([name, content]) => ({ write: { path: `${dir}/${name.replace("customer-returns", folder)}`, content } })), { commit: "docs: the requirements" }, report("phase-split", "requirements", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
+      { actions: atGate(gate.path("review")) },
+    ] }));
+    expect(await h.engine.changeSettings({ phasesRun: { choice: "in_parallel" } })).toMatchObject({ ok: true });
+    expect(await h.engine.start()).toMatchObject({ ok: true });
+    await gate.reached("review");
+    const said = (engine: Engine) => rowsOf(engine).map(([, state, waits]) => [state, waits]);
+    const after = ["planned", "After phase 1"];
+    // Nothing holds them: phases 1 and 2 wait for nothing but the review.
+    expect(said(h.engine)).toEqual([["planned", undefined], ["planned", undefined], after]);
+    expect(h.engine.pause()).toEqual({ ok: true });
+    expect(said(h.engine)).toEqual([...Array<unknown>(2).fill(["planned", "Waits: the run pauses before then"]), after]);
+    expect(h.engine.cancelPause()).toEqual({ ok: true });
+    // Closed while the review is made, the run waits for Resume Kiln.
+    await h.engine.stop("sigint");
+    const engine = h.reopenFromDisk();
+    // The line kiln run opens with says so too (AC-JOURNEY-04).
+    expect(formatDecisionLine(await engine.decide({ review: true }), engine, terminalColors({}, {}))).toMatch(/^● Interrupted\. Press Resume Kiln/);
+    expect(said(engine)).toEqual([...Array<unknown>(2).fill(["planned", "Waits for you to resume"]), after]);
   });
 });
 
@@ -326,6 +359,7 @@ describe("work interrupted behind a preflight that stopped (AC-SESSION-03)", () 
     // The heading names the phase the preflight holds back beside those in progress (AC-PARALLEL-02).
     expect(await engine.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 3 } })).toMatchObject({ ok: true });
     expect([engine.startsTogether(), buildSnapshot(engine).workHeading!.next]).toEqual([["3"], "Phase 3 waits for the preflight"]);
+    const heldBack = rowsOf(engine);
     const command = snapshot.work!.find(card => card.kind === "preflight")!.terminal as { command: string };
     expect(command.command).toContain("claude --resume");
     const report = status(h, engine);
@@ -341,6 +375,8 @@ describe("work interrupted behind a preflight that stopped (AC-SESSION-03)", () 
     const again = h.reopenFromDisk();
     const next = await again.decide({ review: true });
     expect(formatDecisionLine(next, again, plain)).toBe("● Preflight needs you. Press Resume Kiln on its page to go on with the rest, or use kiln run <path> --resume on the next launch.");
+    // While the preflight stood still, the phase it held back said so, and nothing was next (AC-PLAN-03).
+    expect(heldBack).toEqual([["1", "interrupted", undefined], ["2", "interrupted", undefined], ["3", "planned", "After the preflight, which needs you"]]);
   });
 });
 
@@ -389,11 +425,17 @@ describe("finished work's command (AC-SESSION-03)", () => {
     const [first, second] = engine.record.preflight!.activities;
     const snapshot = buildSnapshot(engine);
     expect(snapshot.work!.map(card => [card.key, card.state])).toEqual([[`preflight-${second!.activityId}`, "needs_you"]]);
-    expect(engine.scheduleView()!.starts).toEqual(["2"]);
+    expect(engine.scheduleView()!.starts).toEqual([]);
+    // Phase 2 waits for no phase any more, only for that preflight, so it isn't next (AC-PLAN-03).
+    expect(rowsOf(engine)).toEqual([["1", "done", undefined], ["2", "planned", "After the preflight, which needs you"]]);
     expect(snapshot.sessionTerminals![`preflight-${first!.activityId}`]).toMatchObject({ kind: "reopens" });
     // Stopped while it sets up an audit, which has no name yet, Kiln still says what didn't start (AC-JOURNEY-04).
     Object.assign(engine, { activeCheck: "audit-allocation" });
+    // The page has drawn the bar since the last save: the stop keeps that position, and Kiln opened again has it (AC-JOURNEY-03).
+    const { fill } = buildSnapshot(engine).journey!;
+    expect(engine.record.journey).toBeUndefined();
     expect(await engine.stop("sigint")).toEqual({ text: "Kiln stopped before the audit started.", grey: "kiln run picks it back up." });
+    expect(h.reopenFromDisk().record.journey).toEqual({ furthest: fill });
   });
 
   it("shows under a pause in force though other work was interrupted", async () => {

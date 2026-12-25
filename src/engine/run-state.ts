@@ -96,7 +96,7 @@ export const heldByPlan = (snapshot: Snapshot, key: string): boolean => !!snapsh
 export const delivered = ({ feature }: Snapshot): boolean => feature.state === "complete" || feature.completedAt !== undefined && !feature.workingAgain;
 
 /** Whether Start was pressed and Kiln sets the run up, from finished documents or from the requirements. */
-export const settingUp = (snapshot: Snapshot): boolean => !!(snapshot.documents?.starting || snapshot.requirements?.starting);
+export const settingUp = (snapshot: Snapshot): boolean => !!(snapshot.feature.settingUp || snapshot.documents?.starting || snapshot.requirements?.starting);
 
 /** Whether any of the PRD's pull requests isn't read as merged. */
 export const pullRequestsWait = (snapshot: Snapshot): boolean => {
@@ -124,7 +124,7 @@ export function mergeHeldByExit(snapshot: Snapshot): boolean {
 }
 
 /** Whether Kiln stops at the early review once it is made: chosen, and the PRD has no technical design yet, after which Kiln never goes back to it. */
-export const stopsAtEarlyReview = ({ settings, requirements }: Snapshot): boolean => settings.waitAtEarlyReview?.value !== false && !requirements?.designWritten;
+export const stopsAtEarlyReview = ({ settings, requirements }: Snapshot): boolean => requirements?.earlyReviewAgain ? requirements.earlyReviewAgain === "stop" : settings.waitAtEarlyReview?.value !== false && !requirements?.designWritten;
 
 /** Whether a finished run went on without a pull request Kiln could confirm (AC-WAIVE-01), rather than with all its work merged already. */
 export const unconfirmedPull = (snapshot: Snapshot): boolean => delivered(snapshot) && !snapshot.pullRequests?.length && !snapshot.mergedBranches?.length && !!snapshot.waivers?.some(waiver => activityKeyKind(waiver.activityKey) === "final_delivery");
@@ -174,7 +174,8 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
   if (snapshot.requirements) {
     const running = snapshot.requirements.rows.find(row => row.key !== "build" && row.state === "running");
     if (running) return [item(stageKeyOf(running), "running")];
-    if (snapshot.requirements.afterFinalFeedback) return [{ key: "kiln:final", kind: "feedback", state: "running" }];
+    // Before that feedback has a session, an exit holds it back as it does a stage (AC-JOURNEY-03).
+    if (snapshot.requirements.afterFinalFeedback && !snapshot.exit?.holds) return [{ key: "kiln:final", kind: "feedback", state: "running" }];
     return [];
   }
   return single ? [item(single, "running")] : [];

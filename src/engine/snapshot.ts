@@ -12,7 +12,7 @@ import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 import { runStopFound } from "./stop-words.js";
 import { freshBillingRefusal, resumeBillingPermits, reviewTerminal, stopTerminal, workInstructions } from "./terminal-view.js";
-import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
+import { earlyReviewAgain, earlyReviewComing, expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
 import { plannedRows as planRows } from "../requirements/rows.js";
 import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
@@ -86,7 +86,7 @@ import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
 import { activityKeyKind, isPhaseKey, isPreflightKey, RUN_KEY } from "../state/activity-keys.js";
-import { listFeedback, passedFinals, runFacts, shownStage, stageTitle, unnumberedRow, withRowsBefore } from "./run-facts.js";
+import { listFeedback, passedReviews, runFacts, shownStage, stageTitle, unnumberedRow, withRowsBefore } from "./run-facts.js";
 import { withRunView } from "./run-view.js";
 import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
@@ -539,6 +539,8 @@ export interface RequirementsView {
   reviewPages?: { kind: "early" | "final"; readySince: string; refreshedAt?: string; overview?: true; openAssumptions: number };
   /** Kiln has stopped at the early review, or went on past it, so it isn't ahead any more. */
   earlyReviewPassed?: true;
+  /** The early review comes again after the stage its feedback sent the PRD back to: Kiln stops at it, or only refreshes it. */
+  earlyReviewAgain?: "stop" | "refresh";
   /** Kiln stops at that review again once this work is done. */
   returnsToReview?: true;
   /** While working in feedback sent at the final review: what Kiln will do once it's in (AC-FINAL-03). */
@@ -554,7 +556,7 @@ export interface RequirementsView {
   /** Before Start: Kiln is setting the run up, or why the last start didn't get past it. */
   starting?: true;
   startError?: string;
-  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string; /** What a terminal can do about the review (Kiln Follow Your Run UI AC-STOP-02). */ terminal?: TerminalAnswer };
+  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; /** At the early review, each feature branch on origin with commits its worktree lacks (Kiln Follow Your Run UI AC-START-07). */ branchProblems?: string[]; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string; /** What a terminal can do about the review (Kiln Follow Your Run UI AC-STOP-02). */ terminal?: TerminalAnswer };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
   build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** Everything else about the agents, the models and their billing that holds it, beside `routeHold` (Kiln Follow Your Run UI AC-START-07). */ otherHolds?: string[]; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed"; /** Which of the two pages no longer matches the documents. */ reviewStale?: string };
 }
@@ -723,6 +725,8 @@ export interface Snapshot {
     completedAt?: string;
     /** A finished run whose delivery no longer holds, so that Kiln works on it as during the build (Kiln Follow Your Run UI AC-NOW-02). */
     workingAgain?: true;
+    /** Start was pressed and Kiln sets the run up: said here too, since `kiln status` reads the run without its documents (Kiln Follow Your Run UI AC-JOURNEY-04). */
+    settingUp?: true;
     /** When a finished run last became complete, when an after-delivery activity closed after `completedAt`: Complete's span ends here (Kiln After Delivery AC-MERGE-05). */
     completeUntil?: string;
     timing?: Timing;
@@ -1134,7 +1138,17 @@ export function requirementsView(engine: Engine): RequirementsView {
   listFeedback(engine.record, rows);
   rows.splice(0, rows.length, ...withRowsBefore(engine.record.requirementsBefore, rows, plan));
   // A final review whose feedback sent the PRD back to an earlier stage comes again after it, in its one row (Kiln Follow Your Run UI AC-PLAN-04).
-  const passed = passedFinals(rows, atReview?.kind !== "final");
+  // An early review does so too, where the plan has it next, when Kiln stops there again or was still to refresh it.
+  const earlyAgain = earlyReviewAgain(state, engine.hasRequirementsDesign());
+  const earlyComing = engine.atReview() ? undefined : earlyReviewComing(state, engine.hasRequirementsDesign());
+  const passedEarly = passedReviews(rows, "early", earlyAgain !== undefined);
+  if (passedEarly.length) {
+    rows.splice(0, rows.length, ...rows.filter(row => !passedEarly.includes(row)));
+    const again = rows.findLast(row => reviewOf(row) === "early");
+    const feedback = passedEarly.flatMap(row => row.feedback ?? []);
+    if (again && feedback.length) again.feedback = [...feedback, ...(again.feedback ?? [])];
+  }
+  const passed = passedReviews(rows, "final", atReview?.kind !== "final");
   if (passed.length) {
     rows.splice(0, rows.length, ...rows.filter(row => !passed.includes(row)));
     let again = rows.findLast(row => reviewOf(row) === "final");
@@ -1151,7 +1165,7 @@ export function requirementsView(engine: Engine): RequirementsView {
   const view: RequirementsView = { origin: engine.record.origin!, plan: engine.planView(), ...(state.notice ? { notice: { at: state.notice.at, ...(state.notice.methodUpdatedAt ? { methodUpdatedAt: state.notice.methodUpdatedAt } : {}), changes: state.notice.changes } } : {}), rows,
     feedback: state.feedback.map(m => ({ id: m.id, text: m.text, at: m.at, state: m.state, ...(m.readAt ? { readAt: m.readAt } : {}), ...(m.appliedAt ? { appliedAt: m.appliedAt } : {}), ...(m.appliedCommit ? { appliedCommit: m.appliedCommit } : {}) })),
     ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
-    ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}), ...(state.earlyReviewHeld ? { earlyReviewPassed: true as const } : {}),
+    ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}), ...(earlyComing ? { earlyReviewAgain: earlyComing } : state.earlyReviewHeld ? { earlyReviewPassed: true as const } : {}),
     ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}), ...optional("refreshing", atReview.refreshing),
       ...(atReview.refreshing === "feedback" && atReview.kind === "final" && engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { refinementNeeded: true as const } : {}) } : {}),
     ...(onStartPage ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
@@ -1184,6 +1198,7 @@ export function requirementsView(engine: Engine): RequirementsView {
     // A fresh session is judged as a new launch on the conversation's agent and model: when its billing can't launch, the page gives the reason, not a command that would bill a separate route (AC-SPEND-04).
     const terminalSpendingReason = freshBillingRefusal(engine, agent, model);
     view.review = { kind: review.kind, file: review.file, ...(overview ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions,
+      ...(review.kind === "early" && engine.earlyBranchProblems.length ? { branchProblems: engine.earlyBranchProblems } : {}),
       freshSessionCommand: terminalSpendingReason ? "" : newSessionCommand(agent, cwd, model), ...optional("terminal", reviewTerminal(engine)),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
@@ -1283,6 +1298,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("startedAt", record.startedAt),
       ...optional("completedAt", record.completedAt),
       ...(engine.workingAgain ? { workingAgain: true as const } : {}),
+      ...(engine.settingUp && state === "not_started" ? { settingUp: true as const } : {}),
       // Delivery, or an open after-delivery activity, can reopen a completed PRD and leave completedAt set; its totals keep
       // counting until it is complete again, and then end when it last became complete (time totals AC-TOTAL-03, Kiln After Delivery AC-MERGE-05).
       ...(includeTiming ? prdTimingFields(prdTiming(engine, timingFor(engine, Object.keys(record.phases), record.startedAt, completeUntil(engine))), record.startedAt) : {}),
@@ -1445,7 +1461,7 @@ function withPlannedRows(engine: Engine, state: FeatureState, rows: PhaseView[])
  */
 function batchRows(engine: Engine, state: FeatureState): PhaseView[] {
   const { record } = engine;
-  if (state === "not_started" || state === "complete" || state === "folder_missing" || engine.finished || record.completedAt) return [];
+  if (state === "not_started" || state === "complete" || state === "folder_missing" || record.completedAt && !engine.workingAgain) return [];
   const waiting = waitingBatches(record);
   if (!waiting) return [];
   const loop = auditNameFacts(record, waiting.audit).loop?.number;
@@ -1691,7 +1707,8 @@ export function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: Schedu
       return { reason: "after", phases: wait.phases, ...optional("stopped", stopped), ...(of ? { part: { phase: of.id, of: of.of! } } : {}) };
     }
     // A Pause after reads as one until it takes effect; then it is the pause in force.
-    case "run_held": return { reason: "run_held", hold: wait.hold === "billing" && engine.accountUnread ? "account" : wait.hold === "pause" && !engine.runPause && engine.record.pause.requestedAt !== undefined && !engine.record.pause.activeSince ? "pause_after" : wait.hold };
+    case "run_held": if (wait.hold === "preflight") return { reason: "after_preflight", state: engine.stoppedPreflight! };
+      return { reason: "run_held", hold: wait.hold === "billing" && engine.accountUnread ? "account" : wait.hold === "pause" && !engine.runPause && engine.record.pause.requestedAt !== undefined && !engine.record.pause.activeSince ? "pause_after" : wait.hold };
     case "account_at_limit": return { reason: "account_at_limit", agent: AGENT_NAMES[wait.agentId] };
     default: return wait;
   }
@@ -3039,7 +3056,7 @@ function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): Ph
   const skippedRows: PhaseView[] = (["delivery_audit", "test_audit"] as const)
     .filter(kind => limitOf(limits, kind === "delivery_audit" ? "delivery" : "test") === 0 && !(record.completionAudits?.activities ?? []).some(activity => activity.kind === kind))
     .map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, skippedByLimit: true as const }));
-  if (state === "complete" || engine.finished || record.completedAt) return skippedRows;
+  if (state === "complete" || record.completedAt && !engine.workingAgain) return skippedRows;
   return [...skippedRows, ...plannedAuditRows(engine, state, rows)];
 }
 
@@ -3071,7 +3088,17 @@ function plannedAuditRows(engine: Engine, state: FeatureState, rows: PhaseView[]
     return { id, kind, title, file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { ...model, ...engine.modelControls(PLANNED_AUDITS_KEY, title, model) } };
   };
   if (expected.includes("delivery_audit") && !open("delivery_audit")) planned.push(row("planned-delivery-audit", "delivery_audit", "Delivery audit"));
-  if (expected.includes("test_audit") && !open("test_audit")) planned.push(row("planned-test-audit", "test_audit", "Test audit"));
+  // One under way before a delivery audit still to come is followed by another after it, while one is left.
+  const comesAgain = expected.includes("delivery_audit") && !closedKinds(record).test;
+  if (expected.includes("test_audit") && (!open("test_audit") || comesAgain)) {
+    // The session of test fixes that goes on with an audit's work is no loop of its own, so its row is named as that session will be.
+    const fixes = engine.expectedTestFixes();
+    const facts = fixes && auditNameFacts(record, fixes);
+    const loop = facts?.loop?.number ?? facts?.fixing?.loop;
+    const fixing = fixes && { ...(loop !== undefined ? { loop } : {}), session: fixes.continuationIndex };
+    const name = fixing && auditName({ kind: "test_audit", fixing });
+    planned.push(name ? { ...row("planned-test-audit", "test_audit", name.title), file: name.line ?? "", fixing } : row("planned-test-audit", "test_audit", "Test audit"));
+  }
   if (!rows.some(one => one.id === PR_PHASE_KEY)) planned.push(row("planned-pull-request", "final_delivery", deliveryEnabled(record) ? "Finalize delivery" : "Pull request"));
   return planned;
 }

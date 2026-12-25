@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readGate } from "../live/gate.js";
 import * as ledger from "../audit/person-items.js";
 import * as auditSnapshots from "../audit/snapshots.js";
+import { AuditStore } from "../audit/storage.js";
 import { createHarness, finalPhaseRun, landingSession, pullRequestSession, waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { prdWithClosedPhases } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
@@ -635,8 +636,8 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
   });
 
   it("names every phase that starts together after a preflight, and that Kiln stops again on its items after a safety check", async () => {
-    const { h, script } = await parallelRun(["None", "None", "1"], { preflight: true });
-    script({}, { preflightSessions: [preflight("Preflight: 1 item needs you\n\n1. Sign in to npm.")] });
+    const { h, gate, script } = await parallelRun(["None", "None", "1"], { preflight: true });
+    script(Object.fromEntries(["1", "2", "3"].map(id => [id, [parallelSession(`src/${id}.txt`, id === "3" ? {} : { waits: gate.path(id) })]])), { preflightSessions: [preflight("Preflight: 1 item needs you\n\n1. Sign in to npm.")] });
     // `kiln run` passes Start the plan Documents found showed, which Start saves; the harness's engine has none.
     const read = readPlanAt(h.repository, "docs/prds/customer-returns");
     if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
@@ -645,10 +646,22 @@ describe("what the question says Kiln does next (AC-WAIVE-02)", () => {
     expect(question(h.engine).sentence).toEqual(["Phases 1 and 2 start with the items as they are, and the Preflight row shows it was marked done without them settled."]);
     // The heading over its card names both too (Kiln Follow Your Run UI AC-PARALLEL-02).
     expect(buildSnapshot(h.engine).workHeading!.next).toBe("Phases 1 and 2 start when it is done");
+    // Each phase it holds says so, and none is next (Kiln Follow Your Run UI AC-PLAN-03).
+    const rows = () => buildSnapshot(h.engine).plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => [row.key, row.state, row.waits]);
+    expect(rows()).toEqual([["1", "planned", "After the preflight, which needs you"], ["2", "planned", "After the preflight, which needs you"], ["3", "planned", "After phase 1"]]);
+    const asStopped = structuredClone(h.engine.record.phases[h.engine.stoppedPhaseKey()!]!.stop!);
     // Stopped by its process-safety check instead, checked again, with the same report still to read.
     const { stop } = h.engine.record.phases[h.engine.stoppedPhaseKey()!]!;
     Object.assign(stop!, { kind: "done_check", checks: [{ name: "Preflight ended safely", passed: false, facts: ["A process is still running."] }], run: { ...stop!.run!, origin: "recheck", askedBy: "person", finished: true } });
     expect(question(h.engine).sentence).toEqual(["Kiln passes over one check: Preflight ended safely.", "Kiln then reads the preflight’s report, which lists one item for you, and stops again for it."]);
+    // Checked again and ready, it holds nothing: phases 1 and 2 start together, and phase 3 after them.
+    Object.assign(stop!, asStopped);
+    expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: true });
+    await gate.reached("1", "2");
+    expect(rows()).toEqual([["1", "running", undefined], ["2", "running", undefined], ["3", "planned", "After phase 1"]]);
+    gate.open("1"); gate.open("2");
+    await h.engine.settled();
+    expect(rows()).toEqual(["1", "2", "3"].map(id => [id, "done", undefined]));
   });
 });
 
@@ -688,7 +701,8 @@ describe("a preflight that couldn't start once every phase is built (AC-WAIVE-02
     expect(question(engine).sentence.at(-1)).toBe("Kiln then runs the delivery audit.");
     // With that audit done, the test audit is what is left.
     const at = new Date().toISOString();
-    engine.record.completionAudits!.activities.push({ activityId: "done", sequence: 1, kind: "delivery_audit", round: 1, continuationIndex: 1, createdAt: at, sessionIds: [], reportPath: "report.json", attempts: [], snapshots: [] });
+    const passed = new AuditStore(engine.stateDirectory).put({ kind: "audit_waiver", activityId: "done", report: "none", countedOutcome: "passed" });
+    engine.record.completionAudits!.activities.push({ activityId: "done", sequence: 1, kind: "delivery_audit", round: 1, continuationIndex: 1, createdAt: at, sessionIds: [], reportPath: "report.json", attempts: [], snapshots: [], waivedResult: passed });
     engine.record.phases["audit-done"] = { sessionIds: [], finishedByPerson: false, repositories: {}, doneAt: at };
     expect(question(engine).sentence.at(-1)).toBe("Kiln then runs the test audit.");
   });

@@ -88,7 +88,21 @@ describe("what the run will use (AC-START-04)", () => {
     expect(of({ "3": merge, "4": merge })).toEqual(["Waits for you at the early merges of phases 3 and 4 and the final pull request", ["3", "4"]]);
     expect(of({ "3": { ...merge, attended: "needs a browser sign-in" } }, { autoMerge: true })).toEqual(["Waits for you at phase 3", ["3"]]);
     // Allowed, or behind the run already, they stop nothing.
-    expect(of({ "3": merge }, { autoMerge: true, earlyMerges: true })).toEqual(["Merges by itself, without waiting for you", undefined]);
+    const develop = { label: "acme-shop", target: { repository: "github.com/acme/acme-shop", baseBranch: "develop" }, covered: true, setUp: false };
+    const allowed = (...mergeBranches: Snapshot["settingsRows"]["mergeBranches"]) => allowedIn({}, ...mergeBranches);
+    const allowedIn = (phase: object, ...mergeBranches: Snapshot["settingsRows"]["mergeBranches"]) => {
+      const card = startCard(documentsFoundSnapshot({ documents: marked({ "3": { ...merge, ...phase } }), settingsRows: sampleSettingsRows({}, { autoMerge: true, earlyMerges: true }, { mergeBranches }) }))!;
+      return [card.settings.find(line => /^(Waits|Merges)/.test(line)), card.earlyMergeStops?.map(one => one.id)];
+    };
+    expect(allowed(develop)).toEqual(["Merges by itself, without waiting for you", undefined]);
+    // Allowed for another repository or another branch alone, the phase still stops the run.
+    const stops = ["Waits for you at the early merge of phase 3", ["3"]];
+    expect(allowed({ ...develop, covered: false }, { ...develop, label: "acme-api", target: { repository: "github.com/acme/acme-api", baseBranch: "develop" } })).toEqual(stops);
+    expect(allowed({ ...develop, target: { ...develop.target, baseBranch: "main" } })).toEqual(stops);
+    // One that merges into two repositories stops unless both are covered.
+    const api = { ...develop, label: "acme-api", target: { repository: "github.com/acme/acme-api", baseBranch: "develop" } }; const both = { repositories: ["acme-shop", "acme-api"] };
+    expect(allowedIn(both, develop, { ...api, covered: false })).toEqual(stops);
+    expect(allowedIn(both, develop, api)).toEqual(["Merges by itself, without waiting for you", undefined]);
     expect(of({ "3": { ...merge, closed: true } }, { autoMerge: true })).toEqual(["Merges by itself, without waiting for you", undefined]);
   });
   it("names them at the final review too, from the plan the engine read", () => {
@@ -145,6 +159,8 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
     const several = documentsFoundRepositoriesSnapshot();
     several.repositories[1] = { ...several.repositories[1]!, baseCheck: "checking" };
     expect(holds(several)).toEqual([{ text: "Checking the base branches on origin…", waiting: true }]);
+    // Nor has every check passed yet (AC-START-06).
+    expect([documentsFoundSnapshot(), documentsFoundSnapshot({ settings: { baseCheck: "checking" } }), several].map(one => startCard(one)!.checked!.passed)).toEqual([true, false, false]);
   });
   it("sends an agent or a model that can't be used to Models, and separate charges to the Accounts card", () => {
     const { models } = documentsFoundSnapshot().settings;

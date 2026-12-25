@@ -139,6 +139,14 @@ section to the new version.
   choice of what comes next, and so does a pause between the final review and the build.
 - A start on an existing branch lists every problem with that branch at once, and is no longer held
   by a repository that only your checkout's plan names.
+- **Check again** finds a Codex CLI or Antigravity CLI you installed after opening Kiln.
+- At a review, a feature branch that has newer commits on origin is named as what holds the start,
+  with the command that brings them in, instead of the button being refused.
+- When Kiln closes while a finished run goes on, the terminal says what was under way, such as
+  preparing the new phases, and no longer that the run is complete. `kiln status` no longer says
+  "Not started" while Kiln sets a run up.
+- After a Start that failed, the page reads the phase plan again rather than keeping the one that
+  Start read.
 - A requirements stage marked done with a check waived stays in the plan and says so, and a phase
   skipped by a waiver counts as done.
 - **Pause now** stops a background command that Antigravity CLI reported just before its

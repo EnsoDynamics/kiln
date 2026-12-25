@@ -15,7 +15,7 @@ interface SchedulePhase {
 }
 
 /** What keeps the whole run from starting a phase (Kiln Parallel Phases, "What holds the run"). */
-export type RunHold = "pause" | "run_stop" | "billing" | "exit" | "restart" | "recovery";
+export type RunHold = "pause" | "run_stop" | "billing" | "exit" | "restart" | "recovery" | "preflight";
 
 /** Why a phase that hasn't started isn't running, and the phases the reason names. */
 export type ScheduleWait =

@@ -446,6 +446,11 @@ describe("kiln run on a feature not started", () => {
     await waitFor(() => existsSync(reached));
     const snapshot = (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
     expect(snapshot.documents!.starting).toBe(true);
+    // `kiln status` reads the run without its documents, and says it is being set up as the page does (Kiln Follow Your Run UI AC-JOURNEY-04).
+    let status = "";
+    await runKilnCommand(["status", `docs/prds/${FOLDER}/`], { cwd: f.repository, env: f.env, stdout: { write: (text: string) => (status += text) }, stderr: { write: () => true } });
+    expect(status).toMatch(/kind: setting_up\s+label: Setting up the worktree…/);
+    expect(status).not.toContain("Not started");
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 409, body: { ok: false, reason: "Kiln is already setting up this run. This page shows it when it’s ready." } });
     expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/other" })).toMatchObject({ status: 409 });
 

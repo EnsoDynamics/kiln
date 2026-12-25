@@ -23,7 +23,7 @@ export type RunsAloneView =
 /** What keeps the whole run from starting a phase, as a row and the status name it. */
 export type RunHoldView = "pause" | "pause_after" | "run_stop" | "billing" | "account" | "exit" | "restart" | "recovery";
 
-type StoppedDependencyState = "needs_you" | "paused" | "waiting" | "interrupted";
+export type StoppedDependencyState = "needs_you" | "paused" | "waiting" | "interrupted";
 const STOPPED_DEPENDENCY_WORDS: Record<StoppedDependencyState, string> = {
   needs_you: "needs you", paused: "is paused", waiting: "is waiting for usage", interrupted: "is interrupted",
 };
@@ -36,6 +36,8 @@ export function isStoppedDependency(state: HeaderPhaseState | undefined): state 
 export type PlanWaitView =
   | { reason: "after"; phases: string[]; /** A named phase that is stopped, and how. */ stopped?: { phase: string; state: StoppedDependencyState }; /** A part of a split phase it waits for, and the phase it is part of. */ part?: { phase: string; of: string } }
   | { reason: "run_held"; hold: RunHoldView }
+  /** A preflight that stopped, is paused or interrupted, or waits for usage: nothing starts until it is done. */
+  | { reason: "after_preflight"; state: StoppedDependencyState }
   | { reason: "account_at_limit"; agent: string }
   | { reason: "waits_to_run_alone"; phases: string[] }
   | { reason: "behind_runs_alone"; phase: string }
@@ -162,6 +164,7 @@ export function planWaitLine(wait: PlanWaitView): string {
       return `After ${phasesWord(wait.phases)}${part}${why}`;
     }
     case "run_held": return HOLD_WORDS[wait.hold];
+    case "after_preflight": return `After the preflight, which ${STOPPED_DEPENDENCY_WORDS[wait.state]}`;
     case "account_at_limit": return `Waits for ${wait.agent} usage`;
     case "waits_to_run_alone": return `Runs alone: waits for ${phasesWord(wait.phases)} to finish`;
     case "behind_runs_alone": return `After phase ${wait.phase}, which runs alone`;

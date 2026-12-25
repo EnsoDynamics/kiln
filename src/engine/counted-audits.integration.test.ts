@@ -77,8 +77,13 @@ it("counts both audits run by hand: the preflight runs, then the pull request, a
   expect(before.preflight?.planned?.before).toBe("end");
   expect(rows(current).filter(row => row.byHand).map(row => [row.title, row.state, row.model])).toEqual([["Delivery audit", "done", undefined], ["Test audit", "done", undefined]]);
 
-  await run(current);
+  // The page is drawn at every change while Start sets the run up: the bar never drops below what the start card showed (Kiln Follow Your Run UI AC-JOURNEY-03).
+  const fills: number[] = [];
+  const drew = current.engine.onChange(() => { if (current.engine.settingUp && current.engine.record.startedAt) fills.push(found(current).journey!.fill); });
+  await run(current); drew();
   const { record } = current.engine;
+  expect(fills.length).toBeGreaterThan(0);
+  expect(Math.min(...fills)).toBeGreaterThanOrEqual(before.journey!.fill);
   expect(record.completedAt).toBeDefined();
   expect(auditPrompts(current)).toEqual([]);
   expect(current.claudeCalls()[0]!.prompt).toMatch(/^Run the Enso Method's build preflight/);
@@ -91,6 +96,14 @@ it("counts both audits run by hand: the preflight runs, then the pull request, a
   // Nothing was written into the repository to record them.
   expect(git(current.sandbox, current.repository, "diff", "--name-only", `origin/${BRANCH}`, BRANCH).trim()).toBe("");
   expect(git(current.sandbox, current.repository, "log", "--format=%s", "-1", BRANCH).trim()).toBe(TEST);
+
+  // A stop leaves a finished run's record as it is, and Kiln opened again draws its bar as far (Kiln Follow Your Run UI AC-JOURNEY-03).
+  const { fill } = buildSnapshot(current.engine).journey!;
+  const { furthest } = record.journey!;
+  await current.engine.stop("sigint");
+  const reopened = current.reopenFromDisk();
+  expect(reopened.record.journey).toEqual({ furthest });
+  expect(buildSnapshot(reopened).journey!.fill).toBe(fill);
 });
 
 // Catches the delivery audit run again when only the test audit is left, the home naming another step than the one Kiln starts with, an uncommitted
@@ -142,7 +155,19 @@ it("leaves the PRD not started, Git untouched, when a counted audit can't be rec
   // What was built before Kiln is read again at the next Start: phases closed since the one that failed were closed before this run too (Kiln Follow Your Run UI AC-PLAN-01).
   const { record } = current.engine;
   expect(record.closedBefore).toBeUndefined();
-  for (const phase of record.plan!) phase.closed = false;
+  // The failed Start leaves no plan of its own: a phase built and closed on the branch since is on the card, in the figures and in the plan (AC-START-04, AC-SETTINGS-02).
+  expect([record.plan, record.planReadAt, record.requirementsBefore]).toEqual([undefined, undefined, undefined]);
+  const card = () => found(current).documents!.plan!.phases.map(phase => phase.title);
+  const figures = () => current.engine.phasesAtOnce()[2].groups;
+  expect(card()).toEqual(["Return value"]);
+  expect(figures()).toEqual([["1"]]);
+  const worktree = current.engine.worktreePath;
+  writeFileSync(join(worktree, DIRECTORY, "phase-2-doubled.md"), "# Phase 2: Doubled value\n\n**Closed:** 2026-10-25\n\n## Acceptance criteria covered\nAC-PROOF-01\n\n## Phase dependencies\n1.\n");
+  git(current.sandbox, worktree, "add", "-A"); git(current.sandbox, worktree, "commit", "-qm", "docs(proof): close phase 2");
+  await current.engine.refreshStartPreview();
+  expect(card()).toEqual(["Return value", "Doubled value"]);
+  expect(figures()).toEqual([["1"], ["2"]]);
+  expect(current.engine.shownPlan.map(phase => phase.title)).toEqual(["Return value", "Doubled value"]);
   await run(current);
   expect(record.completedAt).toBeDefined();
   expect(record.closedBefore).toEqual(record.plan!.filter(phase => !phase.splitInto).map(phase => phase.id));

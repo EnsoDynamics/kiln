@@ -39,8 +39,10 @@ export interface RunFacts {
   work?: Readonly<Record<string, WorkFacts>>;
   /** The steps a phase that hasn't started will go through, the ones it skips marked. */
   stepsAhead?: (phase: string) => WorkCardView["steps"];
-  /** The phases still to finish that merge early while early merges aren't allowed: the run stops at each. */
+  /** The phases still to finish that merge early where that isn't allowed: the run stops at each. */
   earlyMergeStops?: EarlyMergeStop[];
+  /** How many items the audits left for the person still hold the run before its pull request. */
+  holdingItems?: number;
   /** The phases closed before this run first read its plan; one closed by hand since was done during it. */
   closedBefore?: readonly string[];
   /** The branches a repository's work went into by early merges alone. */
@@ -234,6 +236,8 @@ function requirementsSection(reading: Reading): PlanSection {
   // The review the person is at isn't over until they carry on from it, and feedback is worked in under it.
   const at = snapshot.requirements?.atReview;
   const reviewWork = run.work.find(item => item.kind === "review" || item.kind === "feedback" || item.kind === "refresh");
+  // While its feedback or its refresh waits for a session, the review is what comes next, not work that is done.
+  const reviewAhead = at !== undefined && !snapshot.requirements?.review && !reviewWork;
   for (const row of reading.requirements) {
     if (row.task === "feedback" || row.key === "requirements" && !row.doneBefore) continue;
     // A review made again is the same row, with its latest session.
@@ -243,7 +247,7 @@ function requirementsSection(reading: Reading): PlanSection {
     const key = stageKeyOf(latest);
     const number = pieces.includes(row) ? pieces.indexOf(row) + 1 : undefined;
     const reviewing = review !== undefined && review === at;
-    const state: PlanRowState = latest.doneBefore ? "done" : reviewing && reviewWork ? reviewWork.state : reading.work.get(key) ?? (latest.state === "done" ? "done" : latest.state === "needs_you" || latest.state === "waiting" ? latest.state : "planned");
+    const state: PlanRowState = latest.doneBefore ? "done" : reviewing && reviewWork ? reviewWork.state : reading.work.get(key) ?? (latest.state === "done" ? reviewing && reviewAhead ? "planned" : "done" : latest.state === "needs_you" || latest.state === "waiting" ? latest.state : "planned");
     // One that is only refreshed, or whose feedback leads on to the build, isn't a stop: Kiln goes on from it.
     const waits = review === "final" ? snapshot.requirements?.afterFinalFeedback !== "build" || !!snapshot.requirements.afterFinalFeedbackNeedsConfirmation : review === "early" && stopsAtEarlyReview(snapshot) && !(at === "early" && !snapshot.requirements?.returnsToReview);
     const ahead = state === "planned";
@@ -288,6 +292,8 @@ const AFTER_WORDS: Partial<Record<WorkState, string>> = { needs_you: "need you",
 /** What a phase waits for (AC-PLAN-03). Several phases it is after that stand still in the same way are named together. */
 function waitsLine(reading: Reading, waits: PlanWaitView): string {
   if (waits.reason === "run_held" && (waits.hold === "pause" || waits.hold === "restart" || waits.hold === "run_stop")) return holdLine(reading.run);
+  // Before the build there is no phase for the pause to come after.
+  if (waits.reason === "run_held" && waits.hold === "pause_after" && reading.snapshot.requirements) return "Waits: the run pauses before then";
   if (waits.reason === "after" && waits.phases.length > 1 && !waits.part) {
     const states = new Set(waits.phases.map(id => reading.work.get(id)));
     const words = states.size === 1 ? AFTER_WORDS[[...states][0]!] : undefined;
@@ -451,7 +457,7 @@ function mergeSection(reading: Reading): PlanSection {
   const startedAt = pull?.sessionStartedAt ?? merge?.sessionStartedAt;
   const session = [merge, pull].find(row => row?.sessionStartedAt || row && reading.work.has(row.id));
   const row: PlanRowView = { key: "merge", kind: "merge", circle: "PR", title: pulls.length > 1 ? "Final pull requests" : complete && !pulls.length && !unconfirmed ? "Already merged" : "Final pull request", state, pill: "", line,
-    ...(!pulls.length && !auto && !complete ? { tags: [{ text: "Waits for you" }] } : {}),
+    ...((!pulls.length || snapshot.feature.workingAgain && state === "planned") && !auto && !complete ? { tags: [{ text: "Waits for you" }] } : {}),
     ...(shown?.model ? { model: shown.model } : {}), ...(startedAt ? { startedAt } : {}), ...(shown?.timing && state !== "done" ? { timing: shown.timing } : {}), ...(merged && reading.facts.sectionMs?.merge !== undefined ? { runningMs: reading.facts.sectionMs.merge } : {}), ...(session ? { session: session.id } : {}),
     ...(pull?.waivedChecks || pull?.warnings?.length ? { waived: { ...(pull.waivedChecks ? { waivedChecks: pull.waivedChecks } : {}), ...(pull.warnings?.length ? { warnings: pull.warnings } : {}) } } : {}),
     ...(shown ? { source: { list: "activities" as const, id: shown.id } } : {}) };
@@ -473,24 +479,32 @@ function markNext(reading: Reading, sections: PlanSection[]): void {
   if (!row) return;
   if (reading.held || run.state === "merged" || run.state === "folder_missing" || run.state === "setting_up") return;
   if (run.work.length && run.work.every(item => item.state === "needs_you" || item.state === "paused" || item.state === "interrupted")) return;
+  // A preflight that stands still holds every phase, whatever waits for usage beside it.
+  if (row.kind !== "preflight" && run.work.some(item => item.kind === "preflight" && ["needs_you", "paused", "interrupted"].includes(item.state))) return;
   // While a review Kiln stops at is made or its feedback worked in, what follows waits for the person.
   const at = snapshot.requirements?.atReview;
   const reviewing = at ? snapshot.requirements!.returnsToReview : run.work.some(item => {
     const kind = item.kind === "review" ? reviewOf(stageRow(snapshot, item.key)) : undefined;
     return kind === "final" || kind === "early" && stopsAtEarlyReview(snapshot);
   });
-  if (!reviewing) row.state = "next";
+  // The review itself is next while what makes it ready again waits for a session.
+  const itself = at !== undefined && row.kind === "review" && row.key === stageKeyOf(reading.requirements.findLast(one => reviewOf(one) === at) ?? { key: "" } as RequirementsRow);
+  if (!reviewing || itself) row.state = "next";
 }
 
 /** The first row, in the plan's order, that hasn't started, marked Next already or not, and that the schedule would start: what the run goes on with. */
 function nextRow(reading: Reading, sections: readonly PlanSection[], passPreflight = false): PlanRowView | undefined {
   const parallel = reading.snapshot.settings.phasesRun?.choice === "in_parallel";
   for (const one of sections) {
+    let waiting = false;
     for (const row of one.rows) {
       if (row.state !== "planned" && row.state !== "next" || row.kind === "preflight" && passPreflight) continue;
+      // Nothing after a phase that waits for another starts before it, as the audit after the phases an earlier one added.
+      if (row.kind !== "phase" && waiting) return undefined;
       if (row.kind !== "phase" || !parallel) return row;
       const waits = phaseWait(reading, row.key);
-      if (waits === undefined || waits.reason === "no_place" || waits.reason === "run_held") return row;
+      if (waits === undefined || waits.reason === "no_place" || waits.reason === "run_held" || waits.reason === "after_preflight") return row;
+      waiting = true;
     }
     // A later part starts only once every phase of this one has: with one still waiting for another, nothing is next.
     if (one.rows.some(row => row.kind === "phase" && row.state === "planned")) return undefined;
@@ -775,7 +789,7 @@ function besideOf(reading: Reading, sections: readonly PlanSection[]): RunHeader
   if (run.state === "merged") return unconfirmedPull(snapshot) ? { value: "Without a confirmed pull request" } : mergedInto(reading);
   const waiting = waitingFor(reading);
   if (waiting) return { label: "Waiting for you", value: waiting };
-  const stop = chosenPause(reading) ?? nextStop(reading, sections);
+  const stop = stopBeforePause(reading, sections) ?? chosenPause(reading) ?? nextStop(reading, sections);
   if (stop) return stop;
   if (!prOpened(reading)) {
     const next = nextRow(reading, sections, true);
@@ -823,16 +837,20 @@ function mergedInto(reading: Reading): NonNullable<RunHeaderView["beside"]> {
 /** What Kiln is waiting for the person to do, the first thing first. */
 function waitingFor(reading: Reading): string | undefined {
   const { snapshot, run } = reading;
-  if (run.runStop) return { plan: "Fix the phase plan", branch: "Bring the feature branch up to date", billing: "Decide how to go on with billing", account: "Nothing yet: Kiln keeps checking your Claude Code account", other: "Resolve what stopped the run" }[run.runStop];
-  const stopped = run.work.filter(item => item.state === "needs_you");
+  if (run.runStop) return { plan: "Fix the phase plan", branch: "Bring the feature branch up to date", billing: "Decide how to go on with billing", account: ACCOUNT_CHECK, other: "Resolve what stopped the run" }[run.runStop];
+  const stopped = run.work.filter(item => item.state === "needs_you" && !accountUnread(snapshot, item));
   if (stopped.length) return neededFor(reading, stopped);
   if (run.resumeKiln) return "Resume Kiln";
   if (snapshot.feature.state === "paused" || snapshot.pause.run && run.state === "paused") return "Resume the run";
   const held = run.work.filter(item => item.state === "paused");
   // A phase the run's pause has already stopped is resumed once the others are too.
   if (held.length && snapshot.pause.run?.phase !== "pausing") return held.length === run.work.length ? "Resume the run" : `Resume ${workNames(snapshot, held)}`;
-  return undefined;
+  return run.work.some(item => item.state === "needs_you" && accountUnread(snapshot, item)) ? ACCOUNT_CHECK : undefined;
 }
+
+const ACCOUNT_CHECK = "Nothing yet: Kiln keeps checking your Claude Code account";
+/** Whether work stands still only until Kiln, which tries again by itself, can read the account. */
+const accountUnread = (snapshot: Snapshot, item: WorkItem) => { const stop = stopAt(snapshot, item); return stop?.kind === "billing" && !!stop.accountCheckFailed; };
 
 function neededFor(reading: Reading, stopped: readonly WorkItem[]): string {
   const { snapshot } = reading;
@@ -855,7 +873,7 @@ const stopAt = (snapshot: Snapshot, item: WorkItem) => piecesInProgress(snapshot
 function endedHow(snapshot: Snapshot, item: WorkItem): string {
   const stop = stopAt(snapshot, item);
   if (!stop) return "ended early";
-  if (stop.kind === "billing") return stop.accountCheckFailed ? "waits for an account check" : "needs a billing decision";
+  if (stop.kind === "billing") return "needs a billing decision";
   if (stop.attended !== undefined) return "needs you there";
   if (stop.kind === "loop_limit") return "stopped at a loop limit";
   if (stop.kind === "preflight") return "found something for you";
@@ -868,6 +886,25 @@ function endedHow(snapshot: Snapshot, item: WorkItem): string {
   if (ranNoSession(item.kind, stop)) return "hasn't passed its checks";
   return "ended early";
 }
+
+/**
+ * What stops for the person before a pause they chose takes hold: the review a session is making ready, at
+ * which Kiln drops the pause, and a phase that asks to merge early before it is done.
+ */
+function stopBeforePause(reading: Reading, sections: readonly PlanSection[]): RunHeaderView["beside"] {
+  const { snapshot, run, facts } = reading;
+  const { pause, requirements } = snapshot;
+  const finishing = (key: string) => pause.run?.rows.some(row => row.kind === "finishing" && row.activityKey === key);
+  const merging = run.work.find(item => item.kind === "phase" && (item.state === "running" || finishing(item.key)) && facts.earlyMergeStops?.some(one => one.id === item.key));
+  if (merging) return earlyMergeStop(merging.key);
+  const [only] = run.work;
+  if (!requirements || !pause.pending || run.work.length !== 1 || only!.state !== "running" || feedbackAhead(only!)) return undefined;
+  if (only!.kind !== "review" && only!.kind !== "refresh" && only!.kind !== "feedback") return undefined;
+  const kind = requirements.atReview ?? (only!.kind === "review" ? reviewOf(stageRow(snapshot, only!.key)) : undefined);
+  const stops = requirements.atReview ? requirements.returnsToReview : kind === "final" || kind === "early" && stopsAtEarlyReview(snapshot);
+  return stops ? nextStop(reading, sections) : undefined;
+}
+const earlyMergeStop = (id: string) => ({ label: "Next stop for you", value: `Phase ${id}, which needs your permission to merge early` });
 
 /** The pause the person chose, until it takes hold: it is the first thing that will wait for them. */
 function chosenPause({ snapshot, run, facts }: Reading): RunHeaderView["beside"] {
@@ -914,12 +951,16 @@ function nextStop(reading: Reading, sections: readonly PlanSection[]): RunHeader
     const early = at !== "early" && stopsAtEarlyReview(snapshot) && (planKnown(reading) || !snapshot.requirements.earlyReviewPassed) ? ahead("early") : undefined;
     if (early) return early;
     if (at !== "final") return ahead("final") ?? { label, value: "The final stakeholder review" };
+    // With the build to follow the feedback, Kiln stops there once more while the refinement isn't confirmed (AC-FINAL-03 of Kiln Requirements Stages).
+    if (snapshot.requirements.afterFinalFeedbackNeedsConfirmation) return { label, value: "The final stakeholder review, to confirm the refinement" };
   }
   const { rows } = planPhases(reading);
   // The person is asked for one before it starts, and a phase that may not merge early stops when it comes to, so that one can be under way.
   const attended = (row: PhaseView) => row.attended !== undefined && !run.work.some(item => item.key === row.id);
   const stop = rows.find(row => row.state !== "done" && row.state !== "split" && (attended(row) || reading.facts.earlyMergeStops?.some(one => one.id === row.id)));
-  if (stop) return { label, value: `Phase ${stop.id}, which ${attended(stop) ? "needs you there" : "needs your permission to merge early"}` };
+  if (stop) return attended(stop) ? { label, value: `Phase ${stop.id}, which needs you there` } : earlyMergeStop(stop.id);
+  const held = run.work.some(item => item.kind === "pull_request") ? 0 : reading.facts.holdingItems ?? 0;
+  if (held) return { label, value: `${held === 1 ? "The item an audit" : `The ${held} items the audits`} left for you, before the final pull request` };
   if (mergesByItself(snapshot)) return undefined;
   const audits = auditKinds(sections[2]!.rows);
   const opening = run.work.some(item => item.kind === "pull_request");

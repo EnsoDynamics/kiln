@@ -4,6 +4,7 @@
 // whose holds are the checks a start is refused by, so the card and a refusal say the same. No Node
 // imports: the page uses its types and the review's names.
 
+import type { MergeBranch } from "./engine.js";
 import type { AgentView, Snapshot } from "./snapshot.js";
 import { phasesWord } from "./parallel-view.js";
 import { atOnceCards, atOnceWords } from "./phases-at-once.js";
@@ -65,13 +66,27 @@ export interface EarlyMergeStop { id: string; branch: string }
 /**
  * The leaves this run will build that carry an `**Early merge:**` line (build preflight
  * AC-ATTEND-05): not closed, and at or after the start point. Each names the branch the line
- * gives, its text up to the first comma, as written.
+ * gives, its text up to the first comma, as written. With early merges allowed, `allowedIn` are the
+ * branches the permission is judged by, and a leaf it covers everywhere is left out.
  *
  *   earlyMergeStops([{ id: "3", earlyMerge: "develop, for AC-RET-04", closed: false, ... }], undefined)
  *   // [{ id: "3", branch: "develop" }]
  */
-export function earlyMergeStops(phases: readonly { id: string; splitInto?: string[]; closed: boolean; earlyMerge?: string }[], startAt?: { id: string }): EarlyMergeStop[] {
-  return leavesFrom(phases, startAt).flatMap(leaf => leaf.earlyMerge === undefined ? [] : [{ id: leaf.id, branch: leaf.earlyMerge.split(",")[0]!.trim() }]);
+export function earlyMergeStops(phases: readonly { id: string; splitInto?: string[]; closed: boolean; earlyMerge?: string; repositories?: readonly string[] }[], startAt?: { id: string }, allowedIn?: readonly MergeBranch[]): EarlyMergeStop[] {
+  return leavesFrom(phases, startAt).flatMap(leaf => {
+    if (leaf.earlyMerge === undefined) return [];
+    const branch = leaf.earlyMerge.split(",")[0]!.trim();
+    return allowedIn && allowedFor(leaf.repositories ?? [], branch, allowedIn) ? [] : [{ id: leaf.id, branch }];
+  });
+}
+
+/** Whether the permission covers every place a phase merges into early: the branch in each repository it names, or in the PRD's, which is listed first, when it names none. */
+function allowedFor(repositories: readonly string[], branch: string, branches: readonly MergeBranch[]): boolean {
+  const goesBy = ({ label, target }: MergeBranch) => { const path = target?.repository.replace(/^github\.com\//, ""); return [label, path, path?.split("/").at(-1)].map(name => name?.toLowerCase()); };
+  const own = repositories.length ? repositories.map(name => branches.find(one => goesBy(one).includes(name.toLowerCase()))) : branches.slice(0, 1);
+  // Of several repositories, the line's branch is the base of those it merges into.
+  const into = own.filter(one => !one?.target || one.target.baseBranch === branch);
+  return into.length > 0 && into.every(one => one?.covered);
 }
 
 /** The leaves still to build, from the start point on. */
@@ -182,13 +197,13 @@ function settingsLines(snapshot: Snapshot, from: StartFrom, phases: PhaseStops):
 }
 
 interface PhaseStops { attended: string[]; early: EarlyMergeStop[] }
-/** The phases to come at which the run will stop for the person: those that need them there, and those that merge early while early merges aren't allowed. */
+/** The phases to come at which the run will stop for the person: those that need them there, and those that merge early where that isn't allowed. */
 function phaseStops(snapshot: Snapshot, facts: StartPlanFacts): PhaseStops {
   const { documents, settingsRows } = snapshot;
   const plan = documents?.plan?.phases; const startAt = documents?.start?.startAt;
   const attended = plan ? leavesFrom(plan, startAt).filter(leaf => leaf.attended !== undefined) : (facts.plannedPhases ?? snapshot.phases.filter(row => (row.kind ?? "implementation") === "implementation")).filter(row => row.attended !== undefined && row.state !== "split" && row.state !== "done");
-  const allowed = settingsRows.rows.find(row => row.key === "early_merges")?.value === true;
-  return { attended: attended.map(one => one.id), early: allowed ? [] : plan ? earlyMergeStops(plan, startAt) : [...facts.earlyMergeStops ?? []] };
+  const allowedIn = settingsRows.rows.find(row => row.key === "early_merges")?.value === true ? settingsRows.mergeBranches : undefined;
+  return { attended: attended.map(one => one.id), early: plan ? earlyMergeStops(plan, startAt, allowedIn) : [...facts.earlyMergeStops ?? []] };
 }
 
 /** Where Kiln waits for the person from this start on. */
@@ -217,7 +232,8 @@ function checkedDocuments(documents: NonNullable<Snapshot["documents"]>, holds: 
   const built = plan && builtLine(plan, start);
   return {
     // A branch, a folder or a repository that can't be used is a check of these documents too: files left uncommitted on the branch are said there.
-    passed: documents.checks.every(check => check.passed && !check.locate) && !holds.some(hold => /^(field_|base_|start$)/.test(hold.key)),
+    // So is its base branch, until Kiln has checked it on origin.
+    passed: documents.checks.every(check => check.passed && !check.locate) && !holds.some(hold => /^(field_|base_|base$|start$)/.test(hold.key)),
     counts: [count(prd.criteriaCount, "criterion", "criteria"), ...(plan ? [count(plan.leafCount, "phase", "phases")] : []), open ? count(open, "open assumption", "open assumptions") : "no open assumptions"].join(", "),
     documents: [
       { name: "PRD", file: prd.file },
@@ -258,7 +274,10 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   const holds: StartHold[] = [];
   const add = (hold: StartHold) => { if (!holds.some(one => one.text === hold.text)) holds.push(hold); };
   if (exit?.holds) add({ key: "exit", text: exit.holds });
-  if (from === "early_review") return holds;
+  if (from === "early_review") {
+    for (const text of requirements?.review?.branchProblems ?? []) add({ key: "branch", text, settle: { checkAgain: true } });
+    return holds;
+  }
 
   if (from === "final_review") {
     const build = requirements?.build;

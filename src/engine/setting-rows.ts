@@ -39,7 +39,7 @@ export interface SettingValues {
 /** Where the requirements stand: done before Kiln's run, or where this run is with its two reviews. */
 export type RequirementsStanding =
   | { before: true; /** An earlier run of Kiln's on the same PRD did them, so they read Done, not Done before Kiln. */ byKiln?: true }
-  | { before?: undefined; refined: boolean; /** `working`: feedback is being worked in; `refreshing`: the review is made again after Recheck the documents; `before`: a person did it by hand before Kiln's run. */ early: "ahead" | "here" | "working" | "refreshing" | "before" | "passed"; final: "ahead" | "here" | "working" | "refreshing" | "done" };
+  | { before?: undefined; refined: boolean; /** `working`: feedback is being worked in; `refreshing`: the review is made again after Recheck the documents; `before`: a person did it by hand before Kiln's run; `stops_again` and `refreshes_again`: its feedback sent the PRD back to an earlier stage, and Kiln stops at it again or only refreshes it. */ early: "ahead" | "stops_again" | "refreshes_again" | "here" | "working" | "refreshing" | "before" | "passed"; final: "ahead" | "here" | "working" | "refreshing" | "done" };
 
 /** The moments the rows turn on, each read from the record (technical design, "Rows and When They Can Change"). */
 export interface SettingMoments {
@@ -117,6 +117,8 @@ export function settingRows(values: SettingValues, moments: SettingMoments): Set
     if (requirements.early === "here") return person("Waiting for you now");
     if (requirements.early === "working") return person("Working your feedback in");
     if (requirements.early === "refreshing") return person("Refreshing the review");
+    if (requirements.early === "stops_again") return person("Waits for you again after your feedback");
+    if (requirements.early === "refreshes_again") return fixed("Carries on without you");
     if (requirements.early === "passed") return done(values.waitAtEarlyReview ? "Done" : "Carried on without you");
     if (requirements.refined) return values.waitAtEarlyReview ? person("Waits for you after this stage") : fixed("Carries on without you");
     return { canChange: true };

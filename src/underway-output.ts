@@ -5,6 +5,7 @@ import { developmentDeliverySummary } from "./state/development-delivery.js";
 // item 5): the summary line, saying where Kiln left the feature, and the ● line, saying what
 // it does next. Every part comes from Kiln's own record and checks, never a guessed cause.
 
+import { CHECK_NAMES } from "./engine/checks.js";
 import { awaitingMergeText } from "./engine/awaiting-merge.js";
 import { openAfterDeliveryKey, openMerge, openPlanPush } from "./engine/delivery-reading.js";
 import { addedSentence, commandPurpose, notReadLine, offersContinue, uncommittedLine } from "./engine/new-phases-wording.js";
@@ -90,6 +91,10 @@ function needsPerson(engine: Engine): string | undefined {
   return `${capitalized(headerNames(state))} ${state.phases.length + (state.preflight ? 1 : 0) > 1 ? "need" : "needs"} you.`;
 }
 
+/** Whether a stop before new work is the feature branch's, rather than the phase plan's. */
+const branchStop = (engine: Engine, key: string): boolean =>
+  engine.record.phases[key]?.stop?.checks.some(check => !check.passed && check.name === CHECK_NAMES.featureBranch) ?? false;
+
 /**
  * The ● line: what Kiln does next, then "Opened <address>" with no closing period, as drawn.
  * With no address (the browser couldn't be opened) it ends at what Kiln does next.
@@ -101,7 +106,10 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
   let text: string;
   switch (decision.kind) {
     case "start_audit": text = `Starting ${decision.name}.`; break;
-    case "start_stage": return "Ready to run the next requirements stage.";
+    case "start_stage":
+      text = "Ready to run the next requirements stage.";
+      if (!engine.restartReview) return text;
+      break;
     case "requirements_review": return `Needs you: the ${decision.review} stakeholder review is ready.`;
     case "start_phase":
       text = `Starting ${titled(decision.phaseId)}.`;
@@ -128,10 +136,11 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
       break;
     }
     case "plan_stop":
-      text = `${capitalized(phaseName(decision.phaseKey, engine))} hasn’t started: the phase plan doesn’t read.`;
+      text = `${activityKeyKind(decision.phaseKey) === "run" ? "Nothing new starts" : `${capitalized(phaseName(decision.phaseKey, engine))} hasn’t started`}: ${branchStop(engine, decision.phaseKey) ? "the feature branch isn’t current" : "the phase plan doesn’t read"}.`;
       break;
     case "paused": {
-      const next = phaseName(decision.beforePhaseKey, engine);
+      // Before the build, what the pause is before is a requirements stage (Kiln Follow Your Run UI AC-JOURNEY-04).
+      const next = phaseName(engine.requirementsOpen ? "req-next" : decision.beforePhaseKey, engine);
       text = `Paused before ${next}. Press Resume in Kiln to go on.`;
       break;
     }

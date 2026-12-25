@@ -577,6 +577,11 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     git(h!.sandbox, h!.repository, "push", "-q", "origin", "develop");
     const record = JSON.parse(JSON.stringify(h!.engine.record)) as PrdRecord;
     const push = record.afterDelivery!.planPushes![0]!;
+    // Closed once its stop has cleared and before Done, the push session is what Kiln stopped before (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const { stop } = h!.engine.record.phases[key]!;
+    delete h!.engine.record.phases[key]!.stop;
+    expect((h!.engine as unknown as { describeStop(): unknown }).describeStop()).toEqual({ text: "Kiln stopped before the push session went on.", grey: "kiln run picks it back up." });
+    h!.engine.record.phases[key]!.stop = stop!;
     push.doneAt = new Date().toISOString(); delete record.phases[key]!.stop; record.phases[key]!.doneAt = push.doneAt;
     await h!.engine.stop("sigint");
     writePrdRecord(h!.stateDirectory, record);
@@ -587,6 +592,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(buildSnapshot(engine).sessionTerminals![key]).toEqual({ kind: "later", line: "Kiln is still working on this PRD. The command shows here once the run stops, pauses, finishes or waits for you." });
     // While the push is past Done and its check may start the build, the run is working: its exit offers after the current step and now (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01).
     expect(engine.controlView().controls.find(one => one.name === "exit")).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
+    // Closed now, the terminal names the check that is still to come, not the pull request the run is long past (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect((engine as unknown as { describeStop(): unknown }).describeStop()).toEqual({ text: "Kiln stopped while checking for new phases.", grey: "kiln run checks again." });
     expect(formatDecisionLine(decision, engine, terminalColors({}, {}))).toContain("The plan is pushed. Checking for new phases again before starting the build.");
     await engine.continue();
     await buildStarted(finishedExecution);

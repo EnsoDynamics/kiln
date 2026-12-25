@@ -56,6 +56,17 @@ describe("several phases in progress at once", () => {
     const startPlan = readPhasePlan(Object.entries(files).map(([fileName, markdown]) => ({ fileName, markdown })));
     const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"], { files, engineOptions: { startPlan } });
     script(Object.fromEntries(["1", "2", "3", "4"].map(id => [id, [parallelSession(Number(id) <= 2 ? "src/shared.txt" : `src/${id}.txt`, { waits: gate.path(id) })]])));
+    const headerOf = () => { const { workHeading, plan, phases, feature } = buildSnapshot(h.engine); return { again: feature.workingAgain, heading: workHeading, tags: plan!.sections[3]!.rows[0]!.tags, waits: plan!.sections.flatMap(section => section.rows).filter(row => row.kind === "phase").map(row => [row.key, row.state, row.waits]), states: phases.map(row => row.state) }; };
+    // A finished run that works again is one whose completion a permission to merge early left open again.
+    const workingAgain = () => {
+      const { record } = h.engine; const before = { completedAt: record.completedAt, authorization: record.developmentAuthorization };
+      record.completedAt = new Date().toISOString();
+      record.developmentAuthorization = { revision: 1, enabled: true, grants: [] };
+      const said = headerOf();
+      if (before.completedAt === undefined) delete record.completedAt;
+      if (before.authorization) record.developmentAuthorization = before.authorization; else delete record.developmentAuthorization;
+      return said;
+    };
     // From the press until the worktree is ready, the plan already says what each phase will wait for (Kiln Follow Your Run UI AC-PLAN-03).
     const settingUp: unknown[] = [];
     const planned = () => buildSnapshot(h.engine).plan!.sections.flatMap(section => section.rows).filter(row => row.kind === "phase").map(row => row.waits);
@@ -97,8 +108,15 @@ describe("several phases in progress at once", () => {
     expect(["1", "2"].map(id => h.engine.sessionRuns([id]).running)).toEqual([true, true]);
     expect(["1", "2"].map(id => snapshot.phases.find(row => row.id === id)!.timing?.advancing)).toEqual(["running", "running"]);
 
+    // Working again after it was finished, the run says the same of what each phase waits for and what starts next (Kiln Follow Your Run UI AC-PLAN-03, AC-PLAN-04, AC-PARALLEL-02).
+    expect(workingAgain()).toEqual({ ...headerOf(), again: true });
+    expect(workingAgain()).toMatchObject({ heading: { heading: "Two phases in progress", next: "Phase 3 starts when one finishes" }, tags: [{ text: "Waits for you" }], waits: [["1", "running", undefined], ["2", "running", undefined], ["3", "next", "Starts when a phase in progress finishes"], ["4", "planned", "After phase 1"]] });
+
     // Phase 2 ends first: its place goes to Phase 3, the earliest that can start, while Phase 1 runs on.
     gate.open("2"); await done("2"); await gate.reached("3");
+    // Only a phase that waits for a running one is left, so nothing is next, also in a run working again.
+    expect(workingAgain()).toEqual({ ...headerOf(), again: true });
+    expect(workingAgain().waits.at(-1)).toEqual(["4", "planned", "After phase 1"]);
     expect(doing()).toEqual(["1", "3"]);
     gate.open("1"); await done("1"); await gate.reached("4");
     expect(doing()).toEqual(["3", "4"]);

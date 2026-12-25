@@ -175,11 +175,13 @@ const CODEX_TAKES_NONE = "Codex can’t be messaged while it runs.";
 
 /** The review whose feedback takes a choice of what comes next, as the engine's `feedbackChoice` has it: while feedback is worked in, the choice is made. */
 const feedbackChoice = ({ requirements }: Snapshot) => requirements?.refreshing === "feedback" ? undefined : requirements?.atReview;
+/** What the person writes on a requirements stage's card, running or next: feedback, with its choice at a review. */
+const takesFeedback = (snapshot: Snapshot): WorkCardView["message"] => { const choice = feedbackChoice(snapshot); return { available: true, feedback: true, ...(choice ? { choice } : {}) }; };
 
 /** Whether this work can be sent a message now, or why not, by the kind of work, where it stands and the agent. */
 function messageOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined, live: Snapshot["liveControl"]): WorkCardView["message"] {
   // A step Kiln doesn't run, before the PRD, has nobody to give feedback to.
-  if (isStage(item.kind)) return snapshot.requirements?.beforePrd ? { available: false, reason: "Kiln doesn’t run this step, so there is no session to message." } : { available: true, feedback: true, ...(feedbackChoice(snapshot) ? { choice: feedbackChoice(snapshot)! } : {}) };
+  if (isStage(item.kind)) return snapshot.requirements?.beforePrd ? { available: false, reason: "Kiln doesn’t run this step, so there is no session to message." } : takesFeedback(snapshot);
   if (item.kind === "merge") {
     // Its card also stands while the pull requests wait for the person and once they are merged, when no session has anything to be told.
     const begun = snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done";
@@ -359,7 +361,7 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
     eyebrow: `${kind === "stage" || kind === "phase" || kind === "audit" ? placeOf(snapshot, { key: row.key, kind }) : row.title.charAt(0).toLowerCase() + row.title.slice(1)}${kind === "phase" ? tierWord(phase?.tier) : ""}`,
     strip: { ...(choice ? { agent: choice.agent, model: choice.modelName } : {}), ...(choice?.effort ? { effort: choice.effort } : {}), ...(phase?.tier ? { tier: phase.tier } : {}) },
     ...(steps ? { steps } : {}),
-    lastActions: [], message: isStage(kind) ? { available: true, feedback: true } : { available: false }, next: why,
+    lastActions: [], message: isStage(kind) ? takesFeedback(snapshot) : { available: false }, next: why,
   };
 }
 

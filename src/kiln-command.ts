@@ -383,8 +383,9 @@ function makeEngine(
       prdDirectoryFromRoot: location.prdDirectoryFromRoot,
       featureName: location.featureName,
     },
-    // A missing gh or claude fails its call, and so the check or session that needed it, as git's errors do.
-    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}), cursor: tools.cursor ?? "agent", ...(tools.antigravity ? { antigravity: tools.antigravity } : {}) },
+    // A missing gh or claude fails its call, and so the check or session that needed it, as git's errors do. An agent
+    // missing now goes by its command's name, so one installed while Kiln is open is found when the agents are read again.
+    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", codex: tools.codex ?? "codex", cursor: tools.cursor ?? "agent", antigravity: tools.antigravity ?? "agy" },
     env: context.env,
     stateDirectory: run.stateDirectory,
     record,

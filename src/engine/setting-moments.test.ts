@@ -22,6 +22,13 @@ describe("the early review of a PRD begun by hand whose technical design is writ
     // A design Kiln wrote itself in this run: the review was passed here, not before Kiln.
     expect(early({ requirements: newRequirements(), startedAt: AT })).toBe("passed");
   });
+  it("comes again when its feedback sent the PRD back, as the plan says, until the design is written (Kiln Follow Your Run UI AC-PLAN-04)", () => {
+    const held = { ...newRequirements(), earlyReviewHeld: true as const };
+    expect(early({ requirements: { ...held, stopAgain: true }, startedAt: AT }, false)).toBe("stops_again");
+    expect(early({ requirements: { ...held, refreshAsked: true }, startedAt: AT }, false)).toBe("refreshes_again");
+    expect(early({ requirements: held, startedAt: AT }, false)).toBe("passed");
+    expect(early({ requirements: { ...held, stopAgain: true }, startedAt: AT })).toBe("passed");
+  });
 });
 
 describe("a review that is being made again", () => {

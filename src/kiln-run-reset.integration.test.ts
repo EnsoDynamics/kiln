@@ -305,7 +305,8 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
       await page.waitFor(`!${text}.includes("has uncommitted changes") && !document.querySelector("[data-checks-failed]")`, 30_000);
       // Counted on the page, never reported as a clean tree; the PRD's own documents are committed (AC-DIRTY-03).
       expect(await page.evaluate<string>(text)).not.toContain("Working tree is clean");
-      expect(await page.evaluate<string>(`document.querySelector("[data-kept=documents]").textContent`)).toContain("Every check passed.");
+      // Said once the base branch is checked on origin too (Kiln Follow Your Run UI AC-START-06).
+      await page.waitFor(`document.querySelector("[data-kept=documents]").textContent.includes("Every check passed.")`, 30_000);
       // A new branch doesn't adopt it, and a file outside the PRD's folder fails no check and goes unmentioned (AC-DIRTY-02).
       const changed = await fetch(`${base}/api/settings`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ start: { from: "new", bringUpToDate: true } }) });
       expect(changed.status).toBe(200);

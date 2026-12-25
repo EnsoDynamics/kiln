@@ -4,7 +4,7 @@
 // a stage or feedback report sets the standing, or the plan changes.
 
 import { planKeys, type PlanStage, type RequirementsPlan } from "./plan.js";
-import type { MilestoneName, NextStage, RequirementsState, StageReport } from "./stages.js";
+import { earlyReviewAgain, type MilestoneName, type NextStage, type RequirementsState, type StageReport } from "./stages.js";
 
 /** A row Kiln inserted for a stage the method put next that the plan doesn't have there. */
 export interface InsertedRow { skill: string; title: string; reaches: MilestoneName[]; key: string }
@@ -222,11 +222,18 @@ export function plannedRows(plan: RequirementsPlan, state: RequirementsState, op
   }
   // Early stakeholder review follows the first entry reaching prd_refined, unless the entry after it makes a review or it was already held.
   const refined = stages.findIndex(stage => stage.reaches.includes("prd_refined"));
-  if (!state.earlyReviewHeld && !recorded("kiln:early") && (refined < 0 || !stages[refined + 1]?.reaches.includes("review_made"))) {
+  // One whose feedback sent the PRD back to an earlier stage comes again once that has run (Kiln Follow Your Run UI AC-PLAN-04).
+  const again = !options.fromStart && earlyReviewAgain(state, !!options.designWritten) !== undefined;
+  const ownEarly = ownReview(plan, "early");
+  const lead = again && rows[0] && rows[0].key === state.inserted?.key ? 1 : 0;
+  if (again && ownEarly !== undefined && !rows.some(row => row.key === keys[ownEarly]) && keys[ownEarly] !== options.currentKey) {
+    rows.splice(lead, 0, { key: keys[ownEarly]!, title: stages[ownEarly]!.title, skill: stages[ownEarly]!.skill, reaches: stages[ownEarly]!.reaches, state: "planned" });
+  }
+  if ((again || !state.earlyReviewHeld && !recorded("kiln:early")) && (refined < 0 || !stages[refined + 1]?.reaches.includes("review_made"))) {
     const after = refined >= start && !options.fromStart ? rows.findIndex(row => row.key === keys[refined]) : options.fromStart ? refined : -1;
     // The refining entry may be the current row, which the caller shows before these rows.
     const current = refined >= 0 && keys[refined] === options.currentKey;
-    const at = after >= 0 ? after + 1 : current || refined >= 0 && refined < start || milestones.includes("prd_refined") ? 0 : -1;
+    const at = after >= 0 ? after + 1 : current || refined >= 0 && refined < start || milestones.includes("prd_refined") || again ? lead : -1;
     if (at >= 0) {
       if (at > 0) rows[at - 1]!.stop = "early";
       rows.splice(at, 0, { key: "kiln:early", title: "Early stakeholder review", skill: review.skill, reaches: ["review_made"], addedByKiln: "early", state: "planned" });
@@ -256,17 +263,16 @@ export const finishedRequirementRows = (plan: RequirementsPlan): RequirementBefo
 
 /**
  * The entries behind a PRD begun by hand once Kiln's first report says where it stands: those before
- * the stage that ran and any it passed up to the cursor. `ran`: the entries its stages were, as
- * `reportPlaces` gives them. `earlyReview`: Kiln won't stop at the early
+ * the one that comes next (`cursor`), which can be earlier than what ran when the report puts the PRD
+ * back. `ran`: the entries its stages were, as `reportPlaces` gives them. `earlyReview`: Kiln won't stop at the early
  * review, because the PRD already has its design. `due`: the review Kiln makes next, which nobody made
  * before it.
  */
 export function passedRequirementRows(plan: RequirementsPlan, { ran, cursor, earlyReview, due }: { ran: readonly number[]; cursor: number; earlyReview: boolean; due?: "early" | "final" | undefined }): RequirementBefore[] {
   const entries = planKeys(plan.stages);
   const own = new Set(ran.filter(at => at >= 0).map(at => entries[at]!));
-  const reached = Math.max(cursor, ...ran.map(at => at + 1));
   const ahead = due && ownReview(plan, due);
-  const passed = new Set(entries.filter((key, at) => at < reached && at !== ahead && !own.has(key)));
+  const passed = new Set(entries.filter((key, at) => at < cursor && at !== ahead && !own.has(key)));
   return wholePlan(plan).filter(row => row.addedByKiln ? row.addedByKiln === "early" && earlyReview : passed.has(row.key)).map(before);
 }
 

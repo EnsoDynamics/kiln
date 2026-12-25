@@ -66,6 +66,8 @@ describe("the rows of the Settings tab", () => {
     [{ refined: true, early: "refreshing", final: "ahead" }, true, { canChange: false, reason: "Refreshing the review", mark: "person" }],
     [{ refined: true, early: "passed", final: "ahead" }, true, { canChange: false, reason: "Done", mark: "done" }],
     [{ refined: true, early: "passed", final: "ahead" }, false, { canChange: false, reason: "Carried on without you", mark: "done" }],
+    [{ refined: true, early: "stops_again", final: "ahead" }, false, { canChange: false, reason: "Waits for you again after your feedback", mark: "person" }],
+    [{ refined: true, early: "refreshes_again", final: "ahead" }, true, { canChange: false, reason: "Carries on without you" }],
     [{ refined: false, early: "before", final: "ahead" }, true, { canChange: false, reason: "Done before Kiln", mark: "done" }],
     [{ before: true }, true, { canChange: false, reason: "Done before Kiln", mark: "done" }],
     [{ before: true, byKiln: true }, true, { canChange: false, reason: "Done", mark: "done" }],

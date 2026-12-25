@@ -549,10 +549,11 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   try {
     writeJsonAtomically(instance, { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server.address) });
     const token = async () => { log = ""; expect(await runKilnCommand(["status", dir, "--json"], context), log).toBe(0); return JSON.parse(log).status_token as string; };
+    // Opened again, it reads the agents first: a reading that lands between the two commands makes the token stale.
+    await waitFor(() => engine.buildRouteHold() === undefined);
     log = "";
     expect(await runKilnCommand(["settings", dir, "--phases-run", "in-parallel", "--at-most", "3", "--only-if-status-matches", await token(), "--command-id", "final-in-parallel"], context), log).toBe(0);
     expect(engine.record.settings.phasesRun).toEqual({ max: 3 });
-    await waitFor(() => engine.buildRouteHold() === undefined);
     // Before the build, the plan lists the phases it will run and what each waits for (Kiln Follow Your Run UI AC-PLAN-03).
     expect(buildSnapshot(engine).plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => [row.title, row.waits])).toEqual([["Part 1", undefined], ["Part 2", undefined], ["Part 3", "After phase 1"]]);
     // The question that lets Kiln merge names the repository the plan names and the build hasn't set up yet, too (AC-SETTINGS-04).

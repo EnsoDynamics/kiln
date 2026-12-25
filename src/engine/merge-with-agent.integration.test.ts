@@ -99,7 +99,12 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     const effort = h!.engine.modelEntry(choice.model)!.supportedEffortLevels.find(level => level !== choice.effort)!;
     h!.engine.record.settings.modelChoices.pullRequest = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
 
+    // What the terminal says of a stop between the press and its session: the merge session, not the pull request it merges (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const stops: unknown[] = [];
+    const heard = h!.engine.onChange(() => { if (h!.engine.record.afterDelivery?.merge && !h!.engine.latestSession(MERGE_KEY)) stops.push((h!.engine as unknown as { describeStop(): unknown }).describeStop()); });
     const receipt = await control("merge", { via: "command_line" });
+    heard();
+    expect(new Set(stops.map(stop => JSON.stringify(stop)))).toEqual(new Set([JSON.stringify({ text: "Kiln stopped before the merge session started.", grey: "kiln run picks it back up." })]));
     expect(receipt).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
     // One session, with the run's agent and model, given the pull request and the rules (AC-MERGE-02, AC-MERGE-03).

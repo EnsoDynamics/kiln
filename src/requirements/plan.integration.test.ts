@@ -21,7 +21,8 @@ import { commitFiles, createGithubOrigin, fixtureAgentPath, git } from "../test-
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { stateRoot } from "../state/state-files.js";
 import { readPlanFile, updatePlanFile } from "./plan.js";
-import { whereItStands } from "../underway-output.js";
+import { formatDecisionLine, whereItStands } from "../underway-output.js";
+import { terminalColors } from "../terminal-output.js";
 
 let h: Harness;
 let server: LocalServer | undefined;
@@ -423,6 +424,8 @@ it("with no plan, the Next stage row the latest report names shows and launches 
   // The terminal names the stage as the header does, never by its key (Kiln Follow Your Run UI AC-JOURNEY-04).
   expect(whereItStands(h.engine)).toBe("paused before Refine the PRD");
   expect((h.engine as unknown as { describeStop(): { text: string } }).describeStop().text).toBe("Kiln stopped while paused before Refine the PRD.");
+  // So does the line kiln run opens with.
+  expect(formatDecisionLine(await h.engine.decide(), h.engine, terminalColors({}, {}))).toBe("● Paused before Refine the PRD. Press Resume in Kiln to go on.");
   const next = () => view().rows.find(row => row.state === "next")!;
   expect(next()).toMatchObject({ key: "autonomous-prd-refinement#1", skill: "autonomous-prd-refinement", model: { from: "model_defaults", choice: { model: "fable" }, change: { available: true } } });
   // While the design span is open the stage Kiln launches next runs on Refining the design, and its row says so.

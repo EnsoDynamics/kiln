@@ -44,8 +44,8 @@ it("names a running requirements stage by its skill and title, then the stage af
 // Catches a run carrying on its setup after Start that isn't working, or that says something else (AC-GROUP-05).
 it("counts a run setting up after Start as working, saying so since Start", () => {
   const settingUp = { ...engine(undefined), settingUp: true } as unknown as Engine;
-  const view = { feature: { state: "not_started" }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
-  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, words: { kind: "not_started", label: "Not started" }, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
+  const view = { feature: { state: "not_started", settingUp: true }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
+  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, words: { kind: "setting_up", label: "Setting up the worktree…" }, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
 });
 
 // Catches phases a restart interrupted read as Not running on the home screen, and a wait's line without the phases it names (Kiln Parallel Phases AC-PAGE-03).

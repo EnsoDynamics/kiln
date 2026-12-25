@@ -66,6 +66,13 @@ async function serve() {
 const rows = () => buildSnapshot(h.engine).requirements!.rows;
 const feedback = () => h.engine.record.requirements!.feedback;
 const startCard = () => withRunView(buildSnapshot(h.engine)).start;
+/** Moves the feature branch on origin on from a second clone, as another computer would. */
+function moveOnFromAnotherClone(hosted: { bare: string }, file: string): void {
+  const clone = mkdtempSync(join(h.sandbox.root, "clone-"));
+  git(h.sandbox, h.sandbox.root, "clone", "-q", "-b", h.engine.record.settings.featureBranch, hosted.bare, clone);
+  commitFiles(h.sandbox, clone, "notes", { [file]: "From another computer.\n" });
+  git(h.sandbox, clone, "push", "-q", "origin", "HEAD");
+}
 /** What the start card's button and the line under it say while a session works on a review, in the order they are published (Kiln Follow Your Run UI AC-REVIEW-02). */
 function buttonsWhileWorking(): string[] {
   const said: string[] = [];
@@ -1342,7 +1349,7 @@ it("keeps the choice of what comes next for feedback sent while the final review
     { actions: [...held("last"), ...worked("m-4", "<h1>Final review, with m-4</h1>")] },
     { actions: [{ result: "Phase 1 paused for the test." }, { exit: 0 }] },
   ] });
-  hostOnGithub();
+  const hosted = hostOnGithub();
   const post = await serve();
   const view = () => withRunView(buildSnapshot(h.engine));
   const early = () => view().start!.settings.join(" ");
@@ -1369,6 +1376,17 @@ it("keeps the choice of what comes next for feedback sent while the final review
   git(h.sandbox, worktree, "switch", "-q", branch);
   expect((await post("start/check", {})).status).toBe(200);
   expect(holds().filter(one => one.includes("must be on"))).toEqual([]);
+  // So does a feature branch that moved on on origin, until its commits are pulled and the check made again (AC-START-07).
+  moveOnFromAnotherClone(hosted, "final.md");
+  expect((await post("start/check", {})).status).toBe(200);
+  const movedOn = holds().filter(one => one.includes(`${branch} on origin has commits that this run’s worktree doesn’t`));
+  expect(movedOn).toHaveLength(1);
+  expect(view().requirements!.build!.checksFailed).toEqual(movedOn);
+  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: movedOn[0] });
+  expect(h.engine.reviewStop).toBe("final");
+  git(h.sandbox, worktree, ...pullNamed(movedOn[0]!));
+  expect((await post("start/check", {})).status).toBe(200);
+  expect([holds().filter(one => one.includes("on origin has commits")), view().requirements!.build!.checksFailed]).toEqual([[], undefined]);
 
   // Paused between the feedback and the refresh, the review is what comes next: the plan's own entry, still one row.
   expect((await post("feedback", { text: "Count crates." })).status).toBe(202);
@@ -1430,4 +1448,90 @@ it("keeps the choice of what comes next for feedback sent while the final review
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(h.engine.record.requirements!.phase).toBe("closed");
+}, 60_000);
+
+/** The command a hold on a branch that moved on tells the person to run, as Git takes it. */
+function pullNamed(text: string): string[] { return text.match(/with git (.+?) in /)![1]!.split(" "); }
+
+it.each([["Kiln's own", false], ["the method's own", true]])("comes to the early review again after its feedback sent the PRD back to an earlier stage, on one row, for %s review, and holds Continue there on a feature branch that moved on on origin (Kiln Follow Your Run UI AC-PLAN-04, AC-JOURNEY-02, AC-START-07)", async (_whose, inPlan) => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-early-again-"));
+  onTestFinished(() => rmSync(signals, { recursive: true, force: true }));
+  const held = (name: string) => [{ touch: join(signals, name) }, { waitForFile: join(signals, `${name}-go`) }];
+  const running = (name: string) => waitFor(() => existsSync(join(signals, name)), 20_000);
+  const letGo = (name: string) => writeFileSync(join(signals, `${name}-go`), "");
+  const entry = (skill: string, title: string, ...reaches: string[]) => ({ skill, title, reaches });
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [entry("autonomous-prd-refinement", "Refine the PRD", "prd_refined"), ...(inPlan ? [entry("stakeholder-review-package", "Show the stakeholders", "review_made")] : []),
+    entry("technical-design-writing-standards", "Technical design", "design_ready"), entry("phase-split", "Phase plan", "requirements_finished")], reviewSkill: entry("stakeholder-review-package", "Stakeholder review") }) + "\n```";
+  const refine = (text: string) => [{ write: { path: prd, content: `${PRD}\n${text}\n` } }, { commit: text }, report({ ran: ["autonomous-prd-refinement"], next: "technical-design-writing-standards", milestones: ["prd_refined"] }), { exit: 0 }];
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [
+    { actions: refine("Refined.") },
+    reviewSession("<h1>Early review</h1>"),
+    { actions: [...held("feedback"), { write: { path: prd, content: `${PRD}\nCrates too.\n` } }, { commit: "crates" }, report({ next: "autonomous-prd-refinement", milestones: [], messages: [["m-1", "worked_in"]], changes: ["Counts crates."] }), { exit: 0 }] },
+    { actions: [...held("refining"), ...refine("Refined with crates.")] },
+    { actions: [...held("remaking"), ...reviewSession("<h1>Early review, with crates</h1>").actions] },
+    { actions: [...held("designing"), { result: "Not finished." }, { exit: 0 }] },
+  ] });
+  const hosted = hostOnGithub();
+  const post = await serve();
+  await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("early");
+  const early = () => buildSnapshot(h.engine).plan!.sections[0]!.rows.filter(row => row.kind === "review" && !row.title.startsWith("Final"));
+  const fill = () => buildSnapshot(h.engine).journey!.fill;
+  expect(early()).toMatchObject([{ state: "needs_you" }]);
+  const atReview = fill();
+
+  // Kiln is at the review while its feedback is worked in, then goes back to the refinement with the review still ahead.
+  expect((await post("feedback", { text: "Count crates.", stopAgain: true })).status).toBe(202);
+  await running("feedback");
+  expect(buildSnapshot(h.engine).requirements).toMatchObject({ atReview: "early", refreshing: "feedback" });
+  letGo("feedback");
+  await running("refining");
+  const back = buildSnapshot(h.engine);
+  expect(back.requirements!.atReview).toBeUndefined();
+  expect(back.requirements!.earlyReviewAgain).toBe("stop");
+  // Of the review and the refinement it came after, only the refinement counts as done, and the refinement runs again. The review is what comes next.
+  expect(early()).toMatchObject([{ state: "next", pill: "Next", tags: [{ text: "Waits for you" }] }]);
+  expect(back.plan!.sections[0]!.count).toBe("1 of 6 stages done");
+  expect(back.journey!.fill).toBe(atReview);
+  expect(back.header!.beside).toMatchObject({ label: "Next stop for you", value: "The early stakeholder review, at stage 3" });
+  letGo("refining");
+  await running("remaking");
+  // Kiln still stops there while the review is made again, also with the wait at the early review off, and only refreshes one that no answer asked to see again.
+  const remaking = () => { const { requirements, header } = buildSnapshot(h.engine); return [requirements!.earlyReviewAgain, header!.beside?.value]; };
+  expect(remaking()).toEqual(["stop", "The early stakeholder review, at stage 3"]);
+  const saved = h.engine.record.requirements!;
+  delete saved.stopAgain; saved.refreshAsked = true;
+  expect(remaking()).toEqual(["refresh", expect.stringContaining("final stakeholder review")]);
+  delete saved.refreshAsked; saved.stopAgain = true;
+  letGo("remaking");
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("early");
+  expect(early()).toMatchObject([{ state: "needs_you" }]);
+  expect(buildSnapshot(h.engine).requirements!.earlyReviewAgain).toBeUndefined();
+
+  // The feature branch moved on on origin: the card says so, Continue is refused with it, and it clears once pulled and checked again.
+  const branch = h.engine.record.settings.featureBranch;
+  const problems = () => { const { start, requirements } = buildSnapshot(h.engine); return [start!.holds.map(one => one.text).filter(one => one.includes("on origin")), requirements!.review!.branchProblems]; };
+  const checkAgain = async () => expect((await post("start/check", {})).status).toBe(200);
+  await checkAgain();
+  expect(problems()).toEqual([[], undefined]);
+  moveOnFromAnotherClone(hosted, "early.md");
+  await checkAgain();
+  const movedOn = expect.stringContaining(`${branch} on origin has commits that this run’s worktree doesn’t`) as string;
+  expect(problems()).toEqual([[movedOn], [movedOn]]);
+  const refused = await post("review/continue", {});
+  expect([refused.status, refused.body.reason, h.engine.reviewStop]).toEqual([409, problems()[1]![0], "early"]);
+  git(h.sandbox, h.engine.worktreePath, ...pullNamed(refused.body.reason as string));
+  await checkAgain();
+  expect(problems()).toEqual([[], undefined]);
+
+  // Gone on from, it is one done row with the feedback on it.
+  expect((await post("review/continue", {})).status).toBe(200);
+  await running("designing");
+  expect(early()).toMatchObject([{ state: "done" }]);
+  expect(rows().filter(row => row.title === "Stakeholder review" || row.addedByKiln === "early").map(row => row.feedback?.map(one => one.commit))).toEqual([[feedback()[0]!.appliedCommit]]);
+  letGo("designing");
+  await h.engine.settled();
 }, 60_000);

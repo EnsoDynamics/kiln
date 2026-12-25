@@ -71,6 +71,14 @@ describe("the lines reach Documents found and the run's plan (AC-ATTEND-01, AC-A
     expect(nextStop()).toBe("Phase 3, which needs your permission to merge early");
     expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
     expect(nextStop()).toBe("The final pull request, after the audits");
+    // A phase that merges into another branch, or in a repository, the permission doesn't cover still stops for it.
+    const third = h.engine.record.plan!.find(one => one.id === "3")!; const asPlanned = { ...third };
+    for (const elsewhere of [{ earlyMerge: "release, for AC-DASH-01" }, { repositories: ["acme-labels"] }]) {
+      Object.assign(third, elsewhere);
+      expect(nextStop()).toBe("Phase 3, which needs your permission to merge early");
+      Object.assign(third, { repositories: asPlanned.repositories, earlyMerge: asPlanned.earlyMerge });
+    }
+    expect(nextStop()).toBe("The final pull request, after the audits");
     expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
     writeFileSync(go, "");
     await h.engine.settled();

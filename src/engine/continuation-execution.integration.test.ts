@@ -183,10 +183,10 @@ it("while Continue prepares its work, the status line gives the page's words sin
   const { readWork } = await import("../control/private-state.js");
   const { stateRoot } = await import("../state/state-files.js");
   const originalStart = h.engine.record.startedAt;
-  let seen: { line: unknown; since?: string } | undefined;
+  let seen: { line: unknown; stop: unknown; since?: string } | undefined;
   const off = h.engine.onChange(() => {
     if (!h.engine.settingUp || seen) return;
-    seen = { line: (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as { line?: unknown }).line, ...(h.engine.preparingSince ? { since: h.engine.preparingSince } : {}) };
+    seen = { line: (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as { line?: unknown }).line, stop: (h.engine as unknown as { describeStop(): unknown }).describeStop(), ...(h.engine.preparingSince ? { since: h.engine.preparingSince } : {}) };
   });
   const check = await h.engine.checkCompletedPlan();
   const before = new Date().toISOString();
@@ -195,6 +195,8 @@ it("while Continue prepares its work, the status line gives the page's words sin
   expect(seen?.since && seen.since >= before).toBe(true);
   expect(seen!.line).toEqual({ working: true, held: false, paused: false, words: { kind: "setting_up", label: "Preparing additional work" }, doing: { text: "Preparing additional work", since: seen!.since } });
   expect(seen!.since).not.toBe(originalStart);
+  // Closed meanwhile, the terminal says what Kiln was doing, never that the run is complete (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect(seen!.stop).toEqual({ text: "Kiln stopped while preparing the new phases.", grey: "kiln run goes on with it." });
 });
 
 it("carries no merge permission into the execution Continue starts: the earlier merge stays with its own delivery (Kiln After Delivery AC-MERGE-02)", async () => {

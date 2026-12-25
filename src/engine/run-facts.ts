@@ -8,7 +8,7 @@ import { recordedAuditName } from "../audit/audit-names.js";
 import type { AuditStore } from "../audit/storage.js";
 import { finishedRequirementRows, planOrder, type RequirementBefore } from "../requirements/rows.js";
 import type { RequirementsPlan } from "../requirements/plan.js";
-import type { RequirementsStage } from "../requirements/stages.js";
+import { earlyReviewAgain, type RequirementsStage } from "../requirements/stages.js";
 import { runTiming } from "../session/timing.js";
 import { activityKeyKind } from "../state/activity-keys.js";
 import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
@@ -70,18 +70,40 @@ export function withRowsBefore(before: readonly RequirementBefore[] | undefined,
 }
 
 /**
- * The done rows of a final review the PRD was sent back from: a stage follows them, so the review comes again after it
+ * The done rows of a review the PRD was sent back from: a stage follows them, so the review comes again after it
  * (Kiln Follow Your Run UI AC-PLAN-04). At that second review and once it is over (`ahead` false), a record an earlier
  * Kiln saved may hold only the first row, which then stands for both.
  */
-export const passedFinals = (rows: readonly RequirementsRow[], ahead: boolean): RequirementsRow[] => rows.filter((row, i) => reviewOf(row) === "final" && row.state === "done" && !row.doneBefore
-  && rows.slice(i + 1).some(later => later.key !== "build" && later.task !== "feedback" && reviewOf(later) === undefined) && (ahead || rows.slice(i + 1).some(later => reviewOf(later) === "final")));
-function withoutPassedFinals(record: PrdRecord, rows: RequirementsRow[]): RequirementsRow[] {
-  const passed = passedFinals(rows, record.requirements?.phase === "stages");
-  const left = rows.filter(row => !passed.includes(row));
-  const feedback = passed.flatMap(row => row.feedback ?? []);
-  const again = feedback.length ? left.findLast(row => reviewOf(row) === "final") : undefined;
-  return again ? left.map(row => row === again ? { ...row, feedback: [...feedback, ...(row.feedback ?? [])] } : row) : left;
+export const passedReviews = (rows: readonly RequirementsRow[], kind: "early" | "final", ahead: boolean): RequirementsRow[] => rows.filter((row, i) => reviewOf(row) === kind && row.state === "done" && !row.doneBefore
+  && rows.slice(i + 1).some(later => later.key !== "build" && later.task !== "feedback" && reviewOf(later) === undefined) && (ahead || rows.slice(i + 1).some(later => reviewOf(later) === kind)));
+/**
+ * Which stop's review each of the method plan's own review entries that ran was, from the record alone, since the plan can
+ * have changed by the time the build runs: the last one before the build is the final review, as is one made once the
+ * requirements were finished.
+ */
+function markOwnReviews(record: PrdRecord, rows: readonly RequirementsRow[]): void {
+  const { stages, phase } = record.requirements!;
+  const lastReview = stages.findLast(stage => stage.task === "review")?.key;
+  for (const row of rows) {
+    const at = row.activityId === undefined || reviewOf(row) ? -1 : stages.findIndex(stage => stage.activityId === row.activityId);
+    if (at < 0 || stages[at]!.task !== "review") continue;
+    const { key } = stages[at]!;
+    const last = stages.findLastIndex(stage => stage.key === key);
+    row.review = key === lastReview && phase === "closed" || stages.slice(0, last).some(stage => stage.reaches.includes("requirements_finished")) ? "final" : "early";
+  }
+}
+
+function withoutPassedReviews(record: PrdRecord, rows: RequirementsRow[]): RequirementsRow[] {
+  const { requirements } = record;
+  if (requirements) markOwnReviews(record, rows);
+  return (["early", "final"] as const).reduce((all, kind) => {
+    // A record can't say whether the design is written; the early review comes again only before it.
+    const passed = passedReviews(all, kind, kind === "final" ? requirements?.phase === "stages" : requirements?.phase === "stages" && earlyReviewAgain(requirements, false) !== undefined);
+    const left = all.filter(row => !passed.includes(row));
+    const feedback = passed.flatMap(row => row.feedback ?? []);
+    const again = feedback.length ? left.findLast(row => reviewOf(row) === kind) : undefined;
+    return again ? left.map(row => row === again ? { ...row, feedback: [...feedback, ...(row.feedback ?? [])] } : row) : left;
+  }, rows);
 }
 
 /**
@@ -110,7 +132,7 @@ export const endedStage = (record: PrdRecord, rows: readonly RequirementsRow[]) 
 export function recordedRequirementRows(record: PrdRecord, ran: (stage: RequirementsStage) => Partial<RequirementsRow>, plan?: RequirementsPlan): RequirementsRow[] {
   const rows = recordedStages(record, (record.requirements?.stages ?? []).filter(shownStage(record)).filter(stage => stage.task !== "feedback" && stage.pushedSha), ran);
   if (record.requirements) listFeedback(record, rows);
-  return withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, rows, plan));
+  return withoutPassedReviews(record, withRowsBefore(record.requirementsBefore, rows, plan));
 }
 
 /** Stages of a record as rows. */
@@ -142,7 +164,7 @@ export function unnamedStage(record: PrdRecord, key: string): boolean {
  */
 export function recordedStageNumber(record: PrdRecord, key: string): number | undefined {
   if (!record.requirements?.planFingerprint || unnamedStage(record, key)) return undefined;
-  const rows = withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, record.requirements.stages.filter(shownStage(record)).map((stage): RequirementsRow => ({
+  const rows = withoutPassedReviews(record, withRowsBefore(record.requirementsBefore, record.requirements.stages.filter(shownStage(record)).map((stage): RequirementsRow => ({
     key: stage.key, activityId: stage.activityId, title: stageTitle(stage), state: stage.pushedSha ? "done" : "running", ...(stage.task === "feedback" ? { task: "feedback" as const } : {}),
     ...(unnumberedRow(record, stage) ? { unnumbered: true as const } : {}), ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}) })), undefined));
   const row = rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === key);
@@ -180,7 +202,7 @@ function requirementRows(engine: Engine): RequirementsRow[] | undefined {
   if (record.requirements) {
     const ran = ranStageRows(engine).filter(row => row.task !== "feedback");
     listFeedback(record, ran);
-    const rows = withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, ran, engine.requirementsPlan));
+    const rows = withoutPassedReviews(record, withRowsBefore(record.requirementsBefore, ran, engine.requirementsPlan));
     return rows.length ? rows : undefined;
   }
   if (record.requirementsBefore?.length) return withRowsBefore(record.requirementsBefore, [], undefined);
@@ -329,9 +351,11 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
     // Its session page says how long it ran, as while the requirements were open (Kiln Follow Your Run UI AC-SESSION-01).
     if (row.finishedAt) row.timing = timing;
   }
-  // The run stops where a phase merges early and early merges aren't allowed, as the Settings tab says before the start (AC-JOURNEY-04).
-  const early = snapshot.settings.earlyMerges?.on ? [] : earlyMergeStops(engine.shownPlan);
+  // The run stops where a phase merges early and that isn't allowed there, as the Settings tab says before the start (AC-JOURNEY-04).
+  const early = earlyMergeStops(engine.shownPlan, undefined, snapshot.settings.earlyMerges?.on ? snapshot.settingsRows.mergeBranches : undefined);
   if (early.length) facts.earlyMergeStops = early;
+  const holding = record.completedAt !== undefined && !snapshot.feature.workingAgain ? 0 : engine.itemsHoldingPullRequest(auditStore);
+  if (holding) facts.holdingItems = holding;
   if (record.closedBefore) facts.closedBefore = record.closedBefore;
   const landed = earlyBases(record);
   if (landed.length) facts.earlyBases = landed;

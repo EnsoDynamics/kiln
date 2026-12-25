@@ -524,7 +524,10 @@ describe("a Start that fails, is retried, or is interrupted (run restart \"Start
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
     // The bar gets further while Start sets the run up, as a page that is open then draws it.
     let furthest = 0;
-    const drew = h.engine.onChange(() => { if (h.engine.record.startedAt) { buildSnapshot(h.engine); furthest = Math.max(furthest, h.engine.record.journey?.furthest ?? 0); } });
+    // The method's stages are known, so Start records them as done before Kiln, with the plan.
+    h.engine.finishedRequirementsPlan = { methodUpdatedAt: "2026-11-01T10:00:00Z", readAt: "2026-11-01T10:00:00Z", usedAt: "2026-11-01T10:00:00Z", stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: ["prd_written"] }], reviewSkill: "stakeholder-review-package" } as unknown as NonNullable<Engine["finishedRequirementsPlan"]>;
+    let recorded: unknown[] = [];
+    const drew = h.engine.onChange(() => { if (h.engine.record.startedAt) { const { plan, planReadAt, requirementsBefore } = h.engine.record; recorded = [plan, planReadAt, requirementsBefore]; buildSnapshot(h.engine); furthest = Math.max(furthest, h.engine.record.journey?.furthest ?? 0); } });
     const failed = await h.engine.start({ refinementConfirmed: true, previewId: h.engine.startPreview!.previewId });
     expect(failed).toMatchObject({ ok: false, status: 409, reason: expect.stringMatching(/^Couldn’t bring the branch up to date: /) });
     const record = h.engine.record;
@@ -533,6 +536,9 @@ describe("a Start that fails, is retried, or is interrupted (run restart \"Start
     // The next page starts where the run is, not as far as the failed Start drew it (Kiln Follow Your Run UI AC-JOURNEY-03).
     drew();
     expect([furthest > 0, record.journey]).toEqual([true, undefined]);
+    // Nor does the plan the failed Start recorded stay: what the page shows is read from the documents again (AC-START-04).
+    expect(recorded).toEqual([expect.any(Array), expect.any(String), expect.any(Array)]);
+    expect([record.plan, record.planReadAt, record.requirementsBefore]).toEqual([undefined, undefined, undefined]);
     for (const entry of record.repositories) {
       expect(entry.runStartCommit).toBeUndefined(); expect(entry.baseCommit).toBeUndefined(); expect(entry.catchUp).toBeUndefined(); expect(entry.adoptedWorktree).toBeUndefined(); expect(entry.setupCompletedAt).toBeUndefined();
     }

@@ -10,6 +10,7 @@ import type { ExecutionSummary } from "./continuation-state.js";
 import { deliveryEnabled } from "./development-delivery.js";
 import { offersContinue } from "./new-phases-wording.js";
 import type { RequirementsStanding, SettingMoments } from "./setting-rows.js";
+import { earlyReviewComing } from "../requirements/stages.js";
 
 export interface MomentFacts {
   /** A process of the session that opens the final pull request has run, and one of the merge session. */
@@ -72,8 +73,10 @@ export function requirementsStanding(record: PrdRecord, atReview: MomentFacts["a
   const refined = prdRefined(record);
   const past = state.phase === "final_review" || state.phase === "closed" || atReview?.kind === "final";
   const here = atReview?.refreshing === "recheck" ? "refreshing" : atReview?.refreshing ? "working" : "here";
+  const again = past ? undefined : earlyReviewComing(state, designWritten);
   const early = atReview?.kind === "early" ? here
     : record.requirementsBefore?.some(row => row.key === "kiln:early") ? "before"
+    : again ? again === "stop" ? "stops_again" : "refreshes_again"
     : state.earlyReviewHeld || past ? "passed"
     : designWritten ? record.startedAt === undefined || state.begunBefore || record.origin?.kind === "prd" ? "before" : "passed" : "ahead";
   const final = state.phase === "closed" ? "done" : atReview?.kind === "final" ? here : "ahead";

@@ -102,9 +102,10 @@ describe("the planned-as-needing-you card (AC-ATTEND-03, mockup state 4)", () =>
 });
 
 describe("the warning beneath Allow early merges (AC-ATTEND-05; Kiln Follow Your Run UI AC-KEEP-01)", () => {
-  const withEarly = (enabled: boolean, change: Parameters<typeof documentsWith>[0], documents: Partial<NonNullable<Snapshot["documents"]>> = {}) => {
+  const withEarly = (enabled: boolean, change: Parameters<typeof documentsWith>[0], documents: Partial<NonNullable<Snapshot["documents"]>> = {}, covered = "develop") => {
     const snapshot = documentsWith(change, { documents });
-    snapshot.settingsRows = sampleSettingsRows({}, { earlyMerges: enabled });
+    const rows = sampleSettingsRows({}, { earlyMerges: enabled });
+    snapshot.settingsRows = { ...rows, mergeBranches: rows.mergeBranches.map(branch => ({ ...branch, covered: enabled && branch.target?.baseBranch === covered })) };
     return documentsFound(snapshot);
   };
   const warning = (html: string) => /<p class="[^"]*" role="note" data-early-stops="">([\s\S]*?)<\/p>/.exec(html)?.[1];
@@ -124,8 +125,10 @@ describe("the warning beneath Allow early merges (AC-ATTEND-05; Kiln Follow Your
     expect(text(warning(html)!)).toBe("The run will stop at Phase 2a and Phase 4. Phase 2a merges into develop early. Phase 4 merges into main early. Turn on Allow early merges to keep it going.");
   });
 
-  it("is absent when early merges are on, when the only such phase is closed or before the start point, and when no phase has the line", () => {
+  it("is absent when early merges are on for the branch, when the only such phase is closed or before the start point, and when no phase has the line", () => {
     expect(warning(withEarly(true, phases => { phases[4]!.earlyMerge = "develop"; }))).toBeUndefined();
+    // Allowed for another branch, the phase still stops (Kiln Follow Your Run UI AC-START-04).
+    expect(text(warning(withEarly(true, phases => { phases[4]!.earlyMerge = "develop"; }, {}, "main"))!)).toContain("The run will stop at Phase 3. It merges into develop early.");
     expect(warning(withEarly(false, phases => { phases[4]!.earlyMerge = "develop"; phases[4]!.closed = true; }))).toBeUndefined();
     expect(warning(withEarly(false, () => {}))).toBeUndefined();
     const start = { from: "existing" as const, bringUpToDate: true, previewId: "p", branches: [], repositories: [], closedCount: 0, startAt: { id: "3", title: "Returns dashboard" } };

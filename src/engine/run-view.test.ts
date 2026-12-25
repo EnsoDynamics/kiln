@@ -496,3 +496,88 @@ it("counts the phase Pause now lets finish as going on beside a stop of the whol
   snapshot.inProgress![1]!.liveControl = { pauseNow: { phase: "finishing" } } as never;
   expect(withRunView(snapshot, {}).runStopLine).toMatch(/^Nothing new starts until it’s fixed\. Phase 3 carries on and merges back when it finishes\.$/);
 });
+
+describe("what Kiln does next, said the same by the bar, the header and the plan", () => {
+  const at = (view: ReturnType<typeof drawn>) => view.plan.sections.flatMap(one => one.rows).filter(row => row.pill === "Next").map(row => row.key);
+
+  it("doesn't count the review the person is at as done while its feedback or its refresh waits for a session (AC-JOURNEY-02)", () => {
+    const waiting = drawn(requirements(stages(3), "implementing", { atReview: "early", returnsToReview: true }));
+    expect([waiting.parts[0], at(waiting)]).toEqual(["2 of 9 done", ["req-a3"]]);
+    expect(drawn(requirements(stages(9), "implementing", { atReview: "final", returnsToReview: true, afterFinalFeedback: "review" })).parts[0]).toBe("8 of 9 done");
+    // At the review itself it stands there.
+    expect(drawn(requirements(stages(8, "needs_you"), "final_review", { atReview: "final" })).parts[0]).toBe("8 of 9 done");
+  });
+
+  it("never says feedback at the final review runs while the home screen's exit holds the run (AC-JOURNEY-03)", () => {
+    const base = requirements(stages(9), "implementing", { atReview: "final", returnsToReview: true, afterFinalFeedback: "review" });
+    const exit = { available: false, command: "", modes: [], working: false, holds: "The home screen is exiting.", heldForHome: true as const };
+    expect(drawn(base).marker.words).toBe("Now · working your feedback in");
+    const held = drawn({ ...base, exit });
+    expect([held.header.words, held.marker.words]).toEqual(["Home screen exiting", "Next · final stakeholder review"]);
+    expect(at(held)).toEqual([]);
+  });
+
+  it("puts an early review that comes again back on the plan as a stop, or as one Kiln goes on from (AC-PLAN-04)", () => {
+    const again = (earlyReviewAgain: "stop" | "refresh") => drawn(requirements(stages(1, "running"), "implementing", { earlyReviewAgain }));
+    expect([again("stop").row("s3").tags, again("stop").header.beside?.value]).toEqual([[{ text: "Waits for you" }], "The early stakeholder review, at stage 3"]);
+    expect([again("refresh").row("s3").tags, again("refresh").header.beside?.value]).toEqual([undefined, "The final stakeholder review, at stage 9"]);
+  });
+
+  it("names a review and an early merge that stop the run before a pause the person chose (AC-JOURNEY-04)", () => {
+    const pause = { pending: true, active: false } as Snapshot["pause"];
+    const reviewing = (done: number) => drawn({ ...requirements(stages(done, "running"), "implementing"), pause }).header.beside?.value;
+    expect([reviewing(8), reviewing(2), reviewing(1)]).toEqual(["The final stakeholder review, at stage 9", "The early stakeholder review, at stage 3", "Your pause, after stage 2"]);
+    const phaseStop = (stops: string[]) => drawn(building(phases(2, ["3"]), { "3": "running" }, { pause }), { ...DONE_STAGES, earlyMergeStops: stops.map(id => ({ id, branch: "develop" })) }).header.beside?.value;
+    expect([phaseStop(["3"]), phaseStop(["5"])]).toEqual(["Phase 3, which needs your permission to merge early", "Your pause, after phase 3"]);
+  });
+
+  it("names the confirmation after the final review's feedback, and the items the audits left, as the next stop (AC-JOURNEY-04)", () => {
+    const rows = [...stages(9), { key: "fb", title: "Feedback", state: "running" as const, activityId: "f1", task: "feedback" as const }];
+    const feedback = (more: Partial<RequirementsView>) => drawn(requirements(rows, "implementing", { atReview: "final", afterFinalFeedback: "build", ...more })).header.beside?.value;
+    expect(feedback({ afterFinalFeedbackNeedsConfirmation: true })).toBe("The final stakeholder review, to confirm the refinement");
+    expect(feedback({})).toBe("The final pull request, after the audits");
+    const items = (holdingItems: number) => drawn(building(phases(2, ["3"]), { "3": "running" }), { ...DONE_STAGES, holdingItems }).header.beside?.value;
+    expect([items(1), items(2), items(0)]).toEqual(["The item an audit left for you, before the final pull request", "The 2 items the audits left for you, before the final pull request", "The final pull request, after the audits"]);
+  });
+
+  it("marks nothing after a phase an audit added while that phase waits (AC-PLAN-03, AC-JOURNEY-04)", () => {
+    const added = [phase("9", "implementing"), phase("10", "planned", { waits: { reason: "after", phases: ["9"] } })];
+    const audit: PhaseView = { id: "audit-d1", activityId: "d1", kind: "delivery_audit", title: "Delivery audit", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-16T14:00:00Z", doneAt: "2026-12-16T15:00:00Z", loops: [{ kind: "delivery", number: 1, limit: 4 }] };
+    const base = building([...phases(8), ...added], { "9": "running" });
+    const view = (settings: Partial<Snapshot["settings"]>) => drawn({ ...base, settings: { ...base.settings, ...settings }, activities: [...phases(8), audit, ...added, ...audits()], auditLoops: auditLoopsView({ delivery: { used: 1, limit: 4, closed: false, floor: 1, skipped: false } }) }, { ...DONE_STAGES, addedBy: { "9": "audit-d1", "10": "audit-d1" } });
+    expect(at(view({}))).toEqual([]);
+    // With nothing else for the person, the header doesn't pass over it either.
+    expect(view({ autoMerge: { on: true } as NonNullable<Snapshot["settings"]["autoMerge"]> }).header.beside?.value).not.toMatch(/audit/);
+  });
+
+  it("says Kiln goes on by itself where it only checks a phase's account, beside one that does need the person (AC-JOURNEY-04)", () => {
+    const base = (cards: Record<string, HeaderPhaseState>) => { const one = building(phases(2, ["3", "4"]), cards); for (const card of one.inProgress!.filter(card => card.headerState === "needs_you")) card.needsYou = { ...needsYouMessageSnapshot().needsYou!, phaseId: card.phaseId, kind: "billing", accountCheckFailed: true } as NonNullable<Snapshot["needsYou"]>; return one; };
+    expect(drawn(base({ "3": "needs_you", "4": "running" }), DONE_STAGES).header.beside).toEqual({ label: "Waiting for you", value: "Nothing yet: Kiln keeps checking your Claude Code account" });
+    const both = base({ "3": "needs_you", "4": "needs_you" });
+    both.inProgress![1]!.needsYou = { ...needsYouMessageSnapshot().needsYou!, phaseId: "4", kind: "billing" };
+    expect(drawn(both, DONE_STAGES).header.beside?.value).toBe("Phase 4, which needs a billing decision");
+  });
+
+  it("says a preflight that stands still holds the phases, with none Next beside a phase that waits for usage (AC-PLAN-03)", () => {
+    const rows = phases(2).map(row => row.id === "3" ? { ...row, state: "waiting" as const } : row.id === "4" ? { ...row, waits: { reason: "after_preflight" as const, state: "needs_you" as const } } : row);
+    const preflight: PhaseView = { id: "preflight-1", kind: "preflight", title: "Preflight", file: "", state: "needs_you", finishedByPerson: false, sessionStartedAt: "2026-12-16T14:00:00Z" };
+    const base = building(rows, { "preflight-1": "needs_you", "3": "waiting" });
+    for (const choice of ["in_parallel", "one_at_a_time"] as const) {
+      const view = drawn({ ...base, settings: { ...base.settings, phasesRun: { choice, atMost: 2 } as NonNullable<Snapshot["settings"]["phasesRun"]> }, activities: [preflight, ...rows, ...audits()] }, DONE_STAGES);
+      expect([at(view), view.row("4").waits]).toEqual([[], "After the preflight, which needs you"]);
+    }
+  });
+
+  it("says before the build that a pause, an exit or Resume Kiln holds the planned phases (AC-PLAN-03)", () => {
+    const base = requirements(stages(8, "running"), "implementing");
+    const waits = (hold: "pause" | "pause_after" | "exit" | "restart") => drawn(base, { plannedPhases: phases(0), waits: { "1": { waits: { reason: "run_held", hold } }, "2": { waits: { reason: "after", phases: ["1"] } } } }).sections.phases.rows.slice(0, 2).map(row => row.waits);
+    expect(waits("pause")).toEqual(["Waits for you to resume", "After phase 1"]);
+    expect([waits("restart")[0], waits("exit")[0], waits("pause_after")[0]]).toEqual(["Waits for you to resume", "Waits: Kiln is exiting after the current step", "Waits: the run pauses before then"]);
+  });
+
+  it("says a finished run that works again still waits for the person at its next pull request (AC-PLAN-04)", () => {
+    const during = building(phases(8), {}, { pullRequests: [{ repository: "acme-shop", number: 218, url: "u", base: "develop" }] as unknown as NonNullable<Snapshot["pullRequests"]> });
+    const again = { ...during, feature: { ...during.feature, completedAt: "2026-12-14T21:40:00Z", workingAgain: true as const } };
+    expect(drawn(again, DONE_STAGES).row("merge").tags).toEqual([{ text: "Waits for you" }]);
+  });
+});

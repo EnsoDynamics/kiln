@@ -188,6 +188,21 @@ export function reviewDue(milestones: Milestone[], requirements: RequirementsSta
   return undefined;
 }
 
+/**
+ * What an early review Kiln made is for when its feedback sent the PRD back to an earlier stage, so it is
+ * made once more after that (Kiln Follow Your Run UI AC-PLAN-04): `stop` when Kiln stops at it again,
+ * `refresh` when it is only refreshed. Undefined while the PRD stands at it, or when it doesn't come again.
+ */
+export function earlyReviewAgain(state: RequirementsState, hasDesign: boolean): "stop" | "refresh" | undefined {
+  if (!state.earlyReviewHeld || hasDesign || !state.standing) return undefined;
+  if (!("unknown" in state.standing) && state.standing.milestones.some(m => m.name === "prd_refined" || m.name === "requirements_finished")) return undefined;
+  return earlyReviewComing(state, hasDesign);
+}
+
+/** The same while Kiln is not at that review, until it has been made again: also while the session that makes it runs. */
+export const earlyReviewComing = (state: RequirementsState, hasDesign: boolean): "stop" | "refresh" | undefined =>
+  !state.earlyReviewHeld || hasDesign ? undefined : state.stopAgain ? "stop" : state.refreshAsked ? "refresh" : undefined;
+
 export function expectedStage(state: RequirementsState): NextStage | undefined {
   const standing = state.standing;
   if (!standing || "unknown" in standing || standing.next.kind !== "requirements" || standing.next.reaches.includes("review_made") && state.review) return undefined;
