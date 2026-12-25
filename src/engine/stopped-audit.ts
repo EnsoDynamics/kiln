@@ -9,10 +9,10 @@ import type { SessionRecord } from "../state/records.js";
 import { readPhaseDocument } from "../plan/phase-document.js";
 import { readPhasePlan, structureOf, type PhaseFile } from "../plan/phase-plan.js";
 import type { ChoiceView } from "./activity-models.js";
-import { readPhaseFiles } from "./completed-plan-sources.js";
+import { gitRead, readPhaseFiles } from "./completed-plan-sources.js";
 import type { GitContext } from "./git-reads.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { readPhaseWork, type PhaseWork, type WorkRepository } from "./stopped-phase.js";
+import { commitsGained, readPhaseWork, type PhaseWork, type WorkRepository } from "./stopped-phase.js";
 
 /** The page's main card (AC-PAGE-02): none under a safety problem, today's reply card while the conversation can be reopened, else run again. */
 export type AuditCard = "none" | "reply" | "run_again";
@@ -22,7 +22,7 @@ export interface CompletionPhase { id: string; title: string; unplaced?: { file:
 
 export interface AuditWork {
   repositories: PhaseWork["repositories"];
-  /** The phases on the PRD's branch that the audit's first snapshot didn't have, in the plan's order, then those the plan can't place. */
+  /** The phases the audit's commits added that its first snapshot didn't have, in the plan's order, then those the plan can't place. */
   completionPhases: CompletionPhase[];
   reportExists: boolean;
   nothingYet: boolean;
@@ -81,7 +81,7 @@ export async function readAuditWork(git: GitContext, source: AuditWorkSource): P
   let completionPhases: AuditWork["completionPhases"];
   try {
     const files = await readPhaseFiles(git, source.prdWorktree, source.prdDirectory, `refs/heads/${source.branch}`);
-    completionPhases = source.first ? phasesAdded(files, source.first, source.prdDirectory) : [];
+    completionPhases = source.first ? phasesAdded(files, source.first, source.prdDirectory, await filesAdded(git, source)) : [];
   } catch { return { unknown: "Kiln couldn't read the phase plan on the PRD's branch." }; }
   let reportExists: boolean;
   try { await access(join(source.prdWorktree, source.reportPath)); reportExists = true; }
@@ -92,11 +92,19 @@ export async function readAuditWork(git: GitContext, source: AuditWorkSource): P
   return { repositories: work.repositories, completionPhases, reportExists, nothingYet: work.builtNothing && completionPhases.length === 0 && !reportExists };
 }
 
+/** The files in the PRD's directory that the audit's commits added, by their path in its repository: `-c` gives a merge commit's own, such as a phase renumbered beside the base's, and none it only brought in. */
+async function filesAdded(git: GitContext, source: AuditWorkSource): Promise<Set<string>> {
+  const entry = source.repositories.find(one => one.worktreePath === source.prdWorktree);
+  if (!entry?.startCommit) return new Set();
+  const range = await commitsGained(git, { ...entry, startCommit: entry.startCommit }, source.branch);
+  return new Set((await gitRead(git, source.prdWorktree, ["log", "-z", "--format=", "--name-only", "--diff-filter=A", "--no-renames", "-c", "--full-history", ...range, "--", `${source.prdDirectory}/`])).split("\0").filter(Boolean));
+}
+
 /**
- * The phase documents on the branch that weren't in the audit's first snapshot. One the plan can't
+ * The phase documents the audit's commits added that weren't in its first snapshot. One the plan can't
  * place counts too, with why; a cancelled one doesn't, nor one the audit only renamed.
  */
-function phasesAdded(files: PhaseFile[], first: NonNullable<AuditWorkSource["first"]>, prdDirectory: string): CompletionPhase[] {
+function phasesAdded(files: PhaseFile[], first: NonNullable<AuditWorkSource["first"]>, prdDirectory: string, added: Set<string>): CompletionPhase[] {
   const plan = readPhasePlan(files);
   const structure = structureOf(plan);
   const knownIds = new Set([...first.plan.map(phase => phase.id), ...(first.cancelled ?? [])]);
@@ -106,7 +114,7 @@ function phasesAdded(files: PhaseFile[], first: NonNullable<AuditWorkSource["fir
   const position = (fileName: string) => { const at = structure.findIndex(phase => phase.fileName === fileName); return at === -1 ? structure.length : at; };
   for (const document of documents.sort((a, b) => position(a.fileName) - position(b.fileName) || a.fileName.localeCompare(b.fileName))) {
     const { fileName, idText: id, title } = document;
-    if (`${prdDirectory}/${fileName}` in knownFiles) continue;
+    if (`${prdDirectory}/${fileName}` in knownFiles || !added.has(`${prdDirectory}/${fileName}`)) continue;
     const repeated = documents.some(other => other !== document && other.idText === id);
     if (knownIds.has(id) && !repeated) continue;
     const phase = structure.find(one => one.fileName === fileName);

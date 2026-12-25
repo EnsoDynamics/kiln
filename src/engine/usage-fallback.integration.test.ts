@@ -879,6 +879,25 @@ describe("ordered dispatch through Start", () => {
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
   });
 
+  it("makes a launch again on the choice it began with, though that agent's usage passed the threshold in between (Kiln Run It Again AC-RETRY-01)", async () => {
+    const claude = new SetClaude(weekly(10)); const launches = failingLaunches(["fails"]);
+    const h = await fixture([landingSession("src/one.txt")], claude, { withCodex: true, engineOptions: { launchControls: launches.controls, launchBackoffMs: [300, 300] } });
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applyChoices(h.engine);
+    const session = (at: number) => { const id = h.engine.record.phases["1"]?.sessionIds[at]; return id === undefined ? undefined : h.engine.sessionRecord("1", id); };
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => session(0)?.runs[0]?.endedAt !== undefined);
+    claude.reading = weekly(97); await claude.refreshAccount();
+    expect(session(1)).toBeUndefined();
+    await h.engine.settled();
+    const [first, second] = [session(0)!, session(1)!];
+    expect(first).toMatchObject({ agentId: "claude_code", model: "opus", effort: "medium" });
+    expect(second.runs[0]).toMatchObject({ launchTry: 2, handoff: "confirmed" });
+    for (const same of ["agentId", "model", "effort", "launch"] as const) expect(second[same], same).toEqual(first[same]);
+    // The activity that started next went to the fallback, so the threshold had been passed.
+    expect(h.engine.latestSession("2b"), JSON.stringify(Object.keys(h.engine.record.phases))).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, limit: { percent: 97 } } } });
+  });
+
   it("advances past a settled Codex fallback that rejected the requested model without a turn, listing the launch of it that ended before it began (Kiln Run It Again AC-RETRY-02)", async () => {
     const h = await fixture([{ actions: [{ text: "Running the fallback." }, { exit: 0 }] }], new SetClaude(weekly(10)), { withCodex: true, engineOptions: { launchControls: failingLaunches(["fails"]).controls, launchBackoffMs: [20, 20] } });
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, mismatch: true, usage: codexUsage(10) });

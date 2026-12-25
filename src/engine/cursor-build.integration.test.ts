@@ -13,7 +13,7 @@ import { sessionFiles } from "../session/claude-session.js";
 import { LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, type LaunchControls } from "../session/launch-end.js";
 import { sentForms } from "../session/prompts.js";
 import { readPendingLaunch } from "../state/pending-launch.js";
-import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, instruct, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks } from "../test-support/launch-failures.js";
+import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectEndedWhenItFailed, expectLaunchedAgain, expectWaitedToLook, failingLaunches, instruct, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks } from "../test-support/launch-failures.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
@@ -190,6 +190,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await waitFor(() => launches.pids.length === 2 && recordsOf(engine, "1").at(-1)?.runs[0]?.control?.submitted === true, 30_000);
   expectLaunchedAgain(engine, "1");
+  const [ended, next] = recordsOf(engine, "1"); expectEndedWhenItFailed(ended!.runs[0]!, launches, Date.parse(next!.runs[0]!.startedAt));
   expect(buildSnapshot(engine).activities!.find(one => one.id === "1")!.details!.earlierLaunches).toEqual(expectedEarlier(engine, "1"));
   writeFileSync(release, "");
   await engine.settled();

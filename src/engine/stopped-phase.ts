@@ -116,6 +116,13 @@ export type WorkRead = PhaseWork | { unknown: string };
 
 export interface WorkRepository { name: string; /** What a failed read names it by (find repositories anywhere AC-FOLDER-02); absent: its name. */ label?: string; worktreePath: string; baseBranch: string; startCommit: string | undefined }
 
+/** The commits a feature branch gained in one repository since the start commit, leaving out the base's, as `git log` takes them. */
+export async function commitsGained(git: GitContext, entry: WorkRepository & { startCommit: string }, branch: string): Promise<string[]> {
+  const base = `refs/remotes/origin/${entry.baseBranch}`;
+  const hasBase = await runGit(git, entry.worktreePath, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  return [`refs/heads/${branch}`, `^${entry.startCommit}`, ...(hasBase.exitCode === 0 ? [`^${base}`] : [])];
+}
+
 /**
  * Per set-up repository: the commits the feature branch's tip has that neither the phase's start
  * commit there nor the base's tip on origin has, and the worktree's uncommitted files. A read
@@ -128,10 +135,9 @@ export async function readPhaseWork(git: GitContext, repositories: readonly Work
   const readOne = async (entry: WorkRepository): Promise<PhaseWork["repositories"][number] | string> => {
     let commits: { sha: string; subject: string }[] = [];
     // A repository with no start commit for the phase has no commits of the phase.
-    if (entry.startCommit) {
-      const base = `refs/remotes/origin/${entry.baseBranch}`;
-      const hasBase = await runGit(git, entry.worktreePath, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
-      const log = await runGit(git, entry.worktreePath, ["log", "--format=%H%x09%s", `refs/heads/${branch}`, `^${entry.startCommit}`, ...(hasBase.exitCode === 0 ? [`^${base}`] : []), "--"]);
+    const { startCommit } = entry;
+    if (startCommit) {
+      const log = await runGit(git, entry.worktreePath, ["log", "--format=%H%x09%s", ...await commitsGained(git, { ...entry, startCommit }, branch), "--"]);
       if (log.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
       commits = log.stdout.split(/\r?\n/).filter(line => line.includes("\t")).map(line => { const [sha, ...subject] = line.split("\t"); return { sha: sha!, subject: subject.join("\t") }; });
     }

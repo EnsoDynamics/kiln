@@ -3,17 +3,17 @@
 // same shapes (Kiln Antigravity CLI technical design, "Running a Session" and "Refused Actions";
 // AC-CHOOSE-05, AC-RUN-02, AC-RUN-03, AC-RUN-04, AC-RUN-05).
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
-import { SCHEMA_VERSION, type SessionRecord } from "../state/records.js";
+import { readSessionRecord, SCHEMA_VERSION, type SessionRecord } from "../state/records.js";
 import { readJsonLines } from "../state/state-files.js";
 import { installAgy, type AgySession, type AgyStandIn, type AgyFacts } from "../test-support/agy-stand-in.js";
 import { waitFor } from "../test-support/engine-harness.js";
-import { failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
+import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 import { commandFolder, commandResult, FOLLOW_UP_LIMIT, refusedAction, runAntigravitySession, SAVED_CONVERSATION_UNOPENED, TurnText, type AntigravitySessionOptions } from "./antigravity-session.js";
 import { eventsOfRun, readOutputLines, sessionFiles } from "./claude-session.js";
 import { LAUNCH_STOPPED_FIRST } from "./launch-end.js";
@@ -45,10 +45,19 @@ describe("a launch that never has its prompt (Kiln Run It Again AC-RETRY-04)", (
     const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
     const launches = failingLaunches(["fails"]);
     const run = await f.run({ launchControls: launches.controls, series: { seriesId: "try-1", launchTry: 1 } });
-    expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
+    expectEndedWhenItFailed(run, launches);
+    expect(run).toMatchObject({ handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
     expect(run.launchRefusal).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
     expect(launches.pids.map(processRunning)).toEqual([false]);
+  });
+
+  it.skipIf(process.platform === "win32")("is ended and saved with the reason when the computer can't start its process", async () => {
+    const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
+    const executable = join(f.root, "agy-without-interpreter"); writeFileSync(executable, "#!/no/such/interpreter\n", { mode: 0o755 });
+    await f.run({ executable, series: { seriesId: "try-1", launchTry: 1 } });
+    expect(readSessionRecord(join(f.root, "state"), "1", "session-1")!.runs).toMatchObject([{ endedAt: expect.any(String), handoff: "not_started", launchTry: 1, spawnError: { code: "ENOENT" }, launchError: expect.stringContaining("ENOENT") }]);
+    expect(f.agy.prompts()).toEqual([]);
   });
 
   it("is saved with that reason when it is stopped before its prompt", async () => {

@@ -210,3 +210,38 @@ it("holds a choice made with Change on the page, asks whether it could launch, a
     expect(page.problems.filter(one => !one.includes("409"))).toEqual([]);
   } finally { answer(); await close(); }
 });
+
+it.each([
+  { agent: "Codex", modelName: "GPT-6.1 Sol", preset: "gpt-6.1-sol", choice: { agentId: "codex", model: "gpt-6.1-sol", effort: "high" }, line: "Codex · GPT-6.1 Sol · high" },
+  // Cursor CLI's choice is a preset, sent as its model and parameters.
+  { agent: "Cursor CLI", modelName: "Composer 2.5 · fast=false", preset: "composer-2.5[fast=false]", choice: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, line: "Composer 2.5 · fast=false" },
+])("offers every agent the Audits choice offers, and holds and sends a pick on $agent (AC-PAGE-04)", async ({ agent, modelName, preset, choice, line }) => {
+  const sent: unknown[] = [];
+  const snapshot = stoppedAuditSnapshot();
+  const installed = { installed: true, pending: false, neededBy: { activities: [], fallbackOnly: false } };
+  snapshot.agents = [...snapshot.agents,
+    { agentId: "codex", agent: "Codex", ...installed, models: [{ value: "gpt-6.1-sol", displayName: "GPT-6.1 Sol", efforts: ["high", "low"], defaultEffort: "low" }] },
+    { agentId: "cursor", agent: "Cursor CLI", ...installed, models: [{ value: "composer-2.5[fast=false]", displayName: "Composer 2.5 · fast=false", efforts: [] }] },
+    { agentId: "antigravity", agent: "Antigravity CLI", ...installed, models: [{ value: "gemini-neon", displayName: "Gemini 4 Neon", efforts: ["high", "medium"], defaultEffort: "high" }] }];
+  const { page, close } = await open(snapshot, { respond: async (_command, body) => {
+    sent.push(JSON.parse(body));
+    return { status: 200, body: { ok: true, available: true, choice: { ...choice, agent, modelName } } };
+  } });
+  try {
+    await click(page, "Change");
+    await page.waitFor("document.querySelector('[data-run-audit-again] [data-agent]')");
+    expect(await page.evaluate("[...document.querySelectorAll('[data-run-audit-again] [data-agent]')].map(e => e.dataset.agent)")).toEqual(["claude_code", "codex", "cursor", "antigravity"]);
+    await page.evaluate(`document.querySelector('[data-run-audit-again] [data-agent=${choice.agentId}]').click()`);
+    const select = "document.querySelector('[data-run-audit-again] select')", value = JSON.stringify(preset);
+    await page.waitFor(`[...(${select}?.options ?? [])].some(e => e.value === ${value})`);
+    await page.evaluate(`(select => { select.value = ${value}; select.dispatchEvent(new Event("change", { bubbles: true })); })(${select})`);
+    await click(page, "Done");
+    await page.waitFor(`document.querySelector('[data-runs-on]').innerText.includes(${JSON.stringify(line)})`);
+    expect(sent).toEqual([{ choice }]);
+    await page.waitFor("!document.querySelector('[data-run-audit-again] .button.solid').disabled");
+    await click(page, "Run the delivery audit again");
+    await page.waitFor("!document.querySelector('[data-run-audit-again] [aria-busy=true]')");
+    expect(sent).toEqual([{ choice }, { choice }]);
+    expect(page.problems).toEqual([]);
+  } finally { await close(); }
+});

@@ -17,4 +17,9 @@ describe("the audit's work so far", () => {
     expect(unplacedPhases(work(unplaced, unplaced))).toEqual(["It has a phase id Kiln can't read."]);
     expect([unplacedPhases(work(placed)), unplacedPhases(work(placed, unplaced))]).toEqual([[], ["It has a phase id Kiln can't read."]]);
   });
+
+  it("sums the commits and uncommitted files of every repository", () => {
+    const repositories = [{ name: "acme-shop", commits: [{ sha: "1", subject: "" }], uncommittedFiles: 1 }, { name: "harbor-ledger", commits: [{ sha: "2", subject: "" }, { sha: "3", subject: "" }], uncommittedFiles: 3 }];
+    expect(auditWorkLine({ ...work(), repositories })).toBe("3 commits · 4 files not committed · no report");
+  });
 });

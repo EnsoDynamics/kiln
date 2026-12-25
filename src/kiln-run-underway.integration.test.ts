@@ -313,6 +313,8 @@ describe("kiln run on a feature underway", () => {
     const released = await kilnRunUntil(h, stdout => new RegExp(opened).test(stdout), async () => {
       const status = await kiln("status");
       expect(status).toMatchObject({ held_instruction: { receipt_id: held.id, command: "settings" } });
+      // The check for new phases has no receipt, so it is refused outside the journal, naming what holds it back.
+      expect(await kiln("check-for-new-phases")).toMatchObject({ errors: [{ code: "busy", message: expect.stringContaining("“Change this run’s settings”") }] });
       await kiln("stop-waiting", "--only-if-status-matches", status.status_token as string, "--command-id", "release");
       await waitFor(() => readReceipts(h.stateDirectory).find(one => one.command_id === "release")?.stage === "settled");
       expect(await kiln("status")).toMatchObject({ state: "complete", held_instruction: null, check_failed: null });

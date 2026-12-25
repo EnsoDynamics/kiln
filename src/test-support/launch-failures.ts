@@ -24,21 +24,29 @@ export type IdentityOutcome = "ok" | "fails" | "after_exit";
 
 /**
  * Launch controls whose identity reads take the next of `outcomes`, then read normally, and whose
- * waits are short. `pids` is every process Kiln launched, in order.
+ * waits are short. `pids` is every process Kiln launched, in order, and `failedAt` when each failing
+ * read failed, a moment after its launch started.
  *
  *   const launches = failingLaunches(["fails", "fails"]);
  *   await createHarness({ sessions, engineOptions: { launchControls: launches.controls } });
  */
-export function failingLaunches(outcomes: IdentityOutcome[]): { controls: LaunchControls; pids: number[] } {
+export function failingLaunches(outcomes: IdentityOutcome[]): { controls: LaunchControls; pids: number[]; failedAt: number[] } {
   const left = [...outcomes];
-  const pids: number[] = [];
-  return { pids, controls: { ...LAUNCH_CONTROLS, terminateMs: 500, cleanupMs: 2000, readIdentity: async (pid, options) => {
+  const pids: number[] = []; const failedAt: number[] = [];
+  return { pids, failedAt, controls: { ...LAUNCH_CONTROLS, terminateMs: 500, cleanupMs: 2000, readIdentity: async (pid, options) => {
     pids.push(pid);
     const outcome = left.shift() ?? "ok";
-    if (outcome === "fails") throw new Error(IDENTITY_FAILURE);
+    if (outcome === "fails") { await new Promise(resolve => setTimeout(resolve, 30)); failedAt.push(Date.now()); throw new Error(IDENTITY_FAILURE); }
     if (outcome === "after_exit") { while (processRunning(pid)) await new Promise(resolve => setTimeout(resolve, 20)); return undefined; }
     return processStartTime(pid, options);
   } } };
+}
+
+/** Checks that the first launch whose identity read failed is saved as ended when it was: after that failure, and by `by`. */
+export function expectEndedWhenItFailed(run: { endedAt?: string }, launches: ReturnType<typeof failingLaunches>, by = Date.now()): void {
+  const endedAt = Date.parse(run.endedAt!);
+  expect(endedAt).toBeGreaterThanOrEqual(launches.failedAt[0]!);
+  expect(endedAt).toBeLessThanOrEqual(by);
 }
 
 export function processRunning(pid: number): boolean {

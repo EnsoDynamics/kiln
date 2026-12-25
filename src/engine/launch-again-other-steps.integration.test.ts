@@ -4,7 +4,7 @@
 // engine, real Git and real processes; no paid model calls. Claude Code's build steps are in
 // launch-again.integration.test.ts, and Cursor in cursor-build.integration.test.ts.
 
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { ANTIGRAVITY_OWNERSHIP_UNKNOWN } from "../agents/antigravity-conversation.js";
@@ -217,6 +217,18 @@ it("launches a phase on Codex again after its workspace folder, then its session
   await h.engine.settled();
   expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou)).toMatchObject([{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("ENOTDIR") }, { launchTry: 2, handoff: "not_started", launchError: expect.stringContaining("ENOSPC") }, { launchTry: 3, handoff: "confirmed" }]);
 }, 60_000);
+
+it("launches a phase once when Codex has been uninstalled by then, and stops with what Kiln found (AC-RETRY-01)", async () => {
+  await onCodex([]);
+  const executable = codex!.options.executable!;
+  h.engine.onChange(() => { if (h.engine.record.phases["1"]?.sessionIds.length && existsSync(executable)) renameSync(executable, `${executable}.away`); });
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(recordsOf(h.engine, "1").flatMap(one => one.runs)).toMatchObject([{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String) }]);
+  expect(buildSnapshot(h.engine)).toMatchObject({ feature: { state: "needs_you" }, needsYou: { phaseId: "1" } });
+  expect(codex!.calls().filter(call => call.method === "turn/start")).toEqual([]);
+  expect(h.engine.commands.blocked).toBe(false);
+});
 
 it("ends an automatic launch stopped during the Codex check and can start again without reusing its receipt", async () => {
   await onCodex([]);

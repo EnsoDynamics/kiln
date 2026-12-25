@@ -14,7 +14,7 @@ import { isProcessLive, processStartTime } from "../platform/process-start-time.
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { waitFor } from "../test-support/engine-harness.js";
-import { failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
+import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 
 const fixtures: ReturnType<typeof codexWorkFixture>[] = [];
 function fixture() { const f = codexWorkFixture(); fixtures.push(f); return f; }
@@ -25,7 +25,8 @@ describe("durable protected Codex attempts", () => {
   it("ends and records a launch whose process it can't identify, having sent it nothing (Kiln Run It Again AC-RETRY-04)", async () => {
     const f = fixture(); const launches = failingLaunches(["fails"]);
     const run = await runCodexSession({ ...f.options, launchControls: launches.controls, series: { seriesId: "try-1", launchTry: 1 } });
-    expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
+    expectEndedWhenItFailed(run, launches);
+    expect(run).toMatchObject({ handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
     expect(run.launchRefusal).toBeUndefined();
     expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!.runs).toEqual([run]);
     expect(f.calls().filter(call => /^(thread|turn)\//.test(call.method ?? ""))).toEqual([]);

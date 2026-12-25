@@ -2,8 +2,10 @@
 // which phase documents count as the completion phases it added, the ones the plan can't place
 // included, so its page never says "Nothing yet" of an audit that left one.
 
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { commitFiles, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { auditRunAgainPrompt } from "../session/prompts.js";
 import { readAuditWork, type AuditWork } from "./stopped-audit.js";
@@ -15,15 +17,19 @@ const DIRECTORY = "docs/prds/returns";
 const phase = (id: string, title: string, more = "") => `# Phase ${id}: ${title}\n${more}`;
 const FIRST = { "phase-1-form.md": phase("1", "Form"), "phase-2-labels.md": phase("2", "Labels") };
 
-/** The audit's work after `change` is committed on top of the two phases its first snapshot had. */
-async function workAfter(change: (repository: string) => void): Promise<AuditWork> {
+/** The audit's work on `feature` after `change`, made on top of the two phases its first snapshot had, in the PRD's repository and one beside it. */
+async function workAfter(change: (repository: string, beside: string) => void): Promise<AuditWork> {
   sandbox = createSandbox();
-  const repository = createRepository(sandbox, "acme-shop");
+  const repository = createRepository(sandbox, "acme-shop", createBareOrigin(sandbox, "acme-shop"));
+  const beside = createRepository(sandbox, "harbor-ledger");
   commitFiles(sandbox, repository, DIRECTORY, FIRST);
-  const startCommit = git(sandbox, repository, "rev-parse", "HEAD").trim();
-  change(repository);
+  git(sandbox, repository, "push", "-q", "origin", "develop");
+  for (const one of [repository, beside]) git(sandbox, one, "checkout", "-q", "-b", "feature");
+  const entry = (name: string, worktreePath: string) => ({ name, worktreePath, baseBranch: "develop", startCommit: git(sandbox, worktreePath, "rev-parse", "HEAD").trim() });
+  const repositories = [entry("acme-shop", repository), entry("harbor-ledger", beside)];
+  change(repository, beside);
   const work = await readAuditWork({ git: findExecutable("git", sandbox.env)!, env: sandbox.env }, {
-    repositories: [{ name: "acme-shop", worktreePath: repository, baseBranch: "develop", startCommit }], branch: "develop", prdWorktree: repository, prdDirectory: DIRECTORY, reportPath: "report.json",
+    repositories, branch: "feature", prdWorktree: repository, prdDirectory: DIRECTORY, reportPath: "report.json",
     first: {
       requirements: { repository: "acme-shop" }, cancelled: ["3"], plan: [{ id: "1" }, { id: "2" }],
       repositories: [{ repository: "acme-shop", files: Object.fromEntries(Object.keys(FIRST).map(name => [`${DIRECTORY}/${name}`, {}])) }],
@@ -65,4 +71,38 @@ describe("the completion phases an audit added", () => {
     });
     expect(work.completionPhases).toEqual([]);
   });
+
+  it("leave out one that came from the base branch, whose commits aren't the audit's either", async () => {
+    const fromBase = (repository: string) => {
+      git(sandbox, repository, "checkout", "-q", "develop");
+      commitFiles(sandbox, repository, DIRECTORY, { "phase-4-refunds.md": phase("4", "Refunds") });
+      git(sandbox, repository, "push", "-q", "origin", "develop");
+      git(sandbox, repository, "checkout", "-q", "feature");
+      git(sandbox, repository, "merge", "-q", "--no-edit", "develop");
+    };
+    const untouched = { repositories: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }, { name: "harbor-ledger", commits: [], uncommittedFiles: 0 }], completionPhases: [], reportExists: false, nothingYet: true };
+    expect(await workAfter(fromBase)).toEqual(untouched);
+    await sandbox.cleanup();
+    // The audit's own phase beside it still counts.
+    const both = await workAfter(repository => { fromBase(repository); commitFiles(sandbox, repository, DIRECTORY, { "phase-5-exports.md": phase("5", "Exports") }); });
+    expect(both).toMatchObject({ completionPhases: [{ id: "5", title: "Exports" }], nothingYet: false });
+    await sandbox.cleanup();
+    // So does one it renumbered in the merge itself, because the base's had taken its number.
+    const renumbered = await workAfter(repository => {
+      commitFiles(sandbox, repository, DIRECTORY, { "phase-4-exports.md": phase("4", "Exports") });
+      git(sandbox, repository, "checkout", "-q", "develop");
+      commitFiles(sandbox, repository, DIRECTORY, { "phase-4-refunds.md": phase("4", "Refunds") });
+      git(sandbox, repository, "push", "-q", "origin", "develop");
+      git(sandbox, repository, "checkout", "-q", "feature");
+      git(sandbox, repository, "merge", "-q", "--no-commit", "develop");
+      git(sandbox, repository, "rm", "-qf", `${DIRECTORY}/phase-4-exports.md`);
+      commitFiles(sandbox, repository, DIRECTORY, { "phase-5-exports.md": phase("5", "Exports") });
+    });
+    expect(renumbered.completionPhases).toEqual([{ id: "5", title: "Exports" }]);
+  });
+});
+
+it("counts the commits and uncommitted files of every repository the PRD changes, not only its own", async () => {
+  const work = await workAfter((_, beside) => { commitFiles(sandbox, beside, "src", { "ledger.txt": "a\n" }); writeFileSync(join(beside, "draft.txt"), "b\n"); });
+  expect(work).toMatchObject({ repositories: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }, { name: "harbor-ledger", commits: [{ subject: "add src" }], uncommittedFiles: 1 }], completionPhases: [], nothingYet: false });
 });

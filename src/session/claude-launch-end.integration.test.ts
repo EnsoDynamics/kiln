@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { endedBeforeItBegan } from "../engine/launch-again.js";
 import { readSessionRecord, SCHEMA_VERSION, type SessionRecord } from "../state/records.js";
-import { failingLaunches, IDENTITY_FAILURE, processRunning, scriptedAgent, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processRunning, scriptedAgent, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { reconcileClaudeHandoff } from "./claude-handoff.js";
 import { runPlanRead } from "../requirements/plan-read.js";
 import { runSessionProcess, sessionFiles } from "./claude-session.js";
+import { LAUNCH_STOPPED_FIRST } from "./launch-end.js";
 
 const folders: string[] = [];
 afterEach(() => Promise.all(folders.splice(0).map(folder => rm(folder, { recursive: true, force: true, maxRetries: 5 }))));
@@ -42,12 +43,13 @@ async function launch(then: string, options: { identity?: IdentityOutcome[]; cau
   expect(saved.runs).toHaveLength(1);
   expect(saved.runs[0]!.endedAt).toBeDefined();
   expect(launches.pids.every(pid => !processRunning(pid))).toBe(true);
-  return { run, saved: saved.runs[0]!, record, folder, transcript, received: existsSync(join(folder, "received")) ? readFileSync(join(folder, "received"), "utf8") : undefined };
+  return { run, launches, saved: saved.runs[0]!, record, folder, transcript, received: existsSync(join(folder, "received")) ? readFileSync(join(folder, "received"), "utf8") : undefined };
 }
 
 describe.skipIf(process.platform === "win32")("a launch that fails before its prompt is sent", () => {
   it("is ended and saved with the reason, and sends nothing, when its process can't be identified", async () => {
-    const { saved, received } = await launch("", { identity: ["fails"] });
+    const { saved, received, launches } = await launch("", { identity: ["fails"] });
+    expectEndedWhenItFailed(saved, launches);
     expect(saved).toMatchObject({ handoff: "not_started", launchTry: 1, seriesId: "try-1", launchError: expect.stringContaining(IDENTITY_FAILURE) });
     expect(saved.control?.submitted).toBeUndefined();
     expect(received).toBeUndefined();
@@ -60,6 +62,16 @@ describe.skipIf(process.platform === "win32")("a launch that fails before its pr
     const { runs } = readSessionRecord(join(folder, "state"), "1", "s-1")!;
     expect(runs).toMatchObject([{ handoff: "not_started", endedAt: expect.any(String), spawnError: { code: "ENOENT" }, launchError: expect.stringContaining("ENOENT") }]);
     expect(endedBeforeItBegan(runs[0]!)).toBe(true);
+  });
+  it("is ended and saved with that reason, and sent no prompt, when it is stopped before its prompt though it goes on running", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "kiln-launch-end-")); folders.push(folder);
+    const received = join(folder, "received");
+    const claude = scriptedAgent(folder, "claude", `import { appendFileSync } from "node:fs"; process.stdin.on("data", chunk => appendFileSync(${JSON.stringify(received)}, chunk)); setTimeout(() => {}, 5000);`);
+    const launches = failingLaunches([]); const record = newSession();
+    await runSessionProcess({ claude, args: ["--session-id", "s-1"], cwd: folder, env: process.env, prompt: "Build it.", cause: "launch", stateDirectory: join(folder, "state"), record, launchControls: launches.controls, onSpawned: control => control.interrupt() });
+    expect(readSessionRecord(join(folder, "state"), "1", "s-1")!.runs).toMatchObject([{ endedAt: expect.any(String), handoff: "not_started", signal: "SIGTERM", launchError: LAUNCH_STOPPED_FIRST }]);
+    expect(existsSync(received) ? readFileSync(received, "utf8") : "").not.toContain("Build it.");
+    expect(launches.pids.map(processRunning)).toEqual([false]);
   });
   it("is ended outright when it ignores being asked to end", async () => {
     // The identity read fails only once the process ignores SIGTERM, so the end has to be the forced one.

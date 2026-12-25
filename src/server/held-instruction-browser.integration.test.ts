@@ -40,6 +40,9 @@ describe.each([1200, 390])("the card at %ipx wide", width => {
       expect(text).toContain("it will take no other instruction that changes this run until this one is settled. Exit Kiln still works.");
       expect(text).toContain("If you stop waiting: Kiln records this instruction as not finished, reads the run again from its documents, git and processes, and shows you where the run stands, so you can see whether the Audits model changed. No session starts");
       expect(await page.evaluate("(() => { const card = document.querySelector('[data-held-instruction]'); return { buttons: card.querySelectorAll('button').length, last: card.querySelector('.actions').previousElementSibling.innerText.startsWith('If you stop waiting'), first: card.compareDocumentPosition(document.querySelector('main')) === Node.DOCUMENT_POSITION_FOLLOWING, wide: document.documentElement.scrollWidth <= innerWidth }; })()")).toEqual({ buttons: 1, last: true, first: true, wide: true });
+      // What the button does is in the card's ordinary type, not small print (UI-002).
+      const [first, does] = await page.evaluate<string[]>("(() => { const size = e => getComputedStyle(e).fontSize; const card = document.querySelector('[data-held-instruction]'); return [size(card.querySelector('p')), size(card.querySelector('.actions').previousElementSibling)]; })()");
+      expect(does).toBe(first);
       expect(await pill(page)).toContain("Needs you");
       expect(page.problems).toEqual([]);
       server.send("snapshot", needsYouMessageSnapshot());
