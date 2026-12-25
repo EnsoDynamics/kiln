@@ -72,6 +72,15 @@ describe("the offer on the branch holding later work (Kiln Pick Up Work Built by
   });
 });
 
+it("says why preparing the new phases stopped, with Retry preparation in a command's place (Kiln Follow Your Run UI AC-STOP-02)", () => {
+  const acceptance = { id: "acceptance-1", completedExecutionId: "execution-1", state: "blocked", reason: "acme-shop’s worktree couldn’t be made: No space left on device.", repositories: [{ label: "acme-shop", ready: false, worktreePath: "~/w/acme-shop" }] };
+  const html = render(CompletedPlanCheck, { props: { check, connected: true, config: { token: "t", base: "/customer-returns" }, prdDirectory: "docs/prds/customer-returns", acceptance } as never }).body.replace(/<!--.*?-->/g, "");
+  expect(html).toContain("Preparation needs attention");
+  expect(html).toContain("acme-shop’s worktree couldn’t be made: No space left on device.");
+  expect(/<button[^>]*>(?=Retry preparation)/.exec(html)![0]).not.toContain("disabled");
+  expect(html).not.toContain("data-command");
+});
+
 it("says what the push Continue makes first would run on, and that it is the fallback (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
   const unpushed = branchOffer({ added: [{ id: "9", title: "Lending", file: "phase-9-lending.md" }], startFrom: undefined, addedSinceRun: undefined, countedByHand: undefined, continueLabel: undefined, origin: { kind: "unpushed", revision: "a41c0d2aa", committedAt: "2026-12-12T14:10:00Z", subject: "Plan" } } as never);
   const pushModel = { state: "will_run_on" as const, choice: { agentId: "claude_code" as const, agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, fallback: { used: true, slot: 1, forEverything: true as const } };

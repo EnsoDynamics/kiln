@@ -643,6 +643,8 @@ describe("pausing between phases", () => {
     expect(snapshot.pause).toEqual({ pending: false, active: true, requestedAt: expect.any(String) });
     // Nothing is part way, so kiln status says why there is no terminal command (Kiln Follow Your Run UI AC-CLI-01).
     expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).pause).toMatchObject({ activeSince: expect.any(String) as string, terminal_command: null, terminal_command_reason: "The pause holds no work that a terminal could carry on." });
+    // Finished work's own conversation can be reopened while nothing works (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(snapshot.sessionTerminals!["1"]).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h.engine.latestSession("1")!.sessionId}`) });
     expect(snapshot.phases.find((phase) => phase.id === "2b")?.state).toBe("next");
     // Its card waits with every step still ahead (Kiln Follow Your Run UI AC-PAUSE-03).
     const [ahead] = snapshot.work!;

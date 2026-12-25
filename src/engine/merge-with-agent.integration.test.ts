@@ -142,6 +142,8 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(done.phases.at(-1)).toMatchObject({ id: MERGE_KEY, kind: "merge", title: "Merge", state: "done" });
     expect(done.phases.at(-1)!.file).toMatch(/^Claude Code · .+ · merged #218 into develop$/);
     expect(done.feature.phasesDone).toBe(phasesDone);
+    // Once the whole run has finished, a phase's own conversation can be reopened from its session page (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(done.sessionTerminals!["1"]).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h!.engine.latestSession("1")!.sessionId}`) });
     expect(h!.events.some(event => event.kind === "merge" && event.event === "merged")).toBe(true);
     // Once per delivery: the press is never offered again, and a second command starts nothing (AC-MERGE-02).
     expect(controlOf("merge")).toMatchObject({ available: false, reason: "A merge session was already started for this delivery." });
@@ -232,6 +234,8 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     // Check again while it is still open keeps the stop.
     expect(await control("check-again")).toMatchObject({ state: "completed", outcome: "completion_checks_failed" });
     expect(h!.engine.stoppedPhaseKey()).toBe(MERGE_KEY);
+    // A stopped merge can't be passed over, even once the person's own check still finds it open (Kiln Follow Your Run UI AC-WAIVE-01).
+    expect(h!.engine.markCompleteOffer()).toEqual({ offered: false, reason: "GitHub decides whether the merge is done. Press Check again once the pull requests are merged." });
     // Merged by hand on GitHub, and a phase planned on develop since: Check again shows Merged with no summary, and the check finds it (AC-WAIT-03).
     mergeByHand();
     git(h!.sandbox, h!.repository, "pull", "-q", "--ff-only", "origin", "develop");

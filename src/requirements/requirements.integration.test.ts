@@ -13,6 +13,8 @@ import { tabRows } from "../test-support/tab-rows.js";
 import { openTab } from "../test-support/prd-page.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it, vi } from "vitest";
+import { saveSettings, useDefaults } from "../models/model-defaults-edit.js";
+import type { Engine } from "../engine/engine.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -28,6 +30,28 @@ import { writePrdRecord } from "../state/records.js";
 
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
+
+/** What the two tabs of a review hold fixed, and whether a setting of the merge and a model of the build both take there (Kiln Follow Your Run UI AC-START-03). */
+async function changedAtReview(engine: Engine): Promise<{ fixedSettings: string[]; fixedModels: string[] }> {
+  const pull = () => engine.settingsTab.rows().find(row => row.key === "pull_request")!.value;
+  const demanding = () => engine.modelsTab.view().table!.rows.demanding.first;
+  const fixedSettings = engine.settingsTab.rows().filter(row => !row.canChange).map(row => row.key);
+  const fixedModels = Object.entries(engine.modelsTab.view().table!.rows).filter(([, row]) => !row.canChange).map(([key]) => key);
+  const before = pull();
+  expect(await engine.changeSettings({ autoMerge: !before })).toEqual({ ok: true });
+  expect(pull()).toBe(!before);
+  expect(await engine.changeSettings({ autoMerge: before as boolean })).toEqual({ ok: true });
+  const own = demanding();
+  expect(own).not.toMatchObject({ family: "sonnet", effort: "low" });
+  expect(saveSettings(engine.settingsPaths, "this_prd", { rows: { demanding: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }, engine.modelContext.lists)).toMatchObject({ ok: true });
+  engine.modelChoicesChanged();
+  expect(demanding()).toMatchObject({ family: "sonnet", effort: "low" });
+  // Back to the defaults, so the stages after the review run on what they would have.
+  expect(useDefaults(engine.settingsPaths)).toMatchObject({ ok: true });
+  engine.modelChoicesChanged();
+  expect(demanding()).toEqual(own);
+  return { fixedSettings, fixedModels };
+}
 
 it("holds at both reviews and refuses a build without phase documents, including after reopening", async () => {
   const folder = "count-boxes";
@@ -72,6 +96,7 @@ it("holds at both reviews and refuses a build without phase documents, including
   await engine.settled();
   // The early review offers the rows that were there before the start (Kiln Follow Your Run UI AC-SAME-01).
   expect(tabRows(buildSnapshot(engine))).toEqual(rowsBefore);
+  expect(await changedAtReview(engine)).toEqual({ fixedSettings: ["early_review", "final_review", "branch"], fixedModels: [] });
   expect(buildSnapshot(engine).requirements?.review?.kind, JSON.stringify({ facts: engine.record.phases, events: h.events, session: engine.latestSession(Object.keys(engine.record.phases)[0]!)?.runs.at(-1) })).toBe("early");
   // The terminal's last line names the review, never the pull request (Kiln Follow Your Run UI AC-JOURNEY-04).
   expect((engine as unknown as { describeStop(): { text: string; grey?: string } }).describeStop()).toEqual({ text: "Kiln stopped.", grey: "The early stakeholder review still needs you; kiln run opens it again." });
@@ -127,6 +152,7 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(h.claudeCalls()).toHaveLength(4);
   expect(openedReviews).toEqual(["early", "final"]);
   expect(engine.pause()).toMatchObject({ ok: false, reason: "Kiln is waiting at the stakeholder review." });
+  expect(await changedAtReview(engine)).toEqual({ fixedSettings: ["early_review", "final_review", "branch"], fixedModels: [] });
   // The control's reason is the "No phase documents" fact the screen shows (AC-FINAL-06).
   expect(engine.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringMatching(/^No phase documents/) });
   expect(await engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringMatching(/^No phase documents/) });

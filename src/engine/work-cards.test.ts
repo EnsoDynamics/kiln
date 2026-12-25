@@ -9,7 +9,7 @@ import { needsYouMessageSnapshot } from "../test-support/sample-snapshots.js";
 import type { HeaderAddition, HeaderPhaseState } from "./parallel-view.js";
 import { withRunView } from "./run-view.js";
 import type { LimitView, Snapshot } from "./snapshot.js";
-import { CARD_MESSAGE_LIMIT, type WorkFacts } from "./work-cards.js";
+import type { WorkFacts } from "./work-cards.js";
 
 const AT = "2026-12-05T21:41:00.000Z";
 const working = (agentId: WorkFacts["agentId"] = "claude_code", more: Partial<WorkFacts> = {}): WorkFacts => ({ agentId: agentId!, stage: "running", activity: { lastMessage: { text: "The form saves. Next, the refund rules.", at: AT, line: 12 }, running: { verb: "Run", target: "npm test", since: AT }, lastActions: [{ verb: "Edit", target: "src/form.ts", at: AT }] }, ...more });
@@ -35,10 +35,10 @@ describe("the cards", () => {
   });
 
   it("cut a last message longer than the card holds, and say so", () => {
-    const activity = { lastMessage: { text: "a".repeat(CARD_MESSAGE_LIMIT + 1), at: AT, line: 3 }, lastActions: [] };
+    const activity = { lastMessage: { text: "a".repeat(8_001), at: AT, line: 3 }, lastActions: [] };
     const { work } = drawn(side({ 3: "running" }), { 3: working("claude_code", { activity }) });
-    expect([work![0]!.said!.text.length, work![0]!.said!.cut]).toEqual([CARD_MESSAGE_LIMIT, true]);
-    activity.lastMessage.text = "a".repeat(CARD_MESSAGE_LIMIT);
+    expect([work![0]!.said!.text.length, work![0]!.said!.cut]).toEqual([8_000, true]);
+    activity.lastMessage.text = "a".repeat(8_000);
     expect(drawn(side({ 3: "running" }), { 3: working("claude_code", { activity }) }).work![0]!.said!.cut).toBeUndefined();
   });
 

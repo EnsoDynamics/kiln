@@ -509,6 +509,8 @@ describe("a stop of the whole run", () => {
     expect(stopped.feature.state).toBe("needs_you");
     expect(stopped.needsYou!.phaseId).toBe("run");
     expect(stopped.runStops).toMatchObject([{ phaseId: "run", kind: "plan", checks: [{ name: "Feature branch current", passed: false }] }]);
+    expect(stopped.runStops).toMatchObject([{ title: "The feature branch isn’t current", found: { missing: [{ name: "Feature branch current", facts: stopped.runStops![0]!.checks[0]!.facts }] } }]);
+    expect(stopped.runStopLine).toMatch(/^Nothing new starts until it’s up to date\. Phase 2 carries on/);
     // Kiln found it itself, so its command starts a session that brings the branch up to date and nothing more (Kiln Follow Your Run UI AC-STOP-02).
     const bring = terminalOffer(engine, "run", stopped)!;
     expect(bring).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again" });

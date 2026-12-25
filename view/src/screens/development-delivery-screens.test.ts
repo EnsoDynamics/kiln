@@ -42,7 +42,7 @@ it("says what an earlier permission was limited to where a stop asks for the who
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { checkpointAgainst, type DeliveryCheckpoint } from "../../../src/state/development-delivery.js";
 import { completeRepositoriesSnapshot, completeSnapshot, needsYouMessageSnapshot, runningRepositoriesSnapshot, runningSnapshot, waitingSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
-import { cardsOf, headerOf, settingRow, tabOf } from "../test-support/page-parts.js";
+import { cardsOf, headerOf, settingRow, tabOf, workCard } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -106,7 +106,8 @@ it.each(["Merging", "Deploying", "Verifying", "Implementing"])("renders observed
   snapshot.current!.followUp = true;
   snapshot.current!.steps = snapshot.current!.steps.map(step => ({ ...step, state: "finished" }));
   const html = runningPage(snapshot);
-  const activity = html.match(/<p class="quiet[^>]*data-delivery-activity[^>]*>([\s\S]*?)<\/p>/)?.[1];
+  // On the card of that work (Kiln Follow Your Run UI AC-KEEP-01).
+  const activity = workCard(html).match(/<p class="quiet[^>]*data-delivery-activity[^>]*>([\s\S]*?)<\/p>/)?.[1];
   expect(activity && words(activity)).toBe(label === "Implementing" ? label : `${label} · github.com/acme/returns-api · returns-api-dev`);
   const text = words(html);
   expect(text).toContain("Follow-up");

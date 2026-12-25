@@ -79,6 +79,11 @@ describe("a merge that waits for the person under Merge automatically", () => {
     expect(floor({ workingAgain: true, pullRequestRan: true })).toBe(0);
     expect(floor({ workingAgain: true, pullRequestRan: false })).toBe(2);
   });
+  it("counts the pull request as open only once its session has finished, so Final pull request can change until then (Kiln Follow Your Run UI AC-SETTINGS-01)", () => {
+    const record = recordOf({ startedAt: AT, auditLoops: { epochs: [], loops: [] } });
+    expect(settingMoments(record, FACTS)).toMatchObject({ buildOver: true, pullRequestOpen: false });
+    expect(settingMoments({ ...record, completedAt: AT }, FACTS)).toMatchObject({ buildOver: true, pullRequestOpen: true });
+  });
   it("fixes nothing for the finish to come once the run is working again (Kiln Follow Your Run UI AC-MERGE-02)", () => {
     const record = recordOf({ ...merge, afterDelivery: { ...merge.afterDelivery, autoMerge: { outcome: "refused", at: AT } } });
     expect(settingMoments(record, { ...FACTS, mergeRan: true })).toMatchObject({ buildOver: true, pullRequestOpen: true, mergeStarted: true, mergeHeld: true });

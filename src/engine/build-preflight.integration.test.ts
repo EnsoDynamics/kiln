@@ -3,7 +3,7 @@ import { reviewContinuationSpending } from "../test-support/continuation-executi
 // real Git with the stand-in claude and gh: when it runs, how its report's first line is read, its
 // stop, Check Preflight again, Mark complete, the refused controls, its row and terminal lines.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles, prdWithClosedPhases } from "../test-support/fixture-documents.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -197,6 +197,14 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
     });
     // Its own conversation goes on in a terminal (Kiln Follow Your Run UI AC-STOP-02).
     expect(terminalOffer(h.engine, key, snapshot)).toEqual({ kind: "reopens", lead: "Settle them in a terminal, then check again", command: expect.stringContaining(`claude --resume ${h.engine.latestSession(key)!.sessionId}`) });
+    // Once that can't be reopened, a new session is told the items and to leave the preflight itself to Kiln.
+    const projects = join(h.env.CLAUDE_CONFIG_DIR!, "projects");
+    const saved = join(projects, readdirSync(projects, { recursive: true, encoding: "utf8" }).find(file => file.endsWith(`${h.engine.latestSession(key)!.sessionId}.jsonl`))!);
+    renameSync(saved, `${saved}.away`);
+    const started = terminalOffer(h.engine, key)!;
+    renameSync(`${saved}.away`, saved);
+    expect(started).toMatchObject({ kind: "starts_new", lead: "Settle them in a terminal, then check again", line: "Starts a new session that is told where the work stands, because its conversation can’t be reopened." });
+    for (const part of ["Run `aws sso login --profile app-dev`.", "Phase 3 needs the vendor's API key, which the account owner provides.", "Don't run the preflight"]) expect((started as { told?: string }).told).toContain(part);
     expect(snapshot.needsYou!.carryOn).toBeUndefined();
     expect(snapshot.needsYou!.startAgain).toBeUndefined();
     expect(snapshot.needsYou!.freshSessionPrompt.startsWith("Run the Enso Method's build preflight")).toBe(true);

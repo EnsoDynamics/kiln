@@ -29,6 +29,8 @@ it("shows each compatibility notice on every screen without a dismiss, and remov
       expect(await page.evaluate(`[...${panel}.querySelectorAll('p')].map(p => p.textContent)`)).toEqual(lines);
       expect(await page.evaluate(`${panel}.querySelector('button')`)).toBeNull();
       expect(await page.evaluate(`${panel}.getBoundingClientRect().right <= innerWidth`)).toBe(true);
+      // Across the top, above everything the page shows (Kiln Follow Your Run UI AC-KEEP-01).
+      expect(await page.evaluate(`${panel}.getBoundingClientRect().bottom <= document.querySelector("main").getBoundingClientRect().top`)).toBe(true);
     }
     server.send("snapshot", runningSnapshot());
     await page.waitFor(`!${panel}`);

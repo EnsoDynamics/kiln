@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import { runStopFound } from "../engine/stop-words.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
-import { handBackSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, offerSample, pausedHoldSnapshot, pausingSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { completeSnapshot, handBackSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, offerSample, pausedHoldSnapshot, pausingSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleTerminal } from "../test-support/sample-work-facts.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
@@ -147,4 +147,21 @@ it("asks before going on without a fix, sends it once, and keeps commands and co
   expect(card).toMatch(/Reconnect to see this command\. If Kiln is closed, kiln status \S+ gives it\./);
   expect(card).not.toContain("claude --resume");
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-work-card] button")].filter(one => !one.disabled && !one.closest("[data-said]")).map(one => one.innerText)`)).toEqual(["Cancel"]); // which only puts the question away
+});
+
+it("prepares the new phases again from Retry preparation, for the ones already accepted (AC-STOP-02)", async () => {
+  const snapshot = completeSnapshot(), id = "5f0c7a52-0d5e-4c1b-9a35-2f7d1c0b8e11", completedExecutionId = "0b1e6f3a-7c42-4d0e-8f7e-6a1d9c5b2e30";
+  snapshot.controlToken = "execution:finished";
+  snapshot.continuation = { ...snapshot.continuation, acceptance: { id, completedExecutionId, state: "blocked", reason: "acme-shop’s worktree couldn’t be made: No space left on device.", repositories: [{ label: "acme-shop", ready: false, worktreePath: "~/w/acme-shop" }] } as never };
+  const server = await serve(snapshot);
+  const page = await chrome.open(server.address, { width: 1280, height: 900, clock: RUNNING_NOW, timeZone: "America/New_York", reducedMotion: true });
+  pages.push(page);
+  const retry = `[...document.querySelectorAll("#new-phases button")].find(one => one.innerText === "Retry preparation")`;
+  await page.waitFor(`${retry} && !${retry}.disabled`, 30_000);
+  expect(await page.evaluate<string>(`document.querySelector("#new-phases").innerText`)).toContain("No space left on device.");
+  await page.evaluate(`${retry}.click()`);
+  const sent = () => server.commands.filter(command => command.startsWith("POST /api/continuation/")).filter(command => !command.startsWith("POST /api/continuation/check"));
+  await expect.poll(sent).toHaveLength(1);
+  expect(sent()[0]).toMatch(/^POST \/api\/continuation\/retry /);
+  expect(JSON.parse(sent()[0]!.slice(sent()[0]!.indexOf("{")))).toMatchObject({ acceptanceId: id, executionId: completedExecutionId, statusToken: "execution:finished" });
 });

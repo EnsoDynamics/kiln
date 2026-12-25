@@ -173,7 +173,12 @@ describe("the person's saved settings", () => {
 
   it("never hold what is chosen on each PRD, which Go back to my defaults leaves alone but for an audit set to 0 (AC-DEFAULTS-04)", async () => {
     const { first, path } = await opened();
-    expect(await first.changeSettings({ autoMerge: true }, { testLimit: 0 }, { refactor_pass: false })).toEqual({ ok: true });
+    const branches = () => first.mergeBranches().map(one => one.covered);
+    expect(await first.changeSettings({ autoMerge: true, featureBranch: "feature/returns-by-hand" }, { deliveryLimit: 0, testLimit: 0 }, { refactor_pass: false })).toEqual({ ok: true });
+    expect(await first.changeSettings({ earlyMerges: true, earlyMergeTargets: first.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
+    expect([value(first, "early_merges"), branches()]).toEqual([true, [true]]);
+    // What an audit at 0 says every new PRD starts with is never this PRD's 0.
+    expect(tab(first).newPrdLoops).toEqual({ deliveryLimit: 4, testLimit: 4 });
     // This PRD's own, with nothing to save or go back on.
     expect(standing(first)).toEqual(["own", false, false]);
     expect(first.record).not.toHaveProperty("ownSettings");
@@ -185,9 +190,12 @@ describe("the person's saved settings", () => {
     drawn(first);
     expect(value(first, "test_audit_loops")).toBe(0);
     saveSettingsDefaults(path, () => undefined, { auditLoops: { deliveryLimit: 4, testLimit: 3 } });
+    expect([value(first, "test_audit_loops"), tab(first).newPrdLoops]).toEqual([0, { deliveryLimit: 4, testLimit: 3 }]);
     await first.changeSettings({ resumeAfterUsageLimit: false });
     expect(await press(first, "go_back")).toEqual({ ok: true });
-    expect([value(first, "test_audit_loops"), value(first, "resume_after_usage_limit"), value(first, "pull_request"), value(first, "extra_steps")]).toEqual([3, true, true, ["refactor_pass"]]);
+    expect(first.record.settings.featureBranch).toBe("feature/returns-by-hand");
+    expect([value(first, "delivery_audit_loops"), value(first, "test_audit_loops"), value(first, "resume_after_usage_limit")]).toEqual([4, 3, true]);
+    expect([value(first, "pull_request"), value(first, "extra_steps"), value(first, "early_merges"), branches()]).toEqual([true, ["refactor_pass"], true, [true]]);
   });
 
   it("are saved or gone back to only for the tab as it was drawn, and a refusal changes nothing (AC-DEFAULTS-02)", async () => {

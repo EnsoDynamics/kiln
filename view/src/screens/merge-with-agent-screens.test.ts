@@ -9,7 +9,7 @@ import { headerTotals, terminalLine } from "../lib/progress.js";
 import type { PhaseView } from "../../../src/engine/snapshot.js";
 import type { ChoiceView, FallbackView } from "../../../src/engine/activity-models.js";
 import { headerOf, planRow, workCard } from "../test-support/page-parts.js";
-import { githubSaid, mergedReading, mergedSnapshot, mergeSnapshot, mergingSnapshot, MERGE_NOW, openReading, severalSnapshot, without } from "../../../src/test-support/merge-samples.js";
+import { githubSaid, mergeFacts, mergedReading, mergedSnapshot, mergeSnapshot, mergingSnapshot, MERGE_NOW, openReading, severalSnapshot, without } from "../../../src/test-support/merge-samples.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -47,6 +47,11 @@ describe("the pull request card after delivery", () => {
     const card = workCard(renderPage({ snapshot, connected: true, now: MERGE_NOW }).body);
     expect(text(card)).toContain("Waiting 1h 7m");
     expect(card).toMatch(new RegExp(`<a[^>]* href="${snapshot.pullRequests![0]!.url}"[^>]*>(?:(?!</a>)[\\s\\S])*#218 on GitHub`));
+    // The conversation that opened it goes on in a terminal, in view on the card (AC-STOP-02).
+    const withCommand = workCard(renderPage({ snapshot, connected: true, now: MERGE_NOW, facts: mergeFacts("waiting") }).body);
+    expect(text(withCommand)).toContain("Or talk it through in a terminal first");
+    expect(withCommand).toMatch(/data-command="[^"]*claude --resume c83d10f6-2b7a-4c55-9e0d-71a4be9f2c18"/);
+    expect(withCommand).not.toContain("<details");
   });
 
   it("says that a merge Kiln's exit holds back starts once Kiln is open again, not that it has started (Kiln Follow Your Run UI AC-MERGE-01)", () => {

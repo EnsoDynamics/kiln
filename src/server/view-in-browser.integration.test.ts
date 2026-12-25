@@ -715,7 +715,7 @@ describe("live output and the phase route", () => {
       const text = await words(page);
       expect(text).toContain(flat("Needs you · phase 2b 2b Needs you · phase 2b of 5 Store credit Agent Claude Code Model Opus 5.5 Effort High Started 10:58 AM"));
       expect(text).toContain(flat("Steps of this phase Build 10:58 AM implement-from-requirements skill started (skill call) Deliverable review 11:44 AM deliverable-review skill started (skill call)"));
-      expect(text).toContain(flat("Session Session ID 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Ended 11:52 AM"));
+      expect(text).toContain(flat("Session Session ID 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Ended 11:52 AM · exit 0"));
       expect(await page.evaluate<boolean>(`document.body.innerText.includes("LIVE")`)).toBe(false);
       expect(text).toContain(flat("Commits None yet."));
       expect(await page.evaluate(`document.querySelector("[data-pause-choice]")`)).toBeNull();

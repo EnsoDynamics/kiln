@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { CUT_WORDS } from "../test-support/cut-words.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { requirements, stages } from "../test-support/run-states.js";
 import { completeSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
@@ -75,6 +76,9 @@ describe("two phases at once in the states that take the most room (AC-NOW-03)",
       const page = await open(server.address, size);
       await shot(page, `room-${name.replaceAll(/\W+/g, "-")}-${size[0]}`);
       expect(await page.evaluate(below("[data-journey]", "[data-tag=in_use] .limits", "[data-work-card] [data-said]"))).toEqual([]);
+      // Titles of three lines are still whole: only what opens when pressed is cut (AC-SAME-03).
+      await page.waitFor(`!${CUT_WORDS}.length`, 2_000).catch(() => {});
+      expect(await page.evaluate(CUT_WORDS)).toEqual([]);
     }
   });
 });
@@ -221,12 +225,12 @@ describe("the session page (AC-SESSION-01, AC-SESSION-02)", () => {
     expect(await page.evaluate(`document.body.innerText.includes("And pallets.")`)).toBe(false);
   });
 
-  it("opens at the message a card had cut, with what came after it below", async () => {
+  it.each([1280, 390])("opens at the message a card had cut, with what came after it below, at a width of %i (AC-SAME-03)", async width => {
     const lines = Array.from({ length: 900 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "claude" as const, text: `entry ${index + 1}` }));
     const work = atWork(["3"]);
     work.facts.work!["3"]!.activity!.lastMessage = { text: "A long finding. ".repeat(600), at: lines[411]!.at, line: 412 };
     const server = await serve(work, { output: lines });
-    const page = await open(server.address);
+    const page = await open(server.address, [width, 900]);
     await page.waitFor(`document.querySelector("[data-said] [data-shortened]")`);
     await page.click("[data-said] [data-shortened]");
     await page.waitFor(`location.pathname.endsWith("/phase/3") && document.querySelector('[data-output-entry="900"]')`);
@@ -339,6 +343,16 @@ it("cuts a long message to fit and opens it in place, and shows it whole at phon
   await wide.waitFor(`document.querySelector("[data-said] [data-shortened=open]")`);
   expect(await wide.evaluate(whole)).toBe(true);
   expect(await phone.evaluate(whole)).toBe(true);
+  // A command too long for its line opens in place too, whole.
+  const stopped = pausedWork("4");
+  stopped.snapshot.inProgress!.find(entry => entry.phaseId === "4")!.needsYou!.resumeCommand = `cd ~/devel/${"customer-returns-".repeat(12)} && claude --resume session-4`;
+  const narrow = await open((await serve(stopped)).address, [390, 900]);
+  await narrow.waitFor(`document.querySelector("[data-command] [data-shortened=cut]")`);
+  const command = `(() => { const box = document.querySelector("[data-command] [data-shortened]"); return [box.dataset.shortened, box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1]; })()`;
+  expect(await narrow.evaluate(command)).toEqual(["cut", false]);
+  await narrow.click("[data-command] [data-shortened=cut]");
+  await narrow.waitFor(`document.querySelector("[data-command] [data-shortened=open]")`);
+  expect(await narrow.evaluate(command)).toEqual(["open", true]);
   // The page's own font landing makes a text longer in a box whose size stays, so it is measured again.
   expect(await wide.evaluate(`(async () => {
     const box = [...document.querySelectorAll("[data-last-action] .short")].find(one => !one.hasAttribute("data-shortened"));

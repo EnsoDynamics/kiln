@@ -121,6 +121,16 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
     return snapshot;
   }
 
+  it("offers to start again, on its card, a preflight whose session couldn't be launched (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+    const snapshot = preflightStop();
+    const { preflight: _found, markComplete: _offer, ...stop } = snapshot.needsYou!;
+    void _found; void _offer;
+    snapshot.needsYou = { ...stop, kind: "done_check", case: "could_not_start", checks: [], startAgain: { available: true } };
+    const card = workCard(strip(renderPage({ snapshot, config, now: RUNNING_NOW }).body));
+    expect(text(card)).toContain("Or start the preflight again Kiln starts a fresh preflight session, which changes nothing in the repository.");
+    expect(/<button[^>]*>(?=Start the preflight again)/.exec(card)![0]).not.toContain("disabled");
+  });
+
   it("shows the report's first line and its items on the card, then the terminal, Check again and going on (Kiln Follow Your Run UI AC-STOP-01, AC-WAIVE-01)", () => {
     const page = strip(renderPage({ snapshot: preflightStop(), now: RUNNING_NOW }).body);
     const card = workCard(page);

@@ -7,10 +7,12 @@ process.env.TZ = "America/New_York";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { finalDeliveryNeedsYouSnapshot, offerSample, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { workCard } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const page = (snapshot: Snapshot) => text(renderPage({ snapshot, now: RUNNING_NOW }).body);
+/** The card of the work they stop, where they stand (Kiln Follow Your Run UI AC-KEEP-01). */
+const page = (snapshot: Snapshot) => text(workCard(renderPage({ snapshot, now: RUNNING_NOW }).body));
 const blocker = { id: "item-3", kind: "blocker" as const, words: "Blocker", problem: "The sandbox API key is not set.", action: "Add SANDBOX_KEY to the repository secrets.", waitsOn: "Delivery: the pull request's checks need it.", effect: "holds" as const };
 /** The hold stop on the pull request step, rechecked, so Continue anyway is offered (mockup screen 5c). */
 function holdStop(items: NonNullable<Snapshot["items"]>): Snapshot {

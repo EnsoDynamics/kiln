@@ -24,11 +24,11 @@ const stopped: ScenarioSession = { actions: [{ skill: "enso-method:implement-fro
 const finishing = (id: string): ScenarioSession => ({ actions: [{ write: { path: `src/${id}.txt`, content: `${id}\n` } }, { close: true }, { commit: `feat: ${id}` }, LAND, { result: "Finished after the pause." }, { exit: 0 }] });
 
 /** A run at rest whose pause holds these phases, each with what its session does once resumed. */
-async function paused(sessions: Record<string, ScenarioSession[]>) {
-  const made = await drivenRun(Object.keys(sessions).map(() => "None"), { atMost: 2 });
+async function paused(sessions: Record<string, ScenarioSession[]>, preflightSessions?: ScenarioSession[]) {
+  const made = await drivenRun(Object.keys(sessions).map(() => "None"), { atMost: 2, ...(preflightSessions ? { preflight: true } : {}) });
   h = made.h;
   const { engine } = h;
-  made.script(sessions);
+  made.script(sessions, preflightSessions && { preflightSessions });
   await engine.start({ refinementConfirmed: true });
   await waitFor(() => Object.keys(sessions).every(id => engine.record.phases[id]?.stop !== undefined));
   await engine.settled();
@@ -53,7 +53,9 @@ async function resumeAll(engine: Engine, instructionId: string, pauseInstruction
 const causes = (engine: Engine, id: string) => engine.latestSession(id)!.runs.map(run => run.cause);
 
 it("goes on with every phase the pause holds, in the sessions they had, ends the run's pause, and does it once however often the press is sent", async () => {
-  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] }, [{ actions: [{ result: "Preflight: ready\n\n2 phases." }, { exit: 0 }] }]);
+  // Beside paused work nothing works, so finished work's own conversation can be reopened (AC-SESSION-03).
+  expect(buildSnapshot(engine).sessionTerminals![`preflight-${engine.record.preflight!.activities[0]!.activityId}`]).toMatchObject({ kind: "reopens" });
   expect(buildSnapshot(engine).pause.resumeAll).toEqual({ pauseInstructionId: "run-1", phases: ["1", "2"] });
   // Each paused phase's own conversation can be carried on in a terminal (AC-STOP-02).
   expect(terminalOffer(engine, "2")).toEqual({ kind: "reopens", lead: "Or carry it on in a terminal, then resume", command: expect.stringContaining(`claude --resume ${engine.latestSession("2")!.sessionId}`) });

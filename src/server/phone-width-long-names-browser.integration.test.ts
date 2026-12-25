@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
+import { CUT_WORDS } from "../test-support/cut-words.js";
 import { createHarness, type Harness } from "../test-support/engine-harness.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
@@ -52,7 +53,9 @@ async function picture(page: BrowserPage, name: string): Promise<void> {
 }
 async function expectFits(page: BrowserPage, name: string): Promise<void> {
   await picture(page, name);
-  expect(await page.evaluate<string[]>(PAST), name).toEqual([]);
+  // What `Shortened` cuts is one to press once it has been measured.
+  await page.waitFor(`!${CUT_WORDS}.length`, 2_000).catch(() => {});
+  expect([await page.evaluate<string[]>(PAST), await page.evaluate<string[]>(CUT_WORDS)], name).toEqual([[], []]);
 }
 
 it("keeps a long model, tool and command inside the running card and its session page", async () => {
@@ -67,6 +70,12 @@ it("keeps a long model, tool and command inside the running card and its session
     // The whole name is there to read, and isn't drawn over its target.
     if (name === "running") expect(await page.evaluate(`document.querySelector("[data-work-card]").innerText.includes(${JSON.stringify(`mcp__${UNBROKEN}`)})`)).toBe(true);
     await expectFits(page, name!);
+    // The whole of what is running now is a press away.
+    if (name === "running") {
+      await page.click("[data-doing] [data-shortened=cut]");
+      await page.waitFor(`document.querySelector("[data-doing] [data-shortened=open]")`);
+      expect(await page.evaluate(`(() => { const box = document.querySelector("[data-doing] [data-shortened]"); return [box.innerText.includes(${JSON.stringify(`${UNBROKEN} --all`)}), box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1]; })()`)).toEqual([true, true]);
+    }
   }));
 });
 
@@ -122,7 +131,8 @@ it("wraps a word with no place to break it, in every kind of text the pages show
     if (!drawn) return [name, ["its part isn’t drawn"]] as const;
     if (snapshot.reset?.available) { await page.evaluate(`document.querySelector(".open-reset").click()`); await page.waitFor(`document.querySelector(".confirm .stays")`); }
     await picture(page, name);
-    return [name, await page.evaluate<string[]>(PAST)] as const;
+    await page.waitFor(`!${CUT_WORDS}.length`, 2_000).catch(() => {});
+    return [name, [...await page.evaluate<string[]>(PAST), ...await page.evaluate<string[]>(CUT_WORDS)]] as const;
   })));
   expect(past).toEqual(Object.fromEntries(pages.map(([name]) => [name, []])));
 });

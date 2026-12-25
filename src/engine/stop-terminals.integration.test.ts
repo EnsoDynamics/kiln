@@ -52,6 +52,18 @@ describe("a phase that stopped", () => {
     expect(terminalOffer(current.engine, "1")).toEqual({ kind: "later", line: STARTING });
     await pressed;
     expect(terminalOffer(current.engine, "1")).toEqual(reopens);
+    // An agent that can't be used, or that is gone, gives its reason and what settles it in the command's place, and the command back once it can be.
+    current.env.KILN_STANDIN_VERSION = "2.1.310";
+    await current.engine.refreshAgents();
+    expect(terminalOffer(current.engine, "1")).toEqual({ kind: "withheld", line: expect.stringContaining("Claude Code 2.1.310 is older than Kiln supports. Install Claude Code 2.1.311 or later: claude update") });
+    delete current.env.KILN_STANDIN_VERSION;
+    const { claude } = current.tools;
+    current.tools.claude = join(current.sandbox.root, "missing-claude");
+    await current.engine.refreshAgents();
+    expect(terminalOffer(current.engine, "1")).toEqual({ kind: "withheld", line: expect.stringMatching(/^Claude Code is not on PATH\. Install Claude Code .* and sign in\.$/) });
+    current.tools.claude = claude!;
+    await current.engine.refreshAgents();
+    expect(terminalOffer(current.engine, "1")).toEqual(reopens);
     // The person's own check brought the list out under the question.
     expect(buildSnapshot(current.engine).work![0]!.stop).toMatchObject({ question: QUESTION, missing: expect.arrayContaining([expect.objectContaining({ name: "Phase document closed" })]) });
 

@@ -409,9 +409,16 @@ describe("a run with phases in parallel", () => {
     expect(stop.checks!.map(check => [check.name, check.passed])).toEqual([["Feature branch current", false]]);
     expect(stop.checks![0]!.facts.join(" ")).toContain("acme-shop");
     expect(readFileSync(join(prd, "src/one.txt"), "utf8")).toBe("mine\n");
+    // The run's own card says so with no phase in progress too (Kiln Follow Your Run UI AC-STOP-03).
+    const view = buildSnapshot(h.engine);
+    expect(view.inProgress ?? []).toEqual([]);
+    expect(view.runStops).toMatchObject([{ title: "The feature branch isn’t current", found: { missing: [{ name: "Feature branch current", facts: stop.checks![0]!.facts }] } }]);
+    expect(view.runStopLine).toMatch(/^Nothing new starts until it’s up to date\./);
     expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("run");
+    // Still behind after the person's own check, it can't be passed over (Kiln Follow Your Run UI AC-WAIVE-01).
+    expect(h.engine.markCompleteOffer()).toEqual({ offered: false, reason: "Fix the feature branch, then Check again" });
     rmSync(join(prd, "src/one.txt"));
     expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
     await h.engine.settled();

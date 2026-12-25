@@ -53,6 +53,7 @@ it("asks under the row before Kiln may merge, before a run and during it, saves 
 
   await press(page, EARLY, "Allow early merges");
   await page.waitFor(`document.querySelector("${DIALOG}")`);
+  expect(await page.evaluate<boolean>(`document.querySelector("${EARLY}").nextElementSibling === document.querySelector("${DIALOG}")`)).toBe(true);
   expect(await text(page, DIALOG)).toBe("Allow Kiln to merge into develop during the build? CI/CD on develop may deploy as soon as a merge lands. Yes, allow early merges Cancel");
   await answer(page, "Cancel");
   expect(saves()).toHaveLength(1);
@@ -67,13 +68,25 @@ it("asks under the row before Kiln may merge, before a run and during it, saves 
 
   // During a run in several repositories: the same question, naming each one's base branch, and those are what is allowed.
   const several = [["product", "main"], ["returns-api", "develop"]].map(([label, baseBranch]) => ({ label: label!, target: { repository: `github.com/acme/${label}`, baseBranch: baseBranch! }, covered: false, setUp: true }));
-  server!.send("snapshot", withRows(runningRepositoriesSnapshot(), RUN, { autoMerge: true }, { mergeBranches: several }));
+  // One the build has started without is asked about only for Merge automatically.
+  const later = { label: "storefront", target: { repository: "github.com/acme/storefront", baseBranch: "trunk" }, covered: false, setUp: false, automaticOnly: true as const };
+  server!.send("snapshot", withRows(runningRepositoriesSnapshot(), RUN, { autoMerge: false }, { mergeBranches: [...several, later] }));
   await page.waitFor(`document.querySelector("[data-setting=branch]").dataset.canChange === "false"`);
+  await press(page, AUTO, "Merge automatically");
+  await page.waitFor(`document.querySelector("${DIALOG}")`);
+  expect(await page.evaluate<boolean>(`document.querySelector("${AUTO}").nextElementSibling === document.querySelector("${DIALOG}")`)).toBe(true);
+  expect(await text(page, DIALOG)).toBe("Merge into main in product, develop in returns-api and trunk in storefront without waiting for you? Kiln brings each base branch in, resolves conflicts, waits for the checks on GitHub and merges. CI/CD on main, develop or trunk may deploy once it lands. Yes, merge automatically Cancel");
+  await answer(page, "Cancel");
+  expect(saves()).toHaveLength(1);
+  await press(page, AUTO, "Merge automatically");
+  await page.waitFor(`document.querySelector("${DIALOG}")`);
+  await answer(page, "Yes, merge automatically");
+  expect((await saved(2))[1]).toBe('POST /api/settings {"autoMerge":true}');
   await press(page, EARLY, "Allow early merges");
   await page.waitFor(`document.querySelector("${DIALOG}")`);
   expect(await text(page, DIALOG)).toBe("Allow Kiln to merge into main in product and develop in returns-api during the build? CI/CD on main or develop may deploy as soon as a merge lands. The session working now carries on without it; the next one can merge. Yes, allow early merges Cancel");
   await answer(page, "Yes, allow early merges");
-  expect((await saved(2))[1]).toBe('POST /api/settings {"earlyMerges":true,"earlyMergeTargets":[{"repository":"github.com/acme/product","baseBranch":"main"},{"repository":"github.com/acme/returns-api","baseBranch":"develop"}]}');
+  expect((await saved(3))[2]).toBe('POST /api/settings {"earlyMerges":true,"earlyMergeTargets":[{"repository":"github.com/acme/product","baseBranch":"main"},{"repository":"github.com/acme/returns-api","baseBranch":"develop"}]}');
 
   // Kiln answers with both on; turning either off saves at once.
   const on = withRows(runningRepositoriesSnapshot(), RUN, { autoMerge: true, earlyMerges: true }, { mergeBranches: several.map(one => ({ ...one, covered: true })) });
@@ -82,9 +95,9 @@ it("asks under the row before Kiln may merge, before a run and during it, saves 
   await page.waitFor(`document.querySelector("[data-early-pending]")`);
   expect(await text(page, "[data-early-pending]")).toBe("Starts with the next session.");
   await press(page, EARLY, "Allow early merges");
-  await saved(3);
+  await saved(4);
   await press(page, AUTO, "Wait for me");
-  expect((await saved(4)).slice(2)).toEqual(['POST /api/settings {"earlyMerges":false}', 'POST /api/settings {"autoMerge":false}']);
+  expect((await saved(5)).slice(3)).toEqual(['POST /api/settings {"earlyMerges":false}', 'POST /api/settings {"autoMerge":false}']);
   expect(await page.evaluate<boolean>(`!!document.querySelector("${DIALOG}")`)).toBe(false);
 
   // A repository added since isn't covered: the question names it, and it alone is what is asked for.
@@ -95,7 +108,7 @@ it("asks under the row before Kiln may merge, before a run and during it, saves 
   await page.waitFor(`document.querySelector("${DIALOG}")`);
   expect(await text(page, DIALOG)).toContain("Allow Kiln to merge into develop in returns-api during the build?");
   await answer(page, "Yes, allow early merges");
-  expect((await saved(5))[4]).toBe('POST /api/settings {"earlyMerges":true,"earlyMergeTargets":[{"repository":"github.com/acme/returns-api","baseBranch":"develop"}]}');
+  expect((await saved(6))[5]).toBe('POST /api/settings {"earlyMerges":true,"earlyMergeTargets":[{"repository":"github.com/acme/returns-api","baseBranch":"develop"}]}');
   expect(page.problems).toEqual([]);
 }, 30_000);
 

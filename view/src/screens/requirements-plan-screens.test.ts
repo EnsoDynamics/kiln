@@ -28,10 +28,15 @@ const view = (change: Partial<RequirementsView> = {}): RequirementsView => ({
   feedback: [],
   ...change,
 });
-const page = (requirements: RequirementsView, state: Snapshot["feature"]["state"] = "not_started", now = Date.parse("2026-11-27T13:00:40Z")) => {
+const AT = Date.parse("2026-11-27T13:00:40Z");
+const markup = (requirements: RequirementsView, state: Snapshot["feature"]["state"], now: number) => {
   const base = runningSnapshot();
-  return text(renderPage({ snapshot: { ...base, feature: { ...base.feature, state }, requirements: requirements }, connected: true, now }).body);
+  return renderPage({ snapshot: { ...base, feature: { ...base.feature, state }, requirements }, connected: true, now }).body;
 };
+const page = (requirements: RequirementsView, state: Snapshot["feature"]["state"] = "not_started", now = AT) => text(markup(requirements, state, now));
+/** The Plan tab's Requirements section alone, where the source files and the plan's reading stand (Kiln Follow Your Run UI AC-KEEP-01). */
+const section = (requirements: RequirementsView, state: Snapshot["feature"]["state"] = "not_started", now = AT) =>
+  text(/<section[^>]*id="plan-requirements"[\s\S]*?<\/section>/.exec(markup(requirements, state, now))![0]);
 
 it("shows every stage from the installed method with its skill, model and Change, the stops marked, then the build", () => {
   // As a snapshot lists them: Kiln's final review row follows the stage that finishes the requirements.
@@ -46,10 +51,15 @@ it("shows every stage from the installed method with its skill, model and Change
   expect(shown).toContain("R4 Design review Will run review-technical-design Sonnet · medium Claude Code Saved for every PRD Change");
   expect(shown).toMatch(/R5 Phase plan Will run phase-split .* Planned R6 Final stakeholder review Waits for you Will run stakeholder-review-package .*Added by Kiln: refreshed first only if the phase plan changed what the review is made from/);
   expect(shown).not.toContain("What Kiln already knows");
+  // The source files and when the method was last updated stand in the plan's own Requirements section (Kiln Follow Your Run UI AC-KEEP-01).
+  const requirements = section(view());
+  expect(requirements).toContain("Brief source-material/count-boxes/count-boxes-brief.md Committed aaaaaaaa on");
+  expect(requirements).toContain("last updated Nov 19");
+  expect(requirements).toContain("Read again");
 });
 
 it("says the plan is being read and for how long, and what holds whatever it turns out to be", () => {
-  const shown = page(view({ plan: { status: "reading", agent: "Claude Code", readingSince: "2026-11-27T13:00:00Z", canReadAgain: false }, rows: [{ key: "build", title: "Build", state: "planned" }] }));
+  const shown = section(view({ plan: { status: "reading", agent: "Claude Code", readingSince: "2026-11-27T13:00:00Z", canReadAgain: false }, rows: [{ key: "build", title: "Build", state: "planned" }] }));
   expect(shown).toContain("Reading the plan from the Enso Method installed here · 40 seconds so far");
   expect(shown).toContain("The start doesn't wait for it");
   expect(shown).toContain("It waits for you at the early stakeholder review, once the PRD is refined, unless you turn that off.");
@@ -59,14 +69,14 @@ it("says the plan is being read and for how long, and what holds whatever it tur
 });
 
 it("says why the plan couldn't be read, that Start still works, and offers Read again", () => {
-  const shown = page(view({ plan: { status: "failed", agent: "Claude Code", failure: { reason: "The session reading the plan ended without returning a plan.", at: "2026-11-27T13:21:00Z" }, canReadAgain: true }, rows: [{ key: "build", title: "Build", state: "planned" }] }));
+  const shown = section(view({ plan: { status: "failed", agent: "Claude Code", failure: { reason: "The session reading the plan ended without returning a plan.", at: "2026-11-27T13:21:00Z" }, canReadAgain: true }, rows: [{ key: "build", title: "Build", state: "planned" }] }));
   expect(shown).toContain("Kiln couldn't read the plan The session reading the plan ended without returning a plan. You can still start. Each stage's session finds the next stage itself, and the plan fills in here as stages run. Read again");
   expect(shown).not.toContain("Start still works.");
   expect(shown).toContain("It never starts the build by itself.");
 });
 
 it("shows what a method update changed, done stages with their time and commit, the running stage, and a saved choice that no longer applies", () => {
-  const shown = page(view({
+  const shown = section(view({
     notice: { at: "2026-11-27T19:10:00Z", methodUpdatedAt: "2026-11-27T19:08:00Z", changes: ["No longer in the plan: Design review, Refine the design.", "New in the plan: Review and refine the design.", "The plan has 5 stages where it had 6."] },
     rows: [
       row("prd-writing-standards#1", "Write the PRD", { state: "done", startedAt: "2026-11-27T18:00:00Z", finishedAt: "2026-11-27T18:12:00Z", pushedSha: "7c2e4f1aaaaaaaa", model: { state: "ran_on", choice: choice("fable") } }),
@@ -153,4 +163,15 @@ it("says a plan read waits for billing beside the plan it already has, what that
   expect(shown).toContain("Kiln reads the plan again once billing is approved for this PRD.");
   expect(shown).toContain("Read on Claude Code · Fable · high.");
   expect(shown).toContain("Read again");
+});
+
+it("says beside when a session ended how it ended: its exit code, or the signal that ended it (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  const ended = (change: Partial<NonNullable<Snapshot["needsYou"]>>) => {
+    const snapshot = needsYouMessageSnapshot(), { exitCode: _exitCode, ...stop } = snapshot.needsYou!;
+    void _exitCode;
+    snapshot.needsYou = { ...stop, ...change };
+    return /Ended [\d:]+ [AP]M(?: · \S+(?: \d+)?)?/.exec(text(renderSession({ snapshot, phaseId: stop.phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body))?.[0];
+  };
+  expect(ended({ exitCode: 1 })).toMatch(/ · exit 1$/);
+  expect(ended({ signal: "SIGKILL" })).toMatch(/ · SIGKILL$/);
 });

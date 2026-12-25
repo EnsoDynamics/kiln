@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { withRunView, type RunFacts } from "../engine/run-view.js";
 import type { Snapshot } from "../engine/snapshot.js";
+import { CUT_WORDS } from "../test-support/cut-words.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
 import { atWork } from "../test-support/work-in-progress.js";
@@ -101,6 +102,8 @@ const ROWS = `(() => {
 const sameRows: Record<string, string[]> = {};
 const sameControls: Record<string, string> = {};
 
+/** The bar as it is drawn. */
+const BAR = `document.querySelector("[data-journey]").outerHTML`;
 /** What a page is drawn like: the bar against its own fill, the name's size, and anything wider than the screen. */
 const LAYOUT = `(() => {
   const box = selector => { const at = document.querySelector(selector)?.getBoundingClientRect(); return at && { left: at.left, right: at.right, top: at.top, bottom: at.bottom, width: at.width }; };
@@ -113,18 +116,20 @@ const LAYOUT = `(() => {
     column: main.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
     bar: box("[data-journey]"), track: box("[data-fill]"), fill: box("[data-fill] .fill"), dot: box("[data-fill] .dot"), marker: box("[data-marker]"), percent: Number(document.querySelector("[data-fill]").dataset.fill),
     markerWords: document.querySelector("[data-marker]").innerText.trim(), parts: [...document.querySelectorAll("[data-part]")].map(part => part.getBoundingClientRect().left),
+    barHeading: document.querySelector("[data-journey] h2")?.textContent.trim(), partNames: [...document.querySelectorAll("[data-part] .nm")].map(name => name.textContent.trim()),
+    totals: document.querySelector("[data-journey] [data-totals]")?.innerText.replace(/\\s+/g, " ").trim(),
     nameLargest: shown.filter(element => element !== name && size(element) >= size(name)).map(element => element.textContent.trim()),
     tabs: box(".tabbed"), side: box(".columns > .side"), cards: box(".columns > .cards"),
     card: box("#start-card"), accounts: box(".side > :last-child"),
-    // Words cut short by an ellipsis: only the bar's part names on a phone, and a line about what an agent runs or did, which opens when pressed, may be (AC-SAME-03).
-    cut: [...document.querySelectorAll("main *")].filter(element => element.getClientRects().length && getComputedStyle(element).textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth && !element.matches("[data-part] .nm, .running, .summary.collapsed .text, [data-shortened]")).map(element => element.textContent.trim()),
+    cut: ${CUT_WORDS},
     scrolls: document.documentElement.scrollWidth > innerWidth,
   };
 })()`;
 interface Box { left: number; right: number; top: number; bottom: number; width: number }
-interface Layout { page: string; column: number; bar: Box; track: Box; fill: Box; dot: Box; marker: Box; percent: number; markerWords: string; parts: number[]; nameLargest: string[]; tabs: Box | undefined; side: Box | undefined; cards: Box | undefined; card: Box | undefined; accounts: Box | undefined; cut: string[]; scrolls: boolean }
+interface Layout { page: string; column: number; bar: Box; track: Box; fill: Box; dot: Box; marker: Box; percent: number; markerWords: string; barHeading: string | undefined; partNames: string[]; totals: string | undefined; parts: number[]; nameLargest: string[]; tabs: Box | undefined; side: Box | undefined; cards: Box | undefined; card: Box | undefined; accounts: Box | undefined; cut: string[]; scrolls: boolean }
 
 function expectBar(at: Layout, width: number): void {
+  expect([at.barHeading, ...at.partNames]).toEqual(["Overall progress for this PRD", "Requirements", "Phases", "Audits", "Merge"]);
   expect(at.bar.width).toBeCloseTo(at.column, 0);
   // The fill ends where the share says, with the dot on its end, and each part starts its own quarter.
   expect(Math.abs(at.fill.width - at.track.width * at.percent / 100)).toBeLessThan(1.5);
@@ -146,6 +151,8 @@ it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wid
     const at = await page.evaluate<Layout>(LAYOUT);
     expect([at.page, at.markerWords]).toEqual([which, marker]);
     expect(at.percent).toBe(fill);
+    // Before Start, from source material, begun by hand or from finished documents, the bar's times say so (AC-JOURNEY-01).
+    if (/^Ready to|^Not ready/.test(marker)) expect(at.totals).toBe("Not started yet");
     expectBar(at, width);
     // Where there is room the start page's tabs stand beside its card, and the run page's across the page under the cards and the accounts.
     const { tabs: under, side, cards } = at as { tabs: Box; side: Box; cards?: Box };
@@ -159,7 +166,9 @@ it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wid
     const card = new Set<string>();
     for (const tab of shown.split(" ")) {
       await openTab(page, tab as "plan");
-      expect([tab, await page.evaluate(`document.documentElement.scrollWidth > innerWidth`)]).toEqual([tab, false]);
+      // A command in a tab just opened becomes one to press only once it has been measured.
+      await page.waitFor(`!${CUT_WORDS}.length`, 2_000).catch(() => {});
+      expect([tab, await page.evaluate(`document.documentElement.scrollWidth > innerWidth`), await page.evaluate(CUT_WORDS)]).toEqual([tab, false, []]);
       if (which === "start") card.add(await page.evaluate(`(() => { const card = document.querySelector("#start-card"), from = card.getBoundingClientRect(); return JSON.stringify([from.height, ...[...card.querySelectorAll("[data-kept], .go")].map(part => part.getBoundingClientRect().top - from.top)]); })()`));
       if (tab === "models" || tab === "settings") {
         const rows = await page.evaluate<{ names: string[]; controls: Record<string, string> }>(ROWS);
@@ -196,12 +205,26 @@ it("keeps the start card in view as its page scrolls, and shows a part's name in
 }, 60_000);
 
 it("keeps the header, the bar and the way back on a session's page, and every page whole on a phone", async () => {
-  const server = await serve(runningSnapshot());
+  const timed = runningSnapshot();
+  timed.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf: new Date(RUNNING_NOW).toISOString() };
+  const server = await serve(timed);
+  // The run page's bar itself, with its totals, parts and marker, is what a session page shows (AC-SAME-02).
+  const run = await open(server.address);
+  const bar = await run.evaluate<string>(BAR);
+  // Each open page holds a connection for its events, and Chrome allows one server six.
+  await pages.splice(pages.indexOf(run), 1)[0]!.close();
   for (const path of ["/phase/1", "/phase/2b"]) for (const width of [1280, 390]) {
     const page = await open(server.address + path, width);
     const at = await page.evaluate<Layout>(LAYOUT);
     expect(at.page).toBe("session");
     expectBar(at, width);
+    expect(at.totals).toBe("1h 40m running · 30m waiting · since 9:17 AM");
+    expect(await page.evaluate(BAR)).toBe(bar);
+    // One column on a phone: what stands beside the session where there is room comes after it (AC-SAME-03).
+    await page.waitFor(`document.querySelector(".detail .main") && document.querySelector(".detail .beside")`);
+    const [main, beside] = await page.evaluate<[Box, Box]>(`[".detail .main", ".detail .beside"].map(selector => { const { left, right, top, bottom, width } = document.querySelector(selector).getBoundingClientRect(); return { left, right, top, bottom, width }; })`);
+    if (width === 390) expect(beside.top).toBeGreaterThanOrEqual(main.bottom);
+    else expect(beside.left).toBeGreaterThanOrEqual(main.right);
     expect(await page.evaluate(`[...document.querySelectorAll("[data-back]")].map(link => link.innerText.trim())`)).toEqual(["Back to the run"]);
   }
   const defaults = await open(`${server.address}/model-defaults`, 390);

@@ -10,6 +10,7 @@ import { Engine } from "../engine/engine.js";
 import { prdTreeAtHead } from "../engine/worktree-setup.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
+import { CUT_WORDS } from "../test-support/cut-words.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { editor, FALLBACK, gate, held, inForce, marks, MODE, ONE, openCell, openModels, pick, press, pressText, refresh, release, typeMark, words, type ModelsPages } from "../test-support/models-table-page.js";
@@ -72,10 +73,14 @@ it("offers Never, Near a usage limit and Always, and near a limit each provider'
   await page.waitFor(`document.querySelector("[data-invalid]") === null`);
   expect(page.problems).toEqual([]);
 
-  // On a phone nothing scrolls sideways.
+  // On a phone nothing scrolls sideways, no words are cut, and the accounts stand one above another (Kiln Follow Your Run UI AC-SAME-03).
   const phone = await open("/model-defaults", { width: 390 });
   await phone.waitFor(`document.querySelectorAll("[data-mark]").length === 2`);
   expect(await phone.evaluate<boolean>(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
+  expect(await phone.evaluate<string[]>(CUT_WORDS)).toEqual([]);
+  const accounts = await phone.evaluate<{ left: number; top: number; bottom: number }[]>(`[...document.querySelectorAll("[data-accounts] [data-account]")].map(one => { const { left, top, bottom } = one.getBoundingClientRect(); return { left, top, bottom }; })`);
+  expect(accounts.length).toBeGreaterThan(1);
+  accounts.slice(1).forEach((account, index) => { expect(account.left).toBe(accounts[index]!.left); expect(account.top).toBeGreaterThanOrEqual(accounts[index]!.bottom); });
   expect(phone.problems).toEqual([]);
 });
 

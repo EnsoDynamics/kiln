@@ -316,6 +316,29 @@ describe("where the documents were read and the Start from choices (AC-LOOK-01; 
     } finally { await page.close(); await server.close(); }
   });
 
+  it("saves a new branch, a branch that exists, and the one picked from the list (Kiln Follow Your Run UI AC-SETTINGS-01)", async () => {
+    const existing = startingFromBranch(false);
+    existing.documents!.start!.branches.push({ name: "feature/receipts-again", available: true });
+    const { server, page } = await open(existing);
+    const pick = (name: string) => page.evaluate(`[...document.querySelectorAll('[data-setting=branch] [aria-label="Work on"] button')].find(one => one.textContent.trim() === ${JSON.stringify(name)}).click()`);
+    const saves = () => server.commands.filter(command => command.startsWith("POST /api/settings "));
+    try {
+      await openTab(page, "settings");
+      await page.evaluate(`(() => { const list = document.querySelector("[data-setting=branch] select"); list.value = "feature/receipts-again"; list.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      await waitFor(() => saves().length === 1);
+      await pick("A new branch");
+      await waitFor(() => saves().length === 2);
+      const fresh = startingFromBranch(false);
+      fresh.documents!.start!.from = "new";
+      server.send("snapshot", fresh);
+      await page.waitFor(`document.querySelector('[data-setting=branch] [aria-label="Work on"] [aria-pressed=true]').textContent.trim() === "A new branch"`);
+      await pick("A branch that exists");
+      await waitFor(() => saves().length === 3);
+      expect(saves()).toEqual(['POST /api/settings {"featureBranch":"feature/receipts-again"}', 'POST /api/settings {"start":{"from":"new","bringUpToDate":true}}', 'POST /api/settings {"start":{"from":"existing","bringUpToDate":true}}']);
+      expect(page.problems).toEqual([]);
+    } finally { await page.close(); await server.close(); }
+  });
+
   it("says nothing of built phases when none is closed, and fits on a phone", async () => {
     const { server, page } = await open(startingFromBranch(false), 390);
     try {

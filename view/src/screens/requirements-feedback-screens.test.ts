@@ -13,7 +13,7 @@ import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
 import MessageField from "../components/MessageField.svelte";
 import PageHost from "../test-support/PageHost.svelte";
 import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
-import { planKeys, planRow, settingRow, startButton, startCardOf, tabOf } from "../test-support/page-parts.js";
+import { cardsOf, planKeys, planRow, settingRow, startButton, startCardOf, tabOf } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
@@ -66,6 +66,11 @@ it("shows the draft's key statements as waiting for nothing, and each message as
   expect(page).toContain("Waiting: a fresh session applies it before the next stage");
   expect(page).toContain("The session running now reads it at its next opportunity.");
   expect(page).not.toContain("Stop here again");
+  // On the run page both stand under the running stage's card (Kiln Follow Your Run UI AC-KEEP-01).
+  const cards = cardsOf(renderPage({ snapshot: withRequirements(requirements({ draftNote: { statements: ["A volunteer records each box's count."], leftOut: [] }, feedbackTo: "running_session" })), connected: true }).body);
+  const places = ["<section class=\"nowcard", "A volunteer records each box", "Count crates."].map(part => cards.indexOf(part));
+  expect(places[0]).toBeGreaterThanOrEqual(0);
+  expect(places).toEqual([...places].sort((one, other) => one - other));
   // A report with no draft shows no note.
   expect(feedbackBox(withRequirements(requirements()))).not.toContain("From the PRD draft");
 });
@@ -261,6 +266,13 @@ it("keeps a feedback field in the Review tab while a feedback session is stopped
     const snapshot = { ...held, feature: { ...held.feature, currentPhaseId: "req-fb-1" }, requirements: view, needsYou: { ...held.needsYou!, phaseId: "req-fb-1" } } as Snapshot;
     return tabOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, now: Date.parse("2026-11-27T15:13:00Z") }).body, "review");
   };
+  // In the review's command's place each says when it shows again, and no command reopens the review meanwhile (AC-SESSION-03).
+  const away = (markup: string) => { const talk = markup.slice(markup.indexOf("data-own-session")); expect(talk).not.toContain("data-command="); return text(/<p[^>]*data-command-away[^>]*>([^<]*)/.exec(talk)![1]!); };
+  const ITS_OWN = "The command to carry this session on is on its card, above. The one for the review shows here again once Kiln waits for you.";
+  const model: RequirementsView["rows"][number]["model"] = { state: "running_on", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, from: "model_defaults" };
+  expect(away(tab({ task: "feedback", model }, false))).toBe("Claude is working on these documents now. The command shows here again once Kiln waits for you.");
+  expect(away(tab({ refreshing: "feedback", model } as never, false, "feedback"))).toBe("Claude is working on these documents now. The command shows here again once Kiln waits for you.");
+  expect([away(tab({ task: "feedback" })), away(paused())]).toEqual([ITS_OWN, ITS_OWN]);
   const fields = (markup: string) => [...markup.matchAll(/<textarea[^>]*aria-label="([^"]*)"/g)].map(match => match[1]);
   // The card's own field is the reply that goes with Resume, and the one with what was sent resumes nothing.
   const stopped = tab({ task: "feedback" });
@@ -280,4 +292,6 @@ it("keeps a feedback field in the Review tab while a feedback session is stopped
     return tabOf(renderPage({ snapshot: { ...held, requirements: view } as Snapshot, config: { token: "t", base: "/count-boxes" }, now: Date.parse("2026-11-27T15:13:00Z") }).body, "review");
   };
   expect([fields(beforeBuild("feedback")), fields(beforeBuild("recheck"))]).toEqual([["Your feedback"], []]);
+  // With none started yet, it is what Kiln works on next.
+  expect(away(beforeBuild("feedback"))).toBe("Kiln works on these documents next. The command shows here again once Kiln waits for you.");
 });
