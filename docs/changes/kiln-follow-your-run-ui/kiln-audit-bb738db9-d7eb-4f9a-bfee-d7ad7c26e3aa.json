@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 2,
+  "executionId": "10ae3a7e-cca7-499f-aa1e-53908a670b67",
+  "activityId": "bb738db9-d7eb-4f9a-bfee-d7ad7c26e3aa",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "The test audit graded all 62 criteria at eab6e992. 32 are Adequate and 30 are Weak; none is Missing or not built. Most Weak rows lack a test for one to three of their parts, and eight are high risk, chiefly choices that can change at a review, terminal commands at a stop, and the questions asked before Kiln may merge. Ten red checks were run: nine went red on the test they were aimed at, and one stayed green, which showed that the session page's bar could lose a part unnoticed. The fixes are planned in two batches, the high-risk rows first.",
+  "completionPhases": [],
+  "needsYou": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-SAME-02",
+        "AC-START-03",
+        "AC-STOP-02",
+        "AC-SETTINGS-04",
+        "AC-DEFAULTS-04",
+        "AC-WAIVE-01",
+        "AC-SETTINGS-01",
+        "AC-STOP-03",
+        "AC-SESSION-03",
+        "AC-SAME-03",
+        "AC-KEEP-01",
+        "AC-JOURNEY-01"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-ACCOUNTS-02",
+        "AC-STOP-01",
+        "AC-START-04",
+        "AC-NOW-01",
+        "AC-PLAN-02",
+        "AC-START-02",
+        "AC-PLAN-01",
+        "AC-BACK-01",
+        "AC-ACCOUNTS-01",
+        "AC-MODELS-02",
+        "AC-MODELS-05",
+        "AC-MESSAGE-01",
+        "AC-SETTINGS-03",
+        "AC-PAUSE-03",
+        "AC-JOURNEY-02",
+        "AC-PLAN-03",
+        "AC-DEFAULTS-01",
+        "AC-STOP-05",
+        "AC-NOW-02"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "Go through one real run on the new pages before the release, since how quickly a page reads can't be tested by a script."
+  ]
+}
