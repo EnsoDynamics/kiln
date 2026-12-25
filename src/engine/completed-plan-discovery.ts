@@ -6,7 +6,6 @@ import { writtenDirectory } from "../requirements/run-path.js";
  * another execution.
  */
 import { closedWaiver } from "./waivers.js";
-import { createHash } from "node:crypto";
 import { isAncestorOf } from "../plan/phase-ids.js";
 import { leavesOf } from "../plan/phase-plan.js";
 import { activityKeyKind } from "../state/activity-keys.js";
@@ -15,7 +14,7 @@ import { judgedPhase, planStructure, recordedPlan } from "./plan-reading.js";
 import { gitError, runGit, type GitContext } from "./git-reads.js";
 import { gitRead, observeGitPlan, remoteBase } from "./completed-plan-sources.js";
 import { PLAN_NORMALIZER_VERSION, PlanCapacityError, PlanBaselineWriteFailure, phaseRepositories, completedPhaseScopeUnchanged, comparisonBaseline, retainBaseline, type PlanBaseline, type PlanSource } from "./plan-reconciliation.js";
-import { evaluateContinuationReadiness, retainContinuationProposal, type ContinuationProposal, type ProposalSource, type UnpushedCommit } from "./continuation-readiness.js";
+import { continuationSettingsDigest, evaluateContinuationReadiness, retainContinuationProposal, type ContinuationProposal, type ProposalSource, type UnpushedCommit } from "./continuation-readiness.js";
 import { accountCompletedLeaves, retainCompletionAccounting, type AccountedLeaf } from "./completed-plan-accounting.js";
 import type { ContinuationInputObservation } from "./continuation-authority.js";
 import type { AwaitingMerge } from "./awaiting-merge.js";
@@ -97,7 +96,6 @@ function retainDiscoveryBaseline(directory: string, value: Omit<PlanBaseline, "i
     throw new DiscoveryWriteFailure(`Plan evidence could not be durably retained. Restart Kiln before changing work: ${(error as Error).message}`, { cause: error });
   }
 }
-const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /** Today's source is never used as yesterday's baseline. */
 async function completedBaseline(context: DiscoveryContext): Promise<PlanBaseline> {
@@ -200,7 +198,7 @@ async function currentBranch(git: GitContext, path: string): Promise<string | un
   throw new Error(`Could not read the main checkout's branch: ${gitError(result)}`);
 }
 
-function continueLabel(record: PrdRecord, unfinished: number, counted: readonly CountedByHand[]): ContinueLabel {
+export function continueLabel(record: PrdRecord, unfinished: number, counted: readonly CountedByHand[]): ContinueLabel {
   if (unfinished) return { kind: "phases", count: unfinished };
   const limits = loopSettings(record.settings);
   for (const [kind, limited] of [["delivery_audit", "delivery"], ["test_audit", "test"]] as const) if (limitOf(limits, limited) > 0 && !counted.some(one => one.kind === kind)) return { kind: "step", step: kind };
@@ -209,7 +207,7 @@ function continueLabel(record: PrdRecord, unfinished: number, counted: readonly 
 
 export async function discoverCompletedPlan(context: DiscoveryContext): Promise<CompletedPlanCheck> {
   const { record, shared, git, directory, attemptedAt, delivery } = context;
-  context.observeInput?.({ kind: "settings", digest: hash(record.settings) });
+  context.observeInput?.({ kind: "settings", digest: continuationSettingsDigest(record.settings) });
   const previous = record.completedPlanCheck;
   const earlierResult = previous?.result ?? previous?.earlierResult;
   const check: CompletedPlanCheck = { status: "failed", attemptedAt, errors: [], ...(previous?.lastSuccessfulAt ? { lastSuccessfulAt: previous.lastSuccessfulAt } : {}), ...(earlierResult ? { earlierResult } : {}) };

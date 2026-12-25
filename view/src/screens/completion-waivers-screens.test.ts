@@ -1,10 +1,8 @@
-// The completion waivers displays rendered to HTML (docs/changes/kiln-completion-waivers/mockups/
-// kiln-completion-waivers.html): the hand-back page's resume and check sections (AC-NEXT-01/02),
-// Mark complete on both Needs you pages (AC-WAIVE-02 to 04, AC-WAIVE-06), and Waived in place of
-// Passed wherever a completed activity shows (AC-WAIVE-10, AC-WAIVE-12).
+// The completion waivers displays rendered to HTML: Check again and going on without a fix on a stop's
+// card (Kiln Follow Your Run UI AC-STOP-01, AC-WAIVE-01, AC-WAIVE-02), and Waived in place of Passed
+// wherever a completed activity shows (AC-WAIVE-10, AC-WAIVE-12).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import type { ItemChange } from "../../../src/engine/waivers.js";
@@ -20,227 +18,106 @@ import {
   waivedPhaseSnapshot,
 } from "../../../src/test-support/sample-snapshots.js";
 import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
-import Complete from "./Complete.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
-import Running from "./Running.svelte";
+import { button, workCard } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const page = (extra: Partial<PhaseRecoveryPage> = {}): PhaseRecoveryPage => ({ key: "2b", draft: "", choice: false, unsent: false, ...extra });
-const handBack = (snapshot: Snapshot, recovery = page()) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: recovery } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-const detail = (snapshot: Snapshot, phaseId: string) => strip(render(PhaseDetail, { props: { snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body);
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body);
-/** The button whose words are exactly `label`, with its attributes. */
-const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*?${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*</button>`))?.[0];
+const handBack = (snapshot: Snapshot, recovery = page()) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: recovery }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+const detail = (snapshot: Snapshot, phaseId: string) => strip(renderSession({ snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body);
+const card = (html: string) => text(workCard(html));
 const order = (words: string, ...parts: string[]) => {
   const at = parts.map(part => words.indexOf(part));
   expect(at.every(index => index >= 0), `${parts.join(" < ")} in ${words}`).toBe(true);
   expect([...at].sort((a, b) => a - b)).toEqual(at);
 };
 
-describe("the hand-back page keeps resuming and checking apart (AC-NEXT-01/02)", () => {
-  it("shows the failed Git check before a stopped agent’s final message", () => {
+describe("Check again on a stop's card (Kiln Follow Your Run UI AC-STOP-01)", () => {
+  it("lists replies that were not sent on the stop's card, with going on without them (Kiln Follow Your Run UI AC-KEEP-01)", () => {
     const snapshot = handBackSnapshot();
-    const stop = snapshot.needsYou!;
-    stop.kind = "done_check";
-    stop.case = "needs_input";
-    stop.checks = [{ name: "Everything committed", passed: false, facts: ["2 files changed, not committed"] }];
-    const html = handBack(snapshot);
-    order(text(html), "Phase 2b is waiting on 1 check.", "2 files changed, not committed", "Review completion checks", "Last message from Claude");
-    expect(html).toContain('href="#phase-completion-checks"');
-    expect(html).toContain('id="phase-completion-checks"');
+    snapshot.unsentReplies = [{ id: "r1", text: "Keep the old column names." }];
+    expect(card(handBack(snapshot))).toMatch(/Replies that were not sent .* Keep the old column names\. Go on without sending them/);
+  });
+  it("lists only what failed, says Check again runs every completion check, and offers no going on before a recheck (AC-STOPCHECK-02, AC-WAIVE-01)", () => {
+    const words = card(handBack(handBackSnapshot()));
+    order(words, "It ended before the phase was done", "Required development delivery verified Not yet api-checkpoint / verify: /deployed_sha does not match", "Claude said last", "Resume", "Or finish it in a terminal, then check again", "Check again", "Last checked 11:52 AM", "Check again runs all of Phase 2b’s completion checks.");
+    for (const absent of ["Phase document closed", "Pushed", "Checked just now", "done anyway"]) expect(words).not.toContain(absent);
   });
 
-  it("puts Have Kiln resume in the terminal card and the rows saved at the stop, labelled Why Kiln stopped, below the two cards (AC-STOPCHECK-01, 02)", () => {
-    const html = handBack(handBackSnapshot());
-    const words = text(html);
-    order(words, "Talk it through in your terminal", "For a back-and-forth with Claude Code. The full conversation comes with you.", "Changed the plan?", "Got it back on track? Exit Claude Code, then: Have Kiln resume Phase 2b", "Kiln picks up the same conversation, including your terminal discussion, and finishes Phase 2b.", "Is Phase 2b already done?");
-    // The failing row saved at the stop under Why Kiln stopped, with when it was checked and no passed count; the passing rows beneath.
-    expect(words).toContain("Why Kiln stopped Checked when Kiln stopped, 11:52:00 AM Required development delivery verified Not yet");
-    expect(words).not.toContain("3 of 4 passed");
-    expect(words).not.toContain("Completion checks");
-    order(words, "Required development delivery verified Not yet", "Also checked when Kiln stopped", "Phase doc closed Passed", "Pushed Passed", "Check Phase 2b again Check again runs all of Phase 2b’s completion checks.");
-    expect(words).toContain("If you finished it yourself, or think Kiln got it wrong, check again. If every check passes, Kiln closes out Phase 2b and moves to the next step. Nothing is committed or pushed for you.");
-    order(words, "Is Phase 2b already done?", "Required development delivery verified Not yet", "api-checkpoint / verify: /deployed_sha does not match", "Check Phase 2b again");
-    expect(words).not.toContain("Back from your terminal?");
-    expect(words).not.toContain("Verify Phase 2b & advance");
-    expect(words).not.toContain("Resume Phase 2b in Kiln");
-    expect(words).not.toContain("Open the conversation in your terminal");
-    // Mark complete shows below the checks but waits for a recheck (AC-WAIVE-02).
-    order(words, "Check Phase 2b again", "Phase 2b is done, and Kiln’s check is wrong?", "Mark Phase 2b complete", "Check again first. If a check still fails, this button becomes available.");
-    expect(button(html, "Mark Phase 2b complete")).toContain("disabled");
-    expect(words).not.toContain("Mark it complete. Kiln skips");
-    expect(words).not.toContain("still has");
-  });
-
-  it("keeps the fresh-session title and the resume-unavailable note when the conversation can't be resumed", () => {
-    const words = text(handBack(handBackSnapshot({ resumeOffered: false, rechecked: true })));
-    expect(words).toContain("Start a fresh session in your terminal");
-    expect(words).toContain("Resume is unavailable. Use the terminal recovery instructions to finish Phase 2b, then check it again below.");
-    expect(words).not.toContain("Have Kiln resume");
-    expect(words).not.toContain("Got it back on track?");
-    // After a failed recheck it counts what fails, without pointing at a resume that isn't offered.
-    expect(words).toContain("Phase 2b still has 1 failing check.");
-    expect(words).not.toContain("have Kiln resume it above");
-  });
-
-  it("after a failed recheck, says how many checks fail, points to resuming, and offers Mark complete below the checks (AC-WAIVE-02/03)", () => {
-    const words = text(handBack(handBackSnapshot({ rechecked: true })));
-    // Once the completion checks have run, every row shows under Completion checks, and Check again's line is gone (AC-STOPCHECK-03).
-    expect(words).toContain("Completion checks Checked again 11:56:05 AM · 3 of 4 passed");
-    expect(words).not.toContain("Why Kiln stopped");
-    expect(words).not.toContain("Also checked when Kiln stopped");
-    expect(words).not.toContain("Check again runs all of");
-    order(words, "Check Phase 2b again", "Phase 2b still has 1 failing check. If the work isn’t finished, have Kiln resume it above.", "Phase 2b is done, and Kiln’s check is wrong?",
-      "Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to the next step. Phase 2b will show as “Complete · 1 check waived”.", "Mark Phase 2b complete");
-  });
-
-  it("never says Checked again after a recheck that could not finish, keeping the earlier rows' time and label", () => {
-    const snapshot = handBackSnapshot();
-    snapshot.needsYou!.checkedAt = "2026-10-17T15:52:00Z";
-    snapshot.needsYou!.checkRun = { id: "run-2b-unfinished", at: "2026-10-17T15:56:05Z", origin: "recheck", finished: false };
-    snapshot.needsYou!.markComplete = { offered: false, reason: "The last check could not finish." };
-    const words = text(handBack(snapshot));
-    expect(words).not.toContain("Checked again");
-    expect(words).toContain("Why Kiln stopped Checked 11:52:00 AM Required development delivery verified");
-    expect(words).not.toContain("3 of 4 passed");
-    expect(words).not.toContain("still has");
-    // After a finished check of the completion checks, an unfinished one keeps the Completion checks label (AC-STOPCHECK-03).
-    snapshot.needsYou!.rowsAreCompletionChecks = true;
-    expect(text(handBack(snapshot))).toContain("Completion checks Checked 11:52:00 AM · 3 of 4 passed");
-  });
-
-  it("writes an audit's name in lower case mid-sentence, as the mockup does: Check delivery audit again", () => {
+  it("says when the person's own check ran and whether anything changed (AC-STOPCHECK-03)", () => {
     const snapshot = handBackSnapshot({ rechecked: true });
-    snapshot.liveControl = { ...(snapshot.liveControl ?? {}), label: "Delivery audit" } as NonNullable<Snapshot["liveControl"]>;
-    const html = handBack(snapshot);
-    const words = text(html);
-    expect(button(html, "Check delivery audit again")).toBeDefined();
-    expect(button(html, "Have Kiln resume delivery audit")).toBeDefined();
-    order(words, "Is delivery audit already done?", "Kiln closes out delivery audit and moves to the next step.", "Delivery audit still has 1 failing check.");
-    expect(words).not.toMatch(/Check Delivery audit again|resume Delivery audit/);
+    const at = (minutes: number) => card(strip(renderPage({ snapshot, now: Date.parse("2026-10-17T15:56:05Z") + minutes * 60_000 }).body));
+    expect(at(0)).toContain("Checked just now. What’s missing has changed.");
+    snapshot.needsYou!.checkRun!.unchanged = true;
+    expect(at(0)).toContain("Checked just now. Nothing has changed.");
+    expect(at(5)).toContain("Checked 11:56 AM. Nothing has changed.");
+    expect(at(0)).not.toContain("Check again runs all of");
   });
 
-  it("adds the missing-work paragraph when a failing item is unpushed work", () => {
-    const words = text(handBack(handBackSnapshot({ rechecked: true, mixed: true })));
-    expect(words).toContain("Checked again 11:56:05 AM · 1 of 4 passed");
-    expect(words).toContain("Phase 2b still has 3 failing checks.");
-    order(words, "Kiln skips the 3 failing checks above, records them as waived", "acme-shop has work that is not committed and pushed. Work that is not committed and pushed will be missing from the final pull request. To push it instead, have Kiln resume Phase 2b.", "Mark Phase 2b complete");
+  it("says why a check couldn't finish, above what an earlier one read, and offers going on (AC-WAIVE-01)", () => {
+    const snapshot = handBackSnapshot({ rechecked: true });
+    snapshot.needsYou!.checkRun = { id: "run-2b-unfinished", at: "2026-10-17T15:58:00Z", origin: "recheck", finished: false, askedBy: "person", unfinishedReason: "origin is unreachable." };
+    const words = card(handBack(snapshot));
+    order(words, "Kiln couldn’t finish checking: origin is unreachable. What’s below was read 11:56 AM.", "Required development delivery verified Not yet", "Check again", "Tried just now.", "Mark phase 2b done anyway");
+    expect(words).not.toContain("Checked just now");
+  });
+});
+
+describe("going on without a fix (Kiln Follow Your Run UI AC-WAIVE-01, AC-WAIVE-02)", () => {
+  it("is a quiet choice after Check again once the person's own check still found something missing", () => {
+    const html = handBack(handBackSnapshot({ rechecked: true }));
+    order(card(html), "Check again", "Checked just now.", "Mark phase 2b done anyway");
+    expect(button(workCard(html), "Mark phase 2b done anyway")).toMatch(/class="link[^>]*data-go-on/);
+    // Nothing is said of what it would do before it is pressed.
+    expect(card(html)).not.toContain("Kiln passes over");
   });
 
-  it("hides Mark complete while Kiln is checking, and disables Check again", () => {
-    const html = handBack(handBackSnapshot({ rechecked: true, checking: true }));
-    expect(text(html)).not.toContain("Mark Phase 2b complete");
-    expect(button(html, "Check Phase 2b again")).toContain("disabled");
+  it("asks once with what it passes over, what it leads to and how to finish it instead, the check behind Yes running", () => {
+    const html = handBack(handBackSnapshot({ rechecked: true, checking: true, mixed: true }), page({ pending: "mark", markOffer: markCompleteOfferSample(true) }));
+    order(card(html), "Mark phase 2b done with 3 checks waived?", "Kiln passes over three checks: Phase document closed, Pushed and Required development delivery verified.", "Phase 3 starts from phase 2b’s work as it is now.", "That work stays on the feature branch, in the PRD’s folder. The final pull request will be missing commits that aren’t pushed. Its document stays without a Closed line.", "To finish it instead, resume phase 2b.", "Cancel", "Checking once more, then going on.");
+    expect(workCard(html)).toMatch(/role="alertdialog"/);
+    for (const label of ["Resume", "Cancel"]) expect(button(workCard(html), label)).toContain("disabled");
   });
 
-  it("reads Checking… on the pressed button while its rerun runs, with resume, reply and Check again disabled (AC-WAIVE-06)", () => {
-    const offer = markCompleteOfferSample();
-    const html = handBack(handBackSnapshot({ rechecked: true, checking: true }), page({ pending: "mark", markOffer: offer }));
-    expect(button(html, "Checking…")).toContain("disabled");
-    expect(button(html, "Check Phase 2b again")).toContain("disabled");
-    expect(button(html, "Have Kiln resume Phase 2b")).toContain("disabled");
-    expect(button(html, "Send reply &amp; resume Phase 2b")).toContain("disabled");
+  it("asks again, saying so, when the check behind Yes couldn't finish or items for the person changed, which no row marks (Kiln Follow Your Run UI AC-WAIVE-01)", () => {
+    const words = (change: ItemChange) => card(handBack(handBackSnapshot({ rechecked: true }), page({ markChanges: [change] })));
+    order(words({ check: "Kiln’s check", subject: "", change: "newly_failing", after: "origin didn’t answer." }), "Nothing was passed over. This time Kiln couldn’t finish checking. Read why, then choose again.", "Yes, mark it done");
+    order(words({ check: "Nothing holds the run", subject: "item-2", change: "newly_failing", after: "Publish the page" }), "Nothing was passed over. The items waiting for you have changed. Review them, then choose again.", "Yes, mark it done");
   });
 
-  it("highlights the changed item and offers Mark complete again at once on the new run (AC-WAIVE-04)", () => {
+  it("asks again when the check behind Yes found something else, naming what is new (AC-WAIVE-04)", () => {
     const snapshot = handBackSnapshot({ rechecked: true });
     const delivery = snapshot.needsYou!.checks.at(-1)!;
     const added = "api-checkpoint / deploy: Deployment has no independently observed historical successful status.";
     delivery.facts.push(added);
     delivery.items!.push({ kind: "development_requirement", subject: "api-checkpoint/deploy", text: added, against: "api-checkpoint@abcdef123456" });
     const changes: ItemChange[] = [{ check: delivery.name, subject: "api-checkpoint/deploy", change: "newly_failing", after: added }];
-    const words = text(handBack(snapshot, page({ markChanges: changes })));
+    const words = card(handBack(snapshot, page({ markChanges: changes })));
     expect(words).toContain(`New ${added}`);
     expect(words).not.toContain("New api-checkpoint / verify");
-    order(words, "Mark Phase 2b complete", "The results changed since your last check. Nothing was marked complete. A new item, marked New above, is failing under Required development delivery verified. Review it, then choose again.");
-    expect(words).not.toContain("still has");
+    order(words, "Mark phase 2b done with 1 check waived?", "Nothing was passed over. A new item, marked New above, is failing under Required development delivery verified. Review it, then choose again.", "Yes, mark it done");
+    // Nothing named as new or changed still says the result isn't the one asked about.
+    expect(card(handBack(snapshot, page({ markChanges: [] })))).toContain("The result has changed since you were asked. Nothing was passed over.");
   });
 
-  it("shows an error by the button", () => {
-    const words = text(handBack(handBackSnapshot({ rechecked: true }), page({ markError: "The checks could not finish: origin is unreachable." })));
-    order(words, "Mark Phase 2b complete", "The checks could not finish: origin is unreachable.");
+  it("says why it couldn't go on, and can't be pressed while disconnected", () => {
+    order(card(handBack(handBackSnapshot({ rechecked: true }), page({ markError: "The checks could not finish: origin is unreachable." }))), "Mark phase 2b done anyway", "The checks could not finish: origin is unreachable.");
+    const lost = strip(renderPage({ snapshot: handBackSnapshot({ rechecked: true }), connected: false, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW, page: page() }).body);
+    expect(button(workCard(lost), "Mark phase 2b done anyway")).toContain("disabled");
   });
 
-  it("submits nothing while disconnected", () => {
-    const html = handBack(handBackSnapshot({ rechecked: true }));
-    expect(button(html, "Mark Phase 2b complete")).toContain("disabled");
-  });
-});
-
-describe("Mark complete on the standard Needs you page (AC-WAIVE-02)", () => {
-  it("sits below Check again in the side panel, with a carried waiver's tag inside the failing check", () => {
-    const html = needsYou(finalDeliveryNeedsYouSnapshot());
-    const words = text(html);
-    order(words, "Development delivery and remaining review Not yet", "Waived api-checkpoint / verify · waived at Phase 2b, 10/17/2026, 11:58 AM · browser · alex", "acme-shop: unresolved — no complete source-work delivery provenance.",
-      "Check again", "Final delivery is done, and Kiln’s check is wrong?", "Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to Complete. Final delivery will show as “Complete · 1 check waived”.", "Mark final delivery complete");
-    expect(button(html, "Mark final delivery complete")).not.toContain("disabled");
+  it("keeps a carried waiver's tag on its item within a check that still fails (AC-WAIVE-10)", () => {
+    order(card(needsYou(finalDeliveryNeedsYouSnapshot())), "Development delivery and remaining review Not yet", "Waived api-checkpoint / verify · waived at Phase 2b, 10/17/2026, 11:58 AM · browser · alex", "acme-shop: unresolved — no complete source-work delivery provenance.", "Check again", "Mark the final pull request done anyway");
   });
 
-  it("reads Checked again with the recheck's time under Completion checks, and Checked when Kiln stopped under Why Kiln stopped before any (AC-STOPCHECK-01 to 03)", () => {
-    const after = text(needsYou(finalDeliveryNeedsYouSnapshot()));
-    expect(after).toContain("Check again Checked again 12:41 PM.");
-    expect(after).toMatch(/^.*Completion checks Development delivery and remaining review/);
-    expect(after).not.toContain("Check again runs all of");
-    const first = finalDeliveryNeedsYouSnapshot();
-    first.needsYou!.checkRun = { id: "run-pr-stop", at: "2026-10-17T16:41:00Z", origin: "stop", finished: true };
-    delete first.needsYou!.rowsAreCompletionChecks;
-    first.needsYou!.recheckRunsAll = true;
-    const words = text(needsYou(first));
-    expect(words).toContain("Why Kiln stopped Development delivery and remaining review");
-    expect(words).toContain("Check again Checked when Kiln stopped, 12:41 PM. Check again runs all of final delivery’s completion checks.");
-    expect(words).not.toContain("Checked again");
-    expect(words).not.toContain("Completion checks");
-    // Where Check again reruns only the check that stopped Kiln, the line is left out (AC-STOPCHECK-02).
-    delete first.needsYou!.recheckRunsAll;
-    expect(text(needsYou(first))).not.toContain("Check again runs all of");
-  });
-
-  it("shows Mark complete unusable before a recheck, saying to check again first", () => {
-    const snapshot = finalDeliveryNeedsYouSnapshot();
-    snapshot.needsYou!.markComplete = { offered: false, reason: "No check has run since final delivery stopped.", awaitingRecheck: { label: "Mark final delivery complete", heading: "Final delivery is done, and Kiln’s check is wrong?" } };
-    const html = needsYou(snapshot);
-    order(text(html), "Check again", "Final delivery is done, and Kiln’s check is wrong?", "Mark final delivery complete", "Check again first.");
-    expect(button(html, "Mark final delivery complete")).toContain("disabled");
-    expect(text(html)).not.toContain("Mark it complete. Kiln skips");
-  });
-
-  it("shows no Mark complete when nothing is left to waive", () => {
-    const snapshot = finalDeliveryNeedsYouSnapshot();
-    snapshot.needsYou!.markComplete = { offered: false, reason: "Every check passed. Check again advances without a waiver." };
-    expect(text(needsYou(snapshot))).not.toContain("Mark final delivery complete");
-  });
-
-  it("says first that the audit left no report", () => {
-    const snapshot = finalDeliveryNeedsYouSnapshot();
-    snapshot.needsYou!.markComplete = { ...markCompleteOfferSample(), heading: "Delivery audit is done, and Kiln’s check is wrong?", label: "Mark delivery audit complete", noReport: true,
-      sentence: ["No audit report. Kiln couldn’t read a report from this audit, so it can’t tell what the audit found.", "Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, counts the audit as passed and moves on to the test audit. Delivery audit will show as “Complete · 1 check waived” with a warning: no audit report."] };
-    order(text(needsYou(snapshot)), "Delivery audit is done, and Kiln’s check is wrong?", "! No audit report Kiln couldn’t read a report from this audit, so it can’t tell what the audit found.", "counts the audit as passed and moves on to the test audit", "Mark delivery audit complete");
-  });
-});
-
-describe("a stop that is only Kiln's record leads with Mark complete (AC-WAIVE-02)", () => {
-  it("says the phase is done, credits the session that split it off and built it, and puts Mark complete first", () => {
-    const html = needsYou(bookkeepingNeedsYouSnapshot());
-    const words = text(html);
-    order(words, "Phase 2a is done. Only Kiln’s record of it is out of date.", "Phase 2’s session built and closed it, and Kiln accepted it then.", "Kiln found nothing else missing: mark it complete to carry on.",
-      "Phase 2a is done, and Kiln’s check is wrong?", "Mark Phase 2a complete", "Completion checks", "Phase 2a needs a current development-delivery assessment.", "Check again");
-    expect(button(html, "Mark Phase 2a complete")).not.toContain("disabled");
-    expect(words.split("Mark Phase 2a complete")).toHaveLength(2);
-    // The checks sit beside or below Mark complete here, so its sentence doesn't point above.
-    expect(words).toContain("Kiln skips the 1 failing check, records it as waived");
-    for (const absent of ["No Kiln session ran this phase", "Pick it up yourself", "Copy prompt", "Session can’t be opened?"]) expect(words).not.toContain(absent);
-  });
-
-  it("keeps Mark complete first, unusable, before a recheck", () => {
-    const snapshot = bookkeepingNeedsYouSnapshot();
-    snapshot.needsYou!.markComplete = { offered: false, reason: "No check has run since Phase 2a stopped.", awaitingRecheck: { label: "Mark Phase 2a complete", heading: "Phase 2a is done, and Kiln’s check is wrong?" } };
-    const html = needsYou(snapshot);
-    order(text(html), "Phase 2a is done. Only Kiln’s record of it is out of date.", "Mark Phase 2a complete", "Check again first.", "Check again");
-    expect(button(html, "Mark Phase 2a complete")).toContain("disabled");
+  it("stands first where only Kiln's own record is out of date, with no reply and no command (AC-STOP-01)", () => {
+    const words = card(needsYou(bookkeepingNeedsYouSnapshot()));
+    order(words, "Phase 2a is done. Only Kiln’s record of it is out of date.", "Phase 2’s session built and closed it, and Kiln accepted it then.", "mark it done to carry on.", "Mark phase 2a done anyway", "Check again");
+    expect(words.split("Mark phase 2a done anyway")).toHaveLength(2);
+    for (const absent of ["No Kiln session ran this phase", "terminal", "Reply to", "needs a current development-delivery assessment"]) expect(words).not.toContain(absent);
   });
 });
 
@@ -289,9 +166,9 @@ describe("a waived check reads Waived, never Passed (AC-WAIVE-10)", () => {
   });
 
   it("marks final delivery and the waived phase on the Complete screen", () => {
-    const words = text(strip(render(Complete, { props: { snapshot: completeWaivedSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body));
+    const words = text(strip(renderPage({ snapshot: completeWaivedSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body));
     expect(words).toMatch(/Store credit phase-2b-store-credit\.md [^]*?Complete · 1 check waived/);
-    expect(words).toMatch(/Final pull request pull request session [^]*?Complete · 1 check waived/);
+    expect(words).toMatch(/PR Final pull request [^]*?1 check waived/);
   });
 
   it("puts the no-report warning beside a waived audit's label and explains it in its detail (AC-WAIVE-12)", () => {

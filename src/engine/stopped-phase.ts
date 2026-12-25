@@ -4,10 +4,13 @@
 // Claude conversation can be reopened.
 
 import { claudeHistoryAvailability } from "../session/transcripts.js";
+import { UNREAD_QUESTION } from "../session/session-question.js";
 import { readOutputLines, runReportedInit } from "../session/claude-session.js";
-import type { SessionRecord, SessionRun } from "../state/records.js";
+import type { CheckResult, PhaseFacts, SessionRecord, SessionRun } from "../state/records.js";
+import { CHECK_NAMES } from "./checks.js";
 import { runGit, type GitContext } from "./git-reads.js";
 import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
+import { PLAN_CHECK } from "./waivers.js";
 
 /** A run began a conversation: Claude's stream reported `init`; for Codex, a turn was accepted or its dispatch is ambiguous. */
 export function runBegan(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
@@ -29,13 +32,29 @@ export function conversationBegan(stateDirectory: string, session: SessionRecord
 }
 
 /**
+ * A run's result in the agent's own words. Cursor CLI's and Antigravity CLI's readers save why a run
+ * failed as its result, which is Kiln's sentence and never something the agent said. Nor is Claude
+ * Code's own text for a used-up limit or an API error: a run it gave up on ends with that text as a
+ * result that is both a success and an error.
+ *
+ *   agentResult({ result: { subtype: "cursor_stop", isError: true, text: "Cursor ended the turn: an error" }, … })  // undefined
+ */
+export function agentResult(run: SessionRun | undefined): string | undefined {
+  const { result } = run ?? {};
+  if (!result?.text?.trim() || result.subtype === "cursor_stop" || result.subtype === "antigravity_stop") return undefined;
+  if ((run!.limitRefusal || result.subtype === "success") && result.isError && !run!.codex && !run!.cursor && !run!.antigravity) return undefined;
+  if (run!.antigravity && (result.isError && result.text === run!.antigravity.turnError || result.text === UNREAD_QUESTION)) return undefined;
+  return result.text;
+}
+
+/**
  * A session's last recorded final message: the one the carry-on prompt carries and a stopped
  * phase's first card shows (run restart "A Stopped Phase's Facts", Case).
  *
  *   lastRecordedRun(session)?.result?.text  // "Blocked before any code."
  */
 export function lastRecordedRun(session: SessionRecord): SessionRun | undefined {
-  return session.runs.findLast(run => run.result?.text?.trim());
+  return session.runs.findLast(run => agentResult(run) !== undefined);
 }
 
 /** The session whose latest run started last; a record with no run is never the latest launch. */
@@ -54,25 +73,56 @@ export function latestConversation(stateDirectory: string, sessions: readonly Se
   return sessions.findLast(session => conversationBegan(stateDirectory, session));
 }
 
+/**
+ * Whether a stop recorded on this work is a phase plan Kiln couldn't read, which is the whole run's
+ * and not the work's own. One an earlier Kiln saved has no mark: a plan stop that asks about no
+ * repository, on work no session ran for, is one.
+ */
+export function planReadStop({ stop, sessionIds }: Pick<PhaseFacts, "stop" | "sessionIds">): boolean {
+  return !!stop && (!!stop.planRead || stop.kind === "plan" && !stop.repository && !stop.locate?.length && !sessionIds.length && stop.checks.every(check => check.name === PLAN_CHECK));
+}
+
+/** Whether a row is about the phase plan being read or the feature branch being current, which are the whole run's, whichever work met them. */
+export const planOrBranchRow = (check: CheckResult): boolean => check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch;
+
+/** Whether a failed row is the unread plan itself, or only repeats its problem because nothing else could be judged without it. */
+const overThePlan = (problems: ReadonlySet<unknown>, check: CheckResult): boolean => planOrBranchRow(check) || check.facts.length > 0 && check.facts.every(fact => problems.has(fact));
+/**
+ * What a stop lacks beside a phase plan Kiln couldn't read or a feature branch that isn't current,
+ * which no session of the work's knows of (Kiln Follow Your Run UI AC-STOP-02, AC-STOP-03).
+ *
+ *   failedBesidePlan([planCheck(unread), { name: "Everything committed", passed: false, … }])  // [the second]
+ */
+export function failedBesidePlan(checks: readonly CheckResult[]): CheckResult[] {
+  const failed = checks.filter(check => !check.passed);
+  const problems = new Set<unknown>(failed.filter(planOrBranchRow).flatMap(check => check.facts));
+  return failed.filter(check => !overThePlan(problems, check));
+}
+
 export interface PhaseWork {
-  repositories: { name: string; commits: { sha: string; subject: string }[]; uncommittedFiles: number }[];
+  /** `unmerged`: how many of a phase's commits, in a folder of its own, the feature branch doesn't have yet. */
+  repositories: { name: string; commits: { sha: string; subject: string }[]; uncommittedFiles: number; unmerged?: number }[];
   builtNothing: boolean;
 }
 export type WorkRead = PhaseWork | { unknown: string };
 
-export interface WorkRepository { name: string; /** What a failed read names it by (find repositories anywhere AC-FOLDER-02); absent: its name. */ label?: string; worktreePath: string; baseBranch: string; startCommit: string | undefined }
+export interface WorkRepository { name: string; /** What a failed read names it by (find repositories anywhere AC-FOLDER-02); absent: its name. */ label?: string; worktreePath: string; baseBranch: string; startCommit: string | undefined; /** The other phases' work, left out of this one's when the feature branch brought it in. */ others?: OtherPhaseWork[] }
+/** `built`: the phase is done by its own work, so a branch that ends at its tip was only brought up to it. */
+export interface OtherPhaseWork { tip: string; startCommit: string; built: boolean }
 
 /**
  * Per set-up repository: the commits the feature branch's tip has that neither the phase's start
  * commit there nor the base's tip on origin has, and the worktree's uncommitted files. A read
- * that fails makes the work unknown, naming the read.
+ * that fails makes the work unknown, naming the read. `mergesInto`: the feature branch a phase in a
+ * folder of its own merges back into, by which its commits still to merge are counted.
  *
  *   await readPhaseWork(git, [{ name: "harbor-ledger", worktreePath, baseBranch: "develop", startCommit }], "feature/x")
  *   // { repositories: [{ name: "harbor-ledger", commits: [], uncommittedFiles: 0 }], builtNothing: true }
  */
-export async function readPhaseWork(git: GitContext, repositories: readonly WorkRepository[], branch: string): Promise<WorkRead> {
+export async function readPhaseWork(git: GitContext, repositories: readonly WorkRepository[], branch: string, mergesInto?: string): Promise<WorkRead> {
   const readOne = async (entry: WorkRepository): Promise<PhaseWork["repositories"][number] | string> => {
     let commits: { sha: string; subject: string }[] = [];
+    let unmerged = 0;
     // A repository with no start commit for the phase has no commits of the phase.
     if (entry.startCommit) {
       const base = `refs/remotes/origin/${entry.baseBranch}`;
@@ -80,12 +130,36 @@ export async function readPhaseWork(git: GitContext, repositories: readonly Work
       const log = await runGit(git, entry.worktreePath, ["log", "--format=%H%x09%s", `refs/heads/${branch}`, `^${entry.startCommit}`, ...(hasBase.exitCode === 0 ? [`^${base}`] : []), "--"]);
       if (log.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
       commits = log.stdout.split(/\r?\n/).filter(line => line.includes("\t")).map(line => { const [sha, ...subject] = line.split("\t"); return { sha: sha!, subject: subject.join("\t") }; });
+      // Another phase's own commits are the ones its branch was built by, never what it merged in, which can be this phase's.
+      // They came into this branch only when it was built on that phase's tip: one that landed later was built on this phase's.
+      const at = async (ref: string) => (await runGit(git, entry.worktreePath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).stdout.trim();
+      let former: string[] | undefined;
+      const formerTips = async () => former ??= [...new Set((await runGit(git, entry.worktreePath, ["reflog", "show", "--format=%H", `refs/heads/${branch}`, "--"])).stdout.split(/\r?\n/).filter(Boolean))];
+      const here = commits.length && entry.others?.length ? await at(`refs/heads/${branch}`) : "";
+      for (const other of commits.length ? entry.others ?? [] : []) {
+        const tip = await at(other.tip);
+        if (!tip || tip === here && !other.built || (await runGit(git, entry.worktreePath, ["merge-base", "--is-ancestor", tip, here])).exitCode !== 0) continue;
+        // What this branch held before it took that phase in is this phase's, even where the other rebased onto it. Git's own log of the branch says so; without one there is only the ancestry.
+        const before: string[] = [];
+        for (const held of (await formerTips()).filter(one => one !== here)) if ((await runGit(git, entry.worktreePath, ["merge-base", "--is-ancestor", tip, held])).exitCode === 1) before.push(`^${held}`);
+        const own = await runGit(git, entry.worktreePath, ["rev-list", "--first-parent", tip, `^${other.startCommit}`, ...before, "--"]);
+        if (own.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
+        const theirs = new Set(own.stdout.split(/\r?\n/));
+        commits = commits.filter(commit => !theirs.has(commit.sha));
+      }
+      if (mergesInto !== undefined && commits.length) {
+        const refs = await runGit(git, entry.worktreePath, ["for-each-ref", "--format=%(refname)", `refs/heads/${mergesInto}`, `refs/remotes/origin/${mergesInto}`]);
+        const left = await runGit(git, entry.worktreePath, ["rev-list", `refs/heads/${branch}`, `^${entry.startCommit}`, ...refs.stdout.split(/\r?\n/).filter(Boolean).map(ref => `^${ref}`), "--"]);
+        if (refs.exitCode !== 0 || left.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
+        const waits = new Set(left.stdout.split(/\r?\n/));
+        unmerged = commits.filter(commit => waits.has(commit.sha)).length;
+      }
     }
     // A read never takes the index lock, so it can't make a catch-up's fast-forward fail (run restart AC-CURRENT-01).
     const status = await runGit(git, entry.worktreePath, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
     if (status.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s uncommitted changes.`;
     const uncommittedFiles = status.stdout.split(/\r?\n/).filter(line => line.trim() !== "").length;
-    return { name: entry.name, commits, uncommittedFiles };
+    return { name: entry.name, commits, uncommittedFiles, ...(mergesInto === undefined ? {} : { unmerged }) };
   };
   const results = await Promise.all(repositories.map(readOne));
   const failed = results.find((result): result is string => typeof result === "string");

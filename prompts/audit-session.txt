@@ -80,6 +80,8 @@ write "needs_you" with a blocker item that says what is needed.
 Items earlier audits left for a person (outstanding):
 {{outstanding}}
 
+{{sessionQuestion}}
+
 Prior accepted work:
 {{previous}}
 

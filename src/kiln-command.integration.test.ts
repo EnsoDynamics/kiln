@@ -73,7 +73,7 @@ describe("kiln run", () => {
     // The first line names the version, as `kiln --version` gives it (AC-START-09).
     expect(result.stdout.split("\n")[0]).toMatch(/^Kiln \d+\.\d+\.\d+/);
     expect(result.stdout.split("\n")[1]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed");
-    expect(result.stdout.split("\n")[2]).toMatch(/^● Opened http:\/\/127\.0\.0\.1:\d+\/customer-returns\. Review it there and press Start\.$/);
+    expect(result.stdout.split("\n")[2]).toMatch(/^● Opened http:\/\/127\.0\.0\.1:\d+\/customer-returns\. Review it there and press Start the build\.$/);
     expect(result.exitCode).toBe(130);
   });
 

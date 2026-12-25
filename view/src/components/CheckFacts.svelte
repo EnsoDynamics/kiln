@@ -8,12 +8,13 @@
   import type { CheckResult } from "../../../src/state/records.js";
   import { factLines, itemName, waiverTag } from "../lib/waivers.js";
 
-  let { snapshot, check, changes = [] }: { snapshot: Snapshot; check: CheckResult; changes?: readonly ItemChange[] } = $props();
+  // `lead`: the facts are the first thing the box says, as where its card is already headed by the check.
+  let { snapshot, check, changes = [], lead = false }: { snapshot: Snapshot; check: CheckResult; changes?: readonly ItemChange[]; lead?: boolean } = $props();
   const lines = $derived(factLines(check, changes));
 </script>
 
 {#each lines as line, index (index)}
-  <span class="fact" class:highlight={line.change !== undefined}>
+  <span class="fact" class:lead class:highlight={line.change !== undefined}>
     {#if line.item?.waiver}<span class="waived">Waived</span> {itemName(line.item)} · {waiverTag(snapshot, line.item.waiver)}
     {:else}{#if line.change === "new"}<span class="new">New</span>{" "}{:else if line.change === "changed"}<span class="new">Changed</span>{" "}{/if}{line.text}{/if}
   </span>
@@ -21,6 +22,7 @@
 
 <style>
   .fact { display: block; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .lead { font-size: 14px; line-height: 1.55; font-weight: 600; color: var(--amber); }
   .waived { color: var(--amber); font-weight: 600; }
   .new { color: var(--red); font-weight: 600; }
   .highlight { color: var(--muted); }

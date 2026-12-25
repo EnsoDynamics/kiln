@@ -50,8 +50,9 @@ export function assignedObligations(state: DevelopmentLedger, checkpoint: Delive
  * report names the criteria each repair phase or continuation inherits; a version-2 report, or an audit
  * marked complete with no usable report, names none, so the target inherits every criterion of the source
  * audit's obligations. Reads the effective result, so a waived audit hands its obligations on (AC-WAIVE-12).
+ * `phases`: the phases Kiln goes on with where the recorded plan is from before the audit's own, whose documents don't all read.
  */
-export function assignAuditObligations(context: DeliveryContext, sourceActivityId: string, target: DeliveryOwner): void {
+export function assignAuditObligations(context: DeliveryContext, sourceActivityId: string, target: DeliveryOwner, phases: readonly { id: string; closed: boolean }[] = context.record.plan ?? []): void {
   const source = { kind: "audit" as const, activityId: sourceActivityId };
   const { activity, manifest } = auditDeliveryScope(context, source);
   let effective: ReturnType<typeof effectiveAudit>;
@@ -61,7 +62,7 @@ export function assignAuditObligations(context: DeliveryContext, sourceActivityI
   const allKeys = manifest.criteria.map(one => one.key);
   let criterionKeys: string[];
   if (target.kind === "phase") {
-    const planned = context.record.plan?.find(one => one.id === target.phaseId);
+    const planned = phases.find(one => one.id === target.phaseId);
     // An audit marked complete counts as passed, yet still owns the phases its report, or with no usable
     // report its session, appended (AC-WAIVE-12; a `needs_you` report that added phases, AC-TEST-02).
     const ownsPhases = effective.outcome === "completion_phases" || effective.source === "waiver";

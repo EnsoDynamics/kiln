@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { phasesBesideNext, schedulePhases } from "./phase-schedule.js";
+import { phasesBesideNext, phasesWaitingFor, schedulePhases } from "./phase-schedule.js";
 
 const attended = { reason: "attended" } as const;
 const state = (over: Partial<Parameters<typeof schedulePhases>[1]> = {}) => ({ maximum: 2 as const, done: new Set<string>(), holding: new Set<string>(), ...over });
@@ -110,5 +110,15 @@ describe("the forecast and the phases beside the next activity (Kiln Parallel Ph
     expect(phasesBesideNext(leaves, undefined, placed, 3)).toEqual({});
     // A named phase that was split stands for its parts.
     expect(phasesBesideNext([{ id: "2a", waits: [] }, { id: "2b", waits: [] }, { id: "3", waits: ["2"] }], "3", [{ id: "2a", agentId: "claude_code" }], 2)).toEqual({});
+  });
+
+  it("names the phases that start once one is done, never one that still waits for another unfinished phase", () => {
+    const leaves = [{ id: "3" }, { id: "4", waits: [] }, { id: "5", waits: ["3"] }, { id: "6", waits: ["3", "4"] }, { id: "7", waits: "every_earlier" as const }];
+    expect(phasesWaitingFor(leaves, "3", new Set())).toEqual(["5"]);
+    expect(phasesWaitingFor(leaves, "3", new Set(["4"]))).toEqual(["5", "6"]);
+    expect(phasesWaitingFor(leaves, "3", new Set(["4", "5", "6"]))).toEqual(["7"]);
+    // A named phase that was split stands for its parts, and waits for all of them.
+    expect(phasesWaitingFor([{ id: "2a", waits: [] }, { id: "2b", waits: [] }, { id: "3", waits: ["2"] }], "2b", new Set(["2a"]))).toEqual(["3"]);
+    expect(phasesWaitingFor([{ id: "2a", waits: [] }, { id: "2b", waits: [] }, { id: "3", waits: ["2"] }], "2b", new Set())).toEqual([]);
   });
 });

@@ -18,6 +18,8 @@ import { observeGate, readGate, recordStop, unsettled, withGate } from "../live/
 import { operationLabel } from "../live/operation-label.js";
 import { sleepInterruption } from "./run-verdict.js";
 import { toolLineText } from "./session-output.js";
+import { questionBlock, toolQuestion } from "./session-question.js";
+import { namedAction, type LineAction } from "./agent-activity.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
@@ -297,7 +299,8 @@ interface Options {
   checkSpending(): void;
   onSubmitted(): void;
   onSpawned(control: SessionControl): void;
-  output(source: "cursor" | "tool" | "stderr", text: string): void;
+  /** `action`: what the line starts, or the action whose end or subagent it reports. */
+  output(source: "cursor" | "tool" | "out" | "subagent" | "stderr", text: string, action?: LineAction): void;
   changed(): void;
   stopping(): boolean;
   /** Runs once the attempt's processes have stopped, before its end is judged: the engine's last sleep reading. */
@@ -331,6 +334,8 @@ export async function runCursorSession(o: Options): Promise<void> {
   const dir = sessionFiles(o.stateDirectory, session).directory;
   const facts: CursorRunFacts = { attemptId: o.control.attemptId, processOwner: randomUUID(), priorMessages: 0, priorDigest: cursorHistoryDigest([]), outstanding: {}, delegates: 0 };
   const run: SessionRun = { cause: o.cause, startedAt: new Date().toISOString(), cursor: facts, control: o.control, ...(o.note ? { note: o.note } : {}) };
+  /** What Cursor's question tool asked, which is what ended the run. */
+  let asked: Record<string, unknown> | undefined;
   const save = () => { writeSessionRecord(o.stateDirectory, session); o.changed(); };
   const now = () => new Date().toISOString();
   // Kiln names a fresh conversation, so its ID is saved before any process can open it.
@@ -412,6 +417,8 @@ export async function runCursorSession(o: Options): Promise<void> {
   let writing = false, inputClosed = false;
   const wires = new Map<string, string>();
   const refused = new Set<string>();
+  /** Each open action of a delegate, with the parent's action that started that delegate. */
+  const delegateActions = new Map<string, string>();
   /** How each generation's turn ended, from its Stop hook. */
   const ends = new Map<string, TurnEnd>();
   /** Every instruction that may have reached the terminal, in the order Kiln accepted them. */
@@ -543,10 +550,10 @@ export async function runCursorSession(o: Options): Promise<void> {
           : superseded(generation) ? STEER_NOTICE : undefined;
         if (!refusal) return {};
         delete facts.outstanding[id]; refused.add(id); deletions.delete(id); answered.add(id); save();
-        o.output("tool", tool + " held");
+        o.output("tool", tool + " held", delegate ? undefined : { actionId: id });
         return deny(refusal);
       }
-      if (QUESTION.test(tool)) throw new Error(question(event.tool_input));
+      if (QUESTION.test(tool)) { asked = event.tool_input; throw new Error(question(event.tool_input)); }
       // Admission shares the gate's lock with Pause now and with an instruction's intent, so a
       // tool is either admitted before them and finishes, or refused.
       const refusal = run.live
@@ -574,7 +581,12 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (/^(?:Delete|delete_file)$/.test(tool) && typeof event.tool_input?.file_path === "string") deletions.set(id, event.tool_input.file_path);
       if (delegate && !(facts.delegateChats ??= []).includes(event.session_id)) facts.delegateChats.push(event.session_id);
       save();
-      o.output("tool", clean(toolLineText({ name: shown(tool), ...(event.tool_input ? { input: event.tool_input as Record<string, unknown> } : {}) })));
+      const input = event.tool_input as Record<string, unknown> | undefined;
+      const named = namedAction(shown(tool), input, o.cwd);
+      // A delegate's work folds under the action that started it: the last one still open.
+      const parentAction = delegate ? Object.keys(facts.outstanding).findLast(one => one !== id && DELEGATE.has(facts.outstanding[one]!)) : undefined;
+      if (delegate && parentAction !== undefined) delegateActions.set(id, parentAction);
+      o.output(delegate ? "subagent" : "tool", clean(toolLineText({ name: shown(tool), ...(input ? { input } : {}) })), { ...(delegate ? parentAction === undefined ? {} : { actionId: parentAction } : { actionId: id }), verb: named.verb, target: clean(named.target) });
       return {};
     }
     if (name === "PostToolUse" || name === "PostToolUseFailure") {
@@ -599,7 +611,10 @@ export async function runCursorSession(o: Options): Promise<void> {
         try { output = typeof result?.output_for_prompt === "string" ? JSON.parse(result.output_for_prompt).output : undefined; } catch { output = result?.output_for_prompt; }
         if (typeof output === "string" && output) command.output = clean(output).slice(0, 65536);
       }
-      if (name === "PostToolUseFailure") o.output("stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000));
+      const under = delegateActions.get(id);
+      delegateActions.delete(id);
+      if (name === "PostToolUseFailure") o.output(delegate ? "subagent" : "stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000), delegate ? under === undefined ? {} : { actionId: under } : { actionId: id });
+      else if (!delegate) o.output("out", command?.output ?? "", { actionId: id });
       save();
       // The notice names no instruction: its text reaches the model once, as the person's message.
       return superseded(generation) ? { hookSpecificOutput: { hookEventName: name, additionalContext: STEER_NOTICE } } : {};
@@ -775,6 +790,22 @@ export async function runCursorSession(o: Options): Promise<void> {
     let stamp: string | undefined;
     let expected = "";
     let shownBlocks = 0;
+    let shownText: string | undefined;
+    /** Puts what the saved conversation gained in the session's output, and ends the run at a question. */
+    const showBlocks = () => {
+      if (!turn) return;
+      for (const block of turn.blocks.slice(shownBlocks)) {
+        if (block.type === "text" && block.text) { shownText = clean(block.text); o.output("cursor", shownText); }
+        // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
+        const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
+        if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) {
+          asked = (block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined;
+          throw new Error(question(asked));
+        }
+      }
+      if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
+      shownBlocks = turn.blocks.length;
+    };
     let quietSince: number | undefined;
     const waiting = () => unsubmitted().length > 0 && (quietSince === undefined || Date.now() - quietSince < QUEUED_INPUT_GRACE_MS);
     const finishTurn = (end: TurnEnd) => {
@@ -789,7 +820,11 @@ export async function runCursorSession(o: Options): Promise<void> {
       turn = readTurn() ?? turn;
       const saved = turn?.finalText ? clean(turn.finalText) : undefined;
       const reported = end.message ? clean(end.message) : undefined;
-      const text = reported && (!saved || !saved.includes(reported.slice(0, 200))) ? reported : saved;
+      const late = !!reported && (!saved || !saved.includes(reported.slice(0, 200)));
+      const text = late ? reported : saved;
+      // What arrived with the end is the session's last message, so its output has it too (Kiln Follow Your Run UI AC-NOW-01).
+      showBlocks();
+      if (late && reported !== shownText) o.output("cursor", reported);
       if (text) run.result = { subtype: "response", isError: false, text };
       save();
     };
@@ -837,14 +872,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         if (cursor.transcript && nextStamp && (nextStamp !== stamp || digests.join() !== expected)) turn = readTurn() ?? turn;
         stamp = nextStamp; expected = digests.join();
         if (turn) {
-          for (const block of turn.blocks.slice(shownBlocks)) {
-            if (block.type === "text" && block.text) o.output("cursor", clean(block.text));
-            // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
-            const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
-            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new Error(question((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined));
-          }
-          if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
-          shownBlocks = turn.blocks.length;
+          showBlocks();
           if (turn.blocks.length && !run.control!.delivered) { session.firstResponseAt ??= now(); run.control!.delivered = true; save(); }
           await observeInputs(turn);
         }
@@ -923,6 +951,12 @@ export async function runCursorSession(o: Options): Promise<void> {
     await o.beforeEnd?.();
     const sleep = run.interruptedBy || o.stopping() ? undefined : sleepInterruption(session.sleeps, session.runs.indexOf(run), modelActivityAt ? [modelActivityAt] : []);
     if (sleep) { run.interruptedBy = "sleep"; run.interruptedAt = sleep.at; delete run.limitRefusal; }
+    if (asked) {
+      // Kiln ended the run at the question, so its last text stands for the final message a block would be in.
+      const said = turn?.blocks.findLast(block => block.type === "text" && block.text)?.text;
+      const question = questionBlock(said ?? "") ?? toolQuestion(asked);
+      if (question) run.question = question;
+    }
     if (facts.failure) { run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; o.output("stderr", facts.failure); }
     run.endedAt = now(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;
     save();

@@ -23,6 +23,9 @@ export function isModelResponse(event: StreamEvent): boolean {
   return event.type === "assistant" && event.message?.model !== "<synthetic>";
 }
 
+/** Claude Code's own notice that a usage limit is used up. Kiln's own words say that, so it is never shown as something the agent said. */
+export const isLimitNotice = (event: StreamEvent): boolean => event.type === "assistant" && !isModelResponse(event) && event.error === "rate_limit";
+
 /**
  * The sleep that cut a run off, if one did: a sleep recorded on the run, with no model response
  * arriving after the latest such sleep was detected. Arrival stamps and `detectedAt` are both

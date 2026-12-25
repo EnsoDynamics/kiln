@@ -58,7 +58,8 @@ describe("agent selection before work", () => {
     await page.waitFor(`!!document.querySelector('[data-accounts] button[data-refresh]')`);
     const text = await page.evaluate<string>(`document.body.textContent`);
     expect(text).toContain("No new session has started");
-    expect(text).toContain("claude auth login");
+    // The account is signed in, so its card's command starts a session that is told the problem (Kiln Follow Your Run UI AC-STOP-02).
+    expect(text).toContain("Starts a new session that already knows the problem.");
     expect(text).not.toContain("Fix the phase plan");
     expect(text).not.toContain("Pick it up yourself");
     // The stop names where to change the choice; the person changes the row's Model default
@@ -144,10 +145,9 @@ describe("agent selection before work", () => {
     expect(await page.evaluate(`${row("Another allowance [other] · primary")}.querySelector('.lpct').textContent`)).toBe("4%");
     expect(await page.evaluate(`${row("codex · secondary")}.dataset.state`)).toBe("unknown");
     expect(await page.evaluate(`${row("codex · secondary")}.querySelector('.lpct').textContent`)).toBe("Unknown");
-    expect(await page.evaluate<string>(`${entry}.textContent`)).toContain("Close to the limit. Sign in to another account before starting.");
-    // The line on how to switch accounts is the Paused page's alone (technical design, "Details and separate charges").
-    expect(await page.evaluate(`${entry}.querySelector('.switch')`)).toBeNull();
-    expect(await page.evaluate<boolean>(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Start' && b.disabled)`)).toBe(true);
+    expect(await page.evaluate<string>(`${entry}.textContent`)).toContain("18 points from its usage limit");
+    // It offers another account, and its command once that is pressed (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    expect(await page.evaluate(`${entry}.querySelector('[data-switch-account]').textContent.trim() + (${entry}.querySelector('[data-command]') ? ' open' : '')`)).toBe("Use another Codex account");
     expect(h.engine.record.startedAt).toBeUndefined();
     expect(h.claudeCalls()).toEqual([]);
 

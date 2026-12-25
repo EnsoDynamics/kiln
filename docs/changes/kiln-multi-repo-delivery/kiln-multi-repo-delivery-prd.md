@@ -47,6 +47,7 @@ Before anything starts, Kiln shows which repositories the PRD will change, as fa
   - Replaces in part: AC-START-04 and AC-START-09 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Documents found and the terminal's line saying what Kiln found show the repositories)
   - Superseded in part by: AC-SEE-02 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the terminal's line saying what Kiln found and the line under it when a repository needs locating, and a line when an answer is accepted)
   - Superseded in part by: AC-DIRTY-03 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` (the passed row no longer names the PRD's repository).
+  - Superseded in part by: AC-START-06 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one line says that every check passed, in place of a row for each; the rest remains)
 
 ### Give the PRD One Workspace Across Its Repositories
 
@@ -82,6 +83,7 @@ Kiln sets up everything the sessions need before the first phase starts, so ever
   - Replaces in part: AC-START-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` (one line added to a one-repository PRD's Documents found)
 - [ ] **AC-SPACE-04 — A stopped session can be reopened where it worked.** At Needs you, the resume command changes to the folder the session started in, and the fresh-session prompt names the workspace and the PRD's repositories, so a person picking up the phase by hand works where the session did.
   - Replaces in part: AC-STOP-05 and AC-STOP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the workspace in place of the one worktree)
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains)
 - [ ] **AC-SPACE-05 — The workspace is kept.** Kiln leaves the workspace folder and every one of the workspace's worktrees in place after the last phase, and says they are there until the person removes them.
   - Replaces in part: AC-GIT-04 and AC-PR-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the workspace in place of the one worktree, including Complete's note that Kiln keeps it)
 
@@ -134,6 +136,7 @@ A change made in a repository's own checkout bypasses the feature branch and its
   - Superseded in part by: AC-CHECK-01 in `docs/changes/kiln-completion-checks/kiln-completion-checks-prd.md` (workspace auditing and acceptance only; independent completion requirements remain).
   - Replaces in part: AC-STOP-01, AC-STOP-02 and AC-KEEP-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` (an interrupted session that worked outside the workspace goes to Needs you instead of being resumed, shown as interrupted with the resume command)
   - Replaces in part: AC-AUTO-01, AC-RESUME-01, AC-RESUME-02 and AC-RESUME-03 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (no wait after work outside the workspace, Resume offered after an interruption, and the resumed session gets the prompt, after any note, while the confirmation is unticked)
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the agent's last message, when it left one, in place of its last lines of output; the rest remains)
 
 ### Check Every Repository Before Calling a Phase Done
 
@@ -170,6 +173,7 @@ The PRD ends with each changed repository ready for review or already merged int
   - Superseded in part by: AC-OFFER-01 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (new-work status and the ordered readiness offer precede earlier delivery; historical delivery facts and unaffected presentation remain).
   - Superseded in part by: AC-DISPLAY-03 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` (final pull-request summaries and terminal lines include delivery history and remaining review work).
   - Superseded in part by: AC-MERGE-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the card gains the merge offer, the conflict mark and each pull request's state on GitHub; the header reads **Merged** where it said "Already merged" once GitHub shows every pull request merged; the rest remains)
+  - Superseded in part by: AC-PLAN-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one Merge row, there from the start, in place of a row for the pull-request session; the rest remains)
 
   Complete also shows the merged pull requests and Git merge events that can be proven to have introduced recorded PRD work, grouped by repository, with links and target branches. PRs and merges carrying work no verified PR represents form the main history, with the latest three initially visible per repository and Show all/Show fewer controls for longer lists. Other verified merges remain reachable in a collapsed, counted disclosure explaining that the work is already represented by PRs. All verified events remain available; grouping never changes attribution or coverage.
 
@@ -191,6 +195,7 @@ The PRD ends with each changed repository ready for review or already merged int
   - Superseded in part by: AC-FROM-04 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (Starting lets Kiln names the chosen branch, its open pull request, and bringing an untouched branch up to date).
   - Superseded in part by: AC-MERGE-08 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (merging stays forbidden except on the press of Merge with {agent}, and the statement names Continue's push of this PRD's documents; the rest remains)
   - Superseded in part by: AC-BACK-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (Continue may push this PRD's documents to the base branch; touching other branches stays forbidden).
+  - Superseded in part by: AC-START-05 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where a person reads what Kiln may do; what Kiln may do is unchanged)
 
 ### Look Like This Change's Mockups
 
@@ -229,6 +234,7 @@ Four screens are drawn for this change. The others it touches follow the nearest
   - Superseded in part by: AC-LEFT-02 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (Complete also shows the loops of each kind used and **For you**; the rest of its layout remains)
   - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (Documents found drops Agent, Model and Effort for the model lines and links, and phase rows gain the tier tag and model choice, as this change's mockups draw them; the rest of the layout remains).
   - Superseded in part by: AC-ACCT-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (Documents found's account line is the Accounts card, as that change's mockups draw it; the rest of the layout remains).
+  - Superseded in part by: AC-SAME-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the pages this change draws follow its mockups; the rest remains)
 
 ### Proven on Real Features
 

@@ -31,7 +31,7 @@ function home(on = 3): HomeList {
   const merge = line("Labels", { group: "needsYou", state: { kind: "ready_to_merge", words: "Ready to merge" },
     nextStep: { state: "known", lead: "Needs you", title: "Merge feature/labels into develop", detail: "All 2 phases are built and both audits are done." },
     track: track({ build: { kind: "phases", leaves: phases(2, 2) }, audits: { delivery: { status: "done" }, test: { status: "done" } }, merge: "Merge feature/labels into develop", next: { at: "merge", status: "needs_you" } }) });
-  const working = line("Returns", { group: "workingNow", moving: true, state: { kind: "working", words: `Implementing phase ${on}`, since: SINCE },
+  const working = line("Returns", { group: "workingNow", moving: true, state: { kind: "working", words: `Running phase ${on}`, since: SINCE },
     nextStep: { state: "known", lead: "Running now", skill: "implement-from-requirements", title: `Phase ${on}` },
     track: track({ build: { kind: "phases", leaves: phases(7, on - 1) }, audits: { delivery: { status: "to_come" }, test: { status: "skipped", reason: TURNED_OFF } }, next: { at: { phase: String(on) }, status: "running_now" } }) });
   const idle = line("Invoices", { state: { kind: "not_running", words: "Not running" }, nextStep: { state: "known", lead: "Next session runs", skill: "technical-design-writing-standards", title: "Write the technical design" },

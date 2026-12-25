@@ -163,7 +163,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     // AC-SEE-02: the count of repositories to locate replaces "all checks passed", and the line under it says what to tell Kiln.
     await waitFor(() => kiln.lines().length >= 2);
     expect(kiln.lines()[0]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs, 3 repositories  ·  1 repository to locate");
-    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where acme-labs/storefront is there, then review it and press Start.`);
+    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where acme-labs/storefront is there, then review it and press Start the build.`);
 
     // AC-ASK-01, AC-SEE-01: the row asks, the others show their address path and checkout; a folder name and an address path for returns-api are one row.
     let snapshot = await snapshotOf(address, token);
@@ -222,6 +222,11 @@ describe("kiln run on a plan that names repositories by their address path", () 
     snapshot = await snapshotOf(address, token);
     expect(snapshot.repositories[2]!.question).toMatchObject({ kind: "where", field: displayPath(storefront) });
     expect(readRememberedLocation(f.env, "acme-labs/storefront").kind).toBe("remembered");
+    // Check again returns the row to its answer, and Start then has nothing left to ask (Kiln Follow Your Run UI AC-START-07).
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    snapshot = await snapshotOf(address, token);
+    expect([snapshot.repositories[2]!.question, snapshot.settings.startBlockedBy, snapshot.repositories[2]!.located]).toEqual([undefined, undefined, "answer"]);
+    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toMatchObject({ status: 200 });
     // Change is offered only for a remembered answer.
     expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme/returns-api" })).toMatchObject({ status: 409 });
     // An answer accepted after Change replaces the remembered one.
@@ -376,7 +381,11 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.documents!.checks.filter((check) => !check.passed).map((check) => check.name)).toEqual([`phase-3-returns-dashboard.md names billing, which isn’t in ${displayPath(join(f.home, "code", "acme"))}/.`]);
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.some((row) => row.question !== undefined || row.checkoutFolder === displayPath(join(f.home, "code", "archive", "billing")))).toBe(false);
-    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then reload.");
+    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
+    // The questions that let Kiln merge name it all the same (Kiln Follow Your Run UI AC-SETTINGS-04).
+    expect(snapshot.settingsRows.mergeBranches.map((one) => one.label)).toContain("billing");
+    // The start card says which check failed (Kiln Follow Your Run UI AC-START-07).
+    expect(snapshot.settings.startCheckFailures).toEqual([expect.stringMatching(/^phase-3-returns-dashboard\.md names billing, which isn’t in /)]);
     kiln.signals.emit("SIGINT");
     await kiln.done;
   }, 120_000);
@@ -418,7 +427,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(reset.status, await reset.clone().text()).toBe(200);
     // Change, which would ask again, waits for the failed check too.
     expect((await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")).toMatchObject({ located: "answer" });
-    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then reload." } });
+    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then press Check again." } });
 
     // Kiln no longer remembers the answer, so a reload's checks would ask; the failed check still holds the question.
     // The reset's own check found the repository by that answer: it is let finish first, so the reload starts a check that reads without it.
@@ -435,9 +444,10 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.find((row) => row.name === "storefront")).toMatchObject({ addressPath: "acme-labs/storefront" });
     expect(snapshot.repositories.some((row) => row.question !== undefined)).toBe(false);
-    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then reload.");
+    expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
+    expect(snapshot.settings.startCheckFailures).toEqual([expect.stringContaining("notes.md")]);
     // An answer waits too.
-    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then reload." } });
+    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then press Check again." } });
     expect(readRememberedLocation(f.env, "acme-labs/storefront")).toEqual({ kind: "none" });
 
     // Fixed, a reload finds every check passing, and the row asks.
@@ -473,7 +483,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     const token = await tokenOf(address);
     await waitFor(() => kiln.lines().length >= 2);
     expect(kiln.lines()[0]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs, 3 repositories  ·  2 repositories to locate");
-    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where 2 repositories are there, then review it and press Start.`);
+    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where 2 repositories are there, then review it and press Start the build.`);
     let snapshot = await snapshotOf(address, token);
     expect(snapshot.repositories.map((row) => [row.addressPath, row.question?.kind])).toEqual([["acme/product", undefined], ["acme-labs/storefront", "where"], ["acme-labs/ledger", "where"]]);
     expect(snapshot.documents!.checks.find((check) => check.locate)).toEqual({ name: "2 repositories to locate", passed: true, locate: true });

@@ -1,3 +1,4 @@
+import { AgentActivity } from "../session/agent-activity.js";
 import { afterEach, expect, it } from "vitest";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +18,7 @@ import { runPrdOn, writePrdSettings } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); });
+const phaseCard = (engine: Harness["engine"]) => buildSnapshot(engine).work!.find(one => one.key === "1")!;
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each(["manual", "automatic"] as const)("resumes a Cursor-only phase on the exact conversation after a confirmed quota refusal (%s)", async mode => {
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
@@ -53,6 +55,11 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   // With no reset instant, the stop gives the limit as the reason and offers no automatic time.
   expect(engine.record.phases["1"]?.stop).toMatchObject({ kind: "done_check", limit: { label: "Cursor usage" } });
   expect(engine.record.phases["1"]?.stop?.limit?.resetsAt).toBeUndefined();
+  // Its conversation still opens on the model it began on once another is chosen (Kiln Follow Your Run UI AC-STOP-02).
+  await runPrdOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: true } });
+  await engine.refreshAgents();
+  expect(phaseCard(engine).terminal).toMatchObject({ kind: "reopens", command: expect.stringContaining("fast=false") });
+  await runPrdOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } });
   writeFileSync(scenario, JSON.stringify({ exitAfterInput: true }));
   const response = await engine.resume({ ...recoveryRequest(engine), note: "Use the earlier context." });
   expect(response, JSON.stringify(response)).toMatchObject({ ok: true });
@@ -87,7 +94,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const root = h.sandbox.root;
   writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", ...refusal }));
   const engine = await configureCursorOnly(h);
-  engine.record.settings.resumeAfterUsageLimit = automatic;
+  expect(await engine.changeSettings({ resumeAfterUsageLimit: automatic })).toEqual({ ok: true });
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await engine.settled();
   const chat = engine.latestSession("1")!.cursor!.chatId;
@@ -318,6 +325,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   // The step says what ran, and the session's last output comes from its saved lines (AC-RUN-02).
   expect(lines).toContainEqual(["tool", "Shell git status"]);
   expect(engine.runLastOutputAt(session, 0)).toBe(engine.outputLines(session).at(-1)!.at);
+  // Its card names the step as every agent's is named (Kiln Follow Your Run UI AC-NOW-01, AC-NOW-02).
+  expect(new AgentActivity(engine.outputLines(session)).facts).toMatchObject({ lastMessage: { text: "Implemented the phase and ran its tests." }, lastActions: [{ verb: "Run", target: "git status" }] });
 });
 
 // Kiln v1 AC-KEEP-04 for Cursor: a run the computer's sleep cut off is checked and resumed in its conversation;
@@ -374,6 +383,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await engine.settled();
   const session = engine.latestSession("1")!;
   expect(session.runs[0], JSON.stringify(session.runs[0]?.cursor?.failure)).toMatchObject({ exitCode: 0, result: { isError: false, text: "Implemented the phase; every test passes." } });
+  // Its card reads the session's output, which has the late message too, once (Kiln Follow Your Run UI AC-NOW-01).
+  expect(engine.outputLines(session).filter(line => line.text.includes("Implemented the phase; every test passes."))).toHaveLength(1);
 });
 
 // AC-RUN-02: an interrupted turn, or a step Cursor's own permission settings refuse, stops the phase with the reason and never marks it complete.
@@ -390,6 +401,9 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(run, JSON.stringify(run.cursor?.failure)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining(message) } });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.phases["1"]?.stop).toBeDefined();
+  // Kiln's own sentence for the failure is never what Cursor said (Kiln Follow Your Run UI AC-STOP-01).
+  expect(phaseCard(engine).said?.text ?? "").not.toContain(message);
+  expect(buildSnapshot(engine).needsYou!.lastLines?.length).toBeGreaterThan(0);
 });
 
 // AC-RUN-02: a blocking question stops the phase with the question, never marks it complete, and sends nothing more.
@@ -401,15 +415,35 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await engine.settled();
   const run = engine.latestSession("1")!.runs[0]!;
   expect(run).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor needs an answer. Which database should the import use?") } });
+  expect(run.question).toContain("Which database should the import use?");
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
-  expect(buildSnapshot(engine).needsYou).toMatchObject({ phaseId: "1", agentId: "cursor", providerSessionId: engine.latestSession("1")!.cursor!.chatId, finalMessage: expect.stringContaining("Which database should the import use?"), resumeOffered: true });
+  expect(buildSnapshot(engine).needsYou).toMatchObject({ phaseId: "1", agentId: "cursor", providerSessionId: engine.latestSession("1")!.cursor!.chatId, question: "Which database should the import use?", resumeOffered: true });
   expect(engine.latestSession("1")!.runs).toHaveLength(1);
   expect(cursorTurns(h.sandbox.root)).toHaveLength(1);
+  // The card asks it once, in the agent's words (Kiln Follow Your Run UI AC-STOP-01).
+  expect(phaseCard(engine).stop!.question).toBe("Which database should the import use?");
+  expect(phaseCard(engine).said).toBeUndefined();
+  // A model the account's whole list lacks withholds the command; a list that wasn't read doesn't (AC-STOP-02, AC-STOP-05).
+  const { state } = engine.readers.cursor, models = state.models!, spec = engine.latestSession("1")!.cursor!.launchSpec;
+  const reopens = { command: expect.stringContaining(`--model '${spec}' --resume `) };
+  const terminal = () => phaseCard(engine).terminal;
+  expect(terminal()).toMatchObject(reopens);
+  state.models = models.filter(one => one.value !== spec);
+  expect(terminal()).not.toHaveProperty("command");
+  expect(JSON.stringify(terminal())).toContain("Cursor no longer offers");
+  delete state.models;
+  expect(terminal()).toMatchObject(reopens);
+  state.models = models;
   // AC-RUN-03: a chat that can't be reopened says why, to the page and to anything else reading the snapshot.
   const asked = engine.latestSession("1")!, elsewhere = join(h.sandbox.root, "old-folder");
   writeSessionRecord(h.stateDirectory, { ...asked, workingDirectory: elsewhere });
   expect(buildSnapshot(engine).needsYou!.reopen).toMatchObject({ state: "unavailable", reason: "cursor", detail: `Cursor reopens this conversation only in ${elsewhere}, which is no longer this run's folder.` });
+  // Its command then starts a new session, withheld the same way when the account no longer offers the model.
+  expect(terminal()).toMatchObject({ kind: "starts_new", command: expect.stringContaining(spec) });
+  state.models = models.filter(one => one.value !== spec);
+  expect(terminal()).not.toHaveProperty("command");
+  expect(JSON.stringify(terminal())).toContain("Cursor no longer offers");
 });
 
 // AC-MODEL-02: a saved or imported automatic Cursor choice is never launched; it must be replaced first.

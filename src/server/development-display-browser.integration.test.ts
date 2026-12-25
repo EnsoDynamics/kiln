@@ -4,6 +4,7 @@ import { inUse } from "../test-support/sample-snapshots.js";
 import { afterEach, expect, it } from "vitest";
 import { completeRepositoriesSnapshot, runningRepositoriesSnapshot, RUNNING_NOW } from "../test-support/sample-snapshots.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 let chrome: HeadlessChrome | undefined;
 let server: ViewFixtureServer | undefined;
@@ -22,6 +23,7 @@ it("renders saved authority and observed activity, then distinct merged and revi
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: running });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { clock: RUNNING_NOW, timeZone: "America/New_York" });
+  await openTab(page, "settings");
   await page.waitFor(`document.body.innerText.includes('Early merges allowed')`);
   const initial = await page.evaluate<string>("document.body.innerText");
   expect(initial).toContain("github.com/acme/returns-api · develop · Existing scope: returns-api-dev");
@@ -49,7 +51,8 @@ it("renders saved authority and observed activity, then distinct merged and revi
     ],
   };
   server.send("snapshot", complete);
-  await page.waitFor(`document.body.innerText.includes('Development delivered; review remaining')`);
+  await page.waitFor(`Boolean(document.querySelector('[data-pull-request="218"]'))`);
+  expect(await page.evaluate<string>(`document.querySelector(".header .state").innerText.replace(/\\s+/g, " ")`)).toBe("Needs you Waiting for you Merge #218");
   const result = await page.evaluate<string>("document.body.innerText");
   expect(result).toContain("github.com/acme/returns-api · develop · returns-api-dev: 1 merged · latest #41");
   expect(result).toContain("Merge details (1)");
@@ -57,11 +60,10 @@ it("renders saved authority and observed activity, then distinct merged and revi
   expect(result).toContain("returns-api: delivered");
   expect(result).toContain("storefront: review");
   expect(result).toContain("Review #218");
-  expect(result).toContain("Remaining work ready for review");
   expect(result).toContain("Kiln keeps the folder and its worktrees until you remove them");
   expect(result).toContain(inUse(complete).agent);
   expect(result).not.toContain("Finalize delivery");
-  expect(result).not.toContain("Final pull request");
+  expect(await page.evaluate<string>("document.querySelector('#run-cards').innerText")).not.toContain("Final pull request");
   const links = await page.evaluate<string[]>("[...document.querySelectorAll('a')].map(link => link.href)");
   expect(links).toContain(mergeUrl); expect(links).toContain(review.url);
   expect(page.problems).toEqual([]);

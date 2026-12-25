@@ -12,7 +12,10 @@ import { createHarness, finalPhaseRun, pullRequestSession, waitFor, type Harness
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "./snapshot.js";
+import { STARTING } from "./terminal-view.js";
+import { terminalText } from "../control/terminal-facts.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryFacts, afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
@@ -20,7 +23,6 @@ import { stateRoot } from "../state/state-files.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
-import { headerState } from "../../view/src/lib/progress.js";
 
 let h: Harness | undefined;
 let claude: ScriptedClaude | undefined;
@@ -86,7 +88,7 @@ async function kilnRun(resume = false): Promise<Awaited<ReturnType<Engine["decid
 }
 const controlOf = (name: string) => h!.engine.controlView().controls.find(one => one.name === name)!;
 const resumes = () => h!.claudeCalls().filter(call => call.args.includes("--resume"));
-const header = () => headerState(buildSnapshot(h!.engine), true, new Date());
+const header = () => buildSnapshot(h!.engine).header;
 function mergeByHand(): void {
   git(h!.sandbox, h!.engine.worktreePath, "push", "-q", "origin", "HEAD:develop");
   show("merged", featureHead());
@@ -125,7 +127,8 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(controlOf("reset")).toMatchObject({ available: false, reason: "A session is still running. Reset becomes available when it ends." });
     expect(buildSnapshot(h!.engine).feature.timing!.advancing).toBe("running");
     const session = h!.engine.latestSession(MERGE_KEY)!;
-    await h!.engine.stop("sigint");
+    // What the terminal prints names the merge, not a phase (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(await h!.engine.stop("sigint")).toMatchObject({ text: "Interrupted the merge session." });
     // `kiln status` with no Kiln running: nothing runs, so the merge reads interrupted, never running.
     expect(afterDeliveryText(afterDeliveryFacts(h!.reopenFromDisk().record) as Parameters<typeof afterDeliveryText>[0], false)).toBe("Merging, interrupted: resume with kiln continue.");
 
@@ -135,7 +138,7 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(page.restartReview).toEqual({ activityKey: MERGE_KEY, action: "resume" });
     expect(page.afterDelivery!.merge!.state).toBe("interrupted");
     expect(page.phases.at(-1)).toMatchObject({ id: MERGE_KEY, interrupted: true });
-    expect(header()).toMatchObject({ label: "Merging", facts: expect.arrayContaining(["Interrupted · Resume to carry on"]) });
+    expect(header()).toMatchObject({ state: "interrupted", words: "Interrupted", beside: { value: "Resume Kiln" } });
     // Held at the restart review, no session runs, so Exit Kiln is offered (Kiln After Delivery AC-EXIT-01).
     expect(controlOf("exit")).toMatchObject({ available: true });
     expect(page.exit).toMatchObject({ available: true });
@@ -145,6 +148,8 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(controlOf("continue").available).toBe(true);
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Merging, interrupted: resume with kiln continue.");
     expect(status().after_delivery).toMatchObject({ merge: { state: "interrupted" } });
+    // Its command goes by its own name, not final delivery's (Kiln Follow Your Run UI AC-CLI-01).
+    expect(terminalText(status() as unknown as Record<string, unknown>)).toMatch(/^In a terminal, the merge \(reopens its conversation\):/);
 
     // Resume (the page's button, and `kiln continue`, submit `continue`) reads GitHub again and resumes the same session.
     await control("continue");
@@ -236,7 +241,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
     atLimit();
     await control("merge");
     expect(h!.engine.waitingPhaseKey()).toBe(MERGE_KEY);
-    expect(header()).toMatchObject({ label: "Waiting for usage", facts: [ "Merge", expect.stringMatching(/^Waiting since /) ] });
+    expect(header()).toMatchObject({ state: "waiting", words: "Waiting for usage", beside: { value: "Nothing needed from you" } });
     expect(buildSnapshot(h!.engine).feature.timing!.advancing).toBe("waiting");
     expect(await control("resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
     await waitFor(() => !!h!.engine.record.afterDelivery!.merge!.closedAt);
@@ -255,7 +260,9 @@ describe("waits and holds (AC-MERGE-05)", () => {
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("complete");
     expect(page.afterDelivery!.merge!.state).toBe("interrupted");
-    expect(header()).toMatchObject({ label: "Merging", facts: expect.arrayContaining(["Interrupted · Resume to carry on"]) });
+    expect(header()).toMatchObject({ state: "interrupted", words: "Interrupted", beside: { value: "Resume Kiln" } });
+    // Its card still says what it waits for, and how to go on without waiting (Kiln Follow Your Run UI AC-STOP-04).
+    expect(page.work).toMatchObject([{ key: MERGE_KEY, state: "waiting", wait: { agent: "Claude Code", limit: { resetsAt: expect.any(String) } }, terminal: { kind: "signs_in", lead: expect.stringContaining("then press Resume Kiln"), command: "claude auth login" } }]);
     await control("continue");
     expect(h!.engine.restartReview).toBeUndefined();
     expect(h!.engine.waitingPhaseKey()).toBe(MERGE_KEY);
@@ -298,6 +305,9 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY, action: "launch", reason: expect.stringContaining("couldn't check the Claude Code account") });
     expect(buildSnapshot(h!.engine).needsYou!.accountCheckFailed).toBe(true);
+    // Kiln goes on by itself, so neither the merge nor finished work gives a command (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(terminalOffer(h!.engine, MERGE_KEY)).toEqual({ kind: "later", line: STARTING });
+    expect(Object.values(buildSnapshot(h!.engine).sessionTerminals!).map(answer => answer.kind)).not.toContain("reopens");
     // A recheck that fails too keeps the hold and starts nothing. Once its rows are the same, so is the check run a Mark complete names.
     let last = { id: "", at: "" };
     await waitFor(() => {
@@ -340,6 +350,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.accountCheckFailed(MERGE_KEY)).toBe(false);
+    expect(terminalOffer(h!.engine, MERGE_KEY)!.kind).not.toBe("later");
     h!.env.KILN_STANDIN_VERSION_FAILS = "1"; delete h!.env.ANTHROPIC_API_KEY;
     await control("check-again");
     expect(h!.engine.record.billing!.hold!.observed.route).toBe("metered");
@@ -357,6 +368,8 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY, action: "launch" });
+    // The held merge is the work the accounts are read for (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    expect(h!.engine.accountsContext(h!.engine.current?.phaseKey, false).next?.name).toBe("the merge");
     expect(mergeCalls()).toEqual([]);
     expect(buildSnapshot(h!.engine).feature.state).toBe("needs_you");
     expect(buildSnapshot(h!.engine).afterDelivery!.merge!.state).toBe("stopped");

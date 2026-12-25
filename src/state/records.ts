@@ -26,9 +26,12 @@ import { MERGE_KEY, preflightKey } from "./activity-keys.js";
 import type { ModelChoice } from "../models/model-defaults.js";
 import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, assertModelChoices } from "../models/keep.js";
 import { assertPhaseSteps, assertStepsOff, type OptionalStep, type PhaseSteps } from "./optional-steps.js";
-import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
+import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, loopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
+import { SAVABLE_ROWS, savableValue, type SavableRowKey } from "../engine/setting-rows.js";
+import { assertRowsOver, type ModelRowsOver } from "../models/rows-over.js";
+import { SHIPPED_SETTINGS } from "./settings-defaults.js";
 
-import { isParallelMaximum, type PhasesRunChoice, type PhasesRunSetting, type ParallelMaximum } from "./phases-run.js";
+import { isParallelMaximum, phasesRunOf, type PhasesRunChoice, type PhasesRunSetting, type ParallelMaximum } from "./phases-run.js";
 import type { PhaseWaits } from "../plan/parallel-dependencies.js";
 import type { RunsAlone } from "../engine/phase-schedule.js";
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
@@ -36,7 +39,8 @@ import type { RequirementsOrigin, RequirementsState } from "../requirements/stag
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
 // Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
 // Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
-export const SCHEMA_VERSION = 35;
+// Schema 36: the bar's furthest position, the requirements rows done before Kiln, and a PRD's own settings and the models of work that is over (Kiln Follow Your Run UI, "Data Models").
+export const SCHEMA_VERSION = 36;
 
 export type Effort = string;
 import { AGENT_IDS, type AgentId } from "./agent-ids.js";
@@ -133,6 +137,14 @@ export interface CheckRun {
   at: string;
   origin: "stop" | "recheck";
   finished: boolean;
+  /** Set on a finished recheck that found the same things missing as the check before it. */
+  unchanged?: true;
+  /** Who asked for it (Kiln Follow Your Run UI AC-WAIVE-01); absent on a check recorded before that change, which counts as Kiln's. */
+  askedBy?: "person" | "kiln";
+  /** Why it couldn't finish; absent when it finished, was cut short by an exit, or never looked because another stop stands ahead. */
+  unfinishedReason?: string;
+  /** Set when an unfinished check leaves nothing to go on with, so going on without a fix isn't offered: none of the phase plan could be read, or the feature branch couldn't be brought current. */
+  nothingToGoOnWith?: "plan" | "branch";
 }
 
 export interface PhaseStop {
@@ -173,6 +185,10 @@ export interface PhaseStop {
    * change to In parallel can make it the run's stop. Absent on a setup stop and on older records.
    */
   planRead?: true;
+  /** A plan stop over a repository the phase names and Kiln couldn't add, while the plan itself reads: the phase's own, never the run's (Kiln Follow Your Run UI AC-STOP-03). */
+  repository?: true;
+  /** What the session asked the person, when the run whose end this stop records asked something (Kiln Follow Your Run UI AC-STOP-01). */
+  question?: string;
 }
 
 /** Kiln's own step that stopped a requirements stage. */
@@ -284,6 +300,8 @@ export interface PhaseFacts {
   repositoryRequests?: { addressPath: string; at: string }[];
   /** Waiting for usage (usage-limit recovery AC-AUTO-01); never beside `stop`. */
   wait?: PhaseWait;
+  /** Each usage limit it waited out: the run it refused and, when the wait became a stop for the person, when (Kiln Follow Your Run UI AC-SESSION-01). */
+  usageWaits?: { sessionId: string; run: number; until?: string }[];
   /** By repository name. */
   repositories: Record<string, RepositoryPhaseFacts>;
   /** The workspace Kiln made for this phase (Kiln Parallel Phases AC-TREE-01). */
@@ -508,6 +526,8 @@ export interface PrdRecord {
   mergedBranches?: MergedBranchFacts[];
   deliveryHistory?: DeliveryHistory;
   plan?: RecordedPlanPhase[];
+  /** The phases already closed when this run first read its plan: they were built before it, and one closed since wasn't (Kiln Follow Your Run UI AC-PLAN-01). Absent on a record from before Kiln kept it until its next plan read. */
+  closedBefore?: string[];
   /** When `plan` was last read and saved (schema 20); absent for records from earlier schemas until the next read. */
   planReadAt?: string;
   /** Append-only; Kiln never edits or removes an entry (AC-WAIVE-08). */
@@ -523,6 +543,22 @@ export interface PrdRecord {
   branchCatchUps?: BranchCatchUp[];
   /** The build preflight's mark and activities (schema 23; build preflight "Data Models"). */
   preflight?: import("../engine/preflight.js").PreflightState;
+  /** The furthest the bar has reached in this execution, from 0 to 1 (schema 36; Kiln Follow Your Run UI AC-JOURNEY-03). */
+  journey?: { furthest: number };
+  /** The Requirements rows done before Kiln's run began (schema 36; Kiln Follow Your Run UI AC-PLAN-01). */
+  requirementsBefore?: import("../requirements/rows.js").RequirementBefore[];
+  /** This PRD has settings of its own, so the person's saved ones don't reach it; it decides nothing after Start (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-03). */
+  ownSettings?: true;
+  /** The settings rows the person changed on this PRD and hasn't saved or gone back from (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-02). */
+  settingsChangedHere?: SavableRowKey[];
+  /** While Save as my defaults writes the saved settings: the revision they had before it. One left by a Kiln that closed meanwhile says the save was cut off (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-02). */
+  savingSettingsOver?: string;
+  /** Merge automatically was turned on while this finished run offered new phases: it is for the run they start, never for this one's pull requests (schema 36; Kiln Follow Your Run UI AC-SETTINGS-01). */
+  autoMergeNextRun?: true;
+  /** Before Start, how much of the requirements the last save found done by hand: 0 none that closes a row, 1 the design, which closes the early review, 2 all of them (Kiln Follow Your Run UI AC-DEFAULTS-03). */
+  overBeforeStart?: 0 | 1 | 2;
+  /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */
+  modelRowsOver?: ModelRowsOver;
 }
 
 export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
@@ -662,6 +698,8 @@ export interface SessionRun {
   hookStop?: string;
   /** `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. */
   result?: { subtype: string; isError: boolean; text?: string; terminalReason?: string };
+  /** What the agent asked through its own question tool, when that is what ended the run (Kiln Follow Your Run UI AC-STOP-01). */
+  question?: string;
 }
 
 export interface CodexAccountProvenance {
@@ -990,6 +1028,18 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   if (record.continuationBaselineId !== undefined && !/^[a-f0-9]{64}$/.test(record.continuationBaselineId)) throw new Error("Malformed continuation baseline reference.");
   // Schema 23 adds `preflight`; a record from earlier has none, so its preflight is not settled (build preflight "Upgrade").
   assertPreflightState(record.preflight);
+  // Schema 36 adds the bar's furthest position, which the first snapshot works out for an older record, and the rows done before Kiln.
+  if (record.journey !== undefined && !(Number.isFinite(record.journey?.furthest) && record.journey.furthest >= 0 && record.journey.furthest <= 1)) throw new Error("Malformed furthest position.");
+  if (record.closedBefore !== undefined && !(Array.isArray(record.closedBefore) && record.closedBefore.every(id => typeof id === "string"))) throw new Error("Malformed phases closed before Kiln.");
+  if (record.requirementsBefore !== undefined && !(Array.isArray(record.requirementsBefore) && record.requirementsBefore.every(row => typeof row?.key === "string" && typeof row.title === "string" && typeof row.skill === "string"))) throw new Error("Malformed requirements rows done before Kiln.");
+  // Until schema 36 a new PRD started with what Kiln ships, so a person changed every setting that differs from it.
+  // The models of work already over are filled in by the engine, which reads the settings files.
+  if (record.schemaVersion < 36) {
+    const changed = differsFromShipped(record.settings);
+    if (changed.length) { record.settingsChangedHere = changed; if (!record.startedAt) record.ownSettings = true; }
+  }
+  if (record.ownSettings !== undefined && record.ownSettings !== true || record.settingsChangedHere !== undefined && !(Array.isArray(record.settingsChangedHere) && record.settingsChangedHere.every(key => SAVABLE_ROWS.includes(key))) || record.savingSettingsOver !== undefined && typeof record.savingSettingsOver !== "string") throw new Error("Malformed settings of this PRD.");
+  assertRowsOver(record.modelRowsOver);
   // Schema 20 adds `planReadAt`, written with the next plan read; the migration leaves it unset.
   if (record.planReadAt !== undefined && !Number.isFinite(Date.parse(record.planReadAt))) throw new Error("Malformed plan read time.");
   if (record.schemaVersion >= 2) {
@@ -1040,6 +1090,12 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   for (const phase of record.plan ?? []) phase.repositories ??= [];
   record.schemaVersion = SCHEMA_VERSION;
   return record;
+}
+
+/** The rows a default can hold whose value isn't the one Kiln ships; an audit limit of 0 is kept on its PRD and never counts. */
+function differsFromShipped(settings: Settings): SavableRowKey[] {
+  const values = { waitAtEarlyReview: settings.waitAtEarlyReview !== false, phasesRun: phasesRunOf(settings.phasesRun), auditLoops: loopSettings(settings), resumeAfterUsageLimit: settings.resumeAfterUsageLimit, keepAwake: settings.keepAwake };
+  return SAVABLE_ROWS.filter(key => { const value = savableValue(values, key); return value !== savableValue(SHIPPED_SETTINGS, key) && !(value === 0 && key.endsWith("_loops")); });
 }
 
 /** Schema 23 to 24: the loop settings and ledger as this design counts them (technical design, "Upgrade"). */

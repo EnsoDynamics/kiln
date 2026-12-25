@@ -8,7 +8,7 @@ import { waitingSnapshot, USAGE_LIMIT_NOW } from "../test-support/sample-snapsho
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 
 describe("automatic usage resume in the browser", () => {
-  it("counts down live, explains checks after the deadline, and places the Accounts card, with Claude Code's billing, last at desktop and phone widths", async () => {
+  it("counts down live, explains checks after the deadline, and places the Accounts card, with Claude Code's billing, after the run's card at desktop and phone widths", async () => {
     const snapshot = waitingSnapshot();
     inUse(snapshot).billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch: { agentId: "claude_code", route: "subscription", email: "fixture@example.test", observedAt: snapshot.waiting!.since, approved: true, sources: [], diagnostics: [] } };
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: withBillingCards(snapshot) });
@@ -17,45 +17,36 @@ describe("automatic usage resume in the browser", () => {
       for (const width of [1280, 360]) {
         const page = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW, timeZone: "America/New_York" });
         try {
-          await page.waitFor(`document.querySelector('.ended h2')?.textContent === 'Will resume automatically in 1h 13m'`);
-          expect(await page.evaluate(`document.querySelector('progress').getAttribute('aria-label')`)).toBe("Elapsed wait until automatic usage check");
+          const says = (words: string) => page.waitFor(`document.querySelector('[data-usage-wait]')?.textContent.includes(${JSON.stringify(words)})`);
+          await says("Claude Code’s 5-hour usage limit is used up. It carries on by itself at 3:40 PM, in 1h 12m, when the limit resets.");
+          expect(await page.evaluate(`[...document.querySelectorAll('[data-work-card] button')].map(e => e.textContent.trim()).filter(Boolean)`)).toEqual(["Resume now"]);
+          expect(await page.evaluate(`document.querySelector('[data-work-card] [data-command]').dataset.command`)).toBe("claude auth login");
           expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
-          expect(await page.evaluate(`!!(document.querySelector('.settings').compareDocumentPosition(document.querySelector('[data-accounts] [data-account^="claude_code:"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
+          expect(await page.evaluate(`!!(document.querySelector('#run-cards').compareDocumentPosition(document.querySelector('[data-accounts] [data-account^="claude_code:"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
           writeFileSync(`/tmp/kiln-usage-resume-${width}.png`, await page.screenshot());
-          const halfway = structuredClone(snapshot);
-          halfway.waiting!.since = new Date(USAGE_LIMIT_NOW - 60 * 60_000).toISOString();
-          halfway.waiting!.limit.automaticResume!.at = new Date(USAGE_LIMIT_NOW + 60 * 60_000).toISOString();
-          server.send("snapshot", halfway);
-          await page.waitFor(`document.querySelector('progress')?.value > 49`);
-          expect(await page.evaluate(`document.querySelector('progress').value`)).toBeCloseTo(50, 0);
-          expect(await page.evaluate(`document.querySelector('progress').max`)).toBe(100);
           const live = structuredClone(snapshot);
           // Use the current browser clock so earlier assertions never consume this window.
-          live.waiting!.limit.automaticResume!.at = new Date(await page.evaluate<number>("Date.now()") + 3000).toISOString();
+          live.waiting!.limit.resetsAt = live.waiting!.limit.automaticResume!.at = new Date(await page.evaluate<number>("Date.now()") + 3000).toISOString();
           server.send("snapshot", live);
-          await page.waitFor(`document.querySelector('.ended h2')?.textContent === 'Will resume automatically in 1m'`);
-          await page.waitFor(`document.querySelector('.ended h2')?.textContent === 'Checking usage availability…'`);
-          expect(await page.evaluate(`document.querySelector('.ended progress') === null`)).toBe(true);
+          await says("in 1m, when the limit resets.");
+          await says("Checking usage availability… It carries on by itself once usage is available and its checks pass.");
           const checking = structuredClone(snapshot);
           checking.waiting!.checking = true;
           server.send("snapshot", checking);
-          await page.waitFor(`document.querySelector('.ended h2')?.textContent === 'Resuming automatically…'`);
-          expect(await page.evaluate(`document.querySelector('.ended progress') === null`)).toBe(true);
+          await says("Kiln is checking the saved work before it carries on.");
+          expect(await page.evaluate(`document.querySelector('[data-resume-now]').disabled`)).toBe(true);
           const weekly = structuredClone(snapshot);
           weekly.waiting!.limit.automaticResume = { label: "Weekly", at: "2026-10-19T22:41:00Z" };
           server.send("snapshot", weekly);
-          await page.waitFor(`document.querySelector('.ended h2')?.textContent.includes('2d 4h 13m')`);
-          expect(await page.evaluate(`document.querySelector('.ended').textContent.includes('the weekly usage limit')`)).toBe(true);
+          await says("in 2d 4h, when the weekly usage limit resets.");
           const unknown = structuredClone(snapshot);
           unknown.waiting!.limit.automaticResume = { label: "Weekly" };
           server.send("snapshot", unknown);
-          await page.waitFor(`document.querySelector('.ended h2')?.textContent === 'Will resume automatically when usage is available'`);
-          expect(await page.evaluate(`document.querySelector('.ended progress') === null`)).toBe(true);
+          await says("It carries on by itself once Claude Code has usage left. When it resets isn’t known, so Kiln keeps checking.");
           const off = structuredClone(snapshot);
           off.settings.resumeAfterUsageLimit = false;
           server.send("snapshot", off);
-          await page.waitFor(`document.querySelector('.ended h2')?.textContent === 'Automatic resume is off'`);
-          expect(await page.evaluate(`document.querySelector('.ended progress') === null`)).toBe(true);
+          await says("Carrying on by itself is turned off, so press Resume now when you are ready.");
           expect(page.problems).toEqual([]);
         } finally { await page.close(); server.send("snapshot", snapshot); }
       }

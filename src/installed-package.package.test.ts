@@ -101,7 +101,7 @@ describe("the installed package", () => {
     expect(existsSync(kilnCommand)).toBe(true);
     // AC-RUN-07: public npm users receive the billing boundary, and the passive worker ships.
     const guidance = readFileSync(join(installedPackage, "README.md"), "utf8");
-    for (const text of ["Use API billing for this PRD", "paid overflow", "per-request billing firewall", "no zero-cost guarantee", "Codex requires ChatGPT sign-in", "ChatGPT account", "workspace credits", "https://chatgpt.com/codex/settings/usage", "never buys credits"]) expect(guidance).toContain(text);
+    for (const text of ["Allow separate charges for this run", "the approval lasts for the run and can't be cleared", "paid overflow", "per-request billing firewall", "no zero-cost guarantee", "Codex requires ChatGPT sign-in", "ChatGPT account", "workspace credits", "https://chatgpt.com/codex/settings/usage", "never buys credits"]) expect(guidance).toContain(text);
     // AC-RUN-04/07: assert the meaning and provider remedies in the shipped artifact.
     for (const text of [
       "https://console.anthropic.com/settings/limits", "https://claude.ai/settings/usage",
@@ -228,7 +228,7 @@ describe("the installed package", () => {
       expect(child.status, child.stderr).toBe(0); expect(child.stderr).toBe(""); return child.stdout;
     };
     const inventory = JSON.parse(help([], true)).commands as { path: string[]; purpose: string; group: string; side_effect: string }[];
-    const expected = ["status", "logs", "handoff", "account", "settings", "command-status", "message", "take-over", "reply", "resume", "locate-repository", "model", "model-defaults", "model-defaults set", "model-defaults fallback", "model-defaults mode", "model-defaults one-model", "model-defaults use-defaults", "model-defaults restore", "verify-and-advance", "waive-and-advance", "request-pause", "cancel-pause", "continue", "check-again", "run", "add-repository", "audit", "audit status", "audit snapshot", "audit submit", "delivery", "delivery status", "delivery assess", "delivery prepare", "delivery evidence", "preparation", "preparation status", "preparation submit", "carry-on", "start-again", "reset", "check-for-new-phases", "continue-with-phases", "merge", "exit"];
+    const expected = ["status", "logs", "handoff", "account", "settings", "command-status", "message", "take-over", "reply", "resume", "locate-repository", "model", "model-defaults", "model-defaults set", "model-defaults fallback", "model-defaults mode", "model-defaults one-model", "model-defaults use-defaults", "model-defaults restore", "model-defaults save-as-defaults", "verify-and-advance", "waive-and-advance", "request-pause", "cancel-pause", "continue", "check-again", "run", "add-repository", "audit", "audit status", "audit snapshot", "audit submit", "delivery", "delivery status", "delivery assess", "delivery prepare", "delivery evidence", "preparation", "preparation status", "preparation submit", "carry-on", "start-again", "reset", "check-for-new-phases", "continue-with-phases", "merge", "exit"];
     // Requirements Stages adds the Home, feedback, final-review and saved stage model commands.
     expected.push("new", "feedback", "start-build", "model-defaults remember", "model-defaults forget");
     // Home Status and Navigation adds the home screen's commands and cancelling a run's exit.

@@ -14,6 +14,8 @@ import { newRequirements } from "../requirements/stages.js";
 import { newPrdRecord } from "../state/new-record.js";
 import { writePrdRecord, writeSessionRecord, type PrdRecord, type SessionRecord } from "../state/records.js";
 import { commitFiles, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import { holding } from "../test-support/holds.js";
+import type { TakeoverHold } from "../live/target.js";
 import type { Group } from "./place.js";
 import { scanRepository, type RepositoryScan } from "./scan.js";
 import { homeExit } from "./home.js";
@@ -45,7 +47,7 @@ const phases = { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n",
 it("gives the phase count on every Needs you line during the build, whatever stopped, and the stage on a Folder missing line (AC-TRACK-03)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
-  const names = ["preflight", "audit", "billing", "live", "gone", "drafting", "pushing"];
+  const names = ["preflight", "audit", "billing", "live", "preparing", "merging", "gone", "drafting", "pushing"];
   for (const name of names) commitFiles(sandbox, repo, `docs/prds/${name}`, { [`${name}-prd.md`]: `# PRD: ${name}\n`, ...(name === "drafting" ? {} : phases) });
   git(sandbox, repo, "push", "-qu", "origin", "develop");
   const stop = { kind: "done_check", at, checkedAt: at, checks: [{ name: "Report", passed: false }] };
@@ -56,6 +58,8 @@ it("gives the phase count on every Needs you line during the build, whatever sto
     started("pushing", one => { one.phases["2"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { ...stop, ownStep: { step: "push", detail: "rejected" } } } as unknown as PrdRecord["phases"][string]; }),
     started("billing", one => { one.billing = { hold: { phaseKey: "2" } } as unknown as NonNullable<PrdRecord["billing"]>; }),
     started("live"),
+    started("preparing"),
+    started("merging"),
     started("gone", one => {
       one.setupCompletedAt = at;
       one.repositories = [{ name: "shop", kind: "prd", mainCheckoutPath: repo, baseBranch: "develop", worktreePath: join(sandbox!.root, "no-such-worktree"), setupCompletedAt: at }] as unknown as PrdRecord["repositories"];
@@ -67,7 +71,11 @@ it("gives the phase count on every Needs you line during the build, whatever sto
     }),
   ];
   // A live run stopped at Needs you with no stop recorded yet.
-  const probes = new Map<SavedWork, RunProbe>([[works.find(work => work.canonical === "docs/prds/live")!, { state: "waiting_for_you", feature: "needs_you", line: { working: false, held: false, paused: false } }]]);
+  const probes = new Map<SavedWork, RunProbe>([[works.find(work => work.canonical === "docs/prds/live")!, { state: "waiting_for_you", feature: "needs_you", line: { working: false, held: false, paused: false } }],
+    // A finished run whose preparation of new phases stopped (Kiln Follow Your Run UI AC-JOURNEY-04).
+    [works.find(work => work.canonical === "docs/prds/preparing")!, { state: "waiting_for_you", feature: "complete", line: { working: false, held: false, paused: false, preparation_stopped: true } }],
+    // A finished run whose merge or push a restart left part way (Kiln Follow Your Run UI AC-JOURNEY-04).
+    [works.find(work => work.canonical === "docs/prds/merging")!, { state: "waiting_for_you", feature: "complete", line: { working: false, held: false, paused: false, words: { kind: "interrupted", label: "Interrupted" } } }]]);
   const scan = await scanOf(repo, works, { probe: async work => probes.get(work) ?? { state: "not_running" } });
   const sentence = (title: string) => of(scan, "needsYou").find(item => item.title === title)?.nextStep?.title;
   // Every one of them leads with Needs you, the sentence its action (Kiln Home Next Step AC-NEXT-05).
@@ -76,10 +84,31 @@ it("gives the phase count on every Needs you line during the build, whatever sto
   expect(sentence("audit")).toMatch(/^.+ stopped, with 1 of 3 phases built\. Kiln couldn't confirm: Report\.$/);
   expect(sentence("billing")).toBe("Build stopped in phase 2, with 1 of 3 phases built.");
   expect(sentence("live")).toBe("The run stopped, with 1 of 3 phases built.");
+  expect(sentence("preparing")).toBe("Preparing the new phases stopped. Open it and retry the preparation.");
   expect(sentence("gone")).toBe("The folder Kiln set this run up in is gone. 1 of 3 phases built. Open it to set the run up again.");
   expect(sentence("drafting")).toBe("The folder Kiln set this run up in is gone. Write the PRD. Open it to set the run up again.");
+  expect(of(scan, "workingNow", "needsYou", "idle").find(item => item.title === "merging")?.state).toEqual({ kind: "paused", words: "Interrupted" });
   // A stop at Kiln's own push during the build gives the count too.
   expect(sentence("pushing")).toBe("Build stopped in phase 2, with 1 of 3 phases built. Kiln couldn't push the feature branch.");
+});
+
+// Catches a closed run's line that names a stage where its own header says only Paused, or the other way round (Kiln Follow Your Run UI AC-JOURNEY-04).
+it("names a paused stage by its number, and feedback or a review made again not at all", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const stage = (activityId: string, key: string, task: "stage" | "review" | "feedback", pushed = true) => ({ activityId, key, task, ...(task === "stage" ? { expected: { skill: key.split("#")[0]!, title: key } } : {}), ran: pushed && task === "stage" ? [{ skill: key.split("#")[0]!, title: key }] : [], reaches: [], startedAt: `2026-11-01T0${activityId.slice(1)}:00:00Z`, ...(pushed ? { pushedSha: "b".repeat(40) } : {}) });
+  const first = stage("a1", "prd-writing-standards#1", "stage"), review = stage("a2", "kiln:early", "review");
+  const cases = { numbered: [first, stage("a3", "design#1", "stage", false)], feedback: [first, review, stage("a3", "feedback#1", "feedback", false)], again: [first, review, stage("a3", "kiln:early", "review", false)] };
+  for (const title of Object.keys(cases)) commitFiles(sandbox, repo, `docs/prds/${title}`, { [`${title}-prd.md`]: `# ${title}\n` });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const works = Object.entries(cases).map(([title, stages]) => record(repo, `docs/prds/${title}`, one => {
+    one.startedAt = at;
+    one.requirements = { ...newRequirements(), planFingerprint: "f", stages } as unknown as NonNullable<PrdRecord["requirements"]>;
+    one.liveControl = holding({ target: { activityKey: "req-a3" }, requestedAt: at, releasedAt: at } as unknown as TakeoverHold);
+  }));
+  const scan = await scanOf(repo, works);
+  const words = Object.fromEntries((["workingNow", "needsYou", "idle"] as const).flatMap(group => of(scan, group)).map(item => [item.title, item.state?.words]));
+  expect(words).toEqual({ numbered: "Paused in stage 2", feedback: "Paused", again: "Paused" });
 });
 
 // Catches a Folder missing line for a run from source material, whose PRD isn't written yet, that names no stage.

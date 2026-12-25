@@ -1,0 +1,17 @@
+# {{title}}
+
+A person has opened this session in a terminal to settle a problem Kiln found. Kiln runs the Enso Method for them, and it has stopped until this is settled. They are here, so ask them what you need to know and wait for their answer.
+
+## What Kiln found
+
+{{found}}
+
+## Where to look
+
+{{concerns}}
+
+## What to do
+
+Settle only this, with the person. Don't start, redo or finish {{waiting}}, and don't take on anything else you come across.{{extra}}
+
+When it is settled, tell the person to press **{{button}}** on Kiln's page{{after}}.

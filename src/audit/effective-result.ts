@@ -74,8 +74,8 @@ export function effectiveAudit(stateDirectory: string, activity: AuditActivity, 
       ...(waiver.countedChangedImplementation !== undefined ? { changedImplementation: waiver.countedChangedImplementation } : {}),
       ...(waiver.reportBytes !== undefined ? { reportBytes: waiver.reportBytes, reportDigest: waiver.reportDigest! } : {}),
       ...(parsed ? { parsed } : {}), waiver,
-      snapshot: () => store.read<WorkSnapshot>(waiver.snapshotRef),
-      completionPhases: () => parsed ? completionPhaseIds(parsed) : phasesBeyondInitial(stateDirectory, activity, store.read<WorkSnapshot>(waiver.snapshotRef).plan, store),
+      snapshot: () => { requireAudit(waiver.snapshotRef, `Audit ${activity.reportPath} was completed without a snapshot of the work.`, "missing_evidence"); return store.read<WorkSnapshot>(waiver.snapshotRef); },
+      completionPhases: () => parsed ? completionPhaseIds(parsed) : waiver.snapshotRef ? phasesBeyondInitial(stateDirectory, activity, store.read<WorkSnapshot>(waiver.snapshotRef).plan, store) : [],
     };
   }
   const counted = countedAudit(stateDirectory, activity, store);
@@ -153,8 +153,8 @@ export interface AuditReportClass {
 /**
  * Classifies the report as it stands at the waiver: accepted; valid but not accepted (the latest
  * attempt passed report validation and failed on Audit work resolved, repository or development
- * checks); or none usable (no attempt, or one refused: missing, unreadable, invalid, a no-progress
- * continuation, a plan that disagrees). The Mark complete preview reads this for its no-report
+ * checks); or none usable (no attempt, one refused: missing, unreadable, invalid, a no-progress
+ * continuation, a plan that disagrees, or a saved result Kiln can't read back). The Mark complete preview reads this for its no-report
  * warning and the next step; {@link waiveAudit} saves it.
  */
 export function classifyAuditReport(stateDirectory: string, activity: AuditActivity, store: Pick<AuditStore, "read"> = new AuditStore(stateDirectory)): AuditReportClass {
@@ -163,13 +163,16 @@ export function classifyAuditReport(stateDirectory: string, activity: AuditActiv
     return { report: kind, countedOutcome: countedOutcome(report.outcome), ...(changed !== undefined ? { countedChangedImplementation: changed } : {}), reportBytes: bytes, reportDigest: digest };
   };
   const none = (reason: string): AuditReportClass => ({ report: "none", countedOutcome: "passed", ...(activity.kind === "test_audit" ? { countedChangedImplementation: false } : {}), reason });
-  const accepted = acceptedAudit(stateDirectory, activity, store);
-  if (accepted) return counted(accepted.report, "accepted", accepted.result.reportBytes, accepted.result.reportDigest);
-  const latest = activity.attempts.at(-1);
-  if (!latest) return none(`No audit report was submitted at ${activity.reportPath}.`);
-  const attempt = store.read<AuditResult>(latest);
-  if (attempt.refusal || !attempt.reportBytes) return none(attempt.refusal?.reason ?? `No audit report was read from ${activity.reportPath}.`);
-  return counted(JSON.parse(attempt.reportBytes) as AuditReport, "valid", attempt.reportBytes, attempt.reportDigest);
+  // Going on is offered past a check that couldn't read its evidence, which may be this result (Kiln Follow Your Run UI AC-WAIVE-01).
+  try {
+    const accepted = acceptedAudit(stateDirectory, activity, store);
+    if (accepted) return counted(accepted.report, "accepted", accepted.result.reportBytes, accepted.result.reportDigest);
+    const latest = activity.attempts.at(-1);
+    if (!latest) return none(`No audit report was submitted at ${activity.reportPath}.`);
+    const attempt = store.read<AuditResult>(latest);
+    if (attempt.refusal || !attempt.reportBytes) return none(attempt.refusal?.reason ?? `No audit report was read from ${activity.reportPath}.`);
+    return counted(JSON.parse(attempt.reportBytes) as AuditReport, "valid", attempt.reportBytes, attempt.reportDigest);
+  } catch (error) { return none(`Kiln couldn’t read back what it saved of the audit at ${activity.reportPath}: ${(error as Error).message}`); }
 }
 
 export interface AuditWaiverRecorded {
@@ -190,17 +193,20 @@ function recordWaiverResult(activity: AuditActivity, store: AuditStore, result: 
 /**
  * Marks a stopped audit complete (AC-WAIVE-12): classifies its report, stores the audit-waiver
  * result with `snapshot` (captured during Mark complete's rerun) as the snapshot its currentness
- * is measured from, and sets `activity.waivedResult`. The return value is the waiver's `audit` field.
+ * is measured from, and sets `activity.waivedResult`. Without one, because none could be taken, that
+ * is its last saved snapshot (Kiln Follow Your Run UI AC-WAIVE-01). The return value is the waiver's `audit` field.
  * Mutates `activity`; the caller's one record write saves it with the waiver.
  *
  *   waiveAudit(stateDirectory, activity, { waiverId, snapshot: await captureSnapshot({ ...context, activity, now }) })
  *   // { report: "none", countedOutcome: "passed", countedChangedImplementation: false, resultRef: "…" }
  */
-export function waiveAudit(stateDirectory: string, activity: AuditActivity, input: { waiverId: string; snapshot: WorkSnapshot }): AuditWaiverRecorded {
-  requireAudit(input.snapshot.activityId === activity.activityId, "The waiver snapshot belongs to another audit activity.", "wrong_activity");
+export function waiveAudit(stateDirectory: string, activity: AuditActivity, input: { waiverId: string; snapshot: WorkSnapshot | undefined }): AuditWaiverRecorded {
+  requireAudit(!input.snapshot || input.snapshot.activityId === activity.activityId, "The waiver snapshot belongs to another audit activity.", "wrong_activity");
   const store = new AuditStore(stateDirectory);
+  const last = activity.snapshots.at(-1);
+  requireAudit(input.snapshot || last, `Audit ${activity.reportPath} has no saved snapshot.`, "missing_evidence");
   const classified = classifyAuditReport(stateDirectory, activity, store);
-  const snapshotRef = store.put(input.snapshot);
+  const snapshotRef = input.snapshot ? store.put(input.snapshot) : last!;
   const parsed = classified.reportBytes !== undefined ? JSON.parse(classified.reportBytes) as AuditReport : undefined;
   recordTestWork(activity, testWorkOf(parsed, classified.countedOutcome, classified.countedChangedImplementation));
   const recorded = recordWaiverResult(activity, store, {
@@ -216,15 +222,15 @@ export function waiveAudit(stateDirectory: string, activity: AuditActivity, inpu
 /**
  * Completes, with no report, an audit Kiln allocates and completes at once under a waived
  * readiness problem (waivers "Normal Order Under a Waived Problem"). Its currentness is measured
- * from its own initial snapshot, captured at allocation.
+ * from its own initial snapshot, captured at allocation. It has none when going on past the snapshot
+ * Kiln couldn't take is what the person chose: it then never counts as current once the work reads again.
  */
 export function waiveUnstartedAudit(stateDirectory: string, activity: AuditActivity, waiverId: string): AuditWaiverRecorded {
-  requireAudit(activity.snapshots[0], `Audit ${activity.reportPath} has no initial snapshot.`, "missing_evidence");
   requireAudit(!activity.acceptedResult && !activity.attempts.length, "Only an audit that has not submitted a report completes with none.", "result_conflict");
   recordTestWork(activity, undefined);
   return recordWaiverResult(activity, new AuditStore(stateDirectory), {
     waiverId, report: "none", countedOutcome: "passed",
     ...(activity.kind === "test_audit" ? { countedChangedImplementation: false } : {}),
-    snapshotRef: activity.snapshots[0],
+    ...(activity.snapshots[0] ? { snapshotRef: activity.snapshots[0] } : {}),
   });
 }

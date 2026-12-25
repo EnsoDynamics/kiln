@@ -1,3 +1,7 @@
+// How a session's saved lines are read on its page (Kiln Follow Your Run UI, "The Session Page"), and
+// the short tail a stop's card shows.
+
+import { actionVerb } from "../../../src/session/action-verbs.js";
 import type { OutputLine } from "../../../src/session/session-output.js";
 
 export const LIVE_ENTRY_LIMIT = 100;
@@ -17,10 +21,60 @@ export function outputCall(line: Pick<OutputLine, "source" | "text">): { name: s
   if (match) return { name: match[1]!, input: match[2]! };
 }
 
-export function outputPreview(text: string, maxLines: number, maxCharacters: number): { text: string; hidden: boolean; extraLines: number } {
-  const rows = text.split("\n");
-  const preview = rows.slice(0, maxLines).join("\n").slice(0, maxCharacters);
-  return { text: preview, hidden: preview.length < text.length, extraLines: Math.max(0, rows.length - preview.split("\n").length) };
+export type SessionEntry =
+  /** What the agent said, or with `from` its reviewer or subagent. */
+  | { kind: "say"; line: number; at: string; text: string; from?: string; timestampSource?: OutputLine["timestampSource"] }
+  /** What it did, with what that printed and what the subagent it started did folded under it. */
+  | { kind: "action"; line: number; at: string; verb: string; target: string; output: string[]; failed?: true; under: SessionEntry[] }
+  /** An error or an exit that belongs to no action. */
+  | { kind: "note"; line: number; at: string; text: string; from: "stderr" | "exit" };
+export type SessionAction = Extract<SessionEntry, { kind: "action" }>;
+
+/** Codex's own record of an action that ended, as sessions saved before Kiln read its result have it beside the line that started it. */
+const ENDED = /^(fileChange|mcpToolCall|dynamicToolCall|collabAgentToolCall|subAgentActivity|webSearch): \{/;
+
+const SPEAKERS: ReadonlySet<string> = new Set(["claude", "codex", "cursor", "antigravity"]);
+
+/**
+ * A session's lines as what its agent said and did, in order. A line names the action it belongs to;
+ * in a session saved before lines did, it belongs to the action before it.
+ *
+ *   sessionEntries(lines) // [{ kind: "say", text: "Running the tests." }, { kind: "action", verb: "Run", target: "npm test", output: ["12 passed"], … }]
+ */
+export function sessionEntries(lines: readonly OutputLine[]): SessionEntry[] {
+  const entries: SessionEntry[] = [];
+  const byId = new Map<string, SessionAction>();
+  let last: SessionAction | undefined;
+  const act = (line: OutputLine): SessionAction | undefined => {
+    const old = line.verb === undefined ? outputCall(line) : undefined;
+    if (line.verb === undefined && !old && line.source !== "tool" && line.source !== "skill") return undefined;
+    return { kind: "action", line: line.line, at: line.at, verb: line.verb ?? (old ? actionVerb(old.name) : line.source === "skill" ? "Skill" : "Tool"), target: line.target ?? old?.input ?? line.text, output: [], under: [] };
+  };
+  for (const line of lines) {
+    const { source, at, text } = line;
+    if (line.verb === undefined && line.itemId?.endsWith("-complete") && ENDED.test(text)) continue;
+    const base = { line: line.line, at };
+    const owner = line.actionId === undefined ? undefined : byId.get(line.actionId);
+    if (SPEAKERS.has(source)) {
+      if (text.trim()) entries.push({ kind: "say", ...base, text, ...(line.timestampSource ? { timestampSource: line.timestampSource } : {}) });
+    } else if (source === "tool" || source === "skill") {
+      last = act(line)!;
+      if (line.actionId !== undefined) byId.set(line.actionId, last);
+      entries.push(last);
+    } else if (source === "subagent" || source === "reviewer") {
+      const parent = owner ?? (line.actionId === undefined ? last : undefined);
+      const own = act(line) ?? { kind: "say" as const, ...base, text, from: line.threadId ? `${source} ${line.threadId}` : source, ...(line.timestampSource ? { timestampSource: line.timestampSource } : {}) };
+      (parent?.under ?? entries).push(own);
+    } else if (source === "exit" || source === "stderr" && line.actionId === undefined) entries.push({ kind: "note", ...base, text, from: source });
+    else {
+      let action = owner ?? (line.actionId === undefined ? last : undefined);
+      // What an action printed can be loaded before the action itself.
+      if (!action) { action = { kind: "action", ...base, verb: "Output", target: "", output: [], under: [] }; entries.push(action); if (line.actionId !== undefined) byId.set(line.actionId, action); }
+      if (text.trim()) action.output.push(text);
+      if (source === "stderr") action.failed = true;
+    }
+  }
+  return entries;
 }
 
 /**

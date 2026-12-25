@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
 import { branchOffer, OFFER_BRANCH } from "../test-support/branch-offer-fixture.js";
-import { continuationFacts, continuationText, deliveredFacts, deliveredText } from "./delivered-facts.js";
+import { afterDeliveryText, continuationFacts, continuationText, deliveredFacts, deliveredText } from "./delivered-facts.js";
 import { appendLoop, startedLedger } from "../state/audit-loops.js";
 
 const loops = { delivery: { used: 4, limit: 4 }, test: { used: 2, limit: 4 } };
@@ -102,5 +102,18 @@ describe("the offer to continue in kiln status text (AC-BOT-02)", () => {
     expect(unpushed).toMatchObject({ answer: { source, origin: { kind: "unpushed" }, phases: [{ id: "9", title: "Lending" }] } });
     expect(unpushed.summary).toContain("committed on this machine's develop and not pushed; Continue pushes them first");
     expect(continuationText(unpushed as unknown as Parameters<typeof continuationText>[0])).toContain("committed on this machine's develop and not pushed; Continue pushes them first");
+  });
+});
+
+describe("the merge in kiln status's text, before a merge session exists (Kiln Follow Your Run UI AC-JOURNEY-04, AC-CLI-01)", () => {
+  type After = NonNullable<Parameters<typeof afterDeliveryText>[0]>;
+  const after = (...states: string[]) => ({ pullRequests: states.map((state, at) => ({ repository: at ? "api" : "web", number: 218 + at, state, readAt: "2026-12-23T14:00:00Z", ...(state === "merged" ? { mergedAt: "2026-12-23T13:00:00Z", mergeCommit: "a".repeat(40) } : {}) })), offer: { kind: "offered", available: true, note: "It merges them." } }) as unknown as After;
+  it("says Needs you with what to merge or reopen, as the header does", () => {
+    expect(afterDeliveryText(after("open"), false, "Needs you")).toBe("Needs you: merge #218.\nMerge with the agent: It merges them. Run kiln merge to start it.");
+    expect(afterDeliveryText(after("merged", "open"), true, "Needs you")).toMatch(/^Needs you: merge api #219\./);
+    expect(afterDeliveryText(after("open", "closed"), true, "Needs you")).toMatch(/^Needs you: reopen api #219\./);
+  });
+  it("says it is merging while Kiln is about to merge by itself", () => {
+    expect(afterDeliveryText(after("open"), false, "Merging")).toBe("Merging: Kiln starts the merge session by itself.");
   });
 });

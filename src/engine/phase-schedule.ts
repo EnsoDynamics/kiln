@@ -15,7 +15,7 @@ interface SchedulePhase {
 }
 
 /** What keeps the whole run from starting a phase (Kiln Parallel Phases, "What holds the run"). */
-export type RunHold = "pause" | "run_stop" | "billing" | "exit" | "restart" | "recovery";
+export type RunHold = "pause" | "run_stop" | "billing" | "exit" | "restart" | "recovery" | "preflight";
 
 /** Why a phase that hasn't started isn't running, and the phases the reason names. */
 export type ScheduleWait =
@@ -153,4 +153,20 @@ export function startedLeafIds(leaves: readonly SchedulePhase[], activityIds: re
 /** A parallel phase has started in this execution, which fixes how the rest of the run works (Kiln Parallel Phases, "The plan"). */
 export function parallelHasStarted(record: PrdRecord): boolean {
   return Object.values(record.phases).some(facts => facts.parallel?.startedAt !== undefined && facts.parallel.executionId === record.executionId);
+}
+
+/**
+ * The phases still to build that wait for one and for nothing else, in plan order: the ones that
+ * start once a person goes on without it (Kiln Follow Your Run UI AC-WAIVE-02).
+ *
+ *   phasesWaitingFor([{ id: "3" }, { id: "4", waits: [] }, { id: "5", waits: ["3"] }, { id: "6", waits: ["3", "4"] }], "3", new Set())  // ["5"]
+ */
+export function phasesWaitingFor(leaves: readonly SchedulePhase[], id: string, done: ReadonlySet<string>): string[] {
+  const at = leaves.findIndex(leaf => leaf.id === id);
+  const covers = (one: string, leaf: string) => one === leaf || isAncestorOf(one, leaf);
+  return leaves.filter((leaf, index) => {
+    if (index <= at || done.has(leaf.id)) return false;
+    const waits = leaf.waits === undefined || leaf.waits === "every_earlier" ? leaves.slice(0, index).map(one => one.id) : leaf.waits;
+    return waits.some(one => covers(one, id)) && !leaves.some(other => other.id !== id && !done.has(other.id) && waits.some(one => covers(one, other.id)));
+  }).map(leaf => leaf.id);
 }

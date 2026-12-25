@@ -27,8 +27,8 @@ const documents = [
 ];
 
 describe.each(documents)("the $name on the optional steps", ({ steps, limits }) => {
-  it("names the Each implementation phase runs section and its optional steps", () => {
-    expect(steps).toContain("**Each implementation phase runs**");
+  it("names the Extra steps in each phase setting and its optional steps", () => {
+    expect(steps).toContain("**Extra steps in each phase**");
     for (const step of [/deliverable review/i, /test hardening/i, /refactor pass/i]) expect(steps).toMatch(step);
   });
 

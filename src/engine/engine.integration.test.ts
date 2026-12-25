@@ -102,7 +102,9 @@ describe("the engine from Start to the pull request", () => {
         "",
         "You are authorized, without asking, to commit to `feature/customer-returns`, push it to origin (`git push -u origin feature/customer-returns`), and run refactor-pass after the feature commit. You are not authorized to open a pull request, merge, deploy, or touch any other branch.",
         "",
-        "Nobody is watching this session and nobody can answer a question. If you need a decision you can't make, stop and put the question in your final message.",
+        "Nobody is watching this session and nobody can answer a question while it runs. If you need a decision you can't make, stop.",
+        "",
+        readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd(),
         "",
         "You're finished when `docs/prds/customer-returns/phase-1-return-intake.md` has its `**Closed:**` line and everything is committed and pushed to `origin/feature/customer-returns`.",
         "",
@@ -169,7 +171,8 @@ describe("the engine from Start to the pull request", () => {
     expect(snapshot.pullRequests?.[0]).toMatchObject({ repository: "acme-shop", number: 218, url: expect.stringMatching(/\/pull\/218$/), head: "feature/customer-returns", base: "develop" });
     const prRow = snapshot.phases.at(-1)!;
     expect(prRow).toMatchObject({ id: "pr", title: "Final pull request", file: "pull request session", state: "done" });
-    expect(prRow.details).toBeUndefined();
+    // Its session page shows the session that ran it like any other row's; the plan shows one Merge row (Kiln Follow Your Run UI AC-PLAN-01).
+    expect(prRow.details).toMatchObject({ model: "Opus 5.5", sessionId: expect.any(String), branch: "feature/customer-returns" });
     expect(prRow.pushedSha).toBeUndefined();
   });
 
@@ -234,8 +237,8 @@ describe("the snapshot while a phase works", () => {
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(reached), 15_000);
     await waitFor(() => {
-      const current = buildSnapshot(h.engine).current;
-      return current?.repositories[0]?.commits.length === 2 && current.runningToolCall?.text === "Bash npm run build && vitest run";
+      const { current, work } = buildSnapshot(h.engine);
+      return current?.repositories[0]?.commits.length === 2 && work?.[0]?.doing?.kind === "action" && work[0].doing.target === "npm run build && vitest run";
     }, 15_000);
 
     const snapshot = buildSnapshot(h.engine);
@@ -264,10 +267,11 @@ describe("the snapshot while a phase works", () => {
       seenInSession: { text: "git commit after test hardening seen" },
       latestLine: { text: "Bash npm run build && vitest run" },
       repositories: [{ name: "acme-shop", commits: [{ sha: head, subject: "feat: intake, first part" }, { subject: "wip: intake" }] }],
-      // Kiln Phase Progress Steps AC-PROG-02: the call the running session is waiting on, for the card's Running line.
-      runningToolCall: { text: "Bash npm run build && vitest run" },
     });
-    expect(Date.parse(snapshot.current!.runningToolCall!.since)).toBeGreaterThanOrEqual(Date.parse(startedAt));
+    // Kiln Follow Your Run UI AC-NOW-01: what the agent said last, and the command it is running since when.
+    expect(snapshot.work).toHaveLength(1);
+    expect(snapshot.work![0]).toMatchObject({ key: "1", kind: "phase", state: "running", said: { by: "Claude", text: "Carrying on with the intake form." }, doing: { kind: "action", verb: "Run", target: "npm run build && vitest run", since: expect.any(String) }, session: true });
+    expect(Date.parse((snapshot.work![0]!.doing as { since: string }).since)).toBeGreaterThanOrEqual(Date.parse(startedAt));
     // AC-WATCH-04 and Kiln Phase Progress Steps AC-PROG-01: the commit made during Build starts nothing; the one after
     // test-hardening starts Test & commit; the step the session never called stays unreached.
     expect(snapshot.current!.steps.map((step) => [step.name, step.state])).toEqual([
@@ -340,7 +344,7 @@ describe("a phase that doesn't land", () => {
     expect(snapshot.feature.stoppedAt).toBe(session.runs[0]!.endedAt);
     // AC-STOP-05: the command changes to this PRD's worktree and reopens this session.
     expect(snapshot.needsYou!.resumeCommand).toBe(
-      process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude --resume ${session.sessionId}` : `cd ${h.engine.worktreePath}\nclaude --resume ${session.sessionId}`,
+      process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude --resume ${session.sessionId}` : `cd ${h.engine.worktreePath} && claude --resume ${session.sessionId}`,
     );
     expect(snapshot.needsYou!.lastLines).toBeUndefined();
     // AC-STOP-06: the fresh-session prompt points at the stopped phase's document.
@@ -354,7 +358,7 @@ describe("a phase that doesn't land", () => {
     // The stopped row's Details, drawn on the Disconnected layout, has the same commits (AC-WATCH-01).
     expect(snapshot.phases.find((phase) => phase.id === "1")?.details).toMatchObject({ commitCount: 1, latestCommit: head });
     // A fresh session starts in the worktree (UI-007): the path needs no quoting here, and isn't under the home folder.
-    expect(snapshot.needsYou!.freshSessionCommand).toBe(process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude` : `cd ${h.engine.worktreePath}\nclaude`);
+    expect(snapshot.needsYou!.freshSessionCommand).toBe(process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude` : `cd ${h.engine.worktreePath} && claude`);
 
     // The person finishes it outside Kiln (AC-RUN-07); Check again finds it done, finished by them (AC-STOP-07).
     git(h.sandbox, h.engine.worktreePath, "push", "-q", "-u", "origin", "feature/customer-returns");
@@ -625,7 +629,7 @@ describe("pausing between phases", () => {
     await waitFor(() => h.claudeCalls().length === 1);
 
     expect(h.engine.pause()).toEqual({ ok: true });
-    expect(buildSnapshot(h.engine).pause).toEqual({ pending: true, active: false });
+    expect(buildSnapshot(h.engine).pause).toMatchObject({ pending: true, active: false });
     writeFileSync(release, "");
     await h.engine.settled();
 
@@ -636,9 +640,17 @@ describe("pausing between phases", () => {
     expect(snapshot.feature.state).toBe("paused");
     expect(h.engine.current).toBeUndefined();
     expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).last_activity).toMatchObject({ observed_at: h.engine.record.pause.activeSince, description: "Run paused." });
-    expect(snapshot.pause).toEqual({ pending: false, active: true });
+    expect(snapshot.pause).toEqual({ pending: false, active: true, requestedAt: expect.any(String) });
+    // Nothing is part way, so kiln status says why there is no terminal command (Kiln Follow Your Run UI AC-CLI-01).
+    expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).pause).toMatchObject({ activeSince: expect.any(String) as string, terminal_command: null, terminal_command_reason: "The pause holds no work that a terminal could carry on." });
+    // Finished work's own conversation can be reopened while nothing works (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(snapshot.sessionTerminals!["1"]).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h.engine.latestSession("1")!.sessionId}`) });
     expect(snapshot.phases.find((phase) => phase.id === "2b")?.state).toBe("next");
-    expect(h.engine.cancelPause()).toMatchObject({ ok: false, status: 409 });
+    // Its card waits with every step still ahead (Kiln Follow Your Run UI AC-PAUSE-03).
+    const [ahead] = snapshot.work!;
+    expect(ahead).toMatchObject({ key: "2b", state: "next", next: "paused" });
+    expect(ahead!.steps!.map(step => [step.name, step.state])).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"].map(name => [name, "unreached"]));
+    expect(h.engine.cancelPause()).toMatchObject({ ok: false, status: 409, reason: "Kiln is paused; press Resume to go on." });
 
     // AC-VIEW-03: a kiln run while the pause is in effect stays paused and starts nothing.
     const reopened = h.reopen();
@@ -741,7 +753,7 @@ describe("a plan that breaks after Start", () => {
     expect(h.claudeCalls()[1]!.prompt).toContain("phase-2b-store-credit.md");
   });
 
-  it("holds a pause still waiting once the plan reads again, and marks nothing Done", async () => {
+  it("holds a pause still waiting before a plan that doesn't read stops the run, and marks nothing Done (Kiln Follow Your Run UI AC-PAUSE-02)", async () => {
     harness = await createHarness({ sessions: [] });
     const h = harness;
     const release = join(h.sandbox.root, "release");
@@ -754,15 +766,15 @@ describe("a plan that breaks after Start", () => {
     const prdDirectory = join(h.engine.worktreePath, "docs", "prds", "customer-returns");
     const removed = readFileSync(join(prdDirectory, "phase-2b-store-credit.md"), "utf8");
     rmSync(join(prdDirectory, "phase-2b-store-credit.md"));
-    // As if Kiln stopped with the pause requested and not yet in effect: kiln run finds the broken plan first.
+    // As if Kiln stopped with the pause requested and not yet in effect: the pause still comes before the broken plan's stop.
     h.engine.record.pause = { requestedAt: new Date().toISOString() };
     const engine = h.reopen();
     await engine.prepare();
-    expect(await engine.decide()).toEqual({ kind: "plan_stop", phaseKey: "2b" });
+    expect(await engine.decide()).toEqual({ kind: "paused", beforePhaseKey: "2b" });
 
+    expect(engine.record.phases["2b"]?.stop).toBeUndefined();
     writeFileSync(join(prdDirectory, "phase-2b-store-credit.md"), removed);
-    await engine.checkAgain(recoveryRequest(engine, "verify"));
-    await engine.settled();
+    await engine.continue();
     expect(buildSnapshot(engine).feature.state).toBe("paused");
     expect(engine.record.phases["2b"]?.doneAt).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(1);
@@ -846,7 +858,7 @@ describe("the pull request", () => {
     await waitFor(() => h.claudeCalls().length === 2, 60_000);
     expect(buildSnapshot(h.engine).current?.phaseId).toBe("pr");
     expect(h.engine.pause()).toMatchObject({ ok: false, status: 409 });
-    expect(buildSnapshot(h.engine).pause).toEqual({ pending: false, active: false });
+    expect(buildSnapshot(h.engine).pause).toMatchObject({ pending: false, active: false });
     writeFileSync(release, "");
     await h.engine.settled();
     expect(h.engine.record.pullRequests?.[0]?.number).toBe(40);
@@ -1018,11 +1030,11 @@ describe("the done check's facts", () => {
     expect(h.engine.record.planReconciliation?.check?.status).toBe("failed");
     git(h.sandbox, worktree, "remote", "set-url", "origin", join(h.sandbox.root, "missing.git"));
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: false, code: "check_unavailable", reason: expect.stringMatching(/^Couldn't reach origin: /) });
-    // A check that could not finish keeps the earlier rows and records an unfinished run, so Mark complete
-    // is not offered, but shows unusable, waiting for a recheck (waivers AC-WAIVE-02).
+    // A check that could not finish keeps the earlier rows and records an unfinished run with its reason, which going on
+    // says and waives beside them (Kiln Follow Your Run UI AC-WAIVE-01).
     expect(h.engine.record.phases["1"]!.stop!.checks).toEqual(after.checks);
     expect(h.engine.record.phases["1"]!.stop!.run).toMatchObject({ origin: "recheck", finished: false });
-    expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false, reason: expect.stringMatching(/could not finish/), awaitingRecheck: { label: "Mark phase 1 complete" } });
+    expect(h.engine.markCompleteOffer()).toMatchObject({ offered: true, goingOn: { unfinished: expect.stringMatching(/^Couldn't reach origin: /) } });
   });
 
   it("saves every event as received with its arrival time, leaving out partial-message deltas", async () => {

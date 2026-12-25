@@ -1,0 +1,126 @@
+<script lang="ts">
+  // The ways on from a stop, on its work's card (Kiln Follow Your Run UI AC-STOP-01, AC-STOP-02,
+  // AC-WAIVE-01): Resume, with or without a reply, then the terminal command with Check again beside it,
+  // and going on without a fix once a check the person asked for still finds something missing. Above
+  // them stands what else the person needs to know or answer first (AC-KEEP-01); below them, any other
+  // choice this stop offers.
+  import type { Snapshot } from "../../../src/engine/snapshot.js";
+  import type { WorkCardView } from "../../../src/engine/work-cards.js";
+  import { activityAgent, shortAgentName } from "../lib/agents.js";
+  import { locateRepository } from "../lib/api.js";
+  import { feedbackOf, type PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
+  import { activityInSentence, capitalized } from "../lib/progress.js";
+  import { phasePath, routedClick } from "../lib/router.svelte.js";
+  import type { StopActions } from "../lib/stop-actions.svelte.js";
+  import { viewContext } from "../lib/view-context.js";
+  import { workspaceNote } from "../lib/workspace.js";
+  import AlreadyComplete from "./AlreadyComplete.svelte";
+  import BusyStatus from "./BusyStatus.svelte";
+  import CarryOnCard from "./CarryOnCard.svelte";
+  import CatchUpOffer from "./CatchUpOffer.svelte";
+  import CheckAgain from "./CheckAgain.svelte";
+  import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
+  import GoOnAnyway from "./GoOnAnyway.svelte";
+  import Icon from "./Icon.svelte";
+  import LiveMessages from "./LiveMessages.svelte";
+  import RepositoryQuestion from "./RepositoryQuestion.svelte";
+  import RequestQuestions from "./RequestQuestions.svelte";
+  import StartAgainCard from "./StartAgainCard.svelte";
+  import StopHelp from "./StopHelp.svelte";
+  import StopNotes from "./StopNotes.svelte";
+  import StopReply from "./StopReply.svelte";
+  import TerminalWays from "./TerminalWays.svelte";
+  import UnsentReplies from "./UnsentReplies.svelte";
+
+  // `snapshot` as this work sees it, so `needsYou` is its own stop. `reading`: the card is on the session's own page, which the link would lead to.
+  let { snapshot, card, page, actions, connected, now, reading = false }: { snapshot: Snapshot; card: WorkCardView & { stop: NonNullable<WorkCardView["stop"]> }; page: PhaseRecoveryPage; actions: StopActions; connected: boolean; now: number; reading?: boolean } = $props();
+  const { config, router } = viewContext();
+  const stop = $derived(snapshot.needsYou!);
+  const found = $derived(card.stop);
+  const inSentence = $derived(activityInSentence(stop.phaseId, snapshot));
+  const name = $derived(capitalized(inSentence));
+  // The session that ran, else what Resume launches on.
+  const agent = $derived(stop.agent ?? activityAgent(snapshot, stop.phaseId).agent);
+  const path = $derived(phasePath(config.base, card.key));
+  const preflight = $derived(card.kind === "preflight");
+  const work = $derived(stop.workspace ? workspaceNote(stop.workspace, `Phase ${stop.phaseId}`, snapshot.feature.multiRepository) : undefined);
+  // A repository Kiln couldn't place, named by the plan rather than asked for by a session.
+  const places = $derived(stop.kind === "plan" ? (stop.locate ?? []).filter(question => question.phaseFile !== undefined) : []);
+  const failing = $derived(stop.checks.filter(check => !check.passed).flatMap(check => check.facts).length);
+  const feedback = (...from: PhaseRecoveryPage["feedbackFrom"][]) => feedbackOf(page, found, ...from);
+  /** What to do once the terminal's work is done (Kiln Needs You Handoff AC-RESUME-02). */
+  const after = $derived(card.terminal?.kind !== "reopens" ? undefined
+    : `Exit ${shortAgentName(agent)} there before you press ${[...(found.resume ? ["Resume"] : []), ...(found.checkAgain ? ["Check again"] : [])].join(" or ")}.${preflight ? "" : " If you changed the plan, ask it to record that in the requirements first; no special handoff phrase is needed."}`);
+  async function place(repository: string, folder: string) {
+    const answer = await locateRepository(config, repository, folder);
+    return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
+  }
+</script>
+
+{#snippet goOn(lead: boolean)}
+  {#if actions.offer}<GoOnAnyway offer={actions.offer} pending={page.pending === "mark"} disabled={actions.busy} changes={page.markChanges} problem={page.markError ?? feedback("mark")} {lead} onconfirm={actions.goOn} oncancel={() => { delete page.markChanges; delete page.markError; }} />{/if}
+{/snippet}
+
+<div class="ways" data-stop-ways>
+  <StopNotes {snapshot} {card} {work} />
+  {#if actions.stillHeld && !actions.heldCarryOn}<p class="problem" role="status" data-still-held>{snapshot.liveControl?.takeover?.reason}</p>{/if}
+  <UnsentReplies {snapshot} {page} {actions} name={inSentence} />
+  {#if stop.sessionId && snapshot.liveControl}<div class="frameless"><LiveMessages sessionId={stop.sessionId} {connected} view={snapshot.liveControl} review /></div>{/if}
+  {#each places as question (question.repository)}
+    {#key question.kind + question.checkouts.length}<RepositoryQuestion {question} disabled={actions.busy} onanswer={(folder) => place(question.repository, folder)} />{/key}
+  {/each}
+  {#if places.length}<p class="quiet">{#if places.length === 1 && failing === 1}Kiln then adds it to the workspace and starts phase {stop.phaseId}. Or clone it where the search reaches, and press Check again.{:else}Or clone {places.length === 1 ? "it" : "them"} where the search reaches, and press Check again. Phase {stop.phaseId} starts once nothing else holds this stop.{/if}</p>{/if}
+  <RequestQuestions {snapshot} disabled={actions.busy} />
+  <DevelopmentDelivery {snapshot} {config} {connected} part="request" />
+
+  {#if page.choice && stop.phaseRecovery}
+    <AlreadyComplete {snapshot} {page} {actions} {name} />
+  {:else}
+    {#if stop.bookkeeping}{@render goOn(true)}{/if}
+    {#if actions.offersCatchUp && (found.resume || stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp!} where="stop" activity={inSentence} bind:ticked={actions.catchUp} disabled={actions.busy} />{/if}
+    {#if found.resume}
+      <StopReply {snapshot} {found} {page} {actions} {connected} {now} />
+    {:else if stop.resumeError}<p class="quiet">{stop.resumeError}</p>{/if}
+
+    <TerminalWays answer={card.terminal} {after} />
+
+    <!-- While a hold stands on work whose conversation is gone, Kiln refuses both until the carry-on ends it (Kiln Run Restart AC-CARRY-06). -->
+    {#if found.checkAgain && !actions.heldCarryOn}
+      <CheckAgain {snapshot} {found} {page} {actions} {now} name={inSentence} solid={!found.resume && !stop.bookkeeping}>
+        {#if card.session && !reading}<a class="button read" href={path} onclick={(event) => routedClick(event, router, path)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
+      </CheckAgain>
+    {:else if card.session && !reading}<div class="row"><a class="button read" href={path} onclick={(event) => routedClick(event, router, path)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a></div>{/if}
+    {#if !stop.bookkeeping && !actions.heldCarryOn}{@render goOn(false)}{/if}
+    {#if work && actions.offer}<p class="quiet">{work.marking}</p>{/if}
+
+    {#if stop.startAgain && preflight}
+      <div class="other">
+        <h3>Or start the preflight again</h3><p class="quiet">Kiln starts a fresh preflight session, which changes nothing in the repository.</p>
+        <button type="button" class="button" class:busy={page.pending === "start"} aria-busy={page.pending === "start"} disabled={actions.busy || !stop.startAgain.available} onclick={actions.startAgain}>{page.pending === "start" ? "Starting…" : "Start the preflight again"}</button>
+        {#if page.pending === "start"}<BusyStatus text="Launching a fresh preflight session." />{/if}
+        {#if !stop.startAgain.available && stop.startAgain.reason}<p class="problem">{stop.startAgain.reason}</p>{/if}
+        {#if feedback("start")}<p class="problem" role="status">{feedback("start")}</p>{/if}
+      </div>
+    {:else if stop.startAgain}
+      <div class="other frameless"><StartAgainCard activity={card.kind === "stage" ? "the requirements stage" : inSentence} requirementsStage={card.kind === "stage"} work={stop.work} control={stop.startAgain} pending={page.pending === "start"} disabled={actions.busy} reason={feedback("start")} onpress={actions.startAgain} /></div>
+    {:else if stop.carryOn && stop.reopen}
+      <div class="other frameless"><CarryOnCard unique {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={actions.carryBlocked} reason={feedback("carry", "reopen")} onpress={actions.carry} oncheck={actions.reopenCheck} /></div>
+    {/if}
+    {#if stop.accountCheckFailed}<StopHelp />{/if}
+  {/if}
+</div>
+
+<style>
+  .ways, .other { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .other { gap: 8px; }
+  .other { border-top: 1px solid var(--line); padding-top: 14px; }
+  /* These have a card of their own elsewhere; here they stand in the work's. */
+  .frameless :global(.card) { padding: 0; border: 0; background: none; box-shadow: none; }
+  .frameless :global(h2) { font-size: 16px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .read { flex: 1 1 auto; justify-content: center; }
+  h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--text); }
+  .quiet, .problem { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dim); overflow-wrap: anywhere; }
+  .problem { color: var(--amber); }
+  .other > .button { align-self: flex-start; }
+</style>

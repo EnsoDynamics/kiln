@@ -78,10 +78,10 @@ describe("the PRD total line from the real local server (AC-TOTAL-01, AC-TOTAL-0
     try {
       await page.waitFor(`document.querySelector("p.totals")`);
       const line = await page.evaluate<string>(TOTALS);
-      expect(line).toMatch(/^PRD total \d+m running · \d+m waiting · since \d{1,2}:\d{2} [AP]M$/);
+      expect(line).toMatch(/^\d+m running · \d+m waiting · since \d{1,2}:\d{2} [AP]M$/);
       // A scripted audit runs for seconds, so its running total rounds to whole minutes under an hour.
       expect(auditRunning).toBeLessThan(59 * 60_000);
-      expect(line).toContain(`PRD total ${Math.round(auditRunning / 60_000)}m running`);
+      expect(line).toContain(`${Math.round(auditRunning / 60_000)}m running`);
       expect(page.problems).toEqual([]);
     } finally { await page.close(); }
   });
@@ -136,13 +136,13 @@ describe("the PRD total line against its mockup (AC-TOTAL-03, AC-TOTAL-04)", () 
     const page = await chrome.open(fixture.address, { clock: RUNNING_NOW, timeZone: TIME_ZONE });
     try {
       await page.waitFor(`document.querySelector("p.totals")`);
-      expect(await page.evaluate<string>(TOTALS)).toBe("PRD total 1h 39m running · 30m waiting · since 9:17 AM");
+      expect(await page.evaluate<string>(TOTALS)).toBe("1h 39m running · 30m waiting · since 9:17 AM");
       await page.waitFor(`${TOTALS}.includes("1h 40m running")`, 10_000);
-      expect(await page.evaluate<string>(TOTALS)).toBe("PRD total 1h 40m running · 30m waiting · since 9:17 AM");
+      expect(await page.evaluate<string>(TOTALS)).toBe("1h 40m running · 30m waiting · since 9:17 AM");
     } finally { await page.close(); await fixture.close(); }
   });
 
-  it("matches the mockup's label, order and hairline, on its own line, and wraps without overflow at phone width", async () => {
+  it("matches the mockup's label and order, and wraps without overflow at phone width", async () => {
     const fixture = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: ticking() });
     const page = await chrome.open(fixture.address, { clock: RUNNING_NOW, timeZone: TIME_ZONE, width: 390 });
     const drawn = await chrome.open(MOCKUP, { width: 390 });
@@ -151,26 +151,24 @@ describe("the PRD total line against its mockup (AC-TOTAL-03, AC-TOTAL-04)", () 
       // The mockup's Implementing line, with its sample times and start in place of the page's.
       const shape = (text: string) => text.replace(/\d+h \d+m|\d+h|\d+m/g, "<time>").replace(/since .*$/, "since <start>");
       const drawnLine = await drawn.evaluate<string>(lineOf("section:nth-of-type(2) .totals"));
-      expect(shape(await page.evaluate<string>(TOTALS))).toBe(shape(drawnLine));
-      expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("p.totals")).borderTopStyle`)).toBe("solid");
-      // Under the state row, not beside it, and inside the window.
-      const layout = await page.evaluate<{ pillBottom: number; totalsTop: number; right: number; scroll: number; width: number }>(`(() => {
-        const pill = document.querySelector("p.totals").parentElement.querySelector(".pill").getBoundingClientRect();
+      expect(shape(await page.evaluate<string>(TOTALS))).toBe(shape(drawnLine).replace(/^PRD total /, ""));
+      // In the bar that says it is for the whole PRD (Kiln Follow Your Run UI AC-JOURNEY-01), and inside the window.
+      expect(await page.evaluate<string>(`document.querySelector("p.totals").closest("section").querySelector("h2").textContent`)).toBe("Overall progress for this PRD");
+      const layout = await page.evaluate<{ right: number; scroll: number; width: number }>(`(() => {
         const totals = document.querySelector("p.totals").getBoundingClientRect();
-        return { pillBottom: pill.bottom, totalsTop: totals.top, right: totals.right, scroll: document.documentElement.scrollWidth, width: document.documentElement.clientWidth };
+        return { right: totals.right, scroll: document.documentElement.scrollWidth, width: document.documentElement.clientWidth };
       })()`);
-      expect(layout.totalsTop).toBeGreaterThanOrEqual(layout.pillBottom);
       expect(layout.right).toBeLessThanOrEqual(layout.width);
       expect(layout.scroll).toBeLessThanOrEqual(layout.width);
-      // At phone width the line wraps onto more than one row, and no two of its parts overlap.
+      // No two of its parts overlap.
       const parts = await page.evaluate<{ top: number; bottom: number; left: number; right: number }[]>(`[...document.querySelector("p.totals").children].map(e => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })`);
-      expect(new Set(parts.map(part => Math.round(part.top))).size).toBeGreaterThan(1);
       for (const [i, a] of parts.entries()) for (const b of parts.slice(i + 1)) expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBe(true);
       expect(page.problems).toEqual([]);
     } finally { await page.close(); await drawn.close(); await fixture.close(); }
   });
 
-  it("matches the mockup's Complete line: the span in place of since", async () => {
+  // Its start takes the place of the mockup's span (Kiln Follow Your Run UI AC-JOURNEY-01).
+  it("matches the mockup's Complete line, with when the PRD started in place of the span", async () => {
     const done = completeSnapshot();
     done.feature.timing = { runningMs: 280 * 60_000, waitingMs: 58 * 60_000, asOf: done.feature.completedAt! };
     const fixture = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: done });
@@ -178,9 +176,9 @@ describe("the PRD total line against its mockup (AC-TOTAL-03, AC-TOTAL-04)", () 
     const drawn = await chrome.open(MOCKUP);
     try {
       await page.waitFor(`document.querySelector("p.totals")`);
-      expect(await page.evaluate<string>(TOTALS)).toBe("PRD total 4h 40m running · 58m waiting · 9:17 AM to 2:55 PM");
+      expect(await page.evaluate<string>(TOTALS)).toBe("4h 40m running · 58m waiting · started 9:17 AM");
       const shape = (text: string) => text.replace(/\d+h \d+m|\d+h|\d+m/g, "<time>").replace(/(?:[A-Z][a-z]{2} )?\d{1,2}:\d{2} [AP]M/g, "<clock>");
-      expect(shape(await page.evaluate<string>(TOTALS))).toBe(shape(await drawn.evaluate<string>(lineOf("section:nth-of-type(6) .totals"))));
+      expect(shape(await page.evaluate<string>(TOTALS))).toBe(shape(await drawn.evaluate<string>(lineOf("section:nth-of-type(6) .totals"))).replace(/^PRD total /, "").replace("<clock> to <clock>", "started <clock>"));
     } finally { await page.close(); await drawn.close(); await fixture.close(); }
   });
 });

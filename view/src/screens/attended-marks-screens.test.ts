@@ -1,29 +1,26 @@
 // The Attended and Early merge marks on the screens (Kiln Build Preflight PRD, Phase 2; mockup
 // states 1, 3, 4 and 6): the Needs you there marker on Documents found and the run's phase plan,
-// the planned-as-needing-you card on every Needs you layout, and the warning beneath Allow early
+// the planned-as-needing-you card on stopped work, and the warning beneath Allow early
 // merges. Reading the lines and carrying them into the snapshot is proved in
 // attended-marks.integration.test.ts; pointing, focusing and pressing in a real browser in
 // attended-marks-browser.integration.test.ts.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { documentsFoundSnapshot, handBackSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
-import Running from "./Running.svelte";
+import { documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
+import { planRow, settingRow, workCard } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const config = { base: "/customer-returns/", token: "t", page: "documents" } as never;
 const ATTENDED = "Create the return-label template in the carrier's desktop console, which has no API.";
 
-const documentsFound = (snapshot: Snapshot) => strip(render(DocumentsFound, { props: { snapshot, config, connected: true } }).body);
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-const handBack = (snapshot: Snapshot) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body);
+const documentsFound = (snapshot: Snapshot) => strip(renderPage({ snapshot, config, connected: true }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 /** The `<li>` that holds `marker`, from Documents found's plan list. */
 const itemWith = (html: string, marker: string) => {
   const at = html.indexOf(marker);
@@ -45,7 +42,7 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
     }));
     const intake = itemWith(html, ">Return intake<");
     expect(intake).toContain("Needs you there</button>");
-    expect(text(intake)).toContain(`Return intake Needs you there ${ATTENDED} From the phase document's Attended line closed`);
+    expect(text(intake)).toContain(`Return intake Needs you there ${ATTENDED} From the phase document's Attended line Done before Kiln`);
     const card = itemWith(html, ">Card refunds<");
     expect(text(card)).toContain("Card refunds Needs you there Approve the card processor's sandbox webhook in its dashboard.");
     // The text is a tooltip described by the marker, so pointing, focus and a press all reach it.
@@ -65,10 +62,10 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
   it("also sits beside a marked split phase's name and the phase Kiln starts at", () => {
     const start = { from: "existing" as const, bringUpToDate: true, previewId: "p", branches: [], repositories: [], closedCount: 1, startAt: { id: "2b", title: "Store credit" } };
     const html = documentsFound(documentsWith(phases => { phases[1]!.attended = "Approve refunds in the processor's console."; phases[3]!.attended = ATTENDED; }, { documents: { start } }));
-    const split = html.slice(html.indexOf('<li class="split'), html.indexOf("<ol", html.indexOf('<li class="split')));
+    const split = planRow(html, "2");
     expect(text(split)).toContain("Refund routing Needs you there Approve refunds in the processor's console.");
     const here = itemWith(html, ">Store credit<");
-    expect(here).toContain("Kiln starts here");
+    expect(planRow(html, "2b")).toContain(">Store credit<");
     expect(text(here)).toContain(`Store credit Needs you there ${ATTENDED}`);
   });
 
@@ -77,7 +74,7 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
     snapshot.phases = snapshot.phases.map(row => row.id === "1" || row.id === "3" ? { ...row, attended: ATTENDED } : row);
     snapshot.activities = snapshot.phases;
     const html = running(snapshot);
-    const row = (id: string) => html.slice(html.indexOf(`data-phase="${id}"`), html.indexOf("</li>", html.indexOf(`data-phase="${id}"`)));
+    const row = (id: string) => planRow(html, id);
     expect(snapshot.phases.find(one => one.id === "1")!.state).toBe("done");
     expect(snapshot.phases.find(one => one.id === "3")!.state).toBe("planned");
     for (const id of ["1", "3"]) {
@@ -89,73 +86,49 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
 });
 
 describe("the planned-as-needing-you card (AC-ATTEND-03, mockup state 4)", () => {
-  it("is the first card of the main column on the standard Needs you page, above how the session ended", () => {
-    const snapshot = needsYouMessageSnapshot();
-    snapshot.needsYou!.attended = ATTENDED;
-    const html = needsYou(snapshot);
-    const words = text(html);
-    expect(words).toContain(`This phase was planned as needing you ${ATTENDED}`);
-    const card = html.indexOf('aria-label="Planned as needing you"');
-    expect(card).toBeGreaterThan(-1);
-    expect(card).toBeLessThan(html.indexOf("card ended"));
-    expect(html.slice(html.indexOf("column-wide"), html.lastIndexOf("<section", card))).not.toContain("<section");
-  });
-
-  it("comes first on the stopped-phase page that offers Start again, above its headline", () => {
-    const snapshot = needsYouMessageSnapshot();
-    Object.assign(snapshot.needsYou!, { attended: ATTENDED, case: "could_not_start", startAgain: { available: true } });
-    const html = needsYou(snapshot);
-    const card = html.indexOf('aria-label="Planned as needing you"');
-    expect(card).toBeGreaterThan(html.indexOf('class="restart'));
-    expect(card).toBeLessThan(html.indexOf('class="headline'));
-  });
-
-  it("comes first on the hand-back page, above its headline", () => {
-    const snapshot = handBackSnapshot();
-    snapshot.needsYou!.attended = ATTENDED;
-    const html = handBack(snapshot);
-    expect(text(html)).toContain(`This phase was planned as needing you ${ATTENDED}`);
-    expect(html.indexOf('aria-label="Planned as needing you"')).toBeLessThan(html.indexOf("Phase 2b needs your input."));
-    expect(html.indexOf('aria-label="Planned as needing you"')).toBeLessThan(html.indexOf('aria-label="Stopped session"'));
+  it("comes first on the stopped work's card, above what stopped it, whichever kind of stop", () => {
+    for (const change of [{}, { case: "could_not_start", startAgain: { available: true } }]) {
+      const snapshot = needsYouMessageSnapshot();
+      Object.assign(snapshot.needsYou!, change, { attended: ATTENDED });
+      const card = workCard(needsYou(snapshot));
+      expect(text(card)).toContain(`This phase was planned as needing you ${ATTENDED}`);
+      expect(card.indexOf('aria-label="Planned as needing you"')).toBeLessThan(card.indexOf("data-stop-found"));
+    }
   });
 
   it("is absent for a phase whose document has no Attended line", () => {
     expect(needsYou(needsYouMessageSnapshot())).not.toContain("planned as needing you");
-    expect(handBack(handBackSnapshot())).not.toContain("planned as needing you");
   });
 });
 
-describe("the warning beneath Allow early merges (AC-ATTEND-05, mockup state 6)", () => {
-  const withEarly = (enabled: boolean, change: Parameters<typeof documentsWith>[0], documents: Partial<NonNullable<Snapshot["documents"]>> = {}) => {
+describe("the warning beneath Allow early merges (AC-ATTEND-05; Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  const withEarly = (enabled: boolean, change: Parameters<typeof documentsWith>[0], documents: Partial<NonNullable<Snapshot["documents"]>> = {}, covered = "develop") => {
     const snapshot = documentsWith(change, { documents });
-    snapshot.settings.developmentDeployments = { enabled, targets: [] };
+    const rows = sampleSettingsRows({}, { earlyMerges: enabled });
+    snapshot.settingsRows = { ...rows, mergeBranches: rows.mergeBranches.map(branch => ({ ...branch, covered: enabled && branch.target?.baseBranch === covered })) };
     return documentsFound(snapshot);
   };
-  const warning = (html: string) => {
-    const at = html.indexOf('<div class="early-stop');
-    return at === -1 ? undefined : html.slice(at, html.indexOf("</div>", at));
-  };
+  const warning = (html: string) => /<p class="[^"]*" role="note" data-early-stops="">([\s\S]*?)<\/p>/.exec(html)?.[1];
 
-  it("names the phase and its branch, directly beneath the checkbox, while the box is off", () => {
+  it("names the phase and its branch, in the Settings tab's own row, while early merges are off", () => {
     const html = withEarly(false, phases => { phases[4]!.earlyMerge = "develop, for AC-RET-09"; });
-    expect(text(warning(html)!)).toBe("⚠ The run will stop at Phase 3. It merges into develop early. Tick Allow early merges to keep it going.");
-    const checkbox = html.indexOf("<span>Allow early merges</span></label>");
-    expect(checkbox).toBeGreaterThan(-1);
-    expect(html.indexOf('class="early-stop')).toBeGreaterThan(checkbox);
-    expect(html.slice(checkbox, html.indexOf('class="early-stop'))).not.toContain("<p");
+    expect(text(warning(html)!)).toBe("The run will stop at Phase 3. It merges into develop early. Turn on Allow early merges to keep it going.");
+    expect(settingRow(html, "early_merges")).toContain("data-early-stops");
   });
 
   it("names the phase without a branch when its Early merge line has no text", () => {
-    expect(text(warning(withEarly(false, phases => { phases[4]!.earlyMerge = ""; }))!)).toBe("⚠ The run will stop at Phase 3. It merges early. Tick Allow early merges to keep it going.");
+    expect(text(warning(withEarly(false, phases => { phases[4]!.earlyMerge = ""; }))!)).toBe("The run will stop at Phase 3. It merges early. Turn on Allow early merges to keep it going.");
   });
 
   it("names each such phase when several merge early", () => {
     const html = withEarly(false, phases => { phases[2]!.earlyMerge = "develop, for AC-RET-04"; phases[5]!.earlyMerge = "main"; });
-    expect(text(warning(html)!)).toBe("⚠ The run will stop at Phase 2a and Phase 4. Phase 2a merges into develop early. Phase 4 merges into main early. Tick Allow early merges to keep it going.");
+    expect(text(warning(html)!)).toBe("The run will stop at Phase 2a and Phase 4. Phase 2a merges into develop early. Phase 4 merges into main early. Turn on Allow early merges to keep it going.");
   });
 
-  it("is absent when the box is ticked, when the only such phase is closed or before the start point, and when no phase has the line", () => {
+  it("is absent when early merges are on for the branch, when the only such phase is closed or before the start point, and when no phase has the line", () => {
     expect(warning(withEarly(true, phases => { phases[4]!.earlyMerge = "develop"; }))).toBeUndefined();
+    // Allowed for another branch, the phase still stops (Kiln Follow Your Run UI AC-START-04).
+    expect(text(warning(withEarly(true, phases => { phases[4]!.earlyMerge = "develop"; }, {}, "main"))!)).toContain("The run will stop at Phase 3. It merges into develop early.");
     expect(warning(withEarly(false, phases => { phases[4]!.earlyMerge = "develop"; phases[4]!.closed = true; }))).toBeUndefined();
     expect(warning(withEarly(false, () => {}))).toBeUndefined();
     const start = { from: "existing" as const, bringUpToDate: true, previewId: "p", branches: [], repositories: [], closedCount: 0, startAt: { id: "3", title: "Returns dashboard" } };

@@ -7,9 +7,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { git } from "../test-support/git-repositories.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
-import { buildSnapshot } from "./snapshot.js";
+import { buildSnapshot, type Snapshot } from "./snapshot.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { ModelView } from "./activity-models.js";
 
@@ -19,10 +20,12 @@ let planned: ModelView | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
 
 const MARK_MERGED = fileURLToPath(new URL("../../test/stand-ins/gh-mark-merged.mjs", import.meta.url));
-const KEY = "acme/acme-shop#218";
+const keyOf = (number: number) => `acme/acme-shop#${number}`;
 const SUMMARY = "Brought develop into the branch; no conflicts. Unit tests pass. Pushed and merged #218.";
-const merging: ScenarioSession = { actions: [{ bash: `git push -q origin HEAD:develop && node "${MARK_MERGED}" ${KEY} "$(git rev-parse HEAD)"` }, { result: SUMMARY }, { exit: 0 }] };
+const mergingOf = (number: number): ScenarioSession => ({ actions: [{ bash: `git push -q origin HEAD:develop && node "${MARK_MERGED}" ${keyOf(number)} "$(git rev-parse HEAD)"` }, { result: SUMMARY }, { exit: 0 }] });
 const mergeCalls = () => h!.claudeCalls().filter(call => call.prompt.includes("You are merging the finished work"));
+
+const openView = (number: number, head: string) => recordedPullRequest("open", { number, base: "develop", url: `https://github.com/acme/acme-shop/pull/${number}`, head });
 
 /**
  * The pull request session, which also has GitHub show #218 open at the head it opened it on, so the
@@ -33,8 +36,8 @@ function pullRequestShown(shown: boolean): ScenarioSession {
   const session = pullRequestSession(218);
   if (!shown) return session;
   const view = join(h!.repository, "..", "open-view.json");
-  writeFileSync(view, JSON.stringify(recordedPullRequest("open", { number: 218, base: "develop", url: "https://github.com/acme/acme-shop/pull/218", head: "HEAD_SHA" })));
-  const write = `const fs=require("fs"),p=process.env.KILN_STANDIN_GH_STATE,s=JSON.parse(fs.readFileSync(p,"utf8"));s.views={...s.views,${JSON.stringify(KEY)}:JSON.parse(fs.readFileSync(process.argv[1],"utf8").replace("HEAD_SHA",process.argv[2]))};fs.writeFileSync(p,JSON.stringify(s))`;
+  writeFileSync(view, JSON.stringify(openView(218, "HEAD_SHA")));
+  const write = `const fs=require("fs"),p=process.env.KILN_STANDIN_GH_STATE,s=JSON.parse(fs.readFileSync(p,"utf8"));s.views={...s.views,${JSON.stringify(keyOf(218))}:JSON.parse(fs.readFileSync(process.argv[1],"utf8").replace("HEAD_SHA",process.argv[2]))};fs.writeFileSync(p,JSON.stringify(s))`;
   return { actions: [session.actions[0]!, { bash: `node -e '${write}' "${view}" "$(git rev-parse HEAD)"` }, ...session.actions.slice(1)] };
 }
 
@@ -45,15 +48,18 @@ const files = {
   "phase-1-value.md": "# Phase 1: Return value\n\n## Acceptance criteria covered\nAC-VALUE-01\n\n## Phase dependencies\nNone.\n",
 };
 
+const finalPullRequest = (snapshot: Snapshot) => snapshot.settingsRows.rows.find(row => row.key === "pull_request");
+
 /** A run with Auto merge when done switched on before Start, built to its end. */
-async function builtWithAutoMerge(shown: boolean, after: ScenarioSession[] = []): Promise<Harness> {
+async function builtWithAutoMerge(shown: boolean, after: () => ScenarioSession[] = () => []): Promise<Harness> {
   h = await createHarness({ folder: "value", files, sessions: [] });
   h.useGithubOrigin();
-  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("src/value.mjs"), pullRequestShown(shown), ...after] }));
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("src/value.mjs"), pullRequestShown(shown), ...after()] }));
   // Before Start, as Documents found and Start the build save it (AC-MERGE-10).
   expect(await h.engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
-  planned = buildSnapshot(h.engine).settings.autoMerge?.mergeModel;
-  expect(buildSnapshot(h.engine).settings.autoMerge).toMatchObject({ on: true, canChange: true, mergeModel: { state: "will_run_on" } });
+  planned = h.engine.activityModel(MERGE_KEY, { finished: false });
+  expect(planned).toMatchObject({ state: "will_run_on" });
+  expect(finalPullRequest(buildSnapshot(h.engine))).toMatchObject({ value: true, canChange: true });
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
   expect(h.engine.record.completedAt, JSON.stringify(buildSnapshot(h.engine).needsYou)).toBeDefined();
@@ -63,7 +69,7 @@ async function builtWithAutoMerge(shown: boolean, after: ScenarioSession[] = [])
 
 describe("Auto merge when done (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", () => {
   it("starts the merge session itself when the build finishes, with no press, and shows Merged", async () => {
-    await builtWithAutoMerge(true, [merging]);
+    await builtWithAutoMerge(true, () => [mergingOf(218), mergingOf(219)]);
     // Kiln's own start: the activity says so, and no command recorded a press (AC-MERGE-02).
     expect(h!.engine.record.afterDelivery!.autoMerge).toMatchObject({ outcome: "started" });
     expect(h!.engine.record.afterDelivery!.merge).toMatchObject({ via: "auto", pullRequests: [{ repository: "acme-shop", number: 218 }] });
@@ -83,11 +89,57 @@ describe("Auto merge when done (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", 
     // What the lines show, agent · model name · effort: the merged row and the planned merge model agree.
     expect(shown).toMatchObject({ agent: planned?.choice?.agent, modelName: planned?.choice?.modelName, effort: planned?.choice?.effort });
     // Fixed once the pull request is open; the finished page's button is the way to merge (MERGE-004).
-    expect(page.settings.autoMerge).toEqual({ on: true, canChange: false, reason: "The pull request is open, so this is fixed." });
-    expect(await h!.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, reason: "The pull request is open, so Auto merge when done is fixed. Merge with Claude Code on the finished page merges it." });
+    expect(page.settings.autoMerge).toEqual({ on: true });
+    expect(finalPullRequest(page)).toMatchObject({ value: true, canChange: false });
+    expect(await h!.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, code: "setting_fixed", reason: "Final pull request can’t be changed now: Done." });
     // Decided once: a later drive end starts nothing more.
     await h!.engine.continue();
     expect(mergeCalls()).toHaveLength(1);
+
+    // The run works again and finishes with another pull request (Kiln Follow Your Run UI AC-MERGE-01, AC-MERGE-02): the time, the
+    // decision and the merge are that one's own, as the first time. Only what reopens a finished run is left out here.
+    const engine = h!.engine, first = engine.record.completedAt!, pulls = engine.record.pullRequests!;
+    git(h!.sandbox, engine.worktreePath, "commit", "-q", "--allow-empty", "-m", "More work");
+    git(h!.sandbox, engine.worktreePath, "push", "-q", "origin", "HEAD:feature/value");
+    h!.setPullRequestViews({ [keyOf(219)]: openView(219, git(h!.sandbox, engine.worktreePath, "rev-parse", "HEAD").trim()) });
+    const finish = (number: number) => (engine as unknown as { complete(pulls: unknown[], byPerson: boolean): void }).complete([{ ...pulls[0]!, number, url: `https://github.com/acme/acme-shop/pull/${number}` }], false);
+    // A check that passes again with nothing new is the finish it had.
+    finish(218);
+    expect([engine.record.completedAt, engine.record.afterDelivery!.merge!.pullRequests]).toEqual([first, [{ repository: "acme-shop", number: 218 }]]);
+    // Nor is one marked complete with no pull request confirmed.
+    const { pullRequests, completedAt, afterDelivery } = structuredClone(engine.record);
+    (engine as unknown as { complete(pulls: unknown[], byPerson: boolean): void }).complete([], true);
+    expect([engine.record.completedAt, engine.record.afterDelivery]).toEqual([completedAt, afterDelivery]);
+    engine.record.pullRequests = pullRequests!;
+    // Merge automatically turned on for the run new phases start isn't for this one, however often it finishes.
+    engine.record.autoMergeNextRun = true;
+    finish(219);
+    await engine.continue(); await engine.settled();
+    expect([engine.record.afterDelivery!.autoMerge, engine.record.afterDelivery!.merge, mergeCalls().length]).toEqual([undefined, undefined, 1]);
+    delete engine.record.autoMergeNextRun;
+    expect(Date.parse(engine.record.completedAt!)).toBeGreaterThan(Date.parse(first));
+    expect(engine.record.afterDelivery).toMatchObject({ earlierMerges: [{ merge: { pullRequests: [{ number: 218 }] }, pullRequests: [{ number: 218, state: "merged" }], sessionIds: [ran.sessionId] }] });
+    expect([engine.record.afterDelivery!.merge, engine.record.afterDelivery!.autoMerge]).toEqual([undefined, undefined]);
+    // Until the new merge starts, the earlier one's session is still read where it was.
+    expect(buildSnapshot(engine).phases.find(row => row.id === MERGE_KEY)?.details?.sessionId).toBe(ran.sessionId);
+    await engine.continue();
+    await waitFor(() => !!engine.record.afterDelivery?.merge?.closedAt);
+    await engine.settled();
+    expect(mergeCalls()).toHaveLength(2);
+    expect(engine.latestSession(MERGE_KEY)!.sessionId).not.toBe(ran.sessionId);
+    expect(engine.record.afterDelivery).toMatchObject({ autoMerge: { outcome: "started" }, merge: { via: "auto", pullRequests: [{ number: 219 }] }, pullRequests: [{ number: 219, state: "merged" }] });
+    expect(buildSnapshot(engine).afterDelivery).toMatchObject({ merge: { state: "done", pullRequests: [{ number: 219 }] } });
+    // The same pull request after an agent worked again is a new finish too. One merged already leaves nothing to merge, so its card stays.
+    const again = structuredClone(engine.record.afterDelivery!);
+    engine.record.completedAt = engine.record.startedAt!;
+    finish(219);
+    expect(Date.parse(engine.record.completedAt)).toBeGreaterThan(Date.parse(engine.record.startedAt!));
+    expect([engine.record.afterDelivery!.merge, engine.record.afterDelivery!.autoMerge]).toEqual([again.merge, again.autoMerge]);
+    engine.record.completedAt = engine.record.startedAt!;
+    Object.assign(engine.record.afterDelivery!.pullRequests[0]!, { state: "open" });
+    finish(219);
+    expect([engine.record.afterDelivery!.merge, engine.record.afterDelivery!.autoMerge]).toEqual([undefined, undefined]);
+    expect(engine.record.afterDelivery!.earlierMerges).toHaveLength(2);
   });
 
   it("keeps the reason when the start is refused as a press would be, and leaves Merge with {agent} to the person", async () => {
@@ -105,6 +157,12 @@ describe("Auto merge when done (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", 
     // A run Kiln stopped before it decided decides at the next `kiln run` (AC-MERGE-11), with no page open.
     delete h!.engine.record.afterDelivery!.autoMerge;
     h!.reopen();
+    // Turned on while new phases were offered, it is for their pull request, so this one waits for a person (Kiln Follow Your Run UI AC-SETTINGS-01).
+    h!.engine.record.autoMergeNextRun = true;
+    await h!.engine.continue(); await h!.engine.settled();
+    expect(h!.engine.record.afterDelivery!.autoMerge).toBeUndefined();
+    expect(buildSnapshot(h!.engine).settings.autoMerge).toMatchObject({ on: false });
+    delete h!.engine.record.autoMergeNextRun;
     // A plan check a page started makes the start busy; Kiln decides once it ends.
     void h!.engine.checkCompletedPlan();
     await h!.engine.continue();

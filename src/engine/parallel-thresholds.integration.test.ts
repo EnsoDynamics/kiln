@@ -4,7 +4,8 @@
 // second counts the first on Claude Code and goes to its fallback, and the Accounts card shows both.
 
 import { existsSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RUN_KEY } from "../state/activity-keys.js";
 import type { AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
 import { auditKey } from "../audit/workflow.js";
@@ -14,7 +15,7 @@ import { waitFor as poll, type Harness } from "../test-support/engine-harness.js
 import { reviewCodexFixtureWarning, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
 import { drivenRun, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
-import { handedOverLine, nextLine, tagText } from "../../view/src/lib/accounts.js";
+import { closenessWords, handedOverLine, tagText } from "../../view/src/lib/accounts.js";
 import { fallsBackWords } from "../models/thresholds.js";
 import { Engine } from "./engine.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
@@ -74,8 +75,8 @@ async function run(dependencies: string[], percent: number, options: { codexPerc
 
 describe("phases in parallel on one account", () => {
   it.each([
-    [10, "Close to its threshold. The next phase starts on Codex: Weekly is past the 90% it would meet."],
-    [92, "Close to its threshold. Past it, the next phase stays on Claude Code."],
+    [10, { headline: "Phase 4 starts on Codex", detail: "Claude Code’s weekly limit is at 92%. A second phase only starts there below 90%." }],
+    [92, { headline: "Phase 4 still starts on Claude Code", detail: "Claude Code’s weekly limit is at 92%. Codex is used up. No other choice can take it." }],
   ] as const)("starts the second phase on an empty Codex account at %i percent and reports where the next phase starts", async (codexPercent, next) => {
     // Phase 3 waits for phase 1; phase 4 waits for no phase, so it is the one Kiln would start first if a place were free.
     const { h, gate, script } = await run(["None", "None", "1", "None"], 92, { codexPercent });
@@ -85,6 +86,8 @@ describe("phases in parallel on one account", () => {
     expect(engine.forecastAgent("1")).toBe("claude_code");
     // Forecast beside a phase already decided on Claude Code in the same pass, Phase 2 would meet 90% and go to Codex (carried forward from Phase 4).
     expect(engine.forecastAgent("2", ["claude_code"])).toBe("codex");
+    // The accounts are about phase 1 as the next work, which nothing is in progress on yet (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+    expect(engine.accountsContext(RUN_KEY, false).subject).toMatchObject({ inUse: false });
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1");
     await waitForStarts(engine, "1", "2");
@@ -100,16 +103,25 @@ describe("phases in parallel on one account", () => {
     // Both accounts are In use, Claude Code first: phase 1, the earlier phase, is on it (AC-CARD-01).
     expect([claudeEntry!.agentId, codexEntry!.agentId]).toEqual(["claude_code", "codex"]);
     expect([tagText(claudeEntry!), tagText(codexEntry!)]).toEqual(["In use now", "In use now"]);
-    expect(codexEntry).not.toHaveProperty("next");
+    expect(codexEntry).not.toHaveProperty("closeness");
     // With one phase on each, each marks its own 95%, and the line beneath gives the rule (AC-THRESH-02 rows 1 and 2).
     expect(claudeEntry).toMatchObject({ threshold: 95, phases: 1, rule: { own: 95, maximum: 2, phases: 1 } });
     expect(claudeEntry!.limits.find(limit => limit.label === "Weekly")).toMatchObject({ percent: 92, near: true });
     expect(claudeEntry!.limits.find(limit => limit.label === "Weekly")!.past).toBeUndefined();
     expect(fallsBackWords(claudeEntry!.rule!.own, claudeEntry!.rule)).toBe("Falls back at 90% while two phases are in progress on it · 95% for one");
     // Phase 4 would meet the lowered threshold on both accounts; Phase 2 names the figure it met.
-    expect(nextLine(claudeEntry!, "")).toBe(next);
-    // Phase 3 waits for phase 1, so beside nothing on Claude Code it would meet 95%: no heads-up names a fallback for it.
-    expect(engine.headsUp()).toBeUndefined();
+    expect(closenessWords(claudeEntry!)).toEqual(next);
+    // Phase 3 waits for phase 1, so phase 4 is the one the schedule starts next, and its row carries the fallback (Kiln Follow Your Run UI AC-PLAN-02).
+    // With Codex at 92% too, nothing passes its first choice over for it.
+    expect(engine.headsUps()).toMatchObject(codexPercent === 92 ? [] : [{ key: "4", forecast: { choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 92 }, threshold: 90 } }]);
+    expect(buildSnapshot(engine).phases.filter(row => row.model?.forecast).map(row => row.id)).toEqual(codexPercent === 92 ? [] : ["4"]);
+    // Phase 2 has its place whether or not its agent has answered: phase 4 is still the next, at the figure beside one phase on each (AC-PLAN-02, AC-ACCOUNTS-02).
+    const answered = engine.startedSessionOf.bind(engine);
+    const unanswered = vi.spyOn(engine, "startedSessionOf").mockImplementation(key => key === "2" ? undefined : answered(key));
+    const isBusy = engine.sessionBusy.bind(engine);
+    const idle = vi.spyOn(engine, "sessionBusy").mockImplementation(key => key !== "2" && isBusy(key));
+    expect(engine.headsUps().map(one => [one.key, one.forecast.threshold])).toEqual(codexPercent === 92 ? [] : [["4", 90]]);
+    unanswered.mockRestore(); idle.mockRestore();
     expect(claudeEntry!.phasesHandedOver!.map(one => handedOverLine(one, new Date()))).toEqual(["Phase 2 started on Codex: Weekly was past the 90% it met."]);
 
     // Chosen One at a time while both still run, each account's own threshold stands and the tags stay (AC-THRESH-01, AC-CARD-01).
@@ -120,8 +132,13 @@ describe("phases in parallel on one account", () => {
     expect(claudeAfter!.rule).toBeUndefined();
     expect([tagText(claudeAfter!), tagText(codexAfter!)]).toEqual(["In use now", "In use now"]);
     expect(engine.accountsContext(undefined, false).subject?.name).toBe("phase 3");
+    // Until both are done, no phase starts: the rows, the heading and a pause of one alone all say so (Kiln Follow Your Run UI AC-SESSION-02, AC-PARALLEL-02).
+    const turns = buildSnapshot(engine);
+    expect(turns.phases.slice(2).map(row => row.waits)).toEqual(["3", "4"].map(() => ({ reason: "after", phases: ["1", "2"] })));
+    expect(turns.workHeading).toEqual({ heading: "Two phases in progress", next: "Phase 3 starts when both are done" });
+    expect(turns.work![0]!.pauseAlone!.line).toBe("Only phase 1. Phase 2 carries on. Phases 3 and 4 wait for it.");
     // Phase 3 starts on Codex by choice, so the Claude line names no fallback for it.
-    expect(nextLine(claudeAfter!, "")).toBe("Close to its threshold.");
+    expect(closenessWords(claudeAfter!)).toBeUndefined();
     expect(engine.forecastAgent("4")).toBe("claude_code");
     gate.open("1");
   });
@@ -140,7 +157,7 @@ describe("phases in parallel on one account", () => {
     expect(subject()).toBe("4");
     const before = buildSnapshot(engine);
     expect(before.phases.find(row => row.id === "4")).toMatchObject({ state: "next", waits: { reason: "no_place" } });
-    expect(nextLine(before.accounts.entries[0]!, "")).toBe("Close to its threshold. Past it, the next phase stays on Claude Code.");
+    expect(closenessWords(before.accounts.entries[0]!)).toEqual({ headline: "3 points from its 90% mark", detail: "Phase 4 still starts there: no other choice can take it." });
     // Phase 2 waiting at Claude Code's limit: phase 4 waits for usage, so Next goes to phase 5 on Codex.
     engine.record.phases["2"]!.wait = { since: new Date().toISOString(), sessionId: engine.latestSession("2")!.sessionId, run: 1, checks: [], checkedAt: new Date().toISOString() };
     try {
@@ -150,7 +167,7 @@ describe("phases in parallel on one account", () => {
         state: "planned", waits: { reason: "account_at_limit", agent: "Claude Code" },
       });
       expect(snapshot.phases.find(row => row.id === "5")).toMatchObject({ state: "next", waits: { reason: "no_place" } });
-      expect(nextLine(snapshot.accounts.entries[0]!, "")).toBe("Close to its threshold.");
+      expect(closenessWords(snapshot.accounts.entries[0]!)).toBeUndefined();
     } finally { delete engine.record.phases["2"]!.wait; }
     gate.open("1");
     gate.open("2");
@@ -173,7 +190,7 @@ describe("phases in parallel on one account", () => {
     expect(claudeEntry).toMatchObject({ agentId: "claude_code", threshold: 90, rule: { own: 95, maximum: 2, phases: 2 } });
     expect(tagText(claudeEntry!)).toBe("In use by 2 phases");
     // Phase 3 would start beside at most one other, so it meets 90%, not 85%: it stays on Claude Code until Weekly passes 90 (row 3).
-    expect(nextLine(claudeEntry!, "")).toBe("Close to its threshold. Past it, the next phase starts on Codex.");
+    expect(closenessWords(claudeEntry!)).toEqual({ headline: "3 points from falling back to Codex" });
     expect(engine.headsUp()).toBeUndefined();
 
     expect(await engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
@@ -206,7 +223,7 @@ describe("phases in parallel on one account", () => {
     // Neither unstarted phase could start today even if a place came free.
     expect(await engine.changeModel({ phase: "3" }, { agentId: "codex", model: "gpt-6.1-sol", effort: "low" })).toMatchObject({ ok: true });
     expect(engine.accountsContext(undefined, false).subject?.name).toBe("phase 3");
-    expect(nextLine(buildSnapshot(engine).accounts.entries[0]!, "")).toBe("Close to its threshold.");
+    expect(closenessWords(buildSnapshot(engine).accounts.entries[0]!)).toBeUndefined();
     claude.reading = signedIn([usageRow("session", 100, new Date(reset * 1000).toISOString()), usageRow("weekly_all", 87)]);
     gate.open("2");
     await waitFor(() => buildSnapshot(engine).inProgress?.some(one => one.waiting?.phaseId === "2") === true);
@@ -216,6 +233,10 @@ describe("phases in parallel on one account", () => {
     gate.open("1"); await done("1");
     expect(engine.phasesInProgress()).toEqual(["2"]);
     expect(claudeAccount()).toMatchObject({ threshold: 95, rule: { phases: 1 } });
+    // A phase whose agent never answered is itself the next to start, and doesn't count itself (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    const unanswered = vi.spyOn(engine, "startedSessionOf").mockReturnValue(undefined);
+    expect(engine.accountsContext("2", false)).toMatchObject({ next: { name: "phase 2" }, nextMeets: { claude_code: 95 } });
+    unanswered.mockRestore();
   });
 
   it("does not charge the first launch for a later phase forecast on the same account", async () => {
@@ -242,6 +263,31 @@ describe("phases in parallel on one account", () => {
     await waitFor(() => engine.latestSession("3")?.runs.length === 1);
     expect(engine.latestSession("3")).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, threshold: 85 } } });
     await gate.reached("1", "2");
+  });
+
+  it("with a later phase alone in progress, names the earlier one that starts next, and shows the later one's account in use after a restart (Kiln Follow Your Run UI AC-ACCOUNTS-01, AC-ACCOUNTS-02)", async () => {
+    const dependencies = ["None", "1", "None"];
+    const { h, gate, script, done } = await run(dependencies, 87, { files: planOf(dependencies, { 3: "**Model tier:** mechanical" }) });
+    const { engine } = h;
+    writeSettings(h.env, { rows: { mechanical: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [] } }, fallback: { use: "threshold", threshold: 95 } });
+    engine.modelChoicesChanged();
+    script(Object.fromEntries(["1", "2", "3"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])));
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await gate.reached("1");
+    await waitForStarts(engine, "1", "3");
+    expect(await engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    gate.open("1"); await done("1");
+    await waitFor(() => engine.phasesInProgress().join() === "3");
+    expect(engine.accountsContext(undefined, false).next?.name).toBe("phase 2");
+    // A stop of the whole run is no work of its own: the phase in progress beside it uses its account (AC-ACCOUNTS-01).
+    expect(engine.accountsContext(RUN_KEY, false).subject).toMatchObject({ name: "phase 3", inUse: true, agentId: "codex" });
+    expect(closenessWords(buildSnapshot(engine).accounts.entries.find(entry => entry.agentId === "claude_code")!)).toEqual({ headline: "8 points from falling back to Codex" });
+    await engine.stop("sigint");
+    const reopened = h.reopenFromDisk();
+    await reopened.decide({ review: true });
+    expect(reopened.restartReview).toBeDefined();
+    expect(reopened.accountsContext(undefined, false).subject).toMatchObject({ name: "phase 3", inUse: true, agentId: "codex" });
+    expect(buildSnapshot(reopened).accounts.entries.filter(entry => entry.tag === "in_use").map(entry => entry.agentId)).toEqual(["codex"]);
   });
 
   it("orders tied accounts by plan order when the earlier phase started later", async () => {

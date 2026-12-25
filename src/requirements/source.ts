@@ -1,5 +1,5 @@
 import { basename, posix } from "node:path";
-import { defaultBaseBranch } from "../engine/worktree-setup.js";
+import { defaultBaseBranch, type SourceMaterial } from "../engine/worktree-setup.js";
 import { listWorktrees, localBranchCommit, originBranches, type GitContext } from "../engine/git-reads.js";
 import { gitText, prdFile } from "./git.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
@@ -143,7 +143,7 @@ export async function inspectStartedPrd(git: GitContext, cwd: string, mainChecko
  * first; then material not committed on the local shared branch names what to commit, or to bring
  * the local shared branch up to date when only origin's copy holds it (AC-BEGIN-02, AC-BEGIN-03).
  */
-export async function inspectSource(git: GitContext, cwd: string, path: string): Promise<{ origin: RequirementsOrigin; base: string } | { problem: string }> {
+export async function inspectSource(git: GitContext, cwd: string, path: string): Promise<{ origin: RequirementsOrigin; base: string; material: SourceMaterial } | { problem: string }> {
   if (!sourcePath(path)) return { problem: `Unknown source material path: ${path}` };
   const remote = await originBranches(git, cwd);
   if (!remote.ok) return { problem: remote.error };
@@ -188,7 +188,8 @@ export async function inspectSource(git: GitContext, cwd: string, path: string):
   };
 
   if (!initiative) {
-    const match = await writtenOnAnyBranch([`docs/prds/${name}`, `docs/changes/${name}`, `docs/initiatives/${name}`]);
+    const writtenAs = [`docs/prds/${name}`, `docs/changes/${name}`, `docs/initiatives/${name}`];
+    const match = await writtenOnAnyBranch(writtenAs);
     if (match) return { problem: `${match} was written from ${path}.` };
     if (!commit) return { problem: `Bring the local shared branch ${base} up to date.` };
     const files = (await gitText(git, cwd, ["--literal-pathspecs", "ls-tree", "-r", "--name-only", "-z", commit, "--", folder])).split("\0").filter(Boolean);
@@ -207,7 +208,7 @@ export async function inspectSource(git: GitContext, cwd: string, path: string):
     const input = await gitText(git, cwd, ["show", `${commit}:${file}`]);
     const title = sourceTitle(input) ?? name.replaceAll("-", " ");
     const committedAt = await gitText(git, cwd, ["show", "-s", "--format=%cI", commit]);
-    return { origin: { kind: file === brief ? "brief" : "intake", path, title, files, commit, committedAt }, base };
+    return { origin: { kind: file === brief ? "brief" : "intake", path, title, files, commit, committedAt }, base, material: { folder, shared: base, commit, writtenAs } };
   }
 
   // A planned PRD's row is read from the shared branch: the local copy, else origin's, to say what was written from it before anything else.
@@ -260,5 +261,5 @@ export async function inspectSource(git: GitContext, cwd: string, path: string):
   const committedAt = await gitText(git, cwd, ["show", "-s", "--format=%cI", commit]);
   const heading = title.replace(/(?:\s+[—–-]\s+|\s+)Initiative PRDs$/i, "");
   const origin: RequirementsOrigin = { kind: "planned_prd", path, initiative: { path: folder, row: row.name }, commit, committedAt, title: `${heading}: ${row.name}`, files: [list, ...(row.contract && files.includes(row.contract) ? [row.contract] : [])] };
-  return { origin, base };
+  return { origin, base, material: { folder, shared: base, commit, writtenAs: row.fromLine ? [`docs/prds/${row.directory}`, `docs/changes/${row.directory}`] : [] } };
 }

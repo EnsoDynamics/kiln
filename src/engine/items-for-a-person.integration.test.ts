@@ -3,7 +3,7 @@
 // calls. Each item an audit lists gives its kind; only a critical finding the next step would worsen
 // stops at once, a blocker or business question holds the run short of the pull request until a
 // person presses Continue anyway, and everything else goes on and is listed under For you.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,6 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { buildSnapshot } from "./snapshot.js";
-import { headerState } from "../../view/src/lib/progress.js";
 import { auditKey } from "../audit/workflow.js";
 import { HOLD_CHECK } from "./waivers.js";
 import { statusProjection } from "../control/projection.js";
@@ -20,6 +19,7 @@ import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { ownerDocuments, type DeliveryContext } from "./development-delivery.js";
 import type { DeliveryCheckpoint, DeliveryOwner } from "../state/development-delivery.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import type { Receipt } from "../control/commands.js";
 import type { LocalServer } from "../server/local-server.js";
@@ -78,7 +78,7 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
       { id: null, kind: "other", words: null, problem: "Logging changed outside the requirements.", action: "Record the change.", waits_on: null, criterion: null, effect: "goes_on" },
     ]);
     // The status line names the step that listed the items: the audit and its loop (AC-ITEM-02, AC-STOP-05).
-    expect(headerState(snapshot, true, new Date())).toMatchObject({ label: "Needs you", facts: ["Delivery audit loop 1 · max 4", expect.stringMatching(/^Stopped /)] });
+    expect(snapshot.header).toMatchObject({ words: "Needs you", beside: { label: "Waiting for you", value: "Delivery audit loop 1, which ended early" } });
     expect(personItemsText(status.items)).toBe(`Kiln needs you for 2 things:\n  Critical finding (stops the run): ${critical.problem} ${critical.action}\n    What waits on it: ${critical.waitsOn}\n  Other (Kiln goes on): Logging changed outside the requirements. Record the change.`);
   });
 
@@ -86,7 +86,12 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
     // Delivery audit 1 of 1 adds a phase and lists a blocker its phase does not need; the test audit relists it by id alone.
     const current = await fixture([audit({ gap: true, items: [blocker] }), audit({ relist: true })], [landing(), pullRequestSession()]);
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 1 } })).ok).toBe(true);
+    // A pause chosen during the last audit holds before the items that would stop the run (Kiln Follow Your Run UI AC-PAUSE-02).
+    const off = current.engine.onChange(() => { if (current.engine.record.completionAudits?.activities.length !== 2 || !current.engine.current?.processRunning) return; off(); expect(current.engine.pause()).toEqual({ ok: true }); });
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    expect(current.engine.record.pause.activeSince).toBeDefined();
+    expect(current.engine.stoppedPhaseKey()).toBeUndefined();
+    expect(await current.engine.start()).toMatchObject({ ok: true }); await current.engine.settled();
     // The phase was built and the test audit ran; the hold stop is on the pull request step, before any pull request.
     expect(current.engine.record.phases["2"]?.doneAt).toBeTruthy();
     expect(current.engine.record.completionAudits!.activities.map(a => a.kind)).toEqual(["delivery_audit", "test_audit"]);
@@ -97,22 +102,25 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
       text: `Blocker: ${blocker.problem} ${blocker.action} Still open. Waits on: ${blocker.waitsOn}` }] }]);
     expect(current.engine.record.pullRequests ?? []).toEqual([]);
     expect(prompts(current).some(prompt => /Opened #/.test(prompt))).toBe(false);
-    // The status line names the pull request step, which listed the items at the hold stop (AC-ITEM-02).
+    // The header says the whole run waits for the person (Kiln Follow Your Run UI AC-JOURNEY-04).
     const held = buildSnapshot(current.engine);
-    expect(headerState(held, true, new Date()).facts[0]).toBe(`PR · ${held.phases.find(row => row.id === "pr")!.title}`);
-    // At this Needs you stop after the audits, the latest audit is test audit loop 1 · max 1, and the status line names it (AC-STOP-05).
+    expect(held.header).toMatchObject({ words: "Needs you", beside: { value: "Resolve what stopped the run" } });
+    // At this Needs you stop after the audits, the latest audit is test audit loop 1 · max 1 (AC-STOP-05).
     expect(held.auditLoops!.position).toEqual({ audit: "test", loop: 1, limit: 1 });
-    expect(headerState(held, true, new Date()).facts[1]).toBe("Test audit loop 1 · max 1");
+    // Its terminal command starts a session that settles the items and nothing else, whatever conversation there is (Kiln Follow Your Run UI AC-STOP-02).
+    const settle = terminalOffer(current.engine, "pr", held)!;
+    expect(settle).toMatchObject({ kind: "starts_new", lead: "Settle them in a terminal, then check again", command: expect.stringContaining("claude 'Items for you hold this run. Read ") });
+    for (const part of [blocker.problem, "What to do: Still open.", `What waits on it: ${blocker.waitsOn}`, "Don't start, redo or finish the final pull request", "Don't open or edit a pull request.", "**Continue anyway**"]) expect(settle.told).toContain(part);
     // The relisting kept the kind and what waits on it (AC-ITEM-02).
     expect(buildSnapshot(current.engine).items).toEqual([{ id: "item-1", kind: "blocker", words: "Blocker", problem: expect.stringContaining(blocker.problem), action: "Still open.", waitsOn: blocker.waitsOn, effect: "holds" }]);
-    // Continue anyway is offered with its own heading, unusable until a Check again (AC-WAIVE-02 as AC-ITEM-01 replaces it).
+    // Continue anyway is offered once a Check again still finds the item.
     const before = current.engine.markCompleteOffer();
-    expect(before).toMatchObject({ offered: false, awaitingRecheck: { label: "Continue anyway", heading: "You’ve provided what’s listed above, and want Kiln to deliver?" } });
+    expect(before).toMatchObject({ offered: false });
     await control(current, "check-again");
     expect(current.engine.stoppedPhaseKey()).toBe("pr");
     const offer = current.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", continueInOrder: true, hold: "pull_request_session", nextActivity: null,
-      sentence: ["Continue anyway. Kiln records each item above as waived, never as settled, and starts the pull request session. The items stay open and are listed under For you, each marked Waived."] });
+      sentence: ["Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.", "Kiln then opens the final pull request."] });
     if (!offer.offered) throw new Error("not offered");
     const receipt = await control(current, "waive-and-advance", { check_run_id: offer.checkRunId, via: "command_line", by: "ops-bot" });
     expect(receipt).toMatchObject({ outcome: "continued" });
@@ -131,6 +139,65 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
   });
 });
 
+describe("the header's next stop while an item an audit left holds the pull request (Kiln Follow Your Run UI AC-JOURNEY-04)", () => {
+  it("is that item while a later audit runs, and the pull request once that audit settles it", { timeout: 180_000 }, async () => {
+    const current = await fixture([audit({ items: [blocker] }), audit({ settle: "The key is set." })]);
+    const { engine } = current; const said: string[] = [];
+    const off = engine.onChange(() => {
+      const [delivery, test] = engine.record.completionAudits?.activities ?? [];
+      if (!delivery || !engine.record.phases[auditKey(delivery)]?.doneAt || engine.record.completedAt) return;
+      const words = `${test?.acceptedResult ? "settled" : "open"}: ${buildSnapshot(engine).header!.beside!.value}`;
+      if (!said.includes(words)) said.push(words);
+    });
+    await engine.start({ refinementConfirmed: true }); await engine.settled(); off();
+    expect(said).toEqual(["open: The item an audit left for you, before the final pull request", "settled: The final pull request, after the audits", "settled: The final pull request"]);
+    expect(engine.record.completedAt, JSON.stringify(engine.record.phases)).toBeTruthy();
+  });
+});
+
+describe("what going on past a stopped audit leads to (Kiln Follow Your Run UI AC-WAIVE-02)", () => {
+  const goingOn = (current: Harness) => async (next: string) => {
+    await control(current, "check-again");
+    const offer = current.engine.markCompleteOffer();
+    if (!offer.offered) throw new Error(offer.reason);
+    expect(offer.sentence.at(-1)).toBe(next);
+    await control(current, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" });
+    return offer;
+  };
+
+  it("names the delivery audit after changed implementation, and the fixing session after test work left", { timeout: 240_000 }, async () => {
+    const critical = { kind: "critical_next_step", problem: "The pull request would publish the production key.", action: "Rotate the key.", waitsOn: "The pull request." };
+    // A file left behind stops an audit whose report Kiln accepts.
+    const strays = (behavior: Record<string, unknown>) => ({ actions: [{ auditReport: behavior }, { write: { path: "stray.txt", content: "left behind\n" } }, { result: "Audit ended." }, { exit: 0 }] });
+    const current = await fixture([audit(), audit({ directFix: true, outcome: "needs_you", items: [critical] }), audit({ relist: true }), strays({ continueTest: true, relist: true }), audit({ relist: true })]);
+    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    const { engine } = current; const goOn = goingOn(current);
+    const activities = () => engine.record.completionAudits!.activities.map(a => `${a.kind} ${a.continuationIndex}`);
+    await goOn("Kiln then runs the delivery audit.");
+    expect(activities()).toEqual(["delivery_audit 1", "test_audit 1", "delivery_audit 1", "test_audit 1"]);
+    expect((await goOn("Kiln then runs a session of test fixes.")).sentence).toContain("To finish it instead, resume the test audit.");
+    expect(activities().slice(4)).toEqual(["test_audit 2"]);
+  });
+
+  it("names the stop an open blocker holds the run at, not the pull request", { timeout: 240_000 }, async () => {
+    const current = await fixture([audit({ items: [blocker] }), audit({ noReport: true })]);
+    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    await goingOn(current)("Kiln then stops for the blocker or question still open for you, before the final pull request.");
+    const { engine } = current;
+    expect(engine.stoppedPhaseKey()).toBe("pr");
+    expect(engine.record.phases.pr!.stop!.checks).toMatchObject([{ name: HOLD_CHECK, passed: false }]);
+    expect(pullRequests(current)).toEqual([]);
+  });
+
+  it("names the pull request when only the passed-over audit itself lists the blocker", { timeout: 240_000 }, async () => {
+    const current = await fixture([audit(), { actions: [{ auditReport: { items: [blocker] } }, { write: { path: "stray.txt", content: "left behind\n" } }, { result: "Audit ended." }, { exit: 0 }] }]);
+    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    await goingOn(current)("Kiln then opens the final pull request.");
+    expect(current.engine.record.phases.pr?.stop?.checks.map(check => check.name) ?? []).not.toContain(HOLD_CHECK);
+    expect(pullRequests(current)).toHaveLength(1);
+  });
+});
+
 describe("Continue anyway when the work is already delivered (AC-ITEM-01)", () => {
   it("completes the run with no pull request session, in its own words, with the item under For you marked Waived", { timeout: 240_000 }, async () => {
     const current = await fixture([audit({ gap: true, items: [blocker] }), audit({ relist: true })], [landing(), pullRequestSession()]);
@@ -142,7 +209,7 @@ describe("Continue anyway when the work is already delivered (AC-ITEM-01)", () =
     await control(current, "check-again");
     const offer = current.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", hold: "complete",
-      sentence: ["Continue anyway. Kiln records each item above as waived, never as settled, and completes the run, because the work is already delivered. The items stay open and are listed under For you, each marked Waived."] });
+      sentence: ["Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.", "The work is already delivered, so the run then completes."] });
     if (!offer.offered) throw new Error(offer.reason);
     expect((await control(current, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).outcome).toBe("continued");
     expect(current.engine.record.completedAt).toBeTruthy();
@@ -212,7 +279,7 @@ describe("Continue anyway when the work is already delivered (AC-ITEM-01)", () =
     expect(h.engine.record.developmentDelivery!.repositoryResults).toMatchObject([{ state: "delivered", deliveredCheckpointIds: [checkpoint.id] }]);
     const offer = h.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", hold: "complete",
-      sentence: ["Continue anyway. Kiln records each item above as waived, never as settled, and completes the run, because the work is already delivered. The items stay open and are listed under For you, each marked Waived."] });
+      sentence: ["Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.", "The work is already delivered, so the run then completes."] });
     if (!offer.offered) throw new Error(offer.reason);
     expect((await control(h, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).outcome).toBe("continued");
     expect(h.engine.record.completedAt).toBeTruthy();
@@ -235,8 +302,13 @@ describe("a waived item holds nothing again; a new one stops the run on its own 
     if (!first.offered) throw new Error(first.reason);
     // A delivery loop raised before the pull request session starts reopens the kind: the phase built since its latest run is audited (AC-CHOICE-02).
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 2, testLimit: 1 } })).ok).toBe(true);
+    // Waived, it is no stop to come while the delivery audit runs, until that audit lists one of its own (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const said = new Set<string>();
+    const off = current.engine.onChange(() => { const third = current.engine.record.completionAudits!.activities[2]; if (third && current.engine.current?.phaseKey === auditKey(third) && !current.engine.record.phases[auditKey(third)]?.doneAt) said.add(`${third.acceptedResult ? "listed" : "running"}: ${buildSnapshot(current.engine).header!.beside!.value}`); });
     const headAtWaiver = git(current.sandbox, current.engine.worktreePath, "rev-parse", "HEAD").trim();
     expect((await control(current, "waive-and-advance", { check_run_id: first.checkRunId, via: "browser" })).outcome).toBe("continued");
+    off();
+    expect([...said]).toEqual(["running: The final pull request, after the audits", "listed: The item an audit left for you, before the final pull request"]);
     // Delivery audit loop 2 ran after the waiver and listed a new item; no pull request session has started.
     expect(current.engine.record.completionAudits!.activities.map(a => a.kind)).toEqual(["delivery_audit", "test_audit", "delivery_audit"]);
     // The phase it added was built by a session, so the feature head moved since the waiver.
@@ -269,12 +341,35 @@ describe("any other item is reported with the delivery (AC-ITEM-03, AC-LAST-05)"
     const current = await fixture([audit(), audit({ items })]);
     // With Auto merge when done on, the critical finding holds the merge (Kiln After Delivery AC-MERGE-11).
     expect((await current.engine.changeSettings({ autoMerge: true })).ok).toBe(true);
+    // The page stops saying it merges by itself once no audit is left that could settle the finding, not only when the merge comes (Kiln Follow Your Run UI AC-JOURNEY-02, AC-PLAN-04).
+    const said: string[] = [];
+    const mergesNext = () => (current.engine as unknown as { mergesNext: boolean }).mergesNext;
+    // Held, the merge is no work Kiln goes on to by itself, though it merges by itself until the finding is there (AC-ACCOUNTS-02).
+    const nextIsMerge = new Set<string>();
+    const off = current.engine.onChange(() => {
+      nextIsMerge.add(`${current.engine.current?.phaseKey.replace(/^audit-.*/, "audit") ?? "none"}: ${mergesNext()}`);
+      const { journey, plan } = buildSnapshot(current.engine);
+      const words = `${current.engine.current?.phaseKey.replace(/^audit-.*/, "audit") ?? "none"}: ${journey!.parts[3]!.words}, ${plan!.sections[3]!.rows[0]!.tags?.[0]?.text ?? "no tag"}`;
+      if (!said.includes(words)) said.push(words);
+    });
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    off();
+    expect(said.filter(words => words.startsWith("audit"))).toEqual(["audit: Merges by itself, no tag", "audit: Final pull request, Waits for you"]);
+    expect(said.filter(words => words.startsWith("pr:"))).toEqual([expect.not.stringContaining("Merges by itself")]);
+    expect([...nextIsMerge]).toEqual(expect.arrayContaining(["audit: true", "pr: false"]));
+    expect(nextIsMerge).not.toContain("pr: true");
     expect(current.engine.record.completedAt, JSON.stringify(current.engine.record.phases)).toBeTruthy();
     await waitFor(() => current.engine.record.afterDelivery?.autoMerge !== undefined);
     expect(current.engine.record.afterDelivery).toMatchObject({ autoMerge: { outcome: "held" } });
+    // Until the merge starts its row can still change, and a choice made for it says where, though the run is complete (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(current.engine.launchSourceOf("merge", { from: "changed" } as never)).toBe("A change for this PRD. Change the Final pull request row on this PRD's Models tab.");
     expect(current.engine.record.afterDelivery!.merge).toBeUndefined();
     expect(buildSnapshot(current.engine).afterDelivery?.autoMerge?.outcome).toBe("held");
+    // Decided for this finish; a run working again has its own to come, which the finding still holds (Kiln Follow Your Run UI AC-MERGE-02).
+    expect(current.engine.criticalHoldsMerge()).toBe(false);
+    const again = vi.spyOn(current.engine, "workingAgain", "get").mockReturnValue(true);
+    expect(current.engine.criticalHoldsMerge()).toBe(true);
+    again.mockRestore();
     const forYou = buildSnapshot(current.engine).delivered!.forYou;
     expect(forYou.items.map(item => item.line)).toEqual([
       "Critical finding: An old log file holds customer emails. Delete logs/2026-10.log.",

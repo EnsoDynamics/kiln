@@ -3,7 +3,7 @@
 // that still fails makes Mark complete usable, and marking it saves the waiver as the stage's and
 // moves on to the next stage as a passing check would. Real engine, control journal and disposable
 // Git; the scripted stand-in plays each session.
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -14,6 +14,7 @@ import type { Engine } from "../engine/engine.js";
 import { requirementsStatus } from "../control/waiver-facts.js";
 import { git } from "../test-support/git-repositories.js";
 import { checkCounts } from "../engine/waivers.js";
+import { recordedRequirementRows } from "../engine/run-facts.js";
 
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
@@ -60,7 +61,7 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   const stoppedAt = h.engine.record.phases[key]!.stop!.at;
   expect(h.engine.record.phases[key]!.stop).toMatchObject({ kind: "done_check", run: { origin: "stop" }, checks: [expect.objectContaining({ name: "Everything committed", passed: false })] });
   // Before a recheck the button shows, unusable, saying to check again first.
-  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false, awaitingRecheck: { label: expect.stringMatching(/^Mark .+ complete$/) } });
+  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false });
 
   // Check again with the file still untracked keeps the stop and its time, with a recheck run.
   await new Promise(resolve => setTimeout(resolve, 5));
@@ -74,8 +75,8 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   expect(buildSnapshot(h.engine).needsYou?.markComplete).toMatchObject({ offered: true });
   // The sentence names the uncommitted work it leaves off the feature branch, and how the stage will show.
   const sentence = offer.offered ? offer.sentence.join(" ") : "";
-  expect(sentence).toContain(`${h.engine.record.repositories[0]!.name} has work that is not committed and pushed`);
-  expect(sentence).toContain("“Done · 1 check waived”");
+  expect(sentence).toContain(`${h.engine.record.repositories[0]!.name} has work that isn’t committed and pushed`);
+  expect(offer).toMatchObject({ resultingLabel: "Done · 1 check waived" });
 
   // Results that changed since that recheck are refused, as at a phase: nothing is waived.
   writeFileSync(join(h.engine.worktreePath, "more.md"), "More.\n");
@@ -109,6 +110,8 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   expect(h.engine.record.phases[key]!.stop).toBeUndefined();
   const row = buildSnapshot(h.engine).requirements!.rows.find(one => `req-${one.activityId}` === key)!;
   expect(row).toMatchObject({ state: "done", waivedChecks: 1, pushedSha: expect.any(String) });
+  // Read from the record alone, as a later run shows this one's stages, the row still says it (Kiln Follow Your Run UI AC-PLAN-04).
+  expect(recordedRequirementRows(h.engine.record, () => ({})).find(one => `req-${one.activityId}` === key)).toMatchObject({ state: "done", waivedChecks: 1 });
   // Kiln pushed the feature branch, and took the row from the stage's report.
   expect(originTip()).toBe(row.pushedSha);
   expect(h.engine.record.requirements!.standing).toMatchObject({ next: { skill: "autonomous-prd-refinement" } });
@@ -125,17 +128,19 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   expect(committedRow.passed).toBe(false);
   expect(committedRow.items!.some(item => item.waiver)).toBe(false);
   expect(checkCounts(nextStop.checks).waived).toBe(0);
-  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false, awaitingRecheck: expect.any(Object) });
+  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false });
 });
 
 it("marks a stage whose conversation can't be reopened complete from the hand-back page, without pushing when the push is what it waives (AC-STAGE-04)", async () => {
-  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+  const stages = [["prd-writing-standards", "Write the PRD"], ["autonomous-prd-refinement", "Refine the PRD", "prd_refined"], ["phase-split", "Phase plan", "requirements_finished"]];
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches: reaches ? [reaches] : [] })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [
     { actions: [{ result: "Not finished." }, { exit: 0 }] },
     // Resume reopens nothing: the conversation can't be reopened.
     { noInit: true, actions: [] },
   ] });
   await h.engine.refreshAgents();
-  await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "failed", 20_000);
+  await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   const key = h.engine.stoppedPhaseKey()!;
@@ -153,6 +158,8 @@ it("marks a stage whose conversation can't be reopened complete from the hand-ba
   expect(h.engine.record.phases[key]!.stop).toMatchObject({ at: stoppedAt, kind: "not_resumable", run: { origin: "recheck" } });
   const offer = h.engine.markCompleteOffer();
   expect(offer).toMatchObject({ offered: true, failingChecks: 1, items: [expect.objectContaining({ check: "Pushed" })] });
+  // Nothing is uncommitted, so what it leaves behind is the push (Kiln Follow Your Run UI AC-WAIVE-02).
+  expect(offer.offered && offer.sentence.join(" ")).toContain("commits aren’t pushed.");
   const marked = await submit(h.engine, "waive-and-advance", { check_run_id: offer.offered ? offer.checkRunId : "", via: "browser" });
   expect(marked.outcome).toBe("marked_complete");
   expect(h.engine.record.waivers).toEqual([expect.objectContaining({ activityKey: key, activityKind: "requirements", items: [expect.objectContaining({ check: "Pushed" })] })]);
@@ -162,4 +169,109 @@ it("marks a stage whose conversation can't be reopened complete from the hand-ba
   expect(h.engine.record.phases[key]!.stop).toBeUndefined();
   // A stage marked complete with no report leaves the standing unknown: the next session finds where the PRD stands.
   expect(h.engine.record.requirements!.standing).toMatchObject({ unknown: true });
+  // Its row stays in the plan and says what was waived, on this page and read from the record alone (Kiln Follow Your Run UI AC-PLAN-04).
+  const mine = <T extends { activityId?: string }>(all: readonly T[]) => all.filter(row => `req-${row.activityId}` === key);
+  expect(mine(buildSnapshot(h.engine).requirements!.rows)).toEqual([expect.objectContaining({ state: "done", waivedChecks: 1 })]);
+  // Its entry of the plan isn't listed a second time, as still to do.
+  const keys = buildSnapshot(h.engine).requirements!.rows.map(row => row.key);
+  expect(keys.filter(one => one === "prd-writing-standards#1")).toHaveLength(1);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(mine(recordedRequirementRows(h.engine.record, () => ({})))).toEqual([expect.objectContaining({ state: "done", waivedChecks: 1 })]);
 });
+
+it("goes on past a stage whose check ran under a billing hold, and says a review that waits comes next, whatever pause was asked for (Kiln Follow Your Run UI AC-WAIVE-01, AC-WAIVE-02)", async () => {
+  const review = `${dir}/${folder}-stakeholder-review.html`;
+  const refined = { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "autonomous-prd-refinement", title: "Refine the PRD" }], finished: true, next: { kind: "requirements", skill: "technical-design-writing-standards", title: "Technical design", reaches: [] }, milestones: [{ name: "prd_refined", by: "this_session" }], prdDirectory: dir, messages: [] }) + "\n```" };
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { commit: "refined" }, { write: { path: "scratch.md", content: "Scratch.\n" } }, refined, { exit: 0 }] },
+    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+  ] });
+  const { engine } = h;
+  await engine.refreshAgents();
+  await waitFor(() => buildSnapshot(engine).requirements!.plan.status === "failed", 20_000);
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  const key = engine.stoppedPhaseKey()!;
+  const asked = async () => { await submit(engine, "check-again"); const offer = engine.markCompleteOffer(); if (!offer.offered) throw new Error(offer.reason); return offer; };
+  expect((await asked()).sentence.at(-1)).toBe("Kiln then runs another session to make the review page, which is missing.");
+  writeFileSync(join(engine.worktreePath, review), "<h1>Review</h1>");
+  git(h.sandbox, engine.worktreePath, "add", review); git(h.sandbox, engine.worktreePath, "commit", "-qm", "by hand");
+  expect((await asked()).sentence.at(-1)).toBe("The review then waits for you.");
+  engine.record.pause.requestedAt = new Date().toISOString();
+  expect((await asked()).sentence.join(" ")).not.toContain("set to pause");
+  // Resumed on credentials nobody approved, the stage is held, and what the person checks there is what they go on past.
+  h.env.KILN_STANDIN_API_ORG = "test-api-organization"; h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+  await submit(engine, "resume");
+  await engine.settled();
+  expect(engine.record.billing?.hold?.phaseKey).toBe(key);
+  const offer = await asked();
+  expect(await submit(engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).toMatchObject({ outcome: "marked_complete" });
+  await engine.settled();
+  expect(engine.record.phases[key]!.doneAt).toBeDefined();
+  expect(engine.record.billing?.hold).toBeUndefined();
+}, 60_000);
+
+it("says what really follows a review or feedback session it goes on past, by the page and the report it left (Kiln Follow Your Run UI AC-WAIVE-02)", async () => {
+  const review = `${dir}/${folder}-stakeholder-review.html`;
+  const finished = { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "phase-split", title: "Plan the phases" }], finished: true, next: { kind: "build", skill: "build", title: "Build", reaches: [] }, milestones: [{ name: "prd_refined", by: "this_session" }, { name: "requirements_finished", by: "this_session" }], prdDirectory: dir, messages: [] }) + "\n```" };
+  const ends = { actions: [{ result: "Not finished." }, { exit: 0 }] };
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { write: { path: `${dir}/phase-1-count.md`, content: "# Phase 1: Count\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone\n" } }, { commit: "requirements" }, { bash: 'mv "$CLAUDE_CONFIG_DIR/skills/using-the-enso-method" "$CLAUDE_CONFIG_DIR/entry-skill-away"' }, finished, { exit: 0 }] },
+    ends, ends, ends,
+  ] });
+  const { engine } = h;
+  await engine.refreshAgents();
+  await waitFor(() => buildSnapshot(engine).requirements!.plan.status === "failed", 20_000);
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  const state = engine.record.requirements!;
+  expect(state.stages.map(stage => stage.task)).toEqual(["stage", "review"]);
+  const worktree = engine.worktreePath;
+  const commit = (path: string, content: string) => { writeFileSync(join(worktree, path), content); git(h.sandbox, worktree, "add", path); git(h.sandbox, worktree, "commit", "-qm", "by hand"); };
+  const next = async () => { await submit(engine, "check-again"); const offer = engine.markCompleteOffer(); if (!offer.offered) throw new Error(offer.reason); return offer.sentence.at(-1); };
+
+  // The review's session couldn't start, so the page it was for is still missing.
+  expect(engine.record.phases[`req-${state.stages[1]!.activityId}`]!.sessionIds).toEqual([]);
+  expect(await next()).toBe("Kiln then runs another session to make the review page, which is missing.");
+  renameSync(join(h.env.CLAUDE_CONFIG_DIR!, "entry-skill-away"), join(h.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method"));
+  await submit(engine, "check-again");
+  await engine.settled();
+  expect(engine.record.phases[`req-${state.stages[1]!.activityId}`]!.sessionIds).toHaveLength(1);
+  expect(await next()).toBe("Kiln then runs another session to make the review page, which is missing.");
+  // The page is there now, and only a file left behind keeps the review stopped.
+  commit(review, "<h1>Review</h1>");
+  writeFileSync(join(worktree, "scratch.md"), "Scratch.\n");
+  expect(await next()).toBe("The final review then waits for you.");
+  // The file it left is work the session itself can still finish.
+  const left = engine.markCompleteOffer();
+  expect(left.offered && left.sentence).toContainEqual(expect.stringMatching(/^To finish it instead, resume /));
+  state.afterFinalFeedback = "build";
+  expect(await next()).toBe("Kiln then starts the build.");
+  delete state.afterFinalFeedback;
+  // A review Kiln doesn't stop at: the early one, with the wait off.
+  const standing = state.standing as Extract<NonNullable<typeof state.standing>, { milestones: unknown }>;
+  const milestones = standing.milestones;
+  standing.milestones = milestones.filter(one => one.name === "prd_refined");
+  expect(await next()).toBe("The review then waits for you.");
+  engine.record.settings.waitAtEarlyReview = false;
+  expect(await next()).toBe("Kiln then goes on with the requirements.");
+  standing.milestones = milestones; delete engine.record.settings.waitAtEarlyReview;
+  commit(prd, `${PRD}\nEdited by hand.\n`);
+  expect(await next()).toBe("Kiln then runs another session to refresh the review page, which is out of date.");
+
+  // Feedback whose session leaves no report: another session finds where the work stands.
+  commit(review, "<h1>Review, again</h1>");
+  await next();
+  const offer = engine.markCompleteOffer();
+  await submit(engine, "waive-and-advance", { check_run_id: offer.offered ? offer.checkRunId : "", via: "browser" });
+  await engine.settled();
+  expect(engine.reviewStop).toBe("final");
+  expect(await engine.addFeedback("Count crates.")).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(state.stages.at(-1)).toMatchObject({ task: "feedback" });
+  expect(await next()).toBe("Kiln then runs another requirements session, because this one left no report it can use.");
+  const feedback = engine.markCompleteOffer();
+  await submit(engine, "waive-and-advance", { check_run_id: feedback.offered ? feedback.checkRunId : "", via: "browser" });
+  await engine.settled();
+  expect(state.stages.at(-1)).toMatchObject({ task: "stage" });
+}, 60_000);

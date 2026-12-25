@@ -17,8 +17,11 @@ import { createHarness, landingSession, pullRequestSession, readWorktreeFile, wa
 import { git } from "../test-support/git-repositories.js";
 import type { Sleep } from "../platform/sleep-readings.js";
 import { buildSnapshot } from "./snapshot.js";
+import { STARTING } from "./terminal-view.js";
 
 const REQUIRED_WORK = readFileSync(new URL("../../prompts/required-background-work.txt", import.meta.url), "utf8").trimEnd();
+/** How to ask the person something, said again to a conversation that goes on (Kiln Follow Your Run UI AC-STOP-01). */
+const QUESTION = readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd();
 
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
@@ -92,7 +95,7 @@ describe("Ctrl+C while a session works", () => {
     expect(resumed.args[resumed.args.indexOf("--effort") + 1]).toBe(session.effort);
     expect(resumed.prompt).toBe(
       `Kiln was interrupted at \`${run!.interruptedAt!.replace(/\.\d+Z$/, "Z")}\` (Ctrl+C) while this session was working, and has resumed it. ` +
-        "Carry on with `docs/prds/customer-returns/phase-1-return-intake.md` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies." + `\n\n${REQUIRED_WORK}`,
+        "Carry on with `docs/prds/customer-returns/phase-1-return-intake.md` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies." + `\n\n${QUESTION}\n\n${REQUIRED_WORK}`,
     );
     expect(engine.record.phases["1"]).toMatchObject({ sessionIds: [session.sessionId], doneAt: expect.any(String), finishedByPerson: false });
     expect(sessionOf(h, "1").runs.map((r) => r.cause)).toEqual(["launch", "resume"]);
@@ -223,11 +226,17 @@ describe("Ctrl+C while a session works", () => {
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ close: true }, { commit: "feat: intake" }, { touch: committed }, { waitForFile: gate }, { result: "Done." }] }] }));
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(committed));
+    // Work that isn't finished has the commits it has made so far on its session's page (Kiln Follow Your Run UI AC-SESSION-01).
+    expect((await h.engine.workRecord("1"))!.repositories).toMatchObject([{ name: "acme-shop", commits: [{ subject: "feat: intake" }] }]);
     // origin goes away, so the done check's read of it retries.
     renameSync(h.origin, `${h.origin}.away`);
     writeFileSync(gate, "");
     await waitFor(() => sessionOf(h, "1").runs[0]!.endedAt !== undefined);
     await new Promise((resolve) => setTimeout(resolve, 300));
+    // While Kiln checks it no session is left to pause: its page and Pause both say so (Kiln Follow Your Run UI AC-SESSION-03, AC-PAUSE-01).
+    const checking = buildSnapshot(h.engine);
+    expect(checking.work).toMatchObject([{ key: "1", state: "running", terminal: { kind: "later", line: STARTING } }]);
+    expect(checking.pause.words!.now).toMatchObject({ available: false, line: "Its session has ended, and Kiln finishes checking the phase first." });
 
     const began = Date.now();
     expect(await h.engine.stop("sigint")).toEqual({ text: "Kiln stopped while checking phase 1.", grey: "kiln run checks it again." });
@@ -551,6 +560,8 @@ describe("keep-awake", () => {
   it("tells the screens when this computer never sleeps when idle, and keeps the PRD's saved setting (AC-KEEP-06)", async () => {
     harness = await createHarness({ sessions: [], engineOptions: { keepAwake: new KeepAwake({ featureName: "Customer returns", env: {}, notNeeded: true }) } });
     expect(buildSnapshot(harness.engine).settings).toMatchObject({ keepAwake: true, keepAwakeNotNeeded: true });
+    // So the Settings tab has no row for it (Kiln Follow Your Run UI AC-SETTINGS-01).
+    expect(harness.engine.settingsTab.rows().map(row => row.key)).not.toContain("keep_awake");
   });
 
   it("is held only while a session's process runs and the setting is on, applies a change at once, and is released at Needs you", async () => {
@@ -561,6 +572,7 @@ describe("keep-awake", () => {
     const gate = flagIn(h, "gate");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: working }, { waitForFile: gate }, ...landingSession().actions] }, { actions: [{ result: "I need a decision." }] }] }));
     expect(buildSnapshot(h.engine).settings).not.toHaveProperty("keepAwakeNotNeeded");
+    expect(h.engine.settingsTab.rows().map(row => row.key)).toContain("keep_awake");
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(working));
     expect(states).toEqual([true]);

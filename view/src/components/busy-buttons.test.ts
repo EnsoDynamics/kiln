@@ -33,6 +33,12 @@ describe("busy feedback on slow buttons", () => {
     const props = { agent: "Cursor", activity: "Phase 2", work, reopen: { state: "unavailable", reason: "cursor" } as const, control: { available: true }, pending: false, checking: false, disabled: false, onpress: () => {}, oncheck: () => {} };
     expect(html(render(CarryOnCard, { props }).body)).toContain(reopenSentence(props.reopen));
   });
+  it("gives the command that clears an unsafe folder with an icon that copies it (Kiln Follow Your Run UI AC-SAME-02)", () => {
+    const reopen = { state: "unavailable", reason: "unsafe", path: "/w/history", defects: ["writable_by_others" as const], fixCommand: "chmod o-w /w/history" } as const;
+    const page = html(render(CarryOnCard, { props: { agent: "Claude Code", activity: "Phase 2", work, reopen: { ...reopen, defects: [...reopen.defects] }, control: { available: true }, pending: false, checking: false, disabled: false, onpress: () => {}, oncheck: () => {} } }).body);
+    expect(page).toContain('data-command="chmod o-w /w/history"');
+    expect(page).toContain('aria-label="Copy the command"');
+  });
   it("names the agent being launched when the person sends a reply and continues", () => {
     const page = html(render(CarryOnCard, { props: { agent: "Codex", activity: "Phase 2", work, reopen: { state: "unavailable", reason: "missing" }, control: { available: true }, pending: true, checking: false, disabled: true, onpress: () => {}, oncheck: () => {} } }).body);
     expect(button(page, "Starting…")).toContain('aria-busy="true"');

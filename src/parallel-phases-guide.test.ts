@@ -22,8 +22,10 @@ const guide = section(read("../docs/kiln-command-line-and-bot-control.md"), "Pha
 describe.each([{ name: "README", text: readme }, { name: "command line guide", text: guide }])("the $name on phases in parallel", ({ text }) => {
   it("names the choice and the number", () => {
     expect(text).toMatch(/One at a time/);
-    expect(text).toMatch(/In parallel/);
-    expect(text).toMatch(/2 or 3|2\|3/);
+    expect(text).toContain("**How many phases to build at once**");
+    expect(text).toMatch(/Up to 2 at once/);
+    expect(text).toMatch(/Up to 3 at once/);
+    expect(text).toMatch(/Up to 3 at once|2\|3/);
   });
 
   it("says what the estimate shows, and that parallel uses more tokens", () => {
@@ -48,17 +50,18 @@ describe.each([{ name: "README", text: readme }, { name: "command line guide", t
   it("says a plan split before the method's dependency rules of 15 December 2026 may leave a dependency unlisted, and phase-split re-checks it", () => {
     expect(text).toMatch(/split before (the Enso Method's dependency rules of )?15 December 2026|split before then/);
     expect(text).toMatch(/may leave a dependency unlisted/);
-    expect(text).toMatch(/phase-split .*re-check its lists before choosing In parallel/);
+    expect(text).toMatch(/phase-split .*re-check its lists before choosing more than one at once/);
   });
 });
 
 describe("the README says each thing the guide points to it for", () => {
   it("what the estimate shows, how much more tokens cost, when worktrees go, and what the other phases do when one stops or is paused", () => {
-    expect(readme).toMatch(/how many phases can run beside another, how much less time the planned phases take/);
+    expect(readme).toMatch(/how much time it saves and how many more tokens it uses on this plan, and a diagram shows which phases would run together/);
     expect(readme).toMatch(/up to about 2% more for each phase that merges back after another/);
     expect(readme).toMatch(/removes that worktree and branch once its work is in the feature branch on origin/);
     expect(readme).toMatch(/the other phases carry on and merge back, and only the phases that wait for it are held/);
     expect(readme).toMatch(/\*\*Pause now\*\* pauses every running phase/);
+    expect(readme).toMatch(/\*\*Resume them all\*\* goes on with every phase the pause stopped/);
   });
 });
 
@@ -80,6 +83,6 @@ describe("how a command names a phase and sets the choice", () => {
   it("the README points to --phase and to setting the choice at the final review", () => {
     const terminal = section(read("../README.md"), "Driving Kiln from the terminal or a bot");
     expect(terminal).toContain("`--phase <id>`");
-    expect(terminal).toMatch(/`kiln settings --phases-run in-parallel --at-most 3` sets Phases run, at a requirements run's final review too, before `kiln start-build`/);
+    expect(terminal).toMatch(/`kiln settings --phases-run in-parallel --at-most 3` sets how many phases to build at once, at a requirements run's final review too, before `kiln start-build`/);
   });
 });

@@ -1,3 +1,4 @@
+import { activityKeyKind } from "../state/activity-keys.js";
 import { judgedPhase } from "../engine/plan-reading.js";
 import { ResponseSpool, spoolResult, releaseResult } from "./spool.js";
 import type { RunLine } from "./run-line.js";
@@ -18,10 +19,11 @@ import { commandText, ControlFailure, errorFact, failed, exitFor, result, serial
 import type { CommandContext } from "../kiln-command.js";
 import { loopSettings, REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 import { stepsOn } from "../state/optional-steps.js";
-import { auditLoopsText, loopSettingInputs, optionalStepsText, SETTING_FLAGS, STEP_FLAGS, stepSettingInputs, stepsSettingLine, type AuditLoopsView } from "./loop-text.js";
+import { auditLoopsText, LIMITS_SET, loopSettingInputs, optionalStepsText, SETTING_FLAGS, STEP_FLAGS, stepSettingInputs, stepsSettingLine, type AuditLoopsView } from "./loop-text.js";
 import { accountsText } from "./accounts-text.js";
+import { githubText, terminalText } from "./terminal-facts.js";
 import { afterDeliveryText, continuationText, deliveredText } from "./delivered-facts.js";
-import { modelDefaultsCommand } from "./model-defaults-command.js";
+import { modelDefaultsCommand, type ControllerSaveBody } from "./model-defaults-command.js";
 import { REMOVED_PREFLIGHT_PR } from "../models/model-defaults.js";
 import { resetClock, terminalColors } from "../terminal-output.js";
 
@@ -59,20 +61,27 @@ async function request(work: SavedWork, owner: Controller, route: string, timeou
   } catch { throw new ControlFailure("controller_unreachable", "Controller response was unavailable or did not match the selected execution."); }
 }
 /**
- * `kiln model-defaults … --prd` naming the Audits row's first position while the PRD's record holds
- * a choice for the audits (Kiln Accounts and Usage AC-MODELS-03, "Command line"): the save goes to
+ * `kiln model-defaults … --prd` naming the first choice of Preflight, Audits or Final pull request
+ * while the PRD's record holds a choice made on the plan for it (Kiln Accounts and Usage
+ * AC-MODELS-03, "Command line"; Kiln Follow Your Run UI AC-PLAN-02): the save goes to
  * the PRD's live controller, which runs the page's save and sets the record's entry. Like
- * `kiln check-for-new-phases` it sends no command ID or status token.
+ * `kiln check-for-new-phases` it sends no command ID or status token. `use-defaults` and
+ * `save-as-defaults` go the same way while Kiln is running for the PRD (Kiln Follow Your Run UI
+ * AC-DEFAULTS-02); with none running they answer undefined, and the command saves by itself.
  */
-async function saveThroughController(work: SavedWork, changes: unknown): Promise<Result> {
+async function saveThroughController(work: SavedWork, body: ControllerSaveBody): Promise<Result | undefined> {
   const facts = { prd_path: work.canonical, execution_id: work.record.executionId };
   const owner = await controller(work);
+  const following = !("save" in body);
+  if (following && owner.state === "stopped") return undefined;
+  if (following && owner.state !== "reachable") throw new ControlFailure(owner.state === "incompatible" ? "instance_incompatible" : "controller_unreachable", owner.error!);
   // Only a running Kiln changes a PRD's record, so the next step is to start it.
-  if (owner.state !== "reachable") return result(facts, [errorFact("controller_unreachable", "This PRD has its own choice for the audits, and returning them to the Audits row changes its record, which only its running Kiln does. Start Kiln for it, then run the command again. Nothing changed.", ["kiln", "run", work.canonical])]);
-  if (!owner.features?.includes("model_defaults")) throw new ControlFailure("instance_incompatible", "This controller does not support saving the Audits row for one PRD. Restart it with updated Kiln.");
+  if (owner.state !== "reachable") return result(facts, [errorFact("controller_unreachable", "This PRD has a choice of its own for this work, made on its plan, and giving it up changes the PRD's record, which only its running Kiln does. Start Kiln for it, then run the command again. Nothing changed.", ["kiln", "run", work.canonical])]);
+  if (!owner.features?.includes("model_defaults")) throw new ControlFailure("instance_incompatible", "This controller does not support saving this row for one PRD. Restart it with updated Kiln.");
+  if (following && !owner.features.includes("model_follow_defaults")) throw new ControlFailure("instance_incompatible", "This controller does not support this change to one PRD's models. Restart it with updated Kiln.");
   let answer: Result;
   try {
-    const response = await fetch(`${owner.address}/api/control/v1/model-defaults`, { method: "POST", headers: { "X-Kiln-Token": work.record.token, Origin: owner.address, "Content-Type": "application/json" }, body: JSON.stringify({ save: { target: "this_prd", changes } }), redirect: "error", signal: AbortSignal.timeout(35000) });
+    const response = await fetch(`${owner.address}/api/control/v1/model-defaults`, { method: "POST", headers: { "X-Kiln-Token": work.record.token, Origin: owner.address, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(35000) });
     answer = await response.json() as Result;
     if (answer.schema_version !== "1" || answer.prd_path !== work.canonical || answer.execution_id !== work.record.executionId || !Array.isArray(answer.errors)) throw new Error("Invalid execution response");
   } catch { throw new ControlFailure("controller_unreachable", "Controller response was unavailable or did not match the selected execution."); }
@@ -130,16 +139,16 @@ async function inventory(env: NodeJS.ProcessEnv): Promise<Result> {
 }
 const INCOMPATIBLE_LOOPS = "This controller does not support the new audit loop limits. Restart it with updated Kiln.";
 
-/** `kiln settings`' line for the two limits; once the pull request session has started, a change applies to a continuation (AC-CHOICE-02). */
+/** `kiln settings`' line for the two limits; once the pull request's session has started they are set. */
 function loopLimitsLead(record: SavedWork["record"]): string {
   const loops = loopSettings(record.settings);
-  return `Phases run: ${phasesRunLine(record)}\n${stepsSettingLine(stepsOn(record.settings))}\nMax delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? "\nThe limits are held for the rest of this run: a change to either limit applies to a continuation of it." : ""}`;
+  return `How many phases to build at once: ${phasesRunLine(record)}\n${stepsSettingLine(stepsOn(record.settings))}\nMax delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? `\n${LIMITS_SET}` : ""}`;
 }
 
-/** The Phases run choice as the page's Settings line says it (Kiln Parallel Phases, "Command line"): "One at a time", "In parallel, up to 2 at once". */
+/** How many phases to build at once, as the page's Settings tab names the choice: "One at a time", "Up to 2 at once". */
 export function phasesRunLine(record: SavedWork["record"]): string {
   const max = record.settings.phasesRun?.max;
-  return max === undefined ? "One at a time" : `In parallel, up to ${max} at once`;
+  return max === undefined ? "One at a time" : `Up to ${max} at once`;
 }
 /**
  * The repository questions text-mode `kiln status` prints under a stopped row: the stop's, or, with
@@ -164,19 +173,19 @@ export function statusStopLines(answer: Record<string, unknown>, colors?: Parame
 export function parallelStatusText(answer: Record<string, unknown>, now = new Date()): string | undefined {
   const header = answer.header as { label: string; subject: string | null; stopped_at: string | null; additions: string[] } | null | undefined;
   if (!header) return undefined;
-  const phases = (answer.phases_in_progress ?? []) as { phase_id: string; header_state: string; title: string | null; launch_held_by?: { reason: "billing"; pending_on: string | null } | null }[];
+  const phases = (answer.phases_in_progress ?? []) as { phase_id: string; header_state: string; title: string | null; launch_held_by?: { reason: "billing"; pending_on: string | null; account_unread?: true } | null }[];
   const waiting = (answer.phases_waiting ?? []) as { phase_id: string; line: string }[];
   // A phase whose launch waits on the run's billing approval isn't running: it says so, and which phase the approval is pending on, as its card does.
   const state = (one: typeof phases[number]) => {
     const held = one.launch_held_by;
     if (!held) return one.header_state.replace("_", " ");
     const on = held.pending_on === one.phase_id ? " on this phase" : held.pending_on ? ` pending on phase ${held.pending_on}` : "";
-    const wait = `launch waits for the billing approval${on}`;
+    const wait = held.account_unread ? "launch waits until Kiln can check the Claude Code account" : `launch waits for the billing approval${on}`;
     return one.header_state === "running" ? wait : `${one.header_state.replace("_", " ")} · ${wait}`;
   };
   return [
     `Run: ${[header.label, header.subject, header.stopped_at ? `stopped ${resetClock(new Date(header.stopped_at), now)}` : null, ...header.additions].filter(Boolean).join(" · ")}`,
-    ...phases.map(one => `  Phase ${[one.phase_id, one.title, state(one), `--phase ${one.phase_id}`].filter(Boolean).join(" · ")}`),
+    ...phases.map(one => activityKeyKind(one.phase_id) === "phase" ? `  Phase ${[one.phase_id, one.title, state(one), `--phase ${one.phase_id}`].filter(Boolean).join(" · ")}` : `  ${[(one.title ?? "work in progress").replace(/^./, first => first.toUpperCase()), state(one)].join(" · ")}`),
     ...waiting.map(one => `  Phase ${one.phase_id} waits: ${one.line}`),
   ].join("\n");
 }
@@ -196,7 +205,7 @@ export function phasesRunSettingInputs(flags: Record<string, string | true | str
   const choice = flags["phases-run"]; const most = flags["at-most"];
   if (choice !== undefined && choice !== "one-at-a-time" && choice !== "in-parallel") throw new ControlFailure("invalid_input", "--phases-run takes one-at-a-time or in-parallel.", 2);
   if (most !== undefined && most !== "2" && most !== "3") throw new ControlFailure("invalid_input", "--at-most takes 2 or 3.", 2);
-  if (choice === "one-at-a-time" && most !== undefined) throw new ControlFailure("invalid_input", "--at-most applies to In parallel; One at a time takes none.", 2);
+  if (choice === "one-at-a-time" && most !== undefined) throw new ControlFailure("invalid_input", "--at-most goes with --phases-run in-parallel; one-at-a-time takes none.", 2);
   return { ...(choice !== undefined ? { phases_run: choice === "in-parallel" ? "in_parallel" as const : "one_at_a_time" as const } : {}), ...(most !== undefined ? { at_most: Number(most) as 2 | 3 } : {}) };
 }
 
@@ -230,9 +239,9 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const loops = current && !delivered ? auditLoopsText(answer.audit_loops as AuditLoopsView | null | undefined) : undefined;
     const items = personItemsText(answer.items as Record<string, unknown>[] | null | undefined);
     const offer = current ? continuationText(answer.continuation as Parameters<typeof continuationText>[0]) : undefined;
-    const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1) : undefined;
+    const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1, (answer.header as { label?: string } | null | undefined)?.label ?? (answer.line as RunLine | undefined)?.words?.label) : undefined;
     const steps = current ? optionalStepsText(answer as Parameters<typeof optionalStepsText>[0]) : undefined;
-    const lead = [parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), statusStopLines(answer, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
+    const lead = [parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), statusStopLines(answer, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, ...(current ? [githubText(answer, (answer.repositories as unknown[] | undefined ?? []).length > 1), terminalText(answer)] : []), offer].filter(Boolean).join("\n");
     return lead ? `${lead}\n` : undefined;
   };
   const receiptLead = (answer: Result, record: SavedWork["record"] | undefined, waive = false) => receiptLines(answer, record, waive)?.join("\n");
@@ -269,6 +278,11 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     if (named !== undefined && !/^[\w.-]{1,64}$/.test(named)) throw new ControlFailure("invalid_input", "Name a phase by its id, as kiln status lists it.", 2);
     if (named !== undefined && flags["session-id"] !== undefined) throw new ControlFailure("invalid_input", "Give --phase or --session-id, not both.", 2);
     const stepInputs = name === "settings" ? stepSettingInputs(flags) : {};
+    // The tab's two buttons stand alone: a save writes what the PRD has, not a value given beside it (Kiln Follow Your Run UI, "Command Line").
+    const defaults = name !== "settings" ? undefined : flags["save-as-defaults"] ? "save" : flags["back-to-defaults"] ? "go_back" : undefined;
+    if (defaults && SETTING_FLAGS.filter(key => flags[key] !== undefined).length > 1) throw new ControlFailure("invalid_input", "--save-as-defaults and --back-to-defaults each go alone, without the other or a setting to change.", 2);
+    const everyPhase = name === "resume" && flags.all === true;
+    if (everyPhase && (named !== undefined || flags["message-reviewed"] || flags["leave-branch-as-is"])) throw new ControlFailure("invalid_input", "--all resumes every phase the pause stopped and takes no --phase, --message-reviewed or --leave-branch-as-is. Resume one phase for those.", 2);
     // Model defaults are a setting for this computer, not a run: no PRD path, controller or safety flags (Kiln Phase Model Tiers, "Command line").
     if (name === "model-defaults") { const { answer, lead } = await modelDefaultsCommand(parsed, context.env, context.cwd, saveThroughController); return write(answer, answer.ok ? lead : undefined); }
     // The home screen's commands act on the home screen of the folder they are run in, not a run (Kiln Home Status and Navigation, "Command line").
@@ -287,7 +301,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     if (name === "logs" && !/^(?:[1-9]\d?|1\d\d|200)$/.test(max)) throw new ControlFailure("invalid_input", "--max-lines must be 1–200.", 2);
     const work = await targetWork(parsed.positionals[0]!, context.cwd, context.env);
     // --at-most alone changes nothing while One at a time is chosen.
-    if (phasesRunInputs.at_most !== undefined && phasesRunInputs.phases_run === undefined && !work.record.settings.phasesRun) throw new ControlFailure("control_unavailable", "--at-most applies to In parallel; add --phases-run in-parallel.", 3);
+    if (phasesRunInputs.at_most !== undefined && phasesRunInputs.phases_run === undefined && !work.record.settings.phasesRun) throw new ControlFailure("control_unavailable", "--at-most needs more than one phase at once; add --phases-run in-parallel.", 3);
     // logs and handoff read the named phase's latest conversation.
     if (named !== undefined && (name === "logs" || name === "handoff")) flags["session-id"] = phaseSession(work, named);
     // A message to a requirements session is feedback, up to 32 KiB; to a build session, a live message of up to 4,000 characters (AC-TALK-01).
@@ -328,9 +342,11 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       if ((Object.keys(stepInputs).length || Object.values(loopInputs).includes(0)) && !owner.features?.includes("optional_steps")) throw new ControlFailure("instance_incompatible", "This controller does not support the optional implementation steps or a loop limit of 0. Restart it with updated Kiln.");
       // Naming a phase, and the Phases run choice, need a controller that runs phases side by side (Kiln Parallel Phases, "Compatibility").
       if ((named !== undefined || Object.keys(phasesRunInputs).length) && !owner.features?.includes("parallel_phases")) throw new ControlFailure("instance_incompatible", `This controller does not support ${named !== undefined ? "--phase" : "the Phases run setting"}. Restart it with updated Kiln.`);
+      // Saving or going back to the person's defaults, and resuming every paused phase at once (Kiln Follow Your Run UI AC-CLI-01).
+      if (defaults && !owner.features?.includes("settings_defaults") || everyPhase && !owner.features?.includes("resume_all")) throw new ControlFailure("instance_incompatible", `This controller does not support ${everyPhase ? "kiln resume --all" : `kiln settings --${defaults === "save" ? "save-as-defaults" : "back-to-defaults"}`}. Restart it with updated Kiln.`);
       const token = String(flags["only-if-status-matches"]);
       const instruction = { command_id: String(flags["command-id"]), execution_id: token.split(":")[0], status_token: token, action: name as Action, ...(named !== undefined ? { phase: named } : {}),
-        inputs: name === "merge" ? { via: "command_line" } : name === "exit" ? { via: "command_line", ...(exitMode ? { mode: exitMode } : {}) } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}), ...(flags["start-build"] ? { start_build: true } : {}), ...(flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...phasesRunInputs, ...loopInputs, ...stepInputs } : name === "continue-with-phases" ? { ...(flags.proposal ? { proposal_id: flags.proposal } : {}), ...(flags.branch ? { branch: flags.branch } : {}), ...(flags["new-branch"] ? { new_from_base: true } : {}) } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
+        inputs: name === "merge" ? { via: "command_line" } : name === "exit" ? { via: "command_line", ...(exitMode ? { mode: exitMode } : {}) } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}), ...(flags["start-build"] ? { start_build: true } : {}), ...(flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : defaults ? { defaults } : everyPhase ? { all: true } : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...phasesRunInputs, ...loopInputs, ...stepInputs } : name === "continue-with-phases" ? { ...(flags.proposal ? { proposal_id: flags.proposal } : {}), ...(flags.branch ? { branch: flags.branch } : {}), ...(flags["new-branch"] ? { new_from_base: true } : {}) } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
       if (flags["message-reviewed"]) Object.assign(instruction.inputs, { reviewed_receipt_ids: flags["message-reviewed"] });
       // Run restart AC-CURRENT-01: the session-starting commands catch an untouched branch up unless told not to.
       if (flags["leave-branch-as-is"]) Object.assign(instruction.inputs, { leave_branch: true });
@@ -338,7 +354,8 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       if (waive) Object.assign(instruction.inputs, waiveInputs(flags));
       // Live target is resolved by the controller from the guarded status or original receipt.
       // The control route turns continue-with-phases into the journal's continuation acceptance, which it validates.
-      if (name !== "message" && name !== "take-over" && !waive && name !== "continue-with-phases") validateInstruction(instruction);
+      // It fills in the settings a save or going back is for, and the pause Resume them all ends, as it does a waiver's check run.
+      if (name !== "message" && name !== "take-over" && !waive && name !== "continue-with-phases" && !defaults && !everyPhase) validateInstruction(instruction);
       try {
         const response = await fetch(`${owner.address}/api/control/v1/commands`, { method: "POST", headers: { Origin: owner.address!, "X-Kiln-Token": work.record.token, "Content-Type": "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000), body: JSON.stringify(instruction) });
         const answer = await response.json() as Result;
@@ -375,7 +392,13 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       const history = readHistory(work);
       try { return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: accountFacts(work, undefined, false, history) }, history.errors)); } finally { history.dispose(); }
     }
-    if (name === "settings") { const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { phases_run: phasesRunFacts(work.record), keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(work.record.settings), ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
+    if (name === "settings") {
+      // One that hasn't started and follows the person's saved settings has them as they are now (Kiln Follow Your Run UI AC-DEFAULTS-03).
+      const { followSavedSettings } = await import("../engine/settings-tab.js");
+      const { readSettingsDefaults, settingsDefaultsPath } = await import("../state/settings-defaults.js");
+      work.record = structuredClone(work.record);
+      followSavedSettings(work.record, readSettingsDefaults(settingsDefaultsPath(context.env)));
+      const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { phases_run: phasesRunFacts(work.record), keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(work.record.settings), ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
     if (name === "handoff") return write(await handoffProjection(work, typeof flags["session-id"] === "string" ? flags["session-id"] : undefined, context.env));
     const history = readHistory(work); const selector = typeof flags["session-id"] === "string" ? flags["session-id"] : undefined;
     try {

@@ -68,43 +68,43 @@ describe("formatDocumentsFound", () => {
 describe("the not-started ● line (AC-START-09)", () => {
   const plain = terminalColors({ isTTY: false }, {});
   it("says the view was opened, to review it there, and to keep the terminal open", () => {
-    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, plain).split("\n")).toEqual([
-      "● Opened http://127.0.0.1:4700/customer-returns. Review it there and press Start.",
+    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, plain, { button: "Start the build" }).split("\n")).toEqual([
+      "● Opened http://127.0.0.1:4700/customer-returns. Review it there and press Start the build.",
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
   });
 
   it("colors the ● and the address red and the rest grey, as drawn", () => {
     const colors = terminalColors({ isTTY: true }, {});
-    const [line] = formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, colors).split("\n");
-    expect(line).toBe(`${colors.red("●")} Opened ${colors.red("http://127.0.0.1:4700/customer-returns")}${colors.grey(". Review it there and press Start.")}`);
+    const [line] = formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, colors, { button: "Start the build" }).split("\n");
+    expect(line).toBe(`${colors.red("●")} Opened ${colors.red("http://127.0.0.1:4700/customer-returns")}${colors.grey(". Review it there and press Start the build.")}`);
   });
 
   it("gives the address and why when the opener failed", () => {
     const failed = { kind: "failed", reason: "xdg-open exited with code 3" } as const;
-    expect(formatOpenedLine("http://127.0.0.1:4700/x", failed, plain).split("\n")).toEqual([
-      "● Kiln’s view is at http://127.0.0.1:4700/x. Review it there and press Start.",
+    expect(formatOpenedLine("http://127.0.0.1:4700/x", failed, plain, { button: "Start the build" }).split("\n")).toEqual([
+      "● Kiln’s view is at http://127.0.0.1:4700/x. Review it there and press Start the build.",
       "✗ Couldn’t open the browser: xdg-open exited with code 3. Open http://127.0.0.1:4700/x yourself.",
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
-    expect(formatOpenedLine("http://127.0.0.1:4700/x", failed, plain, true)).toBe("✗ Couldn’t open the browser: xdg-open exited with code 3. Open http://127.0.0.1:4700/x yourself.");
+    expect(formatOpenedLine("http://127.0.0.1:4700/x", failed, plain)).toBe("✗ Couldn’t open the browser: xdg-open exited with code 3. Open http://127.0.0.1:4700/x yourself.");
   });
 
   it("says where the view is, with no error, when the machine has no opener", () => {
-    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "no_opener" }, plain).split("\n")).toEqual([
-      "● Kiln’s view is at http://127.0.0.1:4700/x. Open it in your browser and press Start.",
+    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "no_opener" }, plain, { button: "Start the build" }).split("\n")).toEqual([
+      "● Kiln’s view is at http://127.0.0.1:4700/x. Open it in your browser and press Start the build.",
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
-    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "no_opener" }, plain, true)).toBe("● Kiln’s view is at http://127.0.0.1:4700/x. Open it in your browser.");
+    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "no_opener" }, plain)).toBe("● Kiln’s view is at http://127.0.0.1:4700/x. Open it in your browser.");
   });
 
   it("over SSH, says to open the view from the person's own computer through a tunnel to the same port", () => {
-    expect(formatOpenedLine("http://127.0.0.1:4712/x", { kind: "remote" }, plain).split("\n")).toEqual([
-      "● Kiln’s view is at http://127.0.0.1:4712/x on this remote machine. Open it from your own computer through an SSH tunnel to port 4712, then press Start.",
+    expect(formatOpenedLine("http://127.0.0.1:4712/x", { kind: "remote" }, plain, { button: "Start the build" }).split("\n")).toEqual([
+      "● Kiln’s view is at http://127.0.0.1:4712/x on this remote machine. Open it from your own computer through an SSH tunnel to port 4712, then press Start the build.",
       "  For example: ssh -N -L 4712:127.0.0.1:4712 <this host>",
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
-    expect(formatOpenedLine("http://127.0.0.1:4712/x", { kind: "remote" }, plain, true).split("\n")).toEqual([
+    expect(formatOpenedLine("http://127.0.0.1:4712/x", { kind: "remote" }, plain).split("\n")).toEqual([
       "● Kiln’s view is at http://127.0.0.1:4712/x on this remote machine. Open it from your own computer through an SSH tunnel to port 4712.",
       "  For example: ssh -N -L 4712:127.0.0.1:4712 <this host>",
     ]);
@@ -320,17 +320,17 @@ describe("the terminal when a repository needs locating (find repositories anywh
   });
 
   it("says under it to tell Kiln where the repository is in the browser", () => {
-    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, plain, false, ["acme-labs/storefront"]).split("\n")[0]).toBe("● Opened http://127.0.0.1:4700/customer-returns. Tell Kiln where acme-labs/storefront is there, then review it and press Start.");
-    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, plain, false, ["a/b", "c/d"]).split("\n")[0]).toBe("● Opened http://127.0.0.1:4700/customer-returns. Tell Kiln where 2 repositories are there, then review it and press Start.");
+    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, plain, { button: "Start the build", locating: ["acme-labs/storefront"] }).split("\n")[0]).toBe("● Opened http://127.0.0.1:4700/customer-returns. Tell Kiln where acme-labs/storefront is there, then review it and press Start the build.");
+    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, plain, { button: "Start the build", locating: ["a/b", "c/d"] }).split("\n")[0]).toBe("● Opened http://127.0.0.1:4700/customer-returns. Tell Kiln where 2 repositories are there, then review it and press Start the build.");
   });
 
   it("says so too when Kiln couldn't open a browser, or runs on a remote machine", () => {
-    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "no_opener" }, plain, false, ["acme-labs/storefront"]).split("\n")[0]).toBe("● Kiln’s view is at http://127.0.0.1:4700/x. Open it in your browser, tell Kiln where acme-labs/storefront is there, then review it and press Start.");
-    expect(formatOpenedLine("http://127.0.0.1:4712/x", { kind: "remote" }, plain, false, ["a/b", "c/d"]).split("\n").slice(0, 2)).toEqual([
-      "● Kiln’s view is at http://127.0.0.1:4712/x on this remote machine. Open it from your own computer through an SSH tunnel to port 4712, tell Kiln where 2 repositories are there, then review it and press Start.",
+    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "no_opener" }, plain, { button: "Start the build", locating: ["acme-labs/storefront"] }).split("\n")[0]).toBe("● Kiln’s view is at http://127.0.0.1:4700/x. Open it in your browser, tell Kiln where acme-labs/storefront is there, then review it and press Start the build.");
+    expect(formatOpenedLine("http://127.0.0.1:4712/x", { kind: "remote" }, plain, { button: "Start the build", locating: ["a/b", "c/d"] }).split("\n").slice(0, 2)).toEqual([
+      "● Kiln’s view is at http://127.0.0.1:4712/x on this remote machine. Open it from your own computer through an SSH tunnel to port 4712, tell Kiln where 2 repositories are there, then review it and press Start the build.",
       "  For example: ssh -N -L 4712:127.0.0.1:4712 <this host>",
     ]);
-    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "failed", reason: "xdg-open exited with code 3" }, plain, false, ["acme-labs/storefront"]).split("\n")[0]).toBe("● Kiln’s view is at http://127.0.0.1:4700/x. Tell Kiln where acme-labs/storefront is there, then review it and press Start.");
+    expect(formatOpenedLine("http://127.0.0.1:4700/x", { kind: "failed", reason: "xdg-open exited with code 3" }, plain, { button: "Start the build", locating: ["acme-labs/storefront"] }).split("\n")[0]).toBe("● Kiln’s view is at http://127.0.0.1:4700/x. Tell Kiln where acme-labs/storefront is there, then review it and press Start the build.");
   });
 
   it("prints one line when an answer is accepted, the rest of it grey", () => {
@@ -341,7 +341,7 @@ describe("the terminal when a repository needs locating (find repositories anywh
   it("colours each line as state 5 draws it: the separators grey, the count amber, the Opened suffix grey, the Located time and rest grey (AC-SEE-04)", () => {
     const c = terminalColors({ isTTY: true }, {});
     expect(formatDocumentsFound("Customer returns", found, c, 3, 1)).toBe(`Customer returns${c.grey("  ·  PRD, technical design, assumptions, 6 phase docs, 3 repositories  ·  ")}${c.amber("1 repository to locate")}`);
-    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, c, false, ["acme-labs/storefront"]).split("\n")[0]).toBe(`${c.red("●")} Opened ${c.red("http://127.0.0.1:4700/customer-returns")}${c.grey(". Tell Kiln where acme-labs/storefront is there, then review it and press Start.")}`);
+    expect(formatOpenedLine("http://127.0.0.1:4700/customer-returns", { kind: "opened" }, c, { button: "Start the build", locating: ["acme-labs/storefront"] }).split("\n")[0]).toBe(`${c.red("●")} Opened ${c.red("http://127.0.0.1:4700/customer-returns")}${c.grey(". Tell Kiln where acme-labs/storefront is there, then review it and press Start the build.")}`);
     expect(formatRepositoryLine(new Date(2026, 10, 22, 9, 14), "Located acme-labs/storefront", c, " at /Volumes/work/storefront. Kiln will remember that on this computer.")).toBe(`${c.grey(" 9:14  ")}Located acme-labs/storefront${c.grey(" at /Volumes/work/storefront. Kiln will remember that on this computer.")}`);
   });
 });

@@ -67,7 +67,7 @@ export function planNames(phases: { fileName: string; repositories: string[] }[]
  * Resolves the plan's names and gives each repository not yet set up its name, the PRD's
  * repository and the entries already written counted first.
  */
-export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<{ named: NamedRepositoryRow[]; problems: string[]; entries: string[]; byName: Map<string, PlanReach> }> {
+export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<{ named: NamedRepositoryRow[]; problems: string[]; entries: string[]; byName: Map<string, PlanReach>; /** The names, as written, whose repository Kiln can't use, each with a line in `problems`. */ unusable: string[] }> {
   const names = planNames(input.phases, input.prd.name);
   const resolution = await resolveNames({
     git: input.git,
@@ -86,7 +86,9 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     { shortName: input.prd.name, addressPath: input.prd.github, prd: true },
     ...weighed.map((repository) => ({ shortName: repository.shortName, addressPath: repository.addressPath })),
   ]);
-  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map() };
+  // Where no name could be given, whatever isn't the PRD's or an entry can't be used.
+  const unusable = names.filter(({ name }) => { const kind = resolution.byName.get(name)?.kind; return kind === "problem" || !given.ok && kind === "repository"; }).map(({ name }) => name);
+  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map(), unusable };
   const rows = resolution.repositories.map((repository): NamedRepositoryRow => {
     // One left out is not named here: it is named when it is set up, before the phase that names it.
     const index = weighed.indexOf(repository);
@@ -112,7 +114,7 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     byName.set(writtenName, { kind: "repository", row });
     if (!named.includes(row)) named.push(row);
   }
-  return { named, problems: resolution.problems, entries: resolution.entries, byName };
+  return { named, problems: resolution.problems, entries: resolution.entries, byName, unusable };
 }
 
 /**

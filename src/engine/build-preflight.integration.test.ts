@@ -3,7 +3,7 @@ import { reviewContinuationSpending } from "../test-support/continuation-executi
 // real Git with the stand-in claude and gh: when it runs, how its report's first line is read, its
 // stop, Check Preflight again, Mark complete, the refused controls, its row and terminal lines.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles, prdWithClosedPhases } from "../test-support/fixture-documents.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -11,19 +11,26 @@ import { resolveSkill } from "../audit/workflow.js";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, finalPhaseRun, installPreflightSkill, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { formatTerminalEvent } from "../kiln-command.js";
+import { statusProjection } from "../control/projection.js";
+import { terminalText } from "../control/terminal-facts.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import { readPrdRecord, SCHEMA_VERSION } from "../state/records.js";
 import { isPreflightKey } from "../state/activity-keys.js";
 import { PREFLIGHT_PAUSE_REASON, PREFLIGHT_STOP_REASON, preflightSettled } from "./preflight.js";
+import { withRunView } from "./run-view.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
 import { Engine } from "./engine.js";
+import { saveSettings, useDefaults } from "../models/model-defaults-edit.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { rowModelTarget } from "../../view/src/lib/models.js";
 
 /** The planned Preflight row shows the Audits choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"). */
 /** The planned Preflight row on a finished run's Continue offer: the Preflight row's choice, with no Change once the run is complete (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
-const CONTINUE_PLANNED = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "medium" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
+const CONTINUE_PLANNED = { state: "will_run_on", row: "preflight", from: "model_defaults", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
 /** The planned Preflight row before and during a run: the same choice, with Change on the row and where its choices stand (Kiln Home Status and Navigation AC-BILL-05). */
 const PREFLIGHT_PLANNED = { ...CONTINUE_PLANNED, change: { available: true }, choices: [{ slot: 0, choice: CONTINUE_PLANNED.choice, standing: "used" }] };
 const plain = { green: (s: string) => s, amber: (s: string) => s, red: (s: string) => s, grey: (s: string) => s, bold: (s: string) => s } as unknown as Parameters<typeof formatTerminalEvent>[2];
@@ -146,13 +153,20 @@ describe("the preflight comes before anything else the run does (AC-PREFLIGHT-01
     const h = await fixture([ready, ready], sessions);
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => h.claudeCalls().length === 2);
+    // Its row on the Models tab is over while no other preflight is ahead, and can be changed again while going on would run one (Kiln Follow Your Run UI AC-MODELS-04).
+    const row = () => { const { canChange, reason } = h.engine.modelsTab.view().table!.rows.preflight; return { canChange, reason }; };
+    expect(row()).toEqual({ canChange: false, reason: "Done" });
     expect(h.engine.pause()).toMatchObject({ ok: true });
     writeFileSync(release, "");
     await waitFor(() => h.engine.record.pause.activeSince !== undefined);
     await h.engine.settled();
+    expect(row()).toEqual({ canChange: true, reason: undefined });
+    // It is the next work the Accounts card speaks of, and phase 2b's own comes after it (AC-ACCOUNTS-01, AC-ACCOUNTS-02).
+    expect(h.engine.accountsContext(h.engine.current?.phaseKey, false).next?.name).toBe("the preflight");
     expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "2b", model: PREFLIGHT_PLANNED } });
     expect(await h.engine.start()).toMatchObject({ ok: true });
     await h.engine.settled();
+    expect(row()).toEqual({ canChange: false, reason: "Done" });
     const all = prompts(h);
     expect(all.map(isPreflightPrompt)).toEqual([true, false, true, false, false, false]);
     expect(h.engine.record.preflight!.activities.map(one => one.trigger)).toEqual(["start", "unpause"]);
@@ -179,8 +193,18 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
         // Phase 2a is closed in the fixture plan, so the line does not open with "Nothing has been built."
         line: "Settle these and check again, and Kiln starts Phase 1.",
       },
-      markComplete: { offered: true, label: "Mark complete", heading: "", sentence: ["Check Preflight again runs a fresh preflight. Mark complete starts Phase 1 with the items as they are, and the Preflight row shows it was marked complete."] },
+      markComplete: { offered: true, label: "Mark the preflight done anyway", heading: "Mark the preflight done with 2 items still open?", sentence: ["Phase 1 starts with the items as they are, and the Preflight row shows it was marked done without them settled."] },
     });
+    // Its own conversation goes on in a terminal (Kiln Follow Your Run UI AC-STOP-02).
+    expect(terminalOffer(h.engine, key, snapshot)).toEqual({ kind: "reopens", lead: "Settle them in a terminal, then check again", command: expect.stringContaining(`claude --resume ${h.engine.latestSession(key)!.sessionId}`) });
+    // Once that can't be reopened, a new session is told the items and to leave the preflight itself to Kiln.
+    const projects = join(h.env.CLAUDE_CONFIG_DIR!, "projects");
+    const saved = join(projects, readdirSync(projects, { recursive: true, encoding: "utf8" }).find(file => file.endsWith(`${h.engine.latestSession(key)!.sessionId}.jsonl`))!);
+    renameSync(saved, `${saved}.away`);
+    const started = terminalOffer(h.engine, key)!;
+    renameSync(`${saved}.away`, saved);
+    expect(started).toMatchObject({ kind: "starts_new", lead: "Settle them in a terminal, then check again", line: "Starts a new session that is told where the work stands, because its conversation can’t be reopened." });
+    for (const part of ["Run `aws sso login --profile app-dev`.", "Phase 3 needs the vendor's API key, which the account owner provides.", "Don't run the preflight"]) expect((started as { told?: string }).told).toContain(part);
     expect(snapshot.needsYou!.carryOn).toBeUndefined();
     expect(snapshot.needsYou!.startAgain).toBeUndefined();
     expect(snapshot.needsYou!.freshSessionPrompt.startsWith("Run the Enso Method's build preflight")).toBe(true);
@@ -373,6 +397,8 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
   it("one after Resume following no report, run ahead of the interrupted phase and drawn directly above its row", async () => {
     const h = await interruptedRun([noReport, ready]);
     expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "1", model: PREFLIGHT_PLANNED } });
+    // Accounts goes by the same work: the preflight comes next, not the phase it is run ahead of (AC-ACCOUNTS-02).
+    expect(h.engine.accountsContext(h.engine.stoppedPhaseKey(), false).next?.name).toBe("the preflight");
     await h.engine.start();
     await waitFor(() => (h.engine.record.preflight?.activities.length ?? 0) === 2);
     await h.engine.settled();
@@ -383,6 +409,10 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
     expect(isPreflightPrompt(prompts(h)[2]!)).toBe(true);
     const ids = buildSnapshot(h.engine).activities!.map(row => row.id);
     expect(ids.indexOf(`preflight-${second!.activityId}`)).toBe(ids.indexOf("1") - 1);
+    // The plan's one Preflight row is the later one, whichever is drawn last (Kiln Follow Your Run UI AC-PLAN-01).
+    const drawn = buildSnapshot(h.engine);
+    expect([first, second].map(one => drawn.activities!.find(row => row.id === `preflight-${one!.activityId}`)!.preflight!.sequence)).toEqual([1, 3]); // The phase between them took 2.
+    expect(withRunView(drawn).plan!.sections[1]!.rows.find(row => row.kind === "preflight")).toMatchObject({ session: `preflight-${second!.activityId}` });
     expect(h.engine.record.completedAt).toBeDefined();
   });
 });
@@ -442,7 +472,7 @@ describe("more entry points and the preflight stop across a restart (AC-PREFLIGH
       const address = new URL(hosted.server.address).origin;
       const response = await fetch(`${address}/api/control/v1/commands`, { method: "POST", headers: { Origin: address, "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json" }, body: JSON.stringify({ command_id: "offer-only", execution_id: h.engine.record.executionId, status_token: h.engine.controlView().token, action: "waive-and-advance", inputs: { confirm: false } }) });
       const answer = await response.json() as { mark_complete: { offered: boolean; label: string; sentence: string[] } };
-      expect(answer.mark_complete).toMatchObject({ offered: true, label: "Mark complete", sentence: [expect.stringContaining("Mark complete starts Phase 1")] });
+      expect(answer.mark_complete).toMatchObject({ offered: true, label: "Mark the preflight done anyway", sentence: [expect.stringContaining("Phase 1 starts with the items as they are")] });
       await h.engine.settled();
       expect(h.claudeCalls()).toHaveLength(1);
       expect(h.engine.commands.all().some(r => r.command_id === "offer-only")).toBe(false);
@@ -493,9 +523,13 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
     const h = await interruptedPreflight(ready, ready);
     expect(await h.engine.decide({ review: true })).toMatchObject({ kind: "resume" });
     expect(h.engine.restartReview).toMatchObject({ activityKey: expect.stringMatching(/^preflight-/), action: "resume" });
+    const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;
+    // `kiln status` gives its command under its own name, not the next phase's (Kiln Follow Your Run UI AC-CLI-01).
+    const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as Record<string, unknown>;
+    expect(status.pause).toMatchObject({ terminal_work: "the preflight", terminal_command: { kind: "reopens", command: expect.stringContaining(h.engine.latestSession(key)!.sessionId) } });
+    expect(terminalText(status)).toMatch(/^In a terminal, the preflight \(reopens its conversation\):/);
     await h.engine.start();
     await h.engine.settled();
-    const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;
     expect(h.engine.record.preflight!.activities).toHaveLength(1);
     expect(h.engine.record.phases[key]!.sessionIds).toHaveLength(1);
     expect(prompts(h)[1]).toContain("Carry on with the build preflight");
@@ -524,7 +558,7 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
 
   it("a preflight refused by a usage limit with Resume after a usage limit off has ended: No report, and the run goes on", async () => {
     const h = await finalPhaseFixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] }]);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;
@@ -738,6 +772,24 @@ describe("test audit, second fixing chat: Folder missing Starts, Resume after Ma
     git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
     await deleteFolder(h);
     expect(panelOf(h).selected).toBe("base");
+    // From the base branch the whole plan runs again, so nothing of the old run is in progress; the existing branch goes on with what stopped (Kiln Follow Your Run UI AC-ACCOUNTS-01, AC-ACCOUNTS-02).
+    const accountsSay = () => { const { subject, next } = h.engine.accountsContext(h.engine.stoppedPhaseKey(), false); return { working: subject?.inUse, next: next?.name }; };
+    const preflightRow = () => h.engine.modelsTab.view().table!.rows.preflight;
+    expect(accountsSay()).toEqual({ working: false, next: "the preflight" });
+    expect(preflightRow()).toMatchObject({ canChange: true });
+    // Trying that choice changes nothing kept of the finished preflight, whatever is saved meanwhile: Go back to my defaults leaves its row alone (AC-DEFAULTS-02).
+    const ran = h.engine.record.modelRowsOver!.rows.preflight!;
+    expect(saveSettings(h.engine.settingsPaths, "this_prd", { rows: { preflight: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } }, audits: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }, h.engine.modelContext.lists)).toMatchObject({ ok: true });
+    h.engine.modelChoicesChanged();
+    expect(await h.engine.changeSettings({ keepAwake: false })).toMatchObject({ ok: true });
+    await h.engine.changeFolderPanel({ start: "branch", fields: {} });
+    expect(accountsSay()).toMatchObject({ working: true });
+    expect(preflightRow()).toMatchObject({ canChange: false, reason: "Done", first: ran.first });
+    expect(useDefaults(h.engine.settingsPaths)).toMatchObject({ ok: true });
+    h.engine.modelChoicesChanged();
+    expect(preflightRow()).toMatchObject({ canChange: false, first: ran.first });
+    await h.engine.changeFolderPanel({ start: "base", fields: {} });
+    await h.engine.refreshAgents();
     const before = h.claudeCalls().length;
     expect(await folderStart(h)).toEqual({ ok: true, status: 200 });
     await reviewContinuationSpending(h.engine);
@@ -959,7 +1011,7 @@ describe("test audit, second fixing chat: the preflight stop's terminal command,
     const h = await fixture([items]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
-    expect(await submit(h.engine, "reply", { message: "Done." })).toMatchObject({ state: "refused", reason: "At a preflight stop, use Check Preflight again or Mark complete." });
+    expect(await submit(h.engine, "reply", { message: "Done." })).toMatchObject({ state: "refused", reason: "At a preflight stop, use Check again or Mark the preflight done anyway." });
   });
 });
 

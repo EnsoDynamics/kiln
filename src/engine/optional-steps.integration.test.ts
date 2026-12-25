@@ -83,9 +83,9 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     const refactorPath = join(h.sandbox.root, "phase-2b-refactor"); const refactorGo = join(h.sandbox.root, "phase-2b-go");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [phase("src/intake.txt", { hold: { reached: reachedPath, go: goPath }, holdAfterPush: { reached: pushedPath, go: pushedGo } }), phase("src/credit.txt", { refactor: true, holdAfterCommit: { reached: refactorPath, go: refactorGo } }), phase("src/dashboard.txt"), pullRequestSession()] }));
 
-    expect(buildSnapshot(h.engine).settings.steps).toMatchObject({ deliverableReview: true, testHardening: true, refactorPass: true });
+    expect(buildSnapshot(h.engine).settingsRows.rows.find(row => row.key === "extra_steps")).toMatchObject({ value: [], canChange: true });
     // No phase is under way before Start, so no line says so (AC-STEPS-05).
-    expect(buildSnapshot(h.engine).settings.steps.underWay).toBeUndefined();
+    expect(buildSnapshot(h.engine).estimates.carryingOn).toEqual([]);
     expect(await h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
     expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
     // Before Start, the first phase's row on What Kiln found says what it will skip (AC-SHOW-03).
@@ -103,7 +103,7 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     expect(readPrdRecord(h.stateDirectory)!.settings.stepsOff).toEqual(["refactor_pass"]);
     expect(h.engine.record.phases["1"]!.steps).toEqual({ askedToSkip: ["test_hardening"], ranAnyway: [] });
     const during = buildSnapshot(h.engine);
-    expect(during.settings.steps.underWay).toEqual({ id: "1", title: "Return intake" });
+    expect(during.estimates.carryingOn).toEqual(["1"]);
     expect(during.phases.find(row => row.id === "1")!.skips).toEqual({ when: "skipping", steps: ["test_hardening"], ranAnyway: [] });
     expect(during.phases.find(row => row.id === "2b")!.skips).toEqual({ when: "will_skip", steps: ["refactor_pass"], ranAnyway: [] });
 
@@ -161,7 +161,7 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     expect(h.engine.record.phases["3"]!.steps).toEqual({ askedToSkip: ["refactor_pass"], ranAnyway: [] });
 
     const done = buildSnapshot(h.engine);
-    expect(done.settings.steps.underWay).toBeUndefined();
+    expect(done.estimates.carryingOn).toEqual([]);
     expect(done.phases.find(row => row.id === "1")!.skips).toEqual({ when: "skipped", steps: ["test_hardening"], ranAnyway: [] });
     expect(done.phases.find(row => row.id === "2b")!.skips).toEqual({ when: "skipped", steps: [], ranAnyway: ["refactor_pass"] });
     // The pull request counts the phases Kiln started in this execution: 1, 2b and 3.

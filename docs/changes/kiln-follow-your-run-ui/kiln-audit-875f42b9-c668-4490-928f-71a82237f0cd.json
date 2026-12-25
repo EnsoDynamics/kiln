@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "10ae3a7e-cca7-499f-aa1e-53908a670b67",
+  "activityId": "875f42b9-c668-4490-928f-71a82237f0cd",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The delivery audit read again, at 7c23ad25, the 60 criteria that phases 7 to 9 could have changed; the other two keep Implemented. 16 of the 62 are fully built and 46 still have a missing part, nearly all in narrow states. The widest: after a reset the start page is blank while Kiln sets the run up; a stopped session's page can offer to reopen work that Kiln will resume itself; a pause carried through a start from the base branch never takes hold with phases at once; and kiln status gives no command for one paused phase. Four phases at the end of the plan build what is missing: 10 (stops and going on without a fix), 11 (pauses, session pages and the terminal), 12 (the start page, the reviews, the bar and the plan) and 13 (models, settings, defaults, accounts, phones and words). The gaps were found by reading the code, and some were also run. The fourth and last reading round still confirmed new gaps, so a few may remain for the next delivery audit.",
+  "completionPhases": ["10", "11", "12", "13"],
+  "needsYou": [],
+  "afterDeliveryActions": ["Go through one real run on the new pages before the release, since how quickly a page reads can't be tested by a script."]
+}

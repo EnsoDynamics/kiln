@@ -9,6 +9,7 @@ import { git } from "../test-support/git-repositories.js";
 import { landingSession } from "../test-support/engine-harness.js";
 import { evaluateRepositories } from "./development-delivery.js";
 import { buildSnapshot } from "./snapshot.js";
+import { runFacts } from "./run-facts.js";
 let fixture: Awaited<ReturnType<typeof deliveryFixture>> | undefined;
 afterEach(async () => { await fixture?.h.cleanup(); fixture = undefined; });
 
@@ -83,7 +84,8 @@ it("resumes only description repair after every source change is delivered, then
   review.head.sha=currentHead; f.save();
   await reopened.checkAgain(recoveryRequest(reopened, "verify")); await reopened.settled();
   expect(reopened.currentlyComplete).toBe(true);
-  expect(reopened.record.completedAt).toBe(completedAt);
+  // It finished anew, with a review of its own to wait for from now (Kiln Follow Your Run UI AC-MERGE-01).
+  expect(Date.parse(reopened.record.completedAt!)).toBeGreaterThan(Date.parse(completedAt!));
   expect(f.h.claudeCalls()).toHaveLength(resumed.length);
   expect(reopened.record.developmentDelivery!.repositoryResults).toMatchObject([{state:"mixed",remainingHeadSha:currentHead,reviewPullRequest:{number:2}}]);
 });
@@ -95,6 +97,8 @@ it("completes delivered work without inventing a finalization session or row", a
   const calls=f.h.claudeCalls().length;
   await engine.checkAgain(recoveryRequest(engine, "verify")); await engine.settled();
   expect(engine.currentlyComplete).toBe(true);
+  // Its work went into develop by early merges alone, as the header says (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect(runFacts(engine, buildSnapshot(engine), { includeTiming: false }).earlyBases).toEqual(["develop"]);
   expect(engine.latestSession("pr")).toBeUndefined();
   expect(buildSnapshot(engine).phases.some(phase=>phase.id==="pr")).toBe(false);
   expect(f.h.claudeCalls()).toHaveLength(calls);

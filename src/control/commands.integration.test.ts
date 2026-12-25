@@ -348,14 +348,16 @@ async function stopOnInvalidPlan() {
   h.engine.record.phases["1"]!.stop!.kind = "plan";
   records.writePrdRecord(h.stateDirectory, h.engine.record);
 }
+/** Kiln ends part way through Check again, so nothing of the check is saved. */
+const endDuringCheck = () => vi.spyOn(h.engine, "checkAgain").mockImplementationOnce(() => { throw new Error("Kiln ended during the check"); });
 it("settles an interrupted Check again after restart without replay, then permits a fresh check", async () => {
   await stopOnInvalidPlan();
-  const read = vi.spyOn(h.engine, "readPlan").mockImplementationOnce(() => { throw new Error("interrupted plan read"); });
+  const ended = endDuringCheck();
   const body = instruction("check-again", "interrupted-check");
   expect(h.engine.commands.submit(body).ok).toBe(true); await h.engine.commands.settled();
   expect(readReceipts(h.stateDirectory).find(r => r.command_id === body.command_id)).toMatchObject({ state: "indeterminate", stage: "applying", effects: { session: "not_started", plan: "unknown" } });
   const stopBeforeRestart = structuredClone(h.engine.record.phases["1"]!.stop);
-  read.mockRestore(); h.engine.close(); h.engine = h.reopenFromDisk();
+  ended.mockRestore(); h.engine.close(); h.engine = h.reopenFromDisk();
   expect(h.engine.commands.lookup(body.command_id).operation).toMatchObject({ state: "failed", stage: "settled", outcome: "check_interrupted", effects: { session: "not_started", plan: "unknown" } });
   expect(h.engine.commands.busy).toBe(false);
   expect(h.engine.record.phases["1"]!.stop).toEqual(stopBeforeRestart);
@@ -366,6 +368,15 @@ it("settles an interrupted Check again after restart without replay, then permit
   expect(next.answer.ok).toBe(true); expect(next.receipt.state).toBe("completed");
   expect(h.engine.record.phases["1"]!.stop!.checks.flatMap(c => c.facts).join("\n")).toContain("both have phase id 1");
   expect(h.engine.commands.busy).toBe(false); expect(h.claudeCalls()).toHaveLength(1);
+});
+it("settles a Check again that failed in a way nobody expected as a check that couldn't finish, with why (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
+  await stopOnInvalidPlan();
+  const before = structuredClone(h.engine.record.phases["1"]!.stop!);
+  vi.spyOn(h.engine, "readPlan").mockImplementationOnce(() => { throw new Error("The plan could not be opened."); });
+  const { receipt } = await submit("check-again", "unexpected-failure");
+  expect(receipt).toMatchObject({ state: "failed", outcome: "check_unavailable", reason: "The plan could not be opened.", effects: { plan: "not_advanced" } });
+  expect(h.engine.record.phases["1"]!.stop).toMatchObject({ checks: before.checks, run: { finished: false, askedBy: "person", unfinishedReason: "The plan could not be opened." } });
+  expect(h.engine.commands.busy).toBe(false);
 });
 it("retains a proven Check again result when only receipt settlement was interrupted", async () => {
   await stopOnInvalidPlan();
@@ -387,7 +398,7 @@ it.each([
   { stage: "applying" as const, session: "not_started" as const, reply: "unknown" as const },
 ])("keeps an unsafe Check again receipt blocked ($stage / $session / $reply)", async ({ stage, session, reply }) => {
   await stopOnInvalidPlan();
-  vi.spyOn(h.engine, "readPlan").mockImplementationOnce(() => { throw new Error("interrupted plan read"); });
+  endDuringCheck();
   h.engine.commands.submit(instruction("check-again", "uncertain-check")); await h.engine.commands.settled();
   const r = h.engine.commands.all().find(r => r.command_id === "uncertain-check")!;
   r.stage = stage; r.effects.session = session; r.effects.reply = reply; h.engine.commands.checkpoint(r);
@@ -398,7 +409,7 @@ it.each([
 
 it("honors a Check again completion marker even without a final applied-operation stamp", async () => {
   await stopOnInvalidPlan();
-  vi.spyOn(h.engine, "readPlan").mockImplementationOnce(() => { throw new Error("interrupted plan read"); });
+  endDuringCheck();
   h.engine.commands.submit(instruction("check-again", "completed-check")); await h.engine.commands.settled();
   const operation = h.engine.commands.all().find(r => r.command_id === "completed-check")!;
   // Simulate the durable completion write before the later controlApplied/receipt writes.

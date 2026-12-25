@@ -30,6 +30,8 @@ import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
 import { sleepInterruption } from "./run-verdict.js";
+import { toolQuestion, UNREAD_QUESTION } from "./session-question.js";
+import { AgentActivity } from "./agent-activity.js";
 import { SessionOutputReader, type OutputLine, type StreamEvent } from "./session-output.js";
 
 /** ACP's "authentication required": `agy` isn't signed in ("Whether the conversation still exists"). */
@@ -65,6 +67,8 @@ export interface AntigravitySessionOptions {
   /** A problem found before the program started, such as an unreadable skills list: the run ends as a failed session before any prompt. */
   launchProblem?: string;
   askedToSkip?: readonly OptionalStep[];
+  /** The phase works on a branch of its own, so its last step is its merge back. */
+  mergesBack?: boolean;
   note?: string;
   account?: AccountIdentity;
   control?: NonNullable<SessionRun["control"]>;
@@ -162,7 +166,7 @@ const strings = (value: unknown): string[] => typeof value === "string" ? [value
 /** A question's text with its numbered options, as the session's result when the turn ended on it. */
 function questionText(input: unknown): string {
   const questions = (input as { questions?: unknown } | undefined)?.questions;
-  if (!Array.isArray(questions)) return "Antigravity CLI asked a question.";
+  if (!Array.isArray(questions)) return UNREAD_QUESTION;
   return questions.map((one: { question?: unknown; options?: unknown }) => [String(one.question ?? ""), ...(Array.isArray(one.options) ? one.options.map((option, i) => `${i + 1}. ${typeof option === "string" ? option : String((option as { label?: unknown; text?: unknown })?.label ?? (option as { text?: unknown })?.text ?? "")}`) : [])].join("\n")).join("\n\n");
 }
 
@@ -232,7 +236,8 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const files = sessionFiles(o.stateDirectory, session);
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
   const savedLines = readJsonLines<OutputLine>(files.output);
-  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: session.kind === "phase", ...(o.askedToSkip ? { askedToSkip: o.askedToSkip } : {}) });
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: session.kind === "phase", ...(o.askedToSkip ? { askedToSkip: o.askedToSkip } : {}), ...(o.mergesBack ? { mergesBack: true } : {}), folder: o.cwd });
+  reader.activity = new AgentActivity(savedLines);
   reader.restoreCommits(savedLines);
   reader.steps = [...session.steps];
   reader.lastSkill = session.lastSkill;
@@ -452,6 +457,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (inFlight.length > 0) {
       // A later prompt replaced this turn: it answers a question the turn left, and a refusal carries over to it.
       openQuestions.clear();
+      reader.activity.endTurn();
       if (reason === "end_turn") ended();
       turn = inFlight[0]!.turn; unsaved = undefined;
       return;
@@ -466,7 +472,9 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     else if (openQuestions.size > 0) {
       // The turn ended on a question nobody is here to answer: it is the session's result, and no follow-up is sent.
       facts.question = true;
-      end({ subtype: "success", isError: false, text: result ?? questionText([...openQuestions.values()].at(-1)) });
+      const asked = toolQuestion([...openQuestions.values()].at(-1));
+      if (asked) run.question = asked;
+      end({ subtype: "success", isError: false, text: result ?? asked ?? questionText([...openQuestions.values()].at(-1)) });
     } else if (unansweredRefusal && !repeatedRefusal && facts.followUps < FOLLOW_UP_LIMIT && !(entry.kind === "message" && !entry.received) && !pausePending) {
       // Nothing of Kiln's own is written behind a message that never read Received, or under a pending Pause now.
       try { o.checkSpending?.(); } catch (problem) { fail("protocol", (problem as Error).message); end(); return; }

@@ -4,12 +4,15 @@
 import type { AgentView, PhaseView, RepositoryDetails, RepositoryRow, Snapshot, WaiverView } from "../engine/snapshot.js";
 import { billingHeading, cardReading, type BillingCard } from "../billing/cards.js";
 import type { CheckItem, MarkCompleteOffer, WaiverRef } from "../engine/waivers.js";
+import { goingOnWords, type GoingOn } from "../engine/going-on.js";
 import type { CheckResult } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
 import { outsideWorkspacePrompt } from "../session/prompts.js";
 import type { LiveTarget, TakeoverHold } from "../live/target.js";
 import type { PauseNowView } from "../live/pause-now.js";
 import type { AccountEntry, AccountsView } from "../engine/accounts-view.js";
+import { phasesAtOnceEstimate } from "../engine/parallel-estimate.js";
+import { sampleModelsTab, sampleSettingsRows } from "./sample-tabs.js";
 
 /**
  * Each agent's billing as one account card, headed from its next reading (or its last launch) as the snapshot heads it:
@@ -27,13 +30,17 @@ export function withBillingCards<T extends Pick<Snapshot, "agents" | "billingCar
   return snapshot;
 }
 
+/** The sample PRD's plan: phases 1, 2 (split into 2a and 2b), 3 and 4, each waiting for the ones before it but the last. */
+const SAMPLE_PLAN = [["1", []], ["2a", ["1"]], ["2b", ["2a"]], ["3", ["2b"]], ["4", ["2b"]]].map(([id, waits]) => ({ id: id as string, title: "", file: "", closed: false, repositories: [], waits: waits as string[] }));
+
 export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot["settings"]>; documents?: Partial<NonNullable<Snapshot["documents"]>> } & Partial<Omit<Snapshot, "settings" | "documents">> = {}): Snapshot {
   const { settings, documents, ...rest } = overrides;
   return {
     mergeAgent: "Claude Code",
+    settingsRows: sampleSettingsRows(), modelsTab: sampleModelsTab({ over: { requirements: "Done before Kiln", refining_design: "Done before Kiln" } }), estimates: phasesAtOnceEstimate(SAMPLE_PLAN, new Set()),
     billingCards: [],
     accounts: { readAt: "2026-10-17T13:15:00Z", reading: false, entries: [{
-      id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", subject: "1", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T13:15:00Z",
+      id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", shown: "in_use", subject: "1", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T13:15:00Z",
       billingLine: "Claude subscription.",
       limits: [
         { label: "5-hour", state: "read", percent: 13, near: false },
@@ -67,8 +74,7 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
       ...documents,
     },
     settings: {
-      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" }, fallback: { use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
-      steps: { deliverableReview: true, testHardening: true, refactorPass: true },
+      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", fallback: { use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
       keepAwake: true,
       resumeAfterUsageLimit: true,
       workspaceFolder: "~/devel/.worktrees/customer-returns",
@@ -215,27 +221,26 @@ const ACCOUNT: AccountView = {
 /** ACCOUNT as the Accounts card's entry: its 5-hour limit close, with fallbacks off, so the line is a close limit's. */
 function accountEntry(tag: AccountEntry["tag"]): AccountEntry {
   return {
-    id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag, identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T15:45:00Z",
+    id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag, shown: "in_use", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T15:45:00Z",
     billingLine: "Claude subscription.",
     limits: [
       { label: "5-hour", state: "read", percent: 82, resetsAt: "2026-10-17T16:59:00Z", near: true },
       { label: "Weekly", state: "read", percent: 41, resetsAt: "2026-10-21T16:00:00Z", near: false },
       { label: "Weekly · Fable", state: "read", percent: 6, resetsAt: "2026-10-21T16:00:00Z", near: false, scope: { by: "model", name: "Fable" } },
     ],
-    next: { state: "close_to_limit", limit: "5-hour" },
+    falls: "nowhere", closeness: { state: "close", points: 18, mark: 100, percent: 82, limit: "5-hour", activity: "phase 3", fallback: false },
   };
 }
 
 function underway(rest: Partial<Snapshot> & Pick<Snapshot, "feature" | "phases">): Snapshot {
   const repositories = rest.repositories ?? UNDERWAY_REPOSITORIES;
-  return { mergeAgent: "Claude Code", repositories, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
+  const over = rest.feature.state === "complete";
+  const paused = rest.feature.state === "paused";
+  return { mergeAgent: "Claude Code", repositories, estimates: phasesAtOnceEstimate(SAMPLE_PLAN, new Set(over ? SAMPLE_PLAN.map(phase => phase.id) : paused ? ["1", "2a"] : ["1", "2a", "2b"]), over || paused ? [] : ["2b"]),
+    settingsRows: sampleSettingsRows({ runStarted: true, buildOver: over, pullRequestOpen: over }), modelsTab: sampleModelsTab({ over: { requirements: "Done before Kiln", refining_design: "Done before Kiln", preflight: "Done", ...(over ? { demanding: "Done", standard: "Done", mechanical: "Done", audits: "Done" } : {}) } }),
+    pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
     accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [accountEntry("in_use")] }, ...rest,
-    settings: { earlyMerges: earlyMergesOff(repositories), ...(rest.settings ?? underwaySettings()) } };
-}
-
-/** A started run's Allow early merges, off: switching it on would cover each repository at its base (Kiln Development Deployments AC-PERMIT-04). */
-export function earlyMergesOff(repositories: RepositoryRow[]): NonNullable<Snapshot["settings"]["earlyMerges"]> {
-  return { on: false, pending: false, covered: [], targets: repositories.map(row => ({ label: row.label, repository: `github.com/${row.addressPath}`, baseBranch: row.baseBranch })) };
+    settings: { earlyMerges: { on: false, pending: false }, ...(rest.settings ?? underwaySettings()) } };
 }
 
 const FEATURE = { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", phasesTotal: 5, startedAt: "2026-10-17T13:17:00Z" };
@@ -283,7 +288,7 @@ export function pausedSnapshot(): Snapshot {
   return underway({
     feature: { ...FEATURE, state: "paused", phasesDone: 2 },
     phases: [PHASE_1, PHASE_2, PHASE_2A, { ...PHASE_2B, state: "next" }, { ...PHASE_3, state: "planned" }, PHASE_4],
-    pause: { pending: false, active: true },
+    pause: { pending: false, active: true, requestedAt: "2026-10-17T14:20:00Z" },
     // No activity is in use: the lead is the account phase 2b will run on, with the line on how to switch accounts.
     accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [{ ...accountEntry("first_choice"), subject: "2b", switchAccount: true }] },
   });
@@ -310,9 +315,9 @@ export function needsYouMessageSnapshot(): Snapshot {
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T15:52:00Z",
-      resumeCommand: `cd ${WORKTREE}\nclaude --resume ${SESSION_2B}`,
+      resumeCommand: `cd ${WORKTREE} && claude --resume ${SESSION_2B}`,
       freshSessionPrompt: "Use the implement-from-requirements skill to implement `docs/prds/customer-returns/phase-2b-store-credit.md` …",
-      freshSessionCommand: `cd ${WORKTREE}\nclaude`,
+      freshSessionCommand: `cd ${WORKTREE} && claude`,
       outputLineCount: 612,
       sessionEndedAt: "2026-10-17T15:52:00Z",
       steps: [
@@ -365,9 +370,9 @@ export function needsYouCrashedSnapshot(): Snapshot {
         { name: "Refactor pass", state: "unreached" },
         { name: "Push", state: "unreached" },
       ],
-      resumeCommand: `cd ${WORKTREE}\nclaude --resume ${SESSION_3}`,
+      resumeCommand: `cd ${WORKTREE} && claude --resume ${SESSION_3}`,
       freshSessionPrompt: "Use the implement-from-requirements skill to implement `docs/prds/customer-returns/phase-3-returns-dashboard.md` …",
-      freshSessionCommand: `cd ${WORKTREE}\nclaude`,
+      freshSessionCommand: `cd ${WORKTREE} && claude`,
       outputLineCount: 2031,
       sessionEndedAt: "2026-10-17T17:21:03Z",
       sessionId: SESSION_3,
@@ -405,7 +410,7 @@ export function completeSnapshot(): Snapshot {
       done(PHASE_2B, "2026-10-17T14:58:00Z", "2026-10-17T16:17:00Z", "7f3a91c5e2aa", 2, SESSION_2B, true),
       done(PHASE_3, "2026-10-17T16:17:00Z", "2026-10-17T17:48:00Z", "b29e6f0c7d31", 5, SESSION_3, true),
       done({ id: "4", title: "Restock check-in", file: "phase-4-restock-check-in.md" }, "2026-10-17T17:48:00Z", "2026-10-17T18:46:00Z", "0c4d8a2e9f10", 3, "2d6c8f40-5e1b-4a9d-8c73-0f4e9b1a6d28", false),
-      { id: "pr", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
+      { id: "pr", kind: "final_delivery", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
     ],
     pullRequests: [{ repository: "acme-shop", number: 218, title: "Customer returns: intake, refund routing, dashboard and restock", url: "https://github.com/acme/acme-shop/pull/218", head: BRANCH, base: "develop", commits: 17, additions: 2184, deletions: 312 }],
   });
@@ -538,7 +543,7 @@ export function completeRepositoriesSnapshot(): Snapshot {
         inRepository("product", 1, "61d2f0c8b3a4"),
         inRepository("returns-api", 2, "0b9e3a7d5f16"),
       ]),
-      { id: "pr", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
+      { id: "pr", kind: "final_delivery", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
     ],
     pullRequests: [
       { repository: "product", number: 12, title: "Customer returns: phase documents", url: github("product", 12), head: BRANCH, base: "main", commits: 5, additions: 5, deletions: 0 },
@@ -617,8 +622,8 @@ export function needsYouOutsideWorkspaceSnapshot(): Snapshot {
         { name: "Stayed in the workspace", passed: false, facts: [...changes, "Kiln changed nothing in that checkout, since it may hold other work too."] },
       ],
       checkedAt: "2026-10-17T17:20:00Z",
-      resumeCommand: `cd ${WORKSPACE}\nclaude --resume ${OUTSIDE_SESSION}`,
-      freshSessionCommand: `cd ${WORKSPACE}\nclaude`,
+      resumeCommand: `cd ${WORKSPACE} && claude --resume ${OUTSIDE_SESSION}`,
+      freshSessionCommand: `cd ${WORKSPACE} && claude`,
       outputLineCount: 1148,
       sessionEndedAt: "2026-10-17T17:20:00Z",
       sessionId: OUTSIDE_SESSION,
@@ -687,7 +692,7 @@ export function waitingSnapshot(): Snapshot {
       limit: { ...fiveHourLimit("2026-10-17T18:28:00Z"), automaticResume: { label: "5-hour window", at: "2026-10-17T19:41:00Z" } },
       sessionId: SESSION_2B,
       stoppedAt: "2026-10-17T18:28:00Z",
-      finalMessage: "5-hour limit reached · resets 3:40pm",
+      finalMessage: "The refund tests pass. Wiring store credit into the receipt email next.",
       exitCode: 1,
       lastSkill: { name: "implement-from-requirements", at: "2026-10-17T18:25:00Z" },
       outputLineCount: 248,
@@ -712,7 +717,7 @@ export function needsYouUsageLimitSnapshot(): Snapshot {
       kind: "done_check",
       stoppedAt: "2026-10-17T18:28:00Z",
       resumeOffered: true,
-      finalMessage: "5-hour limit reached · resets 3:40pm",
+      finalMessage: "The refund tests pass. Wiring store credit into the receipt email next.",
       exitCode: 1,
       lastSkill: { name: "implement-from-requirements", at: "2026-10-17T18:25:00Z" },
       checks: [
@@ -721,9 +726,9 @@ export function needsYouUsageLimitSnapshot(): Snapshot {
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T18:28:00Z",
-      resumeCommand: `cd ${WORKTREE}\nclaude --resume ${SESSION_2B}`,
+      resumeCommand: `cd ${WORKTREE} && claude --resume ${SESSION_2B}`,
       freshSessionPrompt: "Use the implement-from-requirements skill to implement `docs/prds/customer-returns/phase-2b-store-credit.md` …",
-      freshSessionCommand: `cd ${WORKTREE}\nclaude`,
+      freshSessionCommand: `cd ${WORKTREE} && claude`,
       outputLineCount: 248,
       sessionEndedAt: "2026-10-17T18:28:00Z",
       steps: LIMIT_STEPS,
@@ -777,18 +782,26 @@ function handBackChecks(mixed: boolean): CheckResult[] {
   ];
 }
 
-/** The offer on phase 2b once a recheck still fails (AC-WAIVE-02, AC-WAIVE-03). */
-export function markCompleteOfferSample(mixed = false): Extract<MarkCompleteOffer, { offered: true }> {
-  const failing = mixed ? 3 : 1;
+/** A going-on offer worded from its facts, as the engine words it. */
+export function offerSample(goingOn: GoingOn, rest: Pick<Extract<MarkCompleteOffer, { offered: true }>, "checkRunId" | "items" | "nextActivity" | "activity"> & Partial<Extract<MarkCompleteOffer, { offered: true }>>): Extract<MarkCompleteOffer, { offered: true }> {
+  const { title, lines, confirm } = goingOnWords(goingOn);
+  const failing = goingOn.checks.length;
   return {
-    offered: true, label: "Mark Phase 2b complete", heading: "Phase 2b is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "run-2b-recheck",
-    items: handBackChecks(mixed).filter(check => !check.passed).flatMap(check => check.items!.map(item => ({ check: check.name, kind: item.kind, subject: item.subject, text: item.text, against: item.against }))),
-    failingChecks: failing, nextActivity: { kind: "phase", key: "3", title: "Returns dashboard" }, resultingLabel: `Complete · ${failing} check${failing === 1 ? "" : "s"} waived`, noReport: false,
-    sentence: [
-      `Mark it complete. Kiln skips the ${failing} failing check${failing === 1 ? "" : "s"} above, records ${failing === 1 ? "it" : "them"} as waived, never as passed, and moves to the next step. Phase 2b will show as “Complete · ${failing} check${failing === 1 ? "" : "s"} waived”.`,
-      ...(mixed ? ["acme-shop has work that is not committed and pushed. Work that is not committed and pushed will be missing from the final pull request. To push it instead, have Kiln resume Phase 2b."] : []),
-    ],
+    offered: true, label: `Mark ${goingOn.name} done anyway`, goingOn, heading: title, sentence: lines, confirm, continueInOrder: false,
+    failingChecks: failing, resultingLabel: `Complete · ${failing} check${failing === 1 ? "" : "s"} waived`, noReport: false, ...rest,
   };
+}
+
+/** The offer on phase 2b once a recheck the person asked for still fails (AC-WAIVE-02, AC-WAIVE-03). */
+export function markCompleteOfferSample(mixed = false): Extract<MarkCompleteOffer, { offered: true }> {
+  const failing = handBackChecks(mixed).filter(check => !check.passed);
+  return offerSample({
+    kind: "phase", name: "phase 2b", checks: failing.map(check => ({ name: check.name, found: check.facts })), resume: true,
+    phase: { waiting: ["3"], commits: 0, notPushed: mixed, uncommittedFiles: 0, notClosed: mixed, built: "something", place: "prd_folder" },
+  }, {
+    activity: "Phase 2b", checkRunId: "run-2b-recheck", nextActivity: { kind: "phase", key: "3", title: "Returns dashboard" },
+    items: failing.flatMap(check => check.items!.map(item => ({ check: check.name, kind: item.kind, subject: item.subject, text: item.text, against: item.against }))),
+  });
 }
 
 /**
@@ -807,9 +820,9 @@ export function handBackSnapshot(options: { resumeOffered?: boolean; rechecked?:
     checks,
     counts: { passed: checks.length - failed, waived: 0, failed },
     checkedAt: rechecked ? "2026-10-17T15:56:05Z" : "2026-10-17T15:52:00Z",
-    checkRun: rechecked ? { id: "run-2b-recheck", at: "2026-10-17T15:56:05Z", origin: "recheck", finished: true } : { id: "run-2b-stop", at: "2026-10-17T15:52:00Z", origin: "stop", finished: true },
+    checkRun: rechecked ? { id: "run-2b-recheck", at: "2026-10-17T15:56:05Z", origin: "recheck", finished: true, askedBy: "person" } : { id: "run-2b-stop", at: "2026-10-17T15:52:00Z", origin: "stop", finished: true },
     ...(rechecked ? { rowsAreCompletionChecks: true as const } : { recheckRunsAll: true as const }),
-    markComplete: rechecked && !checking ? markCompleteOfferSample(mixed) : checking ? { offered: false, reason: "Kiln is checking." } : { offered: false, reason: "No check has run since Phase 2b stopped.", awaitingRecheck: { label: "Mark Phase 2b complete", heading: "Phase 2b is done, and Kiln’s check is wrong?" } },
+    markComplete: rechecked && !checking ? markCompleteOfferSample(mixed) : { offered: false, reason: checking ? "Kiln is checking." : "No check has run since Phase 2b stopped." },
     ...(checking ? { checking: true as const } : {}),
     phaseRecovery: { target: { executionId: "display-execution", phaseKey: "2b", sessionId: SESSION_2B, stoppedAt: "2026-10-17T15:52:00Z" }, completion: "incomplete" },
   };
@@ -855,13 +868,11 @@ export function finalDeliveryNeedsYouSnapshot(): Snapshot {
   snapshot.waivers = [WAIVER];
   snapshot.needsYou = {
     ...stop, phaseId: "pr", resumeOffered: true, checks, counts: { passed: 0, waived: 0, failed: 1 },
-    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-pr-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true }, rowsAreCompletionChecks: true,
-    markComplete: {
-      offered: true, label: "Mark final delivery complete", heading: "Final delivery is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "run-pr-recheck",
+    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-pr-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true, askedBy: "person" }, rowsAreCompletionChecks: true,
+    markComplete: offerSample({ kind: "pull_request", name: "the final pull request", checks: [{ name: checks[0]!.name, found: [checks[0]!.facts[1]!] }], next: "The run then completes.", resume: true }, {
+      activity: "Final delivery", checkRunId: "run-pr-recheck", nextActivity: { kind: "complete", key: "complete", title: "Complete" },
       items: [{ check: checks[0]!.name, kind: "other", subject: "acme-shop", text: checks[0]!.facts[1]!, against: "acme-shop=9e04c7d2" }],
-      failingChecks: 1, nextActivity: { kind: "complete", key: "complete", title: "Complete" }, resultingLabel: "Complete · 1 check waived", noReport: false,
-      sentence: ["Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to Complete. Final delivery will show as “Complete · 1 check waived”."],
-    },
+    }),
   };
   return snapshot;
 }
@@ -880,13 +891,11 @@ export function bookkeepingNeedsYouSnapshot(): Snapshot {
   snapshot.feature = { ...snapshot.feature, currentPhaseId: "2a" };
   snapshot.needsYou = {
     ...stop, phaseId: "2a", kind: "done_check", resumeOffered: false, bookkeeping: { finishedBy: "2" }, checks, counts: { passed: 0, waived: 0, failed: 1 },
-    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-2a-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true }, rowsAreCompletionChecks: true,
-    markComplete: {
-      offered: true, label: "Mark Phase 2a complete", heading: "Phase 2a is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "run-2a-recheck",
+    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-2a-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true, askedBy: "person" }, rowsAreCompletionChecks: true,
+    markComplete: offerSample({ kind: "phase", name: "phase 2a", checks: [{ name: DELIVERY_CHECK, found: [stale] }], next: "Kiln then goes on with the run.", resume: false, phase: { waiting: [], commits: 0, notPushed: false, uncommittedFiles: 0, notClosed: false, built: "something", place: "merged_back", done: true } }, {
+      activity: "Phase 2a", checkRunId: "run-2a-recheck", nextActivity: { kind: "phase", key: "2b", title: "Store credit" },
       items: [{ check: DELIVERY_CHECK, kind: "other", subject: stale, text: stale, against: "documents:8638ec13" }],
-      failingChecks: 1, nextActivity: { kind: "phase", key: "2b", title: "Store credit" }, resultingLabel: "Complete · 1 check waived", noReport: false,
-      sentence: ["Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves on to Phase 2b. Phase 2a will show as “Complete · 1 check waived”."],
-    },
+    }),
   };
   return snapshot;
 }
@@ -994,8 +1003,8 @@ function folderMissingPanel(which: FolderMissingCase): import("../engine/folder-
     : [{ allowed: true, parts: [{ text: "Commit and push to " }, { text: branch, tone: "code" }] }, { allowed: true, parts: [{ text: "Open one pull request into " }, { text: "develop", tone: "code" }, { text: " once every phase closes" }] }];
   if (!fromBase && which !== "occupied") lets.push({ allowed: true, parts: [{ text: "Clear git’s record of the missing folder " }, { text: multi ? `${WT}/harbor-portal` : SAVED, tone: "code" }] });
   // After delivery: the merge and, in the PRD's repository, the plan push (Kiln After Delivery AC-MERGE-08).
-  lets.push({ allowed: true, parts: [{ text: "Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page" }] });
-  lets.push({ allowed: true, parts: [{ text: `${multi ? "In the PRD’s repository, push" : "Push"} this PRD’s documents to develop only when you press Continue on the finished page` }] });
+  lets.push({ allowed: true, parts: [{ text: "Merge the delivery’s pull requests only when you press Merge with Claude on the run page" }] });
+  lets.push({ allowed: true, parts: [{ text: `${multi ? "In the PRD’s repository, push" : "Push"} this PRD’s documents to develop only when you press Continue on the run page` }] });
   lets.push({ allowed: false, parts: [{ text: "Never deploy or touch other branches" }] });
   const folder = fromBase ? (multi ? WT2 : NEWDIR) : which === "occupied" ? NEWDIR : multi ? WT : SAVED;
   return {
@@ -1069,7 +1078,7 @@ export function storedLoopStopSnapshot(): Snapshot {
   for (const key of ["finalMessage", "exitCode", "lastSkill", "steps"] as const) delete stop[key];
   const audit: PhaseView = { id: "audit-ta4", activityId: "ta4", kind: "test_audit", title: "Test audit", file: "Loop 4 · max 4", round: 4, continuationIndex: 1, state: "needs_you", finishedByPerson: false, loops: [{ kind: "test", number: 4, limit: 4 }] };
   snapshot.feature = { ...snapshot.feature, currentPhaseId: audit.id, phasesDone: 5 };
-  snapshot.needsYou = { ...stop, phaseId: audit.id, kind: "loop_limit", checks: [], counts: { passed: 0, waived: 0, failed: 0 }, resumeOffered: false, resumeCommand: `cd ${WORKTREE}\nclaude --resume ${TEST_SESSION}`, sessionId: TEST_SESSION, markComplete: { offered: false, reason: "Kiln no longer stops at a loop limit. Check again to go on." } };
+  snapshot.needsYou = { ...stop, phaseId: audit.id, kind: "loop_limit", checks: [], counts: { passed: 0, waived: 0, failed: 0 }, resumeOffered: false, resumeCommand: `cd ${WORKTREE} && claude --resume ${TEST_SESSION}`, sessionId: TEST_SESSION, markComplete: { offered: false, reason: "Kiln no longer stops at a loop limit. Check again to go on." } };
   snapshot.auditLoops = auditLoopsView({ delivery: { used: 2, limit: 4, closed: false, floor: 2, skipped: false }, test: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, position: { audit: "test", loop: 4, limit: 4 } });
   snapshot.activities = [audit];
   return snapshot;
@@ -1146,27 +1155,27 @@ export const API_CARD: BillingCard = { id: "claude_code:acme-engineering:metered
 /** Claude Code with its weekly limit at 84%, close to its 95% threshold (mockup 1). */
 function claudeEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
-    id: CLAUDE_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "sam@acme.example", plan: "Max plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    id: CLAUDE_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", shown: "in_use", identity: "sam@acme.example", plan: "Max plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
     billingLine: "Claude subscription. Usage credits apply past the plan allowance.", billing: CLAUDE_CARD,
     limits: [
       { label: "Weekly", state: "read", percent: 84, resetsAt: IN_3_DAYS, near: true },
       { label: "Weekly · Fable", state: "read", percent: 13, resetsAt: IN_3_DAYS, near: false, scope: { by: "model", name: "Fable" } },
       { label: "5-hour", state: "not_reported", near: false },
     ],
-    headline: { label: "Weekly", percent: 84, resetsAt: IN_3_DAYS },
+    headline: { label: "Weekly", percent: 84, resetsAt: IN_3_DAYS }, falls: { agentId: "codex", agent: "Codex" },
     ...change,
   };
 }
 
 function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
-    id: CODEX_CARD.id, agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    id: CODEX_CARD.id, agentId: "codex", agent: "Codex", tag: "fallback", shown: "named", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
     billingLine: "ChatGPT plan. 58,906 workspace credits available.", billing: CODEX_CARD,
     limits: [
       { label: "5-hour", state: "read", percent: 12, resetsAt: IN_2H_10M, near: false },
       { label: "Weekly", state: "read", percent: 31, resetsAt: IN_5_DAYS, near: false },
     ],
-    headline: { label: "Weekly", percent: 31, resetsAt: IN_5_DAYS },
+    headline: { label: "Weekly", percent: 31, resetsAt: IN_5_DAYS }, falls: "nowhere",
     ...change,
   };
 }
@@ -1174,7 +1183,7 @@ function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
 /** Cursor CLI, signed in and not used by this run: its pool for Cursor's own models, which counts for Composer only, and Other models, which it gives no figure for. */
 function cursorEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
-    id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
+    id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", shown: "other", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
     billingLine: "Cursor plan. On-demand spending is off.", billing: CURSOR_CARD,
     limits: [{ label: "Cursor models", state: "read", percent: 64, resetsAt: IN_14_DAYS, near: false, scope: { by: "model", name: "composer" } }, { label: "Other models", state: "not_reported", near: false }],
     headline: { label: "Cursor models", percent: 64, resetsAt: IN_14_DAYS },
@@ -1189,7 +1198,7 @@ export type AccountsState = "near_limit" | "fallback_in_use" | "starts_on_fallba
  *
  *   accountsSample("near_limit")        // mockup 1: Claude Code in use, close to its threshold; Codex Fallback 1; Cursor CLI one line
  *   accountsSample("fallback_in_use")   // mockup 2: phase 4 started on Codex; Claude Code past its threshold until Weekly resets
- *   accountsSample("starts_on_fallback") // AC-NEXT-03's future tense: nothing in use, phase 4 starts on Codex
+ *   accountsSample("starts_on_fallback") // nothing in use, phase 4 starts on Codex
  *   accountsSample("separate_charges")  // mockup 3: Claude Code on an API key, with the warning and the acceptance
  *   accountsSample("reading_failed")    // mockup 4 and 10 A: Cursor CLI's reading failed, its limit Unknown
  *   accountsSample("reading")           // mockup 10 B: a Refresh's reads in flight
@@ -1199,39 +1208,39 @@ export type AccountsState = "near_limit" | "fallback_in_use" | "starts_on_fallba
  */
 export function accountsSample(state: AccountsState): AccountsView {
   const view = (entries: AccountEntry[], reading = false): AccountsView => ({ readAt: ACCOUNTS_READ_AT, reading, entries });
-  const close = { state: "close" as const, limit: "Weekly", activity: "the next phase", to: { agentId: "codex" as const, agent: "Codex" } };
+  const close = { state: "close" as const, points: 11, mark: 95, percent: 84, limit: "Weekly", activity: "phase 3", fallback: true, to: { agentId: "codex" as const, agent: "Codex" } };
   switch (state) {
-    case "near_limit": return view([claudeEntry({ next: close }), codexEntry(), cursorEntry()]);
+    case "near_limit": return view([claudeEntry({ closeness: close }), codexEntry(), cursorEntry()]);
     case "fallback_in_use": {
-      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
-        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
-      return view([codexEntry({ tag: "in_use", limits: [{ label: "5-hour", state: "read", percent: 22, resetsAt: IN_2H_10M, near: false }, { label: "Weekly", state: "read", percent: 34, resetsAt: IN_5_DAYS, near: false }] }), past, cursorEntry()]);
+      const past = claudeEntry({ tag: "first_choice", shown: "named", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
+      return view([codexEntry({ tag: "in_use", shown: "in_use", limits: [{ label: "5-hour", state: "read", percent: 22, resetsAt: IN_2H_10M, near: false }, { label: "Weekly", state: "read", percent: 34, resetsAt: IN_5_DAYS, near: false }] }), past, cursorEntry()]);
     }
     case "starts_on_fallback": {
       // Nothing is in use: the lead is Codex, where phase 4 will start, keeping its own tag.
-      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
-        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
-      return view([codexEntry(), past, cursorEntry()]);
+      const past = claudeEntry({ tag: "first_choice", shown: "named", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, closeness: { state: "past", mark: 95, percent: 96, limit: "Weekly", activity: "phase 4", fallback: true, to: { agentId: "codex", agent: "Codex" } } });
+      return view([codexEntry({ shown: "in_use" }), past, cursorEntry()]);
     }
     case "separate_charges": return view([
-      { id: API_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], readAt: ACCOUNTS_READ_AT,
+      { id: API_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", shown: "in_use", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], readAt: ACCOUNTS_READ_AT,
         billingLine: "Anthropic API. Billed for each request.", billing: API_CARD },
       codexEntry(), cursorEntry(),
     ]);
-    case "reading_failed": return view([claudeEntry({ next: close }), codexEntry(), drop(cursorEntry({
+    case "reading_failed": return view([claudeEntry({ closeness: close }), codexEntry(), drop(cursorEntry({
       usage: "unknown", readAt: at(RUNNING_NOW - 155 * MINUTE),
       failed: { at: at(RUNNING_NOW - 155 * MINUTE), lastGoodAt: "2026-10-16T19:20:00Z" },
       limits: [{ label: "Cursor models", state: "unknown", near: false, scope: { by: "model", name: "composer" } }],
     }), "headline", "threshold")]);
-    case "reading": return view([claudeEntry({ next: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
-    case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", next: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);
+    case "reading": return view([claudeEntry({ closeness: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
+    case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", closeness: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);
     case "fallback_never": return view([
-      drop(claudeEntry({ next: { state: "close_to_limit", limit: "Weekly" } }), "threshold"),
-      drop(codexEntry({ tag: "not_used" }), "slot", "threshold"),
+      drop(claudeEntry({ falls: "nowhere", closeness: { state: "close", points: 16, mark: 100, percent: 84, limit: "Weekly", activity: "phase 3", fallback: false } }), "threshold"),
+      drop(codexEntry({ tag: "not_used", shown: "other" }), "slot", "threshold"),
       drop(cursorEntry(), "threshold"),
     ]);
     case "needed_signed_out": return view([claudeEntry(),
-      { id: "codex:", agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, usage: "none", limits: [], problem: "Codex isn't signed in. Run codex login in a terminal, then press Refresh." }]);
+      { id: "codex:", agentId: "codex", agent: "Codex", tag: "fallback", shown: "named", slot: 1, usage: "none", limits: [], problem: "Codex isn't signed in. Run codex login in a terminal, then press Refresh." }]);
   }
 }
 

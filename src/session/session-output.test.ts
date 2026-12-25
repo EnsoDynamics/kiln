@@ -18,6 +18,22 @@ const at = "2026-10-17T18:00:00.000Z";
 const assistant = (content: unknown[], parent: string | null = null): StreamEvent => ({ type: "assistant", parent_tool_use_id: parent, message: { model: "claude-opus-5-5", content } });
 const user = (content: unknown[], parent: string | null = null): StreamEvent => ({ type: "user", parent_tool_use_id: parent, message: { content } });
 
+describe("Claude Code's own notices (Kiln Follow Your Run UI AC-NOW-01)", () => {
+  it("never takes the notice of a used-up limit for the agent's last message, and still lists it", () => {
+    const reader = new SessionOutputReader();
+    reader.readEvent(assistant([{ type: "text", text: "The refund tests pass." }]), at);
+    const lines = reader.readEvent({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } }, at);
+    expect(lines).toMatchObject([{ source: "stderr", text: "You've hit your limit" }]);
+    expect(reader.activity.facts.lastMessage?.text).toBe("The refund tests pass.");
+  });
+  it("nor its text for an API error, whatever kind it gives it", () => {
+    const reader = new SessionOutputReader();
+    reader.readEvent(assistant([{ type: "text", text: "The refund tests pass." }]), at);
+    for (const error of ["server_error", undefined]) expect(reader.readEvent({ type: "assistant", parent_tool_use_id: null, ...(error ? { error } : {}), message: { model: "<synthetic>", content: [{ type: "text", text: "API Error: 529 Overloaded." }] } }, at)).toMatchObject([{ source: "stderr", text: "API Error: 529 Overloaded." }]);
+    expect(reader.activity.facts.lastMessage?.text).toBe("The refund tests pass.");
+  });
+});
+
 describe("SessionOutputReader on proof gate 2's real phase session", () => {
   const { reader, lines } = replay("proof-gate-2/one-real-phase-session.jsonl");
 
@@ -172,21 +188,21 @@ describe("SessionOutputReader", () => {
     expect(reader.steps.map((step) => step.name)).toEqual(["Commit"]);
   });
 
-  it("gives the top-level tool call waiting longest for its result, leaving out skills and calls a stopped run left open (Kiln Phase Progress Steps AC-PROG-02)", () => {
+  it("gives the top-level tool call waiting longest for its result, leaving out skills and calls a stopped run left open (Kiln Follow Your Run UI AC-NOW-01)", () => {
     const reader = new SessionOutputReader();
     reader.readEvent(assistant([{ type: "tool_use", id: "s", name: "Skill", input: { skill: "enso-method:test-hardening" } }]), "2026-10-17T18:00:00.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
     reader.readEvent(assistant([{ type: "tool_use", id: "gate", name: "Bash", input: { command: "npm run build && npx vitest run" } }, { type: "tool_use", id: "r", name: "Read", input: { file_path: "a.ts" } }]), "2026-10-17T18:00:01.000Z");
     reader.readEvent(assistant([{ type: "tool_use", id: "sub", name: "Bash", input: { command: "ls" } }], "agent"), "2026-10-17T18:00:02.000Z");
-    expect(reader.runningToolCall).toEqual({ text: "Bash npm run build && npx vitest run", since: "2026-10-17T18:00:01.000Z" });
+    expect(reader.activity.facts.running).toEqual({ verb: "Run", target: "npm run build && npx vitest run", since: "2026-10-17T18:00:01.000Z" });
     reader.readEvent(user([{ type: "tool_result", tool_use_id: "gate", content: "ok" }]), "2026-10-17T18:40:00.000Z");
-    expect(reader.runningToolCall).toEqual({ text: "Read a.ts", since: "2026-10-17T18:00:01.000Z" });
+    expect(reader.activity.facts.running).toEqual({ verb: "Read", target: "a.ts", since: "2026-10-17T18:00:01.000Z" });
     reader.readEvent({ type: "system", subtype: "init" }, "2026-10-17T19:00:00.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
     // A turn's result ends whatever it left open, as when a session waits for a live reply.
     reader.readEvent(assistant([{ type: "tool_use", id: "w", name: "Bash", input: { command: "npm test" } }]), "2026-10-17T19:00:01.000Z");
     reader.readEvent({ type: "result", subtype: "success" }, "2026-10-17T19:00:02.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
   });
 
   it("starts no step for a subagent's own skill calls or git commands, only the session's", () => {

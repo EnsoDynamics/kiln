@@ -1,7 +1,8 @@
 // The stop before a phase that asks where a repository is, in a real browser, against the find
-// repositories anywhere mockup's state 8 (AC-SEE-05): each text in the asking card and in the
-// card beside it where the mockup puts it, relative to its card, in its color and type. The words
-// and their order on every Needs you stop that asks are proved in ask-after-start-screens.test.ts.
+// repositories anywhere mockup's state 8 (AC-SEE-05): each text in the question where the mockup puts
+// it, relative to the question, in its color and type. The card around it is the work's own since
+// Kiln Follow Your Run UI (AC-STOP-01, AC-SAME-01). The words and their order on every Needs you stop
+// that asks are proved in ask-after-start-screens.test.ts.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
@@ -13,20 +14,18 @@ const MOCKUP = new URL("../../docs/changes/kiln-find-repositories-anywhere/mocku
 const VIEW_FONTS = ["instrument-serif/latin-400", "inter/latin-400", "inter/latin-500", "inter/latin-600", "jetbrains-mono/latin-400"]
   .map((name) => new URL(`../../node_modules/@fontsource/${name}.css`, import.meta.url).href);
 
-/**
- * Not compared: the folder in the field is a control's value in the view and drawn text in the
- * mockup; the clock time follows the computer's time zone; and the mark-complete line is drawn
- * "as today".
- */
-const NOT_COMPARED = [/^\/Volumes\/work\/inventory$/, /^Searches again\. Checked /, /^Marking the phase complete instead/];
+/** Not compared: the folder in the field is a control's value in the view and drawn text in the mockup. */
+const NOT_COMPARED = [/^\/Volumes\/work\/inventory$/];
 
 interface TextBox { text: string; box: number[]; color: string; font: string }
 
-/** Every text inside the element, its box relative to the element's top left, its color and type. */
+/** Every text inside the element, its box relative to the first, its color and type, with the width the element has inside its border and padding. */
 const LAYOUT = (element: string) => `(() => {
   const card = ${element};
-  const origin = card.getBoundingClientRect();
-  return [origin.width, [...card.querySelectorAll("*")]
+  const box = getComputedStyle(card);
+  const inner = card.getBoundingClientRect().width - ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((sum, side) => sum + parseFloat(box[side]), 0);
+  const origin = card.firstElementChild.getBoundingClientRect();
+  return [inner, [...card.querySelectorAll("*")]
     .filter((e) => e.getClientRects().length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
     .map((e) => {
       const style = getComputedStyle(e);
@@ -40,8 +39,8 @@ const LAYOUT = (element: string) => `(() => {
     })];
 })()`;
 
-const DRAWN = { card: `[...document.querySelectorAll("main > section")][7].querySelector(".screen section")`, side: `[...document.querySelectorAll("main > section")][7].querySelector(".screen aside")` };
-const SHOWN = { card: `document.querySelector(".column-wide section.card.ended")`, side: `document.querySelector(".column-side aside.card.side")` };
+const DRAWN = `[...document.querySelectorAll("main > section")][7].querySelector(".screen section > :nth-child(2)")`;
+const SHOWN = `document.querySelector('#run-cards [data-work-card=needs_you] [id="where-acme-labs/inventory"]').closest(".question")`;
 
 /** The stop before phase 4 as state 8 draws it: one repository Kiln couldn't find, nothing else holding the stop. */
 function stateEight(): Snapshot {
@@ -63,7 +62,7 @@ let chrome: HeadlessChrome;
 beforeAll(async () => { chrome = await launchChrome(); });
 afterAll(async () => { await chrome?.close(); });
 
-async function drawn(): Promise<Record<"card" | "side", [number, TextBox[]]>> {
+async function drawn(): Promise<[number, TextBox[]]> {
   const page = await chrome.open(MOCKUP);
   try {
     await page.waitFor(`document.readyState === "complete"`);
@@ -73,23 +72,22 @@ async function drawn(): Promise<Record<"card" | "side", [number, TextBox[]]>> {
       await Promise.all([...document.fonts].map((face) => face.load()));
       return true;
     })()`);
-    return { card: await page.evaluate(LAYOUT(DRAWN.card)), side: await page.evaluate(LAYOUT(DRAWN.side)) };
+    return await page.evaluate(LAYOUT(DRAWN));
   } finally { await page.close(); }
 }
 
-async function shown(): Promise<Record<"card" | "side", [number, TextBox[]]>> {
+async function shown(width: number): Promise<[number, TextBox[]]> {
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: stateEight() });
   const page = await chrome.open(server.address, { width: 1400 });
   try {
     await page.waitFor(`document.querySelector('[id="where-acme-labs/inventory"]')`);
-    // The mockup draws the page 1240 wide with 40px sides and a 340px side column, a frame wider than the
-    // view's own 320px side column on every Needs you page; the cards are measured in a frame of the drawn widths.
-    await page.evaluate(`(() => { const main = document.querySelector("main"); main.style.maxWidth = "1240px"; main.style.padding = "36px 40px 40px"; document.querySelector(".column-side").style.flex = "0 0 340px"; return true; })()`);
+    // The mockup draws the question wider than the run page's card, so it is measured at its drawn width.
+    await page.evaluate(`Object.assign(${SHOWN}.style, { boxSizing: "content-box", width: "${width}px", maxWidth: "none", flex: "none" }) && true`);
     // State 8 draws the folder typed into the field, so Use this folder is ready.
     await page.evaluate(`(() => { const field = document.getElementById("where-acme-labs/inventory"); field.value = "/Volumes/work/inventory"; field.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
     await page.waitFor(`document.querySelector("button.use.ready")`);
     await page.evaluate(`Promise.all([...document.fonts].map((face) => face.load())).then(() => true)`);
-    return { card: await page.evaluate(LAYOUT(SHOWN.card)), side: await page.evaluate(LAYOUT(SHOWN.side)) };
+    return await page.evaluate(LAYOUT(SHOWN));
   } finally { await page.close(); await server.close(); }
 }
 
@@ -109,12 +107,11 @@ function differences(mockup: TextBox[], view: TextBox[]): string[] {
 }
 
 describe("the stop before a phase that asks where a repository is, as mockup state 8 draws it (find repositories anywhere AC-SEE-05)", () => {
-  it("lays out the asking card and the card beside it as drawn, in the drawn colors and type", async () => {
-    const mockup = await drawn();
-    const view = await shown();
-    for (const part of ["card", "side"] as const) {
-      expect(Math.abs(mockup[part][0] - view[part][0]), part).toBeLessThanOrEqual(3);
-      expect(differences(mockup[part][1], view[part][1]), part).toEqual([]);
-    }
+  it("lays out the question as drawn, in the drawn colors and type", async () => {
+    const [drawnWidth, mockup] = await drawn();
+    const [width, view] = await shown(drawnWidth);
+    expect(Math.abs(drawnWidth - width)).toBeLessThanOrEqual(3);
+    expect(mockup.length).toBeGreaterThan(5);
+    expect(differences(mockup, view)).toEqual([]);
   }, 60_000);
 });

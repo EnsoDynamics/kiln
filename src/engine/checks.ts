@@ -44,6 +44,8 @@ export interface DoneCheckInput {
   launchedLeafId: string;
   /** When the plan does not read: the phases Normal Order takes its order from (waivers "Failing Items"). */
   orderSource?: () => PlannedPhase[] | undefined;
+  /** A person went on past a plan Kiln could read only part of: what it couldn't read no longer keeps this check from finishing (Kiln Follow Your Run UI AC-WAIVE-01). */
+  planWaived?: boolean;
   originRetryMs?: number;
   /**
    * When the computer last woke, as Kiln's sleep readings found it (milliseconds since the
@@ -62,6 +64,8 @@ export interface DoneCheckOutcome {
   judgedLeafId: string;
   /** Each repository's branch tip where Pushed passed for it: matched on origin, or its base commit when it has no commits of its own. */
   pushedShas?: Record<string, string>;
+  /** Going on past a check that couldn't finish: a repository without a pushed commit here is one Kiln couldn't confirm (Kiln Follow Your Run UI AC-WAIVE-01). */
+  unconfirmed?: true;
 }
 
 /**
@@ -92,7 +96,7 @@ export async function runDoneCheck(input: DoneCheckInput): Promise<DoneCheckOutc
   };
   const checks = [closed.check, committedCheckResult, pushedCheckResult];
   return {
-    ...(!plan.ok && plan.unavailable ? { unavailable: plan.problem } : committed.some(one => one.unavailable) || pushed.some(one => one.unavailable) ? { unavailable: [...committed, ...pushed].filter(one => one.unavailable).map(one => one.fact).join(" ") } : {}),
+    ...(!plan.ok && plan.unavailable && !input.planWaived ? { unavailable: plan.problem } : committed.some(one => one.unavailable) || pushed.some(one => one.unavailable) ? { unavailable: [...committed, ...pushed].filter(one => one.unavailable).map(one => one.fact).join(" ") } : {}),
     passed: checks.every((check) => check.passed),
     checks,
     plan,
@@ -105,9 +109,11 @@ export async function runDoneCheck(input: DoneCheckInput): Promise<DoneCheckOutc
 export interface ParallelRepository extends CheckedRepository {
   /** The feature tip the phase's branch was cut from. */
   startCommit: string;
+  /** What a finished phase was done at, once Kiln has removed its folder and branch: checked again, that commit stands in for the branch. */
+  finishedAt?: string;
 }
 
-export interface ParallelDoneCheckInput extends Pick<DoneCheckInput, "git" | "launchedLeafId" | "orderSource" | "originRetryMs" | "lastWakeAt"> {
+export interface ParallelDoneCheckInput extends Pick<DoneCheckInput, "git" | "launchedLeafId" | "orderSource" | "planWaived" | "originRetryMs" | "lastWakeAt"> {
   /** The plan this check's own turn read and recorded (Kiln Parallel Phases, "One read at a time"). */
   plan: PlanRead;
   /** Origin's feature tip in the PRD's repository when the phase is closed there too; the plan may have been read at a local commit ahead of it. */
@@ -137,7 +143,7 @@ export async function runParallelDoneCheck(input: ParallelDoneCheckInput): Promi
   // The plan is read in the feature branch, where a Closed line the session hasn't landed isn't yet.
   const closed = closedCheck(plan, input.launchedLeafId, input.orderSource?.(), ` on ${input.featureBranch} yet`);
   const closedAt = closed.check.passed ? await input.closedOnOrigin() : undefined;
-  if (closed.check.passed && closedAt === undefined && (plan.ok || !plan.unavailable)) {
+  if (closed.check.passed && closedAt === undefined && (plan.ok || !plan.unavailable || input.planWaived)) {
     const fact = `${closed.check.facts.join(" ")} isn't in ${input.featureBranch} on origin yet`;
     closed.check = { name: CHECK_NAMES.closed, passed: false, facts: [fact], items: [closedItem(closed.judgedLeafId, fact)] };
   }
@@ -162,7 +168,7 @@ export async function runParallelDoneCheck(input: ParallelDoneCheckInput): Promi
   const checks = [closed.check, committedRow, mergedRow];
   const unread = [...committed, ...merged].filter(one => one.unavailable);
   return {
-    ...(!plan.ok && plan.unavailable ? { unavailable: plan.problem } : unread.length ? { unavailable: unread.map(one => one.fact).join(" ") } : {}),
+    ...(!plan.ok && plan.unavailable && !input.planWaived ? { unavailable: plan.problem } : unread.length ? { unavailable: unread.map(one => one.fact).join(" ") } : {}),
     passed: checks.every(check => check.passed),
     checks,
     plan,
@@ -174,7 +180,7 @@ export async function runParallelDoneCheck(input: ParallelDoneCheckInput): Promi
 async function mergedBackCheck(input: ParallelDoneCheckInput, repository: ParallelRepository): Promise<RepositoryPushed> {
   const { name, mainCheckoutPath } = repository;
   const fail = (fact: string): RepositoryPushed => ({ name, passed: false, fact });
-  const tip = await localBranchCommit(input.git, mainCheckoutPath, input.phaseBranch);
+  const tip = await localBranchCommit(input.git, mainCheckoutPath, input.phaseBranch) ?? repository.finishedAt;
   if (tip === undefined) return fail(`${input.phaseBranch} is gone, so Kiln can't tell whether its work merged back`);
   if (existsSync(repository.worktreePath)) {
     // Work on another branch, or in a rebase left unfinished, is not on the branch judged here.
@@ -196,7 +202,7 @@ async function mergedBackCheck(input: ParallelDoneCheckInput, repository: Parall
 }
 
 /** A Closed-line item matches by its phase whatever its text (waivers AC-WAIVE-09). */
-const closedItem = (phaseId: string, text: string): CheckItem => ({ kind: "phase_closed", subject: phaseId, text, against: phaseId });
+export const closedItem = (phaseId: string, text: string): CheckItem => ({ kind: "phase_closed", subject: phaseId, text, against: phaseId });
 
 function closedCheck(plan: PlanRead, launchedLeafId: string, orderSource?: PlannedPhase[], where = ""): { check: CheckResult; judgedLeafId: string } {
   const name = CHECK_NAMES.closed;
@@ -450,7 +456,7 @@ export function readPullRequestList(stdout: string, branch: string, baseBranch: 
     pulls = JSON.parse(stdout) as GhPullRequest[];
     if (!Array.isArray(pulls)) throw new Error("not a list");
   } catch {
-    return { passed: false, ghError: true, check: { name, passed: false, facts: [`gh printed something Kiln can't read: ${stdout.trim().slice(0, 200)}`] } };
+    return { passed: false, ghError: true, check: { name, passed: false, facts: [`gh printed something Kiln can't read: ${stdout.trim()}`] } };
   }
   const own = pulls.filter((pull) => pull.isCrossRepository === false);
   const ready = own.find((pull) => !pull.isDraft);

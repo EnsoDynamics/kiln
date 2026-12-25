@@ -30,9 +30,9 @@ describe("kiln status loop lines", () => {
     expect(text).not.toMatch(/last/i);
   });
 
-  it("prints only the counts outside the closing audits, and says a change applies to a continuation once frozen", () => {
+  it("prints only the counts outside the closing audits, and says the limits are set once the pull request's session has started", () => {
     expect(auditLoopsText(view())).toBe("Audit loops: delivery 2 (max 4) · test 0 (max 4)");
-    expect(auditLoopsText(view({ frozen: { at: "2026-11-19T10:00:00.000Z" } }))).toContain("a change to either limit applies to a continuation of it");
+    expect(auditLoopsText(view({ frozen: { at: "2026-11-19T10:00:00.000Z" } }))).toContain("The limits are set for this run, because the pull request’s session has started.");
     expect(auditLoopsText(undefined)).toBeUndefined();
   });
 });
@@ -75,7 +75,7 @@ describe("the optional steps on the command line (Kiln Optional Implementation S
   });
 
   it("prints each optional step as on or off", () => {
-    expect(stepsSettingLine({ deliverable_review: true, test_hardening: false, refactor_pass: true })).toBe("Each implementation phase runs: Deliverable review on · Test hardening off · Refactor pass on");
+    expect(stepsSettingLine({ deliverable_review: true, test_hardening: false, refactor_pass: true })).toBe("Extra steps in each phase: Deliverable review on · Test hardening off · Refactor pass on");
   });
 
   it("names the steps that are off, the current steps when one is skipped or asked to skip, each row's line and an audit skipped at 0", () => {

@@ -57,8 +57,6 @@ export interface RunPauseView {
   /** Paused once every phase it acts on has come to rest or is done. */
   phase: "pausing" | "paused";
   rows: RunPauseRow[];
-  /** A phase that will finish first, and why: said in place of the lid line. */
-  finishingFirst?: string;
   cancel: { available: boolean; reason?: string };
   /** The live targets of the phases the run held, which its Cancel carries. */
   targets: import("./target.js").LiveTarget[];
@@ -104,6 +102,19 @@ export function pausingRow(view: Pick<PauseNowView, "running" | "background" | "
   if (view.background?.length) return { kind: "background", title: `Pausing — waiting for a process ${agent} started to end:`, lines: view.background.map(backgroundText), lid: false, note: BACKGROUND_NOTE, ...waiting };
   if (view.stopped) return { kind: "stopped", title: `Pausing — ${agent} has stopped; Kiln is checking nothing is still running.`, lines: [], lid: true, ...waiting };
   return { kind: "before_next", title: `Pausing — ${agent} isn't running a command; Kiln stops it before its next one.`, lines: [], lid: true, ...waiting };
+}
+
+/**
+ * What still holds one phase up while the run's Pause now takes hold, when it is more than the
+ * command it is running (Kiln Follow Your Run UI AC-PAUSE-02), in `pausingRow`'s precedence.
+ *
+ *   pauseWaitsText("Phase 3", { running: [], stopped: true, background: [{ command: "npm run dev", pid: 48213 }], ... })
+ *   // "Phase 3 has stopped, and the pause waits for a process Claude started to end: npm run dev (process 48213). Kiln won’t stop it for you; …"
+ */
+export function pauseWaitsText(phase: string, view: Pick<PauseNowView, "running" | "background" | "stopped" | "obstacle" | "agent">): string | undefined {
+  if (view.obstacle) return `${phase} is still pausing. ${view.obstacle.reason}`;
+  if (view.running.length || !view.background?.length) return undefined;
+  return `${phase} ${view.stopped ? "has stopped, and the pause" : "is still pausing, and"} waits for a process ${view.agent ?? "Claude"} started to end: ${view.background.map(backgroundText).join("; ")}. ${BACKGROUND_NOTE}`;
 }
 
 /** The command row's sentence after the command: "Kiln starts no more work after it." then the lid sentence. */

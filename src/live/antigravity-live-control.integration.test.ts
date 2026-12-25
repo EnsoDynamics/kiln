@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { ANTIGRAVITY_TERMINAL_IN_USE, antigravityPresenceLock } from "../agents/antigravity-conversation.js";
+import { auditKey } from "../audit/workflow.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "../engine/engine.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -28,7 +29,7 @@ import { writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readGate } from "./gate.js";
 import { pausedSentence } from "./pause-now.js";
-import type { LiveTarget } from "./target.js";
+import { canonicalLiveTarget, type LiveTarget } from "./target.js";
 
 const supported = process.platform === "darwin" && !!findExecutable("python3", process.env);
 let h: Harness | undefined; let agy: AgyStandIn; let engine: Engine; let facts: (change?: AgyFacts) => AgyFacts; let server: LocalServer | undefined; let origin: string; let root: string;
@@ -50,6 +51,8 @@ async function setup(turns: (root: string) => Turn[]): Promise<LiveTarget> {
   root = h.sandbox.root;
   agy.setSessions([{ turns: turns(root) }]);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  // Its session is known to be opening, not one that can't be paused (Kiln Follow Your Run UI AC-PAUSE-01).
+  await waitFor(() => engine.sessionOpening);
   await waitFor(() => engine.liveView()?.input?.available === true);
   // The controller the browser, the bot route and the `kiln` commands all reach.
   const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token });
@@ -148,6 +151,37 @@ it.skipIf(!supported)("sends messages to the running session one at a time: Sent
   engine = h!.reopenFromDisk();
   expect(receipt("m1")).toMatchObject({ state: "completed", message: { delivery: "received", receivedAt: expect.any(String) }, effects: { message: "received" } });
   expect(prompts()).toHaveLength(3);
+}, 120_000);
+
+it.skipIf(!supported)("sends a message to each running audit, which goes on to its accepted result (Kiln Follow Your Run UI AC-MESSAGE-01)", async () => {
+  const files = {
+    "proof-prd.md": "# PRD: Audit value\n\n## Acceptance Criteria\n- [ ] **AC-PROOF-01 — Return value.** The exported function returns 42.\n",
+    "technical-design.md": "# Design\nExport value from value.mjs.\n",
+    "phase-1-value.md": "# Phase 1: Return value\n\n**Closed:** 2026-10-24\n\n## Acceptance criteria covered\nAC-PROOF-01\n\n## Phase dependencies\nNone.\n",
+  };
+  ({ h, agy, engine } = await antigravityHarness([], {}, { folder: "proof", files, auditCycles: true }));
+  root = h.sandbox.root;
+  h.useGithubOrigin();
+  // The audit submits its report through `kiln audit`, from a request file Git leaves out.
+  writeFileSync(join(h.repository, ".gitignore"), ".proof/\n"); git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-m", "test(audit): ignore the request"); git(h.sandbox, h.repository, "push", "origin", "develop");
+  const hosted = await startFixtureController({ engine, folderName: "proof", featureName: "Audit value", token: engine.record.token });
+  server = hosted.server; unlock = hosted.release;
+  // The stand-in writes its report from the audit's own prompt, so the message is sent once it has.
+  const asked = (kind: string): AgySession => ({ turns: [[{ auditReport: {} }, { touch: file(kind) }, { waitForFile: file("never") }], [{ text: "I did. Audit ended." }]] });
+  agy.setSessions([asked("delivery_audit"), asked("test_audit"), { turns: [[{ openPullRequest: { number: 218 } }, { text: "Opened #218." }]] }]);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  for (const kind of ["delivery_audit", "test_audit"] as const) {
+    const audit = () => engine.record.completionAudits?.activities.find(one => one.kind === kind);
+    await waitFor(() => existsSync(file(kind)) && engine.liveTarget()?.activityKey === auditKey(audit()!) && engine.liveView()?.input?.available === true);
+    expect(engine.liveView()).toMatchObject({ agent: "Antigravity", available: true });
+    const target = engine.liveTarget()!;
+    expect(engine.commands.submit({ command_id: `to-${kind}`, execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action: "message", inputs: { target, text: "Check the refund path too." } })).toMatchObject({ ok: true });
+    await waitFor(() => receipt(`to-${kind}`).message?.delivery === "received");
+    expect(receipt(`to-${kind}`)).toMatchObject({ message: { agent: "Antigravity" }, effects: { message: "received" } });
+  }
+  await engine.settled();
+  expect(agy.prompts().filter(prompt => prompt.text === "Check the refund path too.")).toHaveLength(2);
+  expect(engine.record.completionAudits!.activities.map(one => [one.kind, !!one.acceptedResult])).toEqual([["delivery_audit", true], ["test_audit", true]]);
 }, 120_000);
 
 it.skipIf(!supported)("reports a message the session ended on as Delivery uncertain and never resends it, and one still waiting as Not sent with its text kept (AC-CTRL-02)", async () => {

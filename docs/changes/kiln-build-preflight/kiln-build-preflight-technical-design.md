@@ -115,6 +115,8 @@ Otherwise, wherever Kiln would run an activity's done check on a preflight key (
 
 ## The Preflight Stop (AC-PREFLIGHT-03)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Card, §Going On Without a Fix and §A New Session's Instructions (a card on the run page, the names of its two buttons, a question before going on, and a new session when its conversation is gone).
+
 An `items` outcome records a stop of a new kind, `preflight`, carrying one failing check, **Preflight**, whose items are the extracted items in the session's order (kind `other`, keyed by item text). The check is marked as the stop's reason, so the page shows no completion checks and the existing "nothing to check yet" rules apply.
 
 The two controls reuse existing journal actions; only their effect at this stop kind is new.
@@ -198,6 +200,7 @@ Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-u
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §When an Activity Starts (the preflight runs on the Audits choice, not the run's agent, model and effort; skill presence before Start is read for the preflight's own agent; `preflight.planned` gains `model`, and the planned Preflight row shows the Audits choice).
 
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Screens (a marked phase's Needs you page gains the question below the card for how its session ended, with the planned-as-needing-you card still first)
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Plan (one Preflight row, first in Phases, however often it runs).
 
 Build arrangement and wording from the approved mockup; the numbers are its states.
 

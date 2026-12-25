@@ -5,7 +5,7 @@
   import { checksWord } from "../lib/waivers.js";
   import WarningMarker from "./WarningMarker.svelte";
 
-  let { row }: { row: PhaseView } = $props();
+  let { row }: { row: Pick<PhaseView, "waivedChecks" | "warnings"> } = $props();
 </script>
 
 {#if row.waivedChecks}<span class="waived">· {checksWord(row.waivedChecks)} waived</span>{/if}

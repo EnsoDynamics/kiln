@@ -45,6 +45,17 @@ export function clockTime(iso: string, now: Date, options: { afterWord?: boolean
 }
 
 /**
+ * The same with its "at", for the middle of a sentence.
+ *
+ *   atTime("2026-10-17T15:52:00Z", now)   // "at 11:52 AM", "yesterday at 11:52 PM", "Dec 15 at 5:13 AM"
+ */
+export function atTime(iso: string, now: Date): string {
+  const time = new Date(iso);
+  const day = dayPrefix(time, now, true).replace(/,? $/, "");
+  return `${day ? `${day} ` : ""}at ${clockOf(time)}`;
+}
+
+/**
  * "9:17 to 10:09 AM": each end follows the day rule on its own, and the day and the AM or PM a
  * span's ends share are given once.
  *
@@ -71,25 +82,26 @@ export function outputTime(iso: string, now: Date): string {
   return `${dayPrefix(time, now, false)}${clock}`;
 }
 
-/** "10:58", a progress step's start beside it on Phase detail, with its day when it isn't today. */
-export function stepTime(iso: string, now: Date): string {
+/** "10:09:36 PM", when an entry of the session page was seen, with its day when it isn't today. */
+export function entryTime(iso: string, now: Date): string {
   const time = new Date(iso);
-  const clock = time.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
-  return `${dayPrefix(time, now, false)}${clock}`;
+  return `${dayPrefix(time, now, false)}${time.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
 }
 
-/** Running is recorded session execution; waiting includes stops and gaps between runs. */
-export function timingText(timing: import("../../../src/session/timing.js").Timing, now: number): string {
-  const { running, waiting } = timingAt(timing, now);
-  return `${shortDuration(running)} running${waiting >= 60_000 ? ` · ${shortDuration(waiting)} waiting` : ""}`;
+/** How long a command has run: "12s", "3m 4s", "1h 5m". */
+export function seconds(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  if (total >= 3600) return shortDuration(Math.floor(total / 60) * 60_000);
+  return total < 60 ? `${total}s` : `${Math.floor(total / 60)}m ${total % 60}s`;
 }
 
 /** Running and waiting as of `now`: the counter the timing says is advancing carries on from `asOf`. */
-export function timingAt(timing: import("../../../src/session/timing.js").Timing, now: number): { running: number; waiting: number } {
+export function timingAt(timing: import("../../../src/session/timing.js").Timing, now: number): { running: number; waiting: number; usage: number } {
   const delta = Math.max(0, now - Date.parse(timing.asOf));
   return {
     running: timing.runningMs + (timing.advancing === "running" ? delta : 0),
     waiting: timing.waitingMs + (timing.advancing === "waiting" ? delta : 0),
+    usage: (timing.usageMs ?? 0) + (timing.waitsForUsage ? delta : 0),
   };
 }
 
@@ -147,9 +159,9 @@ export function limitTime(iso: string, now: Date): string {
   return `${time.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clockOf(time)}`;
 }
 
-/** How long until a limit's reset, from its time rounded to the nearest minute: "1h 12m", "2d 4h", "45m". */
+/** How long until a limit's reset still to come, from its time rounded to the nearest minute: "1h 12m", "2d 4h", "45m", and "1m" to the end. */
 export function countdown(iso: string, now: Date): string {
-  const minutes = Math.max(0, Math.ceil((nearestMinute(iso).getTime() - now.getTime()) / 60_000));
+  const minutes = Math.max(1, Math.ceil((nearestMinute(iso).getTime() - now.getTime()) / 60_000));
   if (minutes < 24 * 60) return minutes < 60 ? `${minutes}m` : shortDuration(minutes * 60_000);
   const days = Math.floor(minutes / (24 * 60));
   const hours = Math.floor((minutes % (24 * 60)) / 60);

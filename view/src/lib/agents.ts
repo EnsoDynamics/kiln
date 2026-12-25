@@ -50,23 +50,6 @@ export function shortAgentName(agent: string): string {
   return agent === "Claude Code" ? "Claude" : agent;
 }
 
-/** The agents this run's sessions ran on, in plan order, else the in-use agent: "Claude Code and Codex". */
-export function agentsThatRan(snapshot: Snapshot): string {
-  const names = new Set<string>();
-  for (const row of snapshot.activities ?? snapshot.phases) {
-    const agent = row.details?.agent ?? (row.model?.state === "ran_on" || row.model?.state === "running_on" ? row.model.choice?.agent : undefined);
-    if (agent) names.add(agent);
-  }
-  const list = names.size ? [...names] : [inUseAgent(snapshot)?.agent ?? "Claude Code"];
-  return list.length === 1 ? list[0]! : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
-}
-
-/** The merge session's agent: the one it ran on, else the one Kiln launches it on (AC-ROW-01), never the in-use agent. */
-export function mergeAgent(snapshot: Snapshot): string {
-  const row = (snapshot.activities ?? snapshot.phases).find((one) => one.kind === "merge");
-  return row?.details?.agent ?? snapshot.mergeAgent;
-}
-
 /**
  * A stop's line naming the choice that could not run, where it came from and where to change it
  * (Kiln Phase Model Tiers AC-PICK-06), from the snapshot's `choiceSource` and the stopped

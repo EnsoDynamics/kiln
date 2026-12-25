@@ -93,6 +93,8 @@ Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-tec
 
 ## Starting
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Every Choice Before Anything Runs (a start from source material takes a base branch, a worktree and an existing branch).
+
 ### What `kiln run` accepts (AC-BEGIN-01 to 05, AC-BEGIN-08)
 
 Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Choosing the Branch (AC-BEGIN-08's default is `lineCopy`'s, phase work first, and is computed at each open, never saved).
@@ -151,6 +153,8 @@ The fingerprint is computed when the home screen opens (for each repository it l
 - **A method update during a run.** A changed fingerprint found before a launch starts a read, which that launch waits for (§Design Decisions). The new plan is compared by skill name with the plan this PRD last showed, the one its `planFingerprint` names: the notice lists the stages no longer in it, the new ones, and the count before and after, with when the method was updated (AC-PLAN-07). Finished rows keep their record. A PRD replaces its plan only between sessions: while a requirements session runs, the PRD shows the plan `planFingerprint` names, so that session's report sets the cursor (§Rows) against the plan it launched on. A PRD that shows no plan takes one as soon as it is read.
 
 ### Rows (AC-PLAN-01, AC-PLAN-06, AC-STAGE-03)
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Plan (when requirements were begun by hand, the entries the first report passes keep their rows).
 
 The plan a PRD shows is built on every snapshot from three sources, never stored:
 
@@ -220,6 +224,8 @@ A stage session's expected stage, for its row and its model, is the plan's entry
 
 ### How a stage ends (AC-STAGE-02, AC-PLAN-06)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Answer for Every Stop (a stop for a step before the PRD has a terminal command).
+
 When a requirements session ends, Kiln reads the report from its final message and runs Everything committed. The first row that fits:
 
 | What Kiln finds | Kiln |
@@ -270,6 +276,7 @@ A feedback session is an activity like a stage: it can stop at Needs you, wait a
 ## The Two Reviews (AC-NOTE-01, AC-NOTE-02, AC-EARLY-01 to 05, AC-FINAL-01 to 03)
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Choice and the Estimate (the final review offers the Phases run choice with the estimate for the plan it shows).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Pages and Addresses (the page's arrangement and its start button).
 
 **The draft note.** When a report carries `draft`, Kiln saves its statements and what the PRD leaves out, and the running screen shows them (AC-NOTE-01, AC-NOTE-02). A report without `draft` shows nothing, and a later report never replaces the note. A PRD drafted by hand has no drafting report and shows no note.
 

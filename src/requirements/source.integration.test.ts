@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { launchChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { enumerateWork } from "../control/private-state.js";
 import { createSandbox, createGithubOrigin, createRepository, commitFiles, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
@@ -84,12 +85,13 @@ it("opens a committed brief through kiln run and reports its identity through ki
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(address);
-      await page.waitFor('document.querySelector("#found-h")?.textContent === "What Kiln found"');
-      const documents = await page.evaluate<string[]>('[...document.querySelectorAll("main.requirements [data-source-files] code.file")].map(el => el.textContent)');
+      await page.waitFor('document.querySelector("main.prd [data-source-files]")');
+      await openTab(page, "plan");
+      const documents = await page.evaluate<string[]>('[...document.querySelectorAll("main.prd [data-source-files] .file")].map(el => el.textContent)');
       expect(documents).toEqual([source + "/boxes-brief.md", source + "/prototype.html"]);
       const sha = git(sandbox, repo, "rev-parse", "develop").trim();
       expect(await page.evaluate<string>('document.querySelector("[data-source-files]").innerText.replace(/\\s+/g, " ")')).toContain("Committed " + sha.slice(0, 8) + " on develop");
-      expect(await page.evaluate<string>('document.querySelector("#feature-branch")?.value')).toBe("feature/boxes");
+      expect(await page.evaluate<string>('document.querySelector("[data-setting=branch] input[id$=-branch]")?.value')).toBe("feature/boxes");
     } finally { await chrome.close(); }
     expect(work?.record.prdDirectory).toBeUndefined();
     expect(git(sandbox, repo, "branch", "--list", "feature/boxes")).toBe("");
@@ -235,9 +237,10 @@ it.each([
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(address);
-      await page.waitFor('document.querySelector("#found-h")?.textContent === "What Kiln found"');
+      await page.waitFor('document.querySelector("main.prd [data-source-files]")');
+      await openTab(page, "plan");
       expect(await page.evaluate<string>("document.body.innerText")).toContain(kind === "intake" ? "incoming-requirements-intake.md" : "shifts-initiative-prds.md");
-      expect(await page.evaluate<string>('document.querySelector("#feature-branch")?.value')).toBe("feature/" + name);
+      expect(await page.evaluate<string>('document.querySelector("[data-setting=branch] input[id$=-branch]")?.value')).toBe("feature/" + name);
       await page.waitFor('document.querySelector(\'[data-action="start"]\')?.disabled === false');
       await page.click('[data-action="start"]');
       await waitFor(() => !!git(sandbox, repo, "branch", "--list", "feature/" + name));

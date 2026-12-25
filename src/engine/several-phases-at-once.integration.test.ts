@@ -4,7 +4,7 @@
 
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { landingSession, type Harness, waitFor } from "../test-support/engine-harness.js";
 import { drivenRun, homeItem, LAND, markComplete, parallelSession, planOf } from "../test-support/parallel-run.js";
 import type { LocalServer } from "../server/local-server.js";
@@ -13,6 +13,7 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readReceipts } from "../control/commands.js";
 import { readPrdRecord, writeSessionRecord } from "../state/records.js";
 import { auditKey } from "../audit/workflow.js";
+import { readPhasePlan } from "../plan/phase-plan.js";
 import { buildSnapshot } from "./snapshot.js";
 import { runLine } from "../control/run-line.js";
 import { whereItStands } from "../underway-output.js";
@@ -20,6 +21,7 @@ import { parallelFacts, statusProjection } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { parallelStatusText } from "../control/client.js";
+import { terminalFields } from "../control/terminal-facts.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { commandContracts, parseCommand } from "../control/help.js";
 
@@ -50,9 +52,29 @@ describe("several phases in progress at once", () => {
   it("starts each phase as soon as what it waits for is done and a place is free, in plan order, and shows each one's own view", async () => {
     // Phases 1 and 2 both change the same file, which Kiln doesn't look at: their documents say None (AC-START-02).
     const touches = "This phase changes `src/shared.txt`.";
-    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"], { files: planOf(["None", "None", "None", "1"], { 1: touches, 2: touches }) });
+    const files = planOf(["None", "None", "None", "1"], { 1: touches, 2: touches });
+    const startPlan = readPhasePlan(Object.entries(files).map(([fileName, markdown]) => ({ fileName, markdown })));
+    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"], { files, engineOptions: { startPlan } });
     script(Object.fromEntries(["1", "2", "3", "4"].map(id => [id, [parallelSession(Number(id) <= 2 ? "src/shared.txt" : `src/${id}.txt`, { waits: gate.path(id) })]])));
+    const headerOf = () => { const { workHeading, plan, phases, feature } = buildSnapshot(h.engine); return { again: feature.workingAgain, heading: workHeading, tags: plan!.sections[3]!.rows[0]!.tags, waits: plan!.sections.flatMap(section => section.rows).filter(row => row.kind === "phase").map(row => [row.key, row.state, row.waits]), states: phases.map(row => row.state) }; };
+    // A finished run that works again is one whose completion a permission to merge early left open again.
+    const workingAgain = () => {
+      const { record } = h.engine; const before = { completedAt: record.completedAt, authorization: record.developmentAuthorization };
+      record.completedAt = new Date().toISOString();
+      record.developmentAuthorization = { revision: 1, enabled: true, grants: [] };
+      const said = headerOf();
+      if (before.completedAt === undefined) delete record.completedAt;
+      if (before.authorization) record.developmentAuthorization = before.authorization; else delete record.developmentAuthorization;
+      return said;
+    };
+    // From the press until the worktree is ready, the plan already says what each phase will wait for (Kiln Follow Your Run UI AC-PLAN-03).
+    const settingUp: unknown[] = [];
+    const planned = () => buildSnapshot(h.engine).plan!.sections.flatMap(section => section.rows).filter(row => row.kind === "phase").map(row => row.waits);
+    const off = h.engine.onChange(() => { if (h.engine.record.startedAt !== undefined && !h.engine.isUnderway) settingUp.push(planned()); });
     await h.engine.start({ refinementConfirmed: true });
+    off();
+    expect(settingUp.length).toBeGreaterThan(0);
+    for (const waits of settingUp) expect(waits).toEqual([undefined, undefined, "Starts when a phase in progress finishes", "After phase 1"]);
     await gate.reached("1", "2");
     // Phase 3 waits for nothing, and Phase 4 for Phase 1: with two places taken, neither starts.
     expect(doing()).toEqual(["1", "2"]);
@@ -63,12 +85,12 @@ describe("several phases in progress at once", () => {
     expect(snapshot).toMatchObject({ feature: { state: "implementing", currentPhaseId: "1" }, current: { phaseId: "1" } });
     expect(rowStates(h)).toEqual({ 1: "implementing", 2: "implementing", 3: "next", 4: "planned" });
     // The header counts the phases being implemented and says what starts next; the plan says what each waits for (AC-PAGE-03, AC-PAGE-04).
-    expect(snapshot.header).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "starts_when_one_finishes", phase: "3" } });
+    expect(snapshot.parallelHeader).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "starts_when_one_finishes", phase: "3" } });
     expect(snapshot.phases.map(row => row.waits)).toEqual([undefined, undefined, { reason: "no_place" }, { reason: "after", phases: ["1"] }]);
     expect(snapshot.inProgress!.map(one => one.headerState)).toEqual(["running", "running"]);
     // The home screen's line and the terminal say the same (AC-PAGE-03).
-    expect(runLine(h.engine, snapshot).doing).toMatchObject({ text: "Implementing 2 phases · up to 2 at once · phase 3 starts when one finishes" });
-    expect(whereItStands(h.engine)).toBe("implementing 2 phases · up to 2 at once · phase 3 starts when one finishes");
+    expect(runLine(h.engine, snapshot).doing).toMatchObject({ text: "Running phases 1 and 2 · up to 2 at once · phase 3 starts when one finishes" });
+    expect(whereItStands(h.engine)).toBe("running phases 1 and 2 · up to 2 at once · phase 3 starts when one finishes");
     expect(runLine(h.engine, snapshot).current).toMatchObject({ title: "Phases 1 and 2" });
     // On the home screen, Running now names both phases, each outlined on the track, then the phase the plan marks Next (AC-PAGE-03).
     const home = await homeItem(h);
@@ -76,18 +98,25 @@ describe("several phases in progress at once", () => {
     expect(home.nextStep).toEqual({ state: "known", lead: "Running now", title: "Phases 1 and 2", skill: "implement-from-requirements", then: { title: "Phase 3: Part 3 (3 of 4)", skill: "implement-from-requirements" } });
     // Status reports the header and what each unstarted phase waits for, and text mode leads with them (AC-CLI-01).
     const facts = parallelFacts(h.engine.record, snapshot, h.engine, "customer-returns");
-    expect(facts).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 }, header: { state: "running", label: "Implementing 2 phases", additions: ["up to 2 at once", "phase 3 starts when one finishes"] } });
+    expect(facts).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 }, header: { state: "running", label: "Running phases 1 and 2", additions: ["up to 2 at once", "phase 3 starts when one finishes"] } });
     expect(facts.phases_waiting).toEqual([
       { phase_id: "3", title: snapshot.phases[2]!.title, next: true, waits: { reason: "no_place" }, line: "Starts when a phase in progress finishes", runs_alone: null },
       { phase_id: "4", title: snapshot.phases[3]!.title, next: false, waits: { reason: "after", phases: ["1"] }, line: "After phase 1", runs_alone: null },
     ]);
-    expect(parallelStatusText(facts)).toMatch(/^Run: Implementing 2 phases · up to 2 at once · phase 3 starts when one finishes\n {2}Phase 1 · .* · running · --phase 1\n {2}Phase 2 · .* · running · --phase 2\n {2}Phase 3 waits: Starts when a phase in progress finishes\n {2}Phase 4 waits: After phase 1$/);
+    expect(parallelStatusText(facts)).toMatch(/^Run: Running phases 1 and 2 · up to 2 at once · phase 3 starts when one finishes\n {2}Phase 1 · .* · running · --phase 1\n {2}Phase 2 · .* · running · --phase 2\n {2}Phase 3 waits: Starts when a phase in progress finishes\n {2}Phase 4 waits: After phase 1$/);
     // Each phase's session is live in its own lane, so neither row's time is cut at its last output, and the PRD's total counts the overlap once (AC-PAGE-05).
     expect(["1", "2"].map(id => h.engine.sessionRuns([id]).running)).toEqual([true, true]);
     expect(["1", "2"].map(id => snapshot.phases.find(row => row.id === id)!.timing?.advancing)).toEqual(["running", "running"]);
 
+    // Working again after it was finished, the run says the same of what each phase waits for and what starts next (Kiln Follow Your Run UI AC-PLAN-03, AC-PLAN-04, AC-PARALLEL-02).
+    expect(workingAgain()).toEqual({ ...headerOf(), again: true });
+    expect(workingAgain()).toMatchObject({ heading: { heading: "Two phases in progress", next: "Phase 3 starts when one finishes" }, tags: [{ text: "Waits for you" }], waits: [["1", "running", undefined], ["2", "running", undefined], ["3", "next", "Starts when a phase in progress finishes"], ["4", "planned", "After phase 1"]] });
+
     // Phase 2 ends first: its place goes to Phase 3, the earliest that can start, while Phase 1 runs on.
     gate.open("2"); await done("2"); await gate.reached("3");
+    // Only a phase that waits for a running one is left, so nothing is next, also in a run working again.
+    expect(workingAgain()).toEqual({ ...headerOf(), again: true });
+    expect(workingAgain().waits.at(-1)).toEqual(["4", "planned", "After phase 1"]);
     expect(doing()).toEqual(["1", "3"]);
     gate.open("1"); await done("1"); await gate.reached("4");
     expect(doing()).toEqual(["3", "4"]);
@@ -128,7 +157,7 @@ describe("several phases in progress at once", () => {
       ["2", runsAlone, { reason: "waits_to_run_alone", phases: ["1"] }],
       ["3", undefined, { reason: "behind_runs_alone", phase: "2" }],
     ]);
-    expect(before.header?.addition).toEqual({ kind: "runs_alone", phase: "2" });
+    expect(before.parallelHeader?.addition).toEqual({ kind: "runs_alone", phase: "2" });
     gate.open("1"); await gate.reached("2");
     expect(doing()).toEqual(["2"]);
     // Running, Phase 2 keeps its tag and waits for nothing; the line still names it, as the phase that holds a place.
@@ -137,7 +166,7 @@ describe("several phases in progress at once", () => {
       ["2", runsAlone, undefined],
       ["3", undefined, { reason: "behind_runs_alone", phase: "2" }],
     ]);
-    expect(alone.header?.addition).toEqual({ kind: "runs_alone", phase: "2" });
+    expect(alone.parallelHeader?.addition).toEqual({ kind: "runs_alone", phase: "2" });
     expect(whereItStands(h.engine)).toMatch(/ · up to 2 at once · phase 2 runs alone$/);
     gate.open("2");
     await h.engine.settled();
@@ -169,9 +198,15 @@ describe("several phases in progress at once", () => {
     gate.open("1"); await done("1");
     expect(doing()).toEqual(["2", "3"]);
     const reduced = buildSnapshot(h.engine);
-    expect(reduced.header?.maximum).toBe(2);
+    expect(reduced.parallelHeader?.maximum).toBe(2);
     expect(reduced.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
+    // In the seconds before a session is open the run's pause would let its phase finish, so it isn't offered (Kiln Follow Your Run UI AC-PAUSE-01).
+    const opening = vi.spyOn(h.engine, "sessionOpening", "get").mockReturnValue(true);
+    expect(h.engine.runPauseControl(false)).toEqual({ available: false, reason: "The sessions of phases 2 and 3 are still opening. Press Pause now again in a few seconds." });
+    opening.mockRestore();
     expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    // The next one waits for both, and its row names them (Kiln Follow Your Run UI AC-SESSION-02).
+    expect(buildSnapshot(h.engine).phases.find(row => row.id === "4")!.waits).toEqual({ reason: "after", phases: ["2", "3"] });
     gate.open("2"); await done("2");
     await waitFor(() => doing().length === 1);
     expect(doing()).toEqual(["3"]);
@@ -482,6 +517,8 @@ describe("several phases in progress at once", () => {
     const held = await readStatus();
     expect(held).toMatchObject({ header: { state: "needs_you", subject: "Billing needs a decision" }, run_stops: [{ reason: "billing", title: "Billing needs a decision", stopped_at: expect.any(String) as string }] });
     expect(held.run_stops).toHaveLength(1);
+    // It says what a terminal can do about it, as its card does (Kiln Follow Your Run UI AC-CLI-01).
+    expect(held.run_stops).toMatchObject([terminalFields(buildSnapshot(engine).runStops![0]!.terminal)]);
     // The header names the stop and when it stopped, and adds that nothing new starts; the terminal and the home screen's Needs you line say the same (AC-PAGE-03).
     const runStoppedAt = (held.run_stops as { stopped_at: string }[])[0]!.stopped_at;
     expect(held.header).toEqual({ state: "needs_you", label: "Needs you", phases: [], subject: "Billing needs a decision", stopped_at: runStoppedAt, additions: ["up to 2 at once", "nothing new starts until it is resolved"] });
@@ -618,7 +655,7 @@ describe("several phases in progress at once", () => {
     expect(snapshot.phases.find(row => row.id === "3")!.waits).toEqual({ reason: "after", phases: ["1"], stopped: { phase: "1", state: "needs_you" } });
     expect(snapshot.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
     expect(snapshot.phases.find(row => row.id === "5")!.waits).toEqual({ reason: "waits_to_run_alone", phases: ["1", "2"] });
-    expect(snapshot.header).toEqual({ state: { kind: "needs_you", phases: ["1"], inProgress: 2, stoppedAt: snapshot.inProgress![0]!.needsYou!.stoppedAt, title: "Part 1" }, maximum: 2, addition: { kind: "wait_for_stopped", phases: ["3"], stopped: "1" } });
+    expect(snapshot.parallelHeader).toEqual({ state: { kind: "needs_you", phases: ["1"], inProgress: 2, stoppedAt: snapshot.inProgress![0]!.needsYou!.stoppedAt, title: "Part 1" }, maximum: 2, addition: { kind: "wait_for_stopped", phases: ["3"], stopped: "1" } });
     // The terminal says the same, with when the phase stopped.
     expect(whereItStands(engine)).toMatch(/^needs you · Phase 1 · Part 1 · stopped \d{1,2}:\d{2} [AP]M · up to 2 at once · phase 3 waits for phase 1$/);
     // The home screen's Needs you line names the stopped phase and adds the same.
@@ -635,8 +672,8 @@ describe("several phases in progress at once", () => {
     await gate.reached("1", "2");
     const snapshot = buildSnapshot(engine);
     expect(snapshot.phases.slice(2).map(row => [row.id, row.state, row.waits])).toEqual([["3", "next", { reason: "no_place" }], ["4", "planned", { reason: "waits_to_run_alone", phases: ["1", "2"] }]]);
-    expect(snapshot.header).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "runs_alone", phase: "4" } });
-    expect(whereItStands(engine)).toBe("implementing 2 phases · up to 2 at once · phase 4 runs alone");
+    expect(snapshot.parallelHeader).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "runs_alone", phase: "4" } });
+    expect(whereItStands(engine)).toBe("running phases 1 and 2 · up to 2 at once · phase 4 runs alone");
     gate.open("1"); gate.open("2");
     await engine.settled();
     expect(engine.record.completedAt).toBeDefined();

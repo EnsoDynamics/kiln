@@ -1,9 +1,10 @@
 import { modelDefaultsPath } from "./models/model-defaults.js";
 import { newRequirements } from "./requirements/stages.js";
-import { documentsStand, standsWithRound } from "./requirements/branches.js";
+import { adoptBuild, adoptStartChecks, adoptStartedByHand } from "./engine/start-adoption.js";
 import { runHome } from "./home/home.js";
 import { prdDeliveries } from "./engine/prd-deliveries.js";
 import { otherStartedBranches } from "./engine/start-from.js";
+import { startButtonOf } from "./engine/start-card.js";
 import { expandHome } from "./engine/worktree-setup.js";
 import { startPath, writtenDirectory } from "./requirements/run-path.js";
 import { preflightKey } from "./state/activity-keys.js";
@@ -27,6 +28,8 @@ import { tellHomeToSwitch } from "./home/home-update.js";
 import { basename, dirname, resolve, join } from "node:path";
 import { Engine, type ResetOutcome, type ResetStartChecks, type StopReport, type TerminalEvent } from "./engine/engine.js";
 import { recoverReset, resetFailureReason } from "./engine/reset.js";
+import { recordedStageNumber } from "./engine/run-facts.js";
+import { activityKeyKind } from "./state/activity-keys.js";
 import type { Receipt } from "./control/commands.js";
 import { originBranches } from "./engine/git-reads.js";
 import { documentsFound, PR_TITLE } from "./engine/snapshot.js";
@@ -35,7 +38,7 @@ import { findExecutable, WINDOWS_CTRL_C_GRACE_MS } from "./platform/helper-proce
 import { isCloudServer } from "./platform/cloud-server.js";
 import { KeepAwake } from "./platform/keep-awake.js";
 import { openBrowser, type BrowserOpening } from "./platform/open-browser.js";
-import { structureOf, type PhasePlan } from "./plan/phase-plan.js";
+import type { PhasePlan } from "./plan/phase-plan.js";
 import { runAddRepository } from "./add-repository-command.js";
 import type { FoundRepository } from "./engine/repositories.js";
 import type { NamedRepositoryRow } from "./engine/plan-repositories.js";
@@ -286,7 +289,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
       context.stderr.write(`kiln: ${error.message}\n`);
       return EXIT_START_CHECKS_FAILED;
     }
-    if (resumeImmediately && record?.startedAt === undefined) return usageError(context, "kiln: --resume requires an already-started execution. Run without --resume and press Start first.");
+    if (resumeImmediately && record?.startedAt === undefined) return usageError(context, "kiln: --resume requires an already-started execution. Run without --resume and start it on its page first.");
     // Which Kiln this is, before any check that takes a while (AC-START-09). A home screen that starts a run has said its own.
     if (!startingHome(context.env)) context.stdout.write(`${terminalColors(context.stdout, context.env).grey(`Kiln ${versionLine(KILN_VERSION, readBuildInfo(new URL("./build-info.json", import.meta.url)))}`)}\n`);
     const work = record?.startedAt === undefined ? notStarted(run, record) : underway(run, record);
@@ -353,30 +356,6 @@ function saveTypedBranch(run: KilnRun, record: PrdRecord, report: Awaited<Return
 /** The branch the start checks found holding the PRD's later work, when one does. */
 const openBranch = (report: Awaited<ReturnType<typeof runStartChecks>>): string | undefined => (report.startedByHand?.branch ?? report.holdingBranch)?.name;
 
-/** A PRD started by hand: where its documents stand, and the branch that holds it (AC-BEGIN-04). */
-function adoptStartedByHand(record: PrdRecord, report: Awaited<ReturnType<typeof runStartChecks>>): void {
-  if (!report.startedByHand || !record.requirements) return;
-  const files = (report.origin?.files ?? []).map(file => basename(file));
-  const folder = basename(record.prdDirectory!);
-  // A committed round part-way through, which `kiln run` accepts, is named as the home screen names it (AC-BEGIN-04).
-  const cancelled = report.plan ? structureOf(report.plan).filter(phase => phase.cancelled).map(phase => phase.fileName) : [];
-  record.requirements.standsAt = standsWithRound(documentsStand(files, folder, cancelled), file => files.includes(file), folder);
-  const branch = report.startedByHand.branch;
-  if (branch) record.requirements.holdingBranch = branch.name;
-  else delete record.requirements.holdingBranch;
-}
-
-/**
- * A PRD whose phase plan the start checks found: today's Documents found with no requirements side,
- * even over a never-started record written before the plan existed, since a record never started
- * is not a run (AC-BEGIN-05).
- */
-function adoptBuild(record: PrdRecord, report: Awaited<ReturnType<typeof runStartChecks>>): void {
-  if (report.origin || !report.plan || record.startedAt !== undefined) return;
-  delete record.requirements;
-  if (record.origin?.kind === "prd") delete record.origin;
-}
-
 /** An engine over the PRD's record, with keep-awake for the sessions it runs. */
 function makeEngine(
   run: KilnRun,
@@ -404,8 +383,9 @@ function makeEngine(
       prdDirectoryFromRoot: location.prdDirectoryFromRoot,
       featureName: location.featureName,
     },
-    // A missing gh or claude fails its call, and so the check or session that needed it, as git's errors do.
-    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}), cursor: tools.cursor ?? "agent", ...(tools.antigravity ? { antigravity: tools.antigravity } : {}) },
+    // A missing gh or claude fails its call, and so the check or session that needed it, as git's errors do. An agent
+    // missing now goes by its command's name, so one installed while Kiln is open is found when the agents are read again.
+    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", codex: tools.codex ?? "codex", cursor: tools.cursor ?? "agent", antigravity: tools.antigravity ?? "agy" },
     env: context.env,
     stateDirectory: run.stateDirectory,
     record,
@@ -473,8 +453,18 @@ async function afterReset(run: KilnRun, receipt: Receipt): Promise<ResetOutcome>
     terminalWriter(run)(formatResetLine(new Date(), terminalColors(run.context.stdout, run.context.env)));
     return { ok: true, controlToken: engine.controlView().token };
   } catch (error) {
-    return fail(`Kiln was reset but couldn't open Documents found: ${error instanceof Error ? error.message : String(error)}. Run kiln run again.`);
+    return fail(`Kiln was reset but couldn't open the start page: ${error instanceof Error ? error.message : String(error)}. Run kiln run again.`);
   }
+}
+
+/** The start checks read afresh for a page already open: a reset's page as it opens, and any start page's Check again. */
+function startChecksAgain(run: KilnRun): () => Promise<ResetStartChecks> {
+  const { location, tools, context } = run;
+  return async () => {
+    // gh is looked up on the PATH again, so installing it clears "gh isn't on the PATH." on reload.
+    const report = await runStartChecks(location, { ...tools, gh: findExecutable("gh", context.env) }, context.env, undefined, startContext(run, readPrdRecord(run.stateDirectory)));
+    return { report, prdTree: await prdTreeAtHead({ git: tools.git, env: context.env }, location.checkoutRoot, location.prdDirectoryFromRoot) };
+  };
 }
 
 /**
@@ -486,25 +476,12 @@ async function resetEngine(run: KilnRun): Promise<Engine> {
   const git = { git: tools.git, env: context.env };
   const fresh = readPrdRecord(run.stateDirectory);
   if (fresh) await followWrittenPrd(location, fresh, context.cwd, tools.git, context.env);
-  const startChecks = async (): Promise<ResetStartChecks> => {
-    // gh is looked up on the PATH again, so installing it clears "gh isn't on the PATH." on reload.
-    const report = await runStartChecks(location, { ...tools, gh: findExecutable("gh", context.env) }, context.env, undefined, startContext(run, readPrdRecord(run.stateDirectory)));
-    return { report, prdTree: await prdTreeAtHead(git, location.checkoutRoot, location.prdDirectoryFromRoot) };
-  };
+  const startChecks = startChecksAgain(run);
   const checks = await startChecks();
   const record = readPrdRecord(run.stateDirectory);
   if (!record) throw new Error("the fresh record is missing");
   if (checks.report.github) record.repository.github = checks.report.github;
-  if (record.origin && (!record.prdDirectory || checks.report.startedByHand)) {
-    // The source material keeps its origin once a PRD was written from it; a PRD started by hand takes the one Kiln read.
-    if (!record.prdDirectory || record.origin.kind === "prd") record.origin = checks.report.origin ?? record.origin;
-    if (!record.prdDirectory) record.featureName = record.origin.title;
-    record.requirements = newRequirements();
-    record.settings.waitAtEarlyReview = true;
-    record.settings.modelChoices.stages = {};
-    adoptStartedByHand(record, checks.report);
-  }
-  adoptBuild(record, checks.report);
+  adoptStartChecks(record, checks.report);
   await fillNamedBases(git, record, checks.report.repositories);
   writePrdRecord(run.stateDirectory, record);
   const engine = makeEngine(run, record, terminalWriter(run), { prdTree: checks.prdTree, plan: checks.report.plan, repositories: checks.report.repositories, named: checks.report.named }, startChecks);
@@ -634,7 +611,7 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   writePrdRecord(run.stateDirectory, record);
 
   const write = terminalWriter(run);
-  const engine = makeEngine(run, record, write, { prdTree, plan: report.plan, repositories: report.repositories, named: report.named });
+  const engine = makeEngine(run, record, write, { prdTree, plan: report.plan, repositories: report.repositories, named: report.named }, startChecksAgain(run));
   for (const text of run.repositoryLinesSaid) engine.repositoryLinesSaid.add(text);
   await engine.openStartFrom({ branch: openBranch(report) });
   if (startError !== undefined) engine.startError = startError;
@@ -643,11 +620,11 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   const outColors = terminalColors(context.stdout, context.env);
   for (const text of report.lines) write(formatRepositoryLine(new Date(), text, outColors));
   const locating = engine.locatingRepositories.map((row) => row.question!.repository);
-  if (report.startedByHand && record.requirements?.standsAt) write(`Found ${record.featureName}, started by hand: ${record.requirements.standsAt}${report.startedByHand.branch ? `, on ${report.startedByHand.branch.name}` : ""}. Waiting for Start.`);
-  else if (report.origin) write(`Found ${report.origin.title} at ${report.origin.commit.slice(0, 7)}. Waiting for Start.`);
+  if (report.startedByHand && record.requirements?.standsAt) write(`Found ${record.featureName}, started by hand: ${record.requirements.standsAt}${report.startedByHand.branch ? `, on ${report.startedByHand.branch.name}` : ""}. Waiting for you to start it.`);
+  else if (report.origin) write(`Found ${report.origin.title} at ${report.origin.commit.slice(0, 7)}. Waiting for you to start it.`);
   else write(formatDocumentsFound(location.featureName, report.found, outColors, engine.plannedRepositories.length + locating.length, locating.length));
   const { address, opening } = await serveAndOpen(run, engine, documents);
-  write(formatOpenedLine(address, opening, outColors, false, locating));
+  write(formatOpenedLine(address, opening, outColors, { button: startButtonOf(record), locating }));
   // Kiln lives in its terminal until Ctrl+C or a closed terminal (AC-KEEP-01); Start comes from the view.
   return stop.done;
 }
@@ -674,7 +651,7 @@ async function underway(run: KilnRun, record: PrdRecord): Promise<number> {
     await engine.adoptLeftOverLive();
     const { address, opening } = await serveAndOpen(run, engine);
     if (engine.folderMissing) write(formatFolderMissing(engine.folderMissing, opening.kind === "opened" ? address : undefined, colors));
-    if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors, true));
+    if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors));
     stop.status.clear();
     engine.startupFinished();
     return stop.done;
@@ -690,7 +667,7 @@ async function underway(run: KilnRun, record: PrdRecord): Promise<number> {
   const missing = engine.folderMissing as Engine["folderMissing"];
   if (decision.kind === "folder_missing" && missing) write(formatFolderMissing(missing, openedAddress, colors));
   else write(formatDecisionLine(decision, engine, colors, openedAddress));
-  if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors, true));
+  if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors));
   stop.status.clear();
   engine.startupFinished();
   // Default restarts stay at review; --resume permits eligible continuation after serving.
@@ -744,6 +721,9 @@ function auditTitle(event: Extract<TerminalEvent, { kind: "audit" }>): string {
   return event.line ? `${event.title} · ${event.line}` : event.title;
 }
 
+/** What stands for a piece of work in the terminal's second column: a phase by its id, a requirements stage by the mark in its circle on the plan, "R2" (Kiln Follow Your Run UI AC-JOURNEY-04). */
+const lineId = (record: PrdRecord, key: string) => activityKeyKind(key) === "requirements" ? `R${recordedStageNumber(record, key) ?? ""}` : key;
+
 function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: TerminalColors, viewAddress?: string): string {
   const columns = planColumns(record.plan ?? []);
   const where = viewAddress === undefined ? {} : { viewAddress };
@@ -760,7 +740,7 @@ function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: Termin
     case "phase":
       return formatPhaseLine(
         event.at,
-        event.phaseId,
+        lineId(record, event.phaseId),
         event.title,
         event.event === "done"
           ? { kind: "done", pushedSha: event.pushedSha ?? "", ...(event.pushes ? { pushes: event.pushes } : {}) }
@@ -771,7 +751,7 @@ function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: Termin
         colors,
       );
     case "repository_added":
-      return formatPhaseLine(event.at, event.phaseId, event.title, { kind: "added", name: event.name }, columns, colors);
+      return formatPhaseLine(event.at, lineId(record, event.phaseId), event.title, { kind: "added", name: event.name }, columns, colors);
     case "pull_request":
       return formatPhaseLine(
         event.at,

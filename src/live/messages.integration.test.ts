@@ -73,7 +73,7 @@ it.skipIf(process.platform !== "darwin")("detects a new external billing route b
   } finally { writeFileSync(join(h.sandbox.root, "release"), "done"); await h.engine.settled(); }
 });
 it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery and closes admission at 32 inputs even after assistant-only read evidence", async () => {
-  const target = await setup([{ liveMessages: 32, readOnly: true }, { waitForFile: "release" }, { result: "Uncorrelated ending." }, { exitNow: 0 }]);
+  const target = await setup([{ liveMessages: 32, readOnly: true }, { waitForFile: "release" }, { result: "Uncorrelated ending.\n\n```kiln-question\nCard or store credit?\n```" }, { exitNow: 0 }]);
   for (const text of ["  ", "\0", "\ud800", "x".repeat(4001)]) expect((await post("live/message", { instructionId: "invalid", target, text })).status).toBe(text.length > 4000 ? 413 : 400);
   for (let i = 0; i < 32; i++) { const answer = await post("live/message", { instructionId: `m${i}`, target, text: `message ${i}` }); expect(answer.status, JSON.stringify(answer.body)).toBe(202); await h.engine.commands.settled(); }
   await waitFor(() => receipt("m31").message?.delivery === "received");
@@ -85,6 +85,8 @@ it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery 
   expect(receipt("m0").message).toMatchObject({ delivery: "uncertain", receivedAt: expect.any(String) });
   expect(soleHold(h.engine.record)!.kind).toBe("delivery_recovery");
   expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+  // Kiln still judges what the session left, and keeps what it asked (Kiln Follow Your Run UI AC-STOP-01).
+  expect(h.engine.record.phases["1"]!.stop).toMatchObject({ question: "Card or store credit?", checks: expect.arrayContaining([expect.objectContaining({ name: "Phase doc closed", passed: false })]) });
 });
 it.skipIf(process.platform !== "darwin")("holds uncertain delivery through restart and human acknowledgement, and resumes only by explicit hand-back", async () => {
   const target = await setup([{ liveMessages: 1, uncorrelated: true, exitAfter: true }]);
@@ -196,7 +198,8 @@ it.skipIf(process.platform !== "darwin").each(["intent", "write_started", "write
     expect(await isProcessLive(run.pid!, run.processStartTime)).toBe(!boundary.endsWith("review")); expect(h.claudeCalls()).toHaveLength(1);
     if (boundary === "write_completed") {
       await h.engine.decide();
-      expect(h.engine.liveView()).toMatchObject({ available: true, input: { available: false } });
+      // Kiln can still ask it to pause, which takes hold once the session ends by itself (Kiln Follow Your Run UI AC-PAUSE-01).
+      expect(h.engine.liveView()).toMatchObject({ available: true, pauses: "at_end", input: { available: false } });
       // The recovered attempt's reasons name Pause now (Kiln Pause Now AC-PAUSE-02).
       expect(h.engine.liveView()?.input?.reason).toBe("Input connection lost. Your unsent draft is retained; use Pause now to recover.");
       expect(h.engine.controlView().controls.find(c => c.name === "verify-and-advance")).toMatchObject({ available: false, reason: expect.any(String) });
@@ -208,10 +211,11 @@ it.skipIf(process.platform !== "darwin").each(["intent", "write_started", "write
         const take = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Pause now')`;
         await page.waitFor(`${take} && !${take}.disabled`);
         expect(await page.evaluate("document.body.innerText")).toContain("Input connection lost");
-        expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message').disabled`)).toBe(true);
+        // Nothing can be sent from it (Kiln Follow Your Run UI AC-MESSAGE-01).
+        expect(await page.evaluate("document.querySelector('[data-message-field=\"none\"]') !== null")).toBe(true);
         await page.evaluate(`${take}.click()`);
-        // The pause panel turns to its pausing wording with Cancel, and Pause now is no longer offered (Kiln Pause Now AC-PAUSE-03).
-        await page.waitFor(`/^Pausing — /.test(document.querySelector('.pausing .title')?.textContent ?? '') && Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Cancel pause and keep going') && !${take}`);
+        // The page says what the pause waits for, with Cancel, and Pause now is no longer offered (Kiln Pause Now AC-PAUSE-03).
+        await page.waitFor(`document.body.innerText.includes('Pausing — Claude') && Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Cancel') && !${take}`);
         writeFileSync("/tmp/kiln-phase8-restarted-uncertain-390.png", await page.screenshot());
         expect(page.problems).toEqual([]);
       } finally { await page.close(); await browser.close(); await server.close(); server = undefined; }

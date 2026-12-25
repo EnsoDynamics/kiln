@@ -116,10 +116,11 @@ export function closingAudits(record: Parameters<typeof limitsInForce>[0] & Para
  * The lowest value a limit may be set to: the runs of that audit already made in this execution,
  * the one under way included, so 0 only while none has started; 0 once `atPullRequest` is
  * written, since nothing in this execution reads `Settings` again and a continuation starts with
- * an empty ledger (Kiln Optional Implementation Steps AC-ZERO-01).
+ * an empty ledger (Kiln Optional Implementation Steps AC-ZERO-01). `released`: the run works again
+ * after its finish, so `Settings` is read again whatever is written.
  */
-export function limitFloor(record: Parameters<typeof limitsInForce>[0], kind: LoopKind): number {
-  if (record.auditLoops?.atPullRequest) return 0;
+export function limitFloor(record: Parameters<typeof limitsInForce>[0], kind: LoopKind, released = false): number {
+  if (record.auditLoops?.atPullRequest && !released) return 0;
   return loopsUsed(record.auditLoops, kind);
 }
 

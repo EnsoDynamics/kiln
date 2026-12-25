@@ -8,7 +8,9 @@ import { writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import type { Snapshot } from "../engine/snapshot.js";
-import { accountsSample, handBackSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, pausedHoldSnapshot, USAGE_LIMIT_NOW, pausingSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { runStopFound } from "../engine/stop-words.js";
+import { sampleTerminal } from "../test-support/sample-work-facts.js";
+import { accountsSample, handBackSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, offerSample, pausedHoldSnapshot, USAGE_LIMIT_NOW, pausingSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
 
 const running = runningSnapshot;
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
@@ -21,6 +23,9 @@ let chrome: HeadlessChrome;
 beforeAll(async () => { chrome = await launchChrome(); });
 afterAll(async () => { await chrome?.close(); });
 const button = (label: string) => `Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()===${JSON.stringify(label)})`;
+type RunStop = NonNullable<Snapshot["runStops"]>[number];
+/** A stop of the whole run with what its own checks found and its terminal command, as the engine gives one. */
+const runStop = (stop: Omit<RunStop, "found" | "terminal">): RunStop => ({ ...stop, found: runStopFound(stop), terminal: sampleTerminal("run", {}, "settle") });
 /** A button on one phase's card, by its label. */
 const cardButton = (phase: string, label: string) => `Array.from(document.querySelectorAll('[data-phase-card="${phase}"] button')).find(e=>e.textContent.trim()===${JSON.stringify(label)})`;
 const cardText = (phase: string) => `document.querySelector('[data-phase-card="${phase}"]').innerText`;
@@ -29,19 +34,20 @@ it("keeps billing on the run's card, with the check verdicts and changed items t
   const snapshot = sideBySide();
   const first = snapshot.inProgress![0]!;
   const second = snapshot.inProgress![1]!;
-  const [plan, billing] = snapshot.runStops!;
+  const [plan, billing] = structuredClone(snapshot.runStops!);
   const item = { kind: "known_problem" as const, subject: "new-dependency", text: "Phase 4 names an unknown dependency", against: "feature-tip" };
   const other = { ...item, subject: "changed-dependency", text: "Phase 5 has a different unknown dependency" };
   plan!.checks = [
     { name: "Feature branch current", passed: true, waived: true, facts: ["Earlier check"], items: [{ ...item, text: "Earlier check", waiver: { waiverId: "waiver", activityKey: "run", via: "browser", account: "tester", at: plan!.stoppedAt } }] },
     { name: "Phase plan reads", passed: false, facts: [item.text, other.text], items: [item, other] },
   ];
-  plan!.markComplete = { offered: true, label: "Continue in normal order", heading: "Continue anyway?", checkRunId: "check-2", continueInOrder: true, items: [], failingChecks: 1, nextActivity: null, resultingLabel: "", sentence: [], noReport: false };
+  plan!.markComplete = offerSample({ kind: "plan", name: "the run", checks: [{ name: "Phase plan reads", found: [item.text] }], plan: [{ id: "7", from: "phase-7-refund-receipts.md", leftOut: ["phase-7-returns-dashboard.md"] }], resume: false }, { label: "Carry on without fixing it", activity: "The run", checkRunId: "check-2", continueInOrder: true, items: [], nextActivity: null });
   snapshot.accounts = accountsSample("separate_charges");
   billing!.phaseId = first.phaseId;
   billing!.kind = "billing";
   billing!.billingAgentId = "claude_code";
   billing!.checks = [{ name: "Billing approval", passed: false, facts: ["Review metered use before continuing"] }];
+  snapshot.runStops = [runStop(plan!), runStop(billing!)];
   const ownCheck = "The phase did not close its own document";
   first.needsYou = { ...second.needsYou!, phaseId: first.phaseId, kind: "done_check", checks: [{ name: "Phase doc closed", passed: false, facts: [ownCheck] }] };
   snapshot.needsYou = { ...first.needsYou, kind: "billing", checks: billing!.checks };
@@ -70,11 +76,18 @@ it("keeps billing on the run's card, with the check verdicts and changed items t
     expect(await page.evaluate<string>(cardText(first.phaseId))).toContain(ownCheck);
     expect(await page.evaluate<string>(cardText(second.phaseId))).not.toMatch(/Needs you/i);
     const checks = await page.evaluate<string>("document.querySelector('[data-run-stop]').innerText");
-    expect(checks).toMatch(/Feature branch current\s+Waived\s+Waived/);
-    expect(checks).toMatch(/Billing approval\s+Not yet\s+Review metered use/);
-    await page.evaluate(`${button("Continue in normal order")}.click()`);
-    await page.waitFor(`document.querySelector('[data-run-stop] [role="status"]')?.innerText.includes('marked Changed')`);
-    const changed = await page.evaluate<string>("document.querySelector('[data-run-stop] .checks').innerText");
+    // Each stop lists what it lacks, and nothing that is settled (Kiln Follow Your Run UI AC-STOP-03).
+    expect(checks).not.toMatch(/Feature branch current|Waived/);
+    expect(checks).toMatch(/The phase plan needs fixing[\s\S]*Phase 4 names an unknown dependency\s+Phase 5 has a different unknown dependency/);
+    expect(checks).toMatch(/Billing needs a decision\s+Review metered use/);
+    // Going on without a fix asks before it sends anything (AC-WAIVE-01).
+    await page.evaluate(`${button("Carry on without fixing it")}.click()`);
+    await page.waitFor(`!!document.querySelector('[data-run-stop] [data-going-on]')`);
+    expect(await page.evaluate<string>("document.querySelector('[data-going-on]').innerText")).toMatch(/Phase 7/i);
+    expect(server.commands).toEqual([]);
+    await page.evaluate(`document.querySelector('[data-going-on-yes]').click()`);
+    await page.waitFor(`document.querySelector('[data-going-on] [role="status"]')?.innerText.includes('marked Changed')`); // Asked again, from what the check found.
+    const changed = await page.evaluate<string>("document.querySelector('[data-run-stop] [data-leading]').innerText");
     expect(changed).toContain(`New ${item.text}`);
     expect(changed).toContain(`Changed ${other.text}`);
     const approval = '[data-run-stop] [data-separate-charges] input';
@@ -89,7 +102,7 @@ it("keeps billing on the run's card, with the check verdicts and changed items t
     await page.waitFor(`location.pathname.endsWith('/phase/${first.phaseId}') && document.body.innerText.includes(${JSON.stringify(ownCheck)})`);
     expect(await page.evaluate<string>("document.body.innerText")).not.toMatch(/Billing needs a decision|Review metered use/);
     await page.navigate(`location.href = ${JSON.stringify(`${server.address}/phase/${second.phaseId}`)}`);
-    await page.waitFor(`location.pathname.endsWith('/phase/${second.phaseId}') && document.querySelector('.detail-page')`);
+    await page.waitFor(`location.pathname.endsWith('/phase/${second.phaseId}') && document.querySelector('main[data-page=session]')`);
     const detail = await page.evaluate<string>("document.body.innerText");
     expect(detail).toContain("This phase’s launch waits for the run’s billing approval.");
     expect(detail).toMatch(/Waiting to launch/i);
@@ -112,10 +125,10 @@ function sideBySide(): Snapshot {
       { phaseId: "3", key: "3", state: "needs_you", headerState: "needs_you", needsYou: { ...stopped, phaseId: "3" }, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-3", branch: "wt/customer-returns-phase-3" }, controlToken: "token-3" },
     ],
     runStops: [
-      { phaseId: "run", kind: "done_check", title: "The phase plan doesn't read", stoppedAt: "2026-10-17T15:50:00Z", checks: [{ name: "The phase plan reads", passed: false, facts: ["phase-4-labels.md: the dependency list names phase 9"] }], checkedAt: "2026-10-17T15:50:00Z" },
-      { phaseId: "4", kind: "done_check", title: "Billing needs a decision", stoppedAt: "2026-10-17T15:52:00Z", checks: [] },
+      runStop({ phaseId: "run", kind: "done_check", title: "The phase plan needs fixing", stoppedAt: "2026-10-17T15:50:00Z", checks: [{ name: "Phase plan reads", passed: false, facts: ["phase-4-labels.md: the dependency list names phase 9"] }], checkedAt: "2026-10-17T15:50:00Z" }),
+      runStop({ phaseId: "4", kind: "done_check", title: "Billing needs a decision", stoppedAt: "2026-10-17T15:52:00Z", checks: [] }),
     ],
-    header: { state: { kind: "needs_you", phases: [], inProgress: 2, runStop: { title: "The phase plan doesn't read", stoppedAt: "2026-10-17T15:50:00Z" } }, maximum: 2, addition: { kind: "run_stopped" } },
+    parallelHeader: { state: { kind: "needs_you", phases: [], inProgress: 2, runStop: { title: "The phase plan needs fixing", stoppedAt: "2026-10-17T15:50:00Z" } }, maximum: 2, addition: { kind: "run_stopped" } },
   } as Snapshot;
 }
 
@@ -129,18 +142,19 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     // AC-PAGE-01: one card for the whole run's stops, each under its own heading, above one card per phase in plan order.
     expect(text).toMatch(/NEEDS YOU · THE WHOLE RUN|Needs you · the whole run/i);
     expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop]').length")).toBe(1);
-    expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-run-stop-part] h2')).map(e=>e.textContent.trim())")).toEqual(["The phase plan doesn't read", "Billing needs a decision"]);
-    expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop] button').length")).toBe(1);
+    expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-run-stop-part] h2')).map(e=>e.textContent.trim())")).toEqual(["The phase plan needs fixing", "Billing needs a decision"]);
+    // It says once that nothing new starts and which phase carries on; each stop has its terminal command, and one Check again looks at both (Kiln Follow Your Run UI AC-STOP-03).
+    expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-run-stop-line]')).map(e=>e.textContent.trim())")).toEqual(["Nothing new starts until both are settled. Phase 2b carries on and merges back when it finishes."]);
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop] [data-terminal=starts_new]').length")).toBe(2);
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop] [data-check-again]').length")).toBe(1);
     expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>e.dataset.phaseCard)")).toEqual(["2b", "3"]);
     expect(await page.evaluate<boolean>("document.querySelector('[data-run-stop]').compareDocumentPosition(document.querySelector('[data-phase-card]')) & Node.DOCUMENT_POSITION_FOLLOWING")).toBeTruthy();
-    // The stopped card holds what today's Needs you page holds for it: its steps, how the session ended, the reply and Resume,
-    // the terminal command and fresh-session prompt, each check row with its facts, and Check again (AC-PAGE-01).
+    // The stopped card holds what one stop's card holds: its steps, what it lacks with today's facts, what its agent said last,
+    // the reply and Resume, the terminal command and Check again (AC-PAGE-01; Kiln Follow Your Run UI AC-STOP-01).
     const stoppedCard = await page.evaluate<string>(cardText("3"));
-    expect(stoppedCard).toMatch(/Last message from[\s\S]*Critical finding, stopping to surface/i);
-    expect(stoppedCard).toMatch(/exit 0/);
+    expect(stoppedCard).toMatch(/said last[\s\S]*Critical finding, stopping to surface/i);
     expect(stoppedCard).toContain("claude --resume");
-    expect(stoppedCard).toContain("Session can’t be opened? Copy a prompt for a fresh session instead");
-    expect(stoppedCard).toMatch(/Phase doc closed[\s\S]*No Closed line in phase-2b-store-credit\.md/);
+    expect(stoppedCard).toMatch(/Phase document closed\s+Not yet[\s\S]*No Closed line in phase-2b-store-credit\.md/);
     expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"3\"] .steps').length")).toBe(1);
     expect(await page.evaluate<boolean>(`!!${cardButton("3", "Check again")} && !!${cardButton("3", "Resume")} && document.querySelectorAll('[data-phase-card="3"] textarea').length === 1`)).toBe(true);
     // Not the page around it: no second header or Accounts card inside the card.
@@ -150,20 +164,20 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     if (width >= 1200) expect(tops[0]).toBe(tops[1]); else expect(tops[1]).toBeGreaterThan(tops[0]!);
     // AC-PAGE-02: the card at Merge back names whose work it brings in.
     expect(await page.evaluate<string>("document.querySelector('[data-bringing-in]').innerText")).toMatch(/Bringing in phase 2a[\s\S]*re-running the tests before it merges back/);
-    // AC-PAGE-03: the header names the whole run's stop and when, in place of the count, with In parallel's additions.
+    // The header says what the whole run's stop needs (Kiln Follow Your Run UI AC-JOURNEY-04); what comes next stands over the cards (AC-PAGE-03).
     const header = await page.evaluate<string>("document.querySelector('.header .state').innerText");
-    expect(header).toMatch(/Needs you[\s\S]*The phase plan doesn't read[\s\S]*Stopped[\s\S]*up to 2 at once[\s\S]*nothing new starts until it is resolved/i);
+    expect(header.replace(/\s+/g, " ")).toBe("Needs you Waiting for you Fix the phase plan");
+    expect(await page.evaluate<string>("document.querySelector('[data-work-heading]').innerText")).toMatch(/Two phases in progress\s+Nothing new starts until both are settled/);
     expect(header).not.toContain("phases done");
-    expect(text).toContain("nothing new starts until it is resolved");
-    // A working card keeps its own Control live session link.
-    expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toContain("Control live session");
+    // A working card keeps its own way to its session (Kiln Follow Your Run UI AC-NOW-02).
+    expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toContain("Watch the session");
     // AC-PAGE-04: the unstarted phase's line and its Runs alone tag.
-    expect(await page.evaluate<string>("document.querySelector('li[data-phase=\"4\"]').innerText")).toMatch(/Runs alone[\s\S]*Starts when a phase in progress finishes[\s\S]*Runs alone: merges in phase 2a/);
+    expect(await page.evaluate<string>("document.querySelector('li[data-phase=\"4\"]').innerText")).toMatch(/Runs alone[\s\S]*Merges in phase 2a[\s\S]*Starts when a phase in progress finishes/);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 
     // The run's Check again names no phase.
-    await page.evaluate(`document.querySelector('[data-run-stop] button').click()`);
-    await page.waitFor(`!document.querySelector('[data-run-stop] button').disabled`);
+    await page.evaluate(`document.querySelector('[data-run-stop] [data-check-again]').click()`);
+    await page.waitFor(`!document.querySelector('[data-run-stop] [data-check-again]').disabled`);
     const run = sent.find(one => one.command === "POST /api/check-again")!;
     expect(run.headers["x-kiln-phase"]).toBeUndefined();
 
@@ -182,7 +196,7 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     expect(sent.find(one => one.command === "POST /api/check-again")?.headers).toMatchObject({ "x-kiln-phase": "3", "x-kiln-status": "token-3" });
 
     // Phase 3's own page acts on phase 3, with phase 3's token.
-    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(e=>e.textContent.includes('Open phase 3')).click()`);
+    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="3"] a')).find(e=>e.textContent.includes('Read the session')).click()`);
     await page.waitFor(`location.pathname.endsWith('/phase/3') && !!${button("Check again")}`);
     sent.length = 0;
     await page.evaluate(`${button("Check again")}.click()`);
@@ -206,7 +220,7 @@ function afterRestart(): Snapshot {
       { phaseId: "3", key: "3", state: "waiting", headerState: "waiting", waiting, resumeHeldBy: { reason: "restart" }, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-3", branch: "wt/customer-returns-phase-3" }, controlToken: "token-3" },
     ],
     restartReview: { phases: [{ activityKey: "2b", action: "resume" }, { activityKey: "3", action: "wait" }] },
-    header: { state: { kind: "interrupted", phases: ["2b"], inProgress: 2, title: "Store credit" }, maximum: 2 },
+    parallelHeader: { state: { kind: "interrupted", phases: ["2b"], inProgress: 2, title: "Store credit" }, maximum: 2 },
   } as unknown as Snapshot;
 }
 
@@ -215,17 +229,17 @@ it("keeps the Runs alone tag on a phase that has already started (AC-PAGE-04)", 
   snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, runsAlone: { reason: "merge_in", phases: ["2a"] } } : row.id === "3" ? { ...row, state: "planned" } : row);
   snapshot.inProgress = snapshot.inProgress!.slice(0, 1);
   snapshot.restartReview = { activityKey: "2b", action: "resume", phases: [{ activityKey: "2b", action: "resume" }] };
-  snapshot.header = { state: { kind: "interrupted", phases: ["2b"], inProgress: 1, title: "Store credit" }, maximum: 2 };
+  snapshot.parallelHeader = { state: { kind: "interrupted", phases: ["2b"], inProgress: 1, title: "Store credit" }, maximum: 2 };
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
   try {
     await page.waitFor(`!!document.querySelector('li[data-phase="2b"]')`);
-    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] .alone')?.textContent`)).toBe("Runs alone");
-    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] [data-runs-alone]')?.textContent`)).toBe("Runs alone: merges in phase 2a");
+    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] .row-tag')?.textContent`)).toBe("Runs alone");
+    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] [data-runs-alone]')?.textContent`)).toBe("Merges in phase 2a");
   } finally { await page.close(); await server.close(); }
 });
 
-it("after a restart shows the review above the cards with Resume Kiln, an interrupted card, and a waiting card that says the restart review holds it (AC-PAGE-01)", async () => {
+it("after a restart shows how each phase goes on above the cards with Resume Kiln, an interrupted card, and a waiting card whose wait it starts again (AC-PAGE-01; Kiln Follow Your Run UI AC-STOP-03)", async () => {
   const sent: string[] = [];
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: afterRestart(), respond: async command => { sent.push(command); return { status: 200, body: { ok: true } }; } });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
@@ -233,14 +247,14 @@ it("after a restart shows the review above the cards with Resume Kiln, an interr
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2 && !!document.querySelector('[data-restart-review]')`);
     // The run's card sits above the phases' cards.
     expect(await page.evaluate<boolean>("!!(document.querySelector('[data-restart-review]').compareDocumentPosition(document.querySelector('[data-phase-card]')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
-    expect(await page.evaluate<string>("document.querySelector('[data-restart-review]').innerText")).toMatch(/Kiln was stopped while 2 phases were in progress[\s\S]*2b[\s\S]*Interrupted\. Resume Kiln carries it on\.[\s\S]*3[\s\S]*Waits for usage again, with a fresh reading\.[\s\S]*Resume Kiln/);
+    expect(await page.evaluate<string>("document.querySelector('[data-restart-review]').innerText")).toMatch(/Kiln was stopped while two phases were in progress\s+2b\s+Carries its conversation on\s+3\s+Waits (for|until) Claude Code[\s\S]*Resume Kiln/);
     expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toMatch(/INTERRUPTED|Interrupted/);
     // Its steps as they stood (mockup 17).
     expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"2b\"] .steps li:not(.rule)').length")).toBe(running().current!.steps.length);
     const waitingCard = await page.evaluate<string>("document.querySelector('[data-phase-card=\"3\"]').innerText");
     expect(waitingCard).toMatch(/Waiting for usage/i);
-    expect(waitingCard).toContain("Action required: the restart review holds its automatic resume.");
-    expect(waitingCard).not.toContain("resumes by itself");
+    expect(waitingCard).toContain("Resume Kiln starts its wait again.");
+    expect(waitingCard).not.toContain("carries on by itself");
     // A phase the review lists has no Resume now of its own; Resume Kiln acts on it.
     expect(await page.evaluate<boolean>(`!${cardButton("3", "Resume now")}`)).toBe(true);
     await page.evaluate(`${button("Resume Kiln")}.click()`);
@@ -258,6 +272,7 @@ function restingCards(): Snapshot {
   const pausing = pausingSnapshot();
   const paused = pausedHoldSnapshot();
   const carry = pausedHoldSnapshot({}, { history: { state: "unavailable", reason: "missing" } });
+  delete carry.needsYou!.resumeCommand;
   Object.assign(carry.needsYou!, { reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true, endsHold: "takeover" } });
   const waiting = waitingSnapshot().waiting!;
   const place = (id: string) => ({ folder: `~/devel/acme-shop-kiln/customer-returns-phase-${id}`, branch: `wt/customer-returns-phase-${id}` });
@@ -272,7 +287,7 @@ function restingCards(): Snapshot {
       { phaseId: "4", key: "4", state: "waiting", headerState: "waiting", waiting: { ...waiting, phaseId: "4" }, resumeHeldBy: { reason: "pause" }, workspace: place("4"), controlToken: "token-4" },
       { phaseId: "1", key: "1", state: "waiting", headerState: "waiting", waiting: { ...waiting, phaseId: "1" }, workspace: place("1"), controlToken: "token-1" },
     ],
-    header: { state: { kind: "pausing", phases: ["2b"], inProgress: 5 }, maximum: 3 },
+    parallelHeader: { state: { kind: "pausing", phases: ["2b"], inProgress: 5 }, maximum: 3 },
   } as unknown as Snapshot;
 }
 
@@ -282,49 +297,43 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
   const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000, timeZone: TIME_ZONE });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===5`);
-    // Pausing: the running card, its steps and Control live session link, with the pausing panel and its Cancel.
+    // Pausing: the card, its steps and the way to its session, with what the pause waits for and its Cancel.
     const pausingCard = await page.evaluate<string>(cardText("2b"));
     expect(pausingCard).toMatch(/^Pausing/im);
-    expect(pausingCard).toContain("Control live session");
+    expect(pausingCard).toContain("Watch the session");
     expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card=\"2b\"] .steps li:not(.rule)')).map(e=>e.innerText.trim())")).toEqual(runningSnapshot().current!.steps.map(step => expect.stringContaining(step.name)));
     expect(pausingCard).toContain("npm test -- src/refunds");
     expect(await page.evaluate<boolean>(`!!Array.from(document.querySelectorAll('[data-phase-card="2b"] button')).find(e=>/^Cancel/.test(e.textContent.trim()))`)).toBe(true);
     // Paused: Resume with its note, and the conversation's terminal command beside it.
     const pausedCard = await page.evaluate<string>(cardText("3"));
-    expect(pausedCard).toMatch(/Let Kiln carry on[\s\S]*Or take it over yourself/);
+    expect(pausedCard).toMatch(/Resume phase 3[\s\S]*Or carry it on in a terminal, then resume/);
     expect(pausedCard).toContain("claude --resume");
     expect(await page.evaluate<boolean>(`!!${cardButton("3", "Resume phase 3")}`)).toBe(true);
-    // Paused where the conversation can't be reopened: the carry-on and fresh-terminal cards, on its own card.
+    // Paused where the conversation can't be reopened: a reply that starts a new session, and the terminal command that starts one, on its own card.
     const carryCard = await page.evaluate<string>(cardText("5"));
-    expect(carryCard).toMatch(/Reply here and let Kiln carry on[\s\S]*Start a fresh session in your terminal/);
-    expect(carryCard).not.toContain("Or take it over yourself");
-    // Waiting with nothing holding it: when it resumes by itself, with its time bar, how the session ended, and the go-sooner step.
+    expect(carryCard).toMatch(/Reply here and let Kiln carry on[\s\S]*Starts a new session/);
+    expect(carryCard).not.toContain("claude --resume");
+    // Waiting with nothing holding it: which limit is used up, when it carries on by itself, and the command that signs in to another account (Kiln Follow Your Run UI AC-STOP-04).
     const freeCard = await page.evaluate<string>(cardText("1"));
-    expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"1\"] progress').length")).toBe(1);
-    expect(freeCard).toMatch(/exit 1/);
-    expect(freeCard).toMatch(/Go sooner on another account[\s\S]*claude auth login[\s\S]*--email/i);
-    // The waiting card holds the waiting screen's facts: the limit, its reset, the signed-in account with its plan and percent, and the 100% line (AC-LIMIT-01, AC-LIMIT-03).
-    expect(freeCard).toMatch(/Phase 1 is waiting for the 5-hour usage limit to reset\./);
-    expect(freeCard).toMatch(/Resets at 3:40 PM, in 1h 2m\./);
-    expect(freeCard).toMatch(/Signed in now[\s\S]*alex@acme-shop\.dev · Max plan[\s\S]*5-hour window 100%/i);
+    expect(freeCard).toMatch(/Claude Code’s 5-hour usage limit is used up\. It carries on by itself at 3:40 PM, in 1h 2m, when the limit resets\./);
+    expect(freeCard).toMatch(/claude auth login[\s\S]*--email/i);
     expect(freeCard).toContain("This account’s 5-hour usage limit is at 100% until 3:40 PM.");
-    // Its actions are the waiting screen's: no Check again and no terminal hand-back (AC-LIMIT-04).
-    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="1"] button')).map(e=>e.textContent.trim())`)).toEqual(["Copy command", "Resume now"]);
+    // Resume now is its one action: no Check again and no terminal hand-back.
+    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="1"] button')).map(e=>e.textContent.trim()).filter(Boolean)`)).toEqual(["Resume now"]);
     // Each resting card shows its own progress steps.
     const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.innerText.trim())`);
     expect([waitingSnapshot().waiting!.steps!.length, pausedHoldSnapshot().needsYou!.steps!.length]).toEqual([6, 6]);
     expect(await stepsOf("1")).toEqual(waitingSnapshot().waiting!.steps!.map(step => expect.stringContaining(step.name)));
     expect(await stepsOf("3")).toEqual(pausedHoldSnapshot().needsYou!.steps!.map(step => expect.stringContaining(step.name)));
-    // Waiting under the run's pause: action is required, and Resume now is offered, the hand-back that ends the run's pause.
+    // Waiting under the run's pause: resuming the run starts its wait again, so it has no Resume now of its own (Kiln Follow Your Run UI AC-STOP-04).
     const heldCard = await page.evaluate<string>(cardText("4"));
-    expect(heldCard).toContain("Action required: the run’s pause holds its automatic resume.");
-    expect(heldCard).not.toContain("Resume the run");
-    expect(heldCard).not.toContain("resumes by itself");
-    expect(freeCard).toContain("resumes by itself");
-    expect(await page.evaluate<boolean>(`${cardButton("4", "Resume now")}.disabled`)).toBe(false);
-    await page.evaluate(`${cardButton("4", "Resume now")}.click()`);
+    expect(heldCard).toContain("It resets at 3:40 PM. Resuming the run starts its wait again.");
+    expect(heldCard).not.toContain("carries on by itself");
+    expect(freeCard).toContain("carries on by itself");
+    expect(await page.evaluate<boolean>(`!${cardButton("4", "Resume now")}`)).toBe(true);
+    await page.evaluate(`${cardButton("1", "Resume now")}.click()`);
     for (let tries = 0; tries < 100 && !sent.some(one => one.command === "POST /api/resume"); tries++) await new Promise(resolve => setTimeout(resolve, 25));
-    expect(sent.find(one => one.command === "POST /api/resume")?.headers).toMatchObject({ "x-kiln-phase": "4", "x-kiln-status": "token-4" });
+    expect(sent.find(one => one.command === "POST /api/resume")?.headers).toMatchObject({ "x-kiln-phase": "1", "x-kiln-status": "token-1" });
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-resting-cards.png"), await page.screenshot());
     const atGate = restingCards();
@@ -333,15 +342,15 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     atGate.inProgress![0]!.liveControl!.pauseNow!.cancel = { available: false, reason: "Claude has stopped." };
     server.send("snapshot", atGate);
     await page.waitFor(`${cardText("2b")}.includes('checking nothing is still running')`);
-    expect(await page.evaluate<string>(cardText("2b"))).toMatch(/Build[\s\S]*Control live session/);
-    // The pausing card's Control live session still opens the phase page with its panel.
-    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
-    await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('All phases')`);
-    await page.waitFor(`document.querySelector('.detail-page [role="status"]')?.innerText.includes('checking nothing is still running')`);
+    expect(await page.evaluate<string>(cardText("2b"))).toMatch(/Build[\s\S]*Watch the session/);
+    // The pausing card's Watch the session opens the phase's session page, which says the same of the pause.
+    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Watch the session')).click()`);
+    await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('Back to the run')`);
+    await page.waitFor(`document.querySelector('main[data-page=session] [role="status"]')?.innerText.includes('checking nothing is still running')`);
   } finally { await page.close(); await server.close(); }
 });
 
-it("puts the cards in plan order whatever order they arrive in, and a waiting card whose resume a billing decision holds says action is required (AC-PAGE-01)", async () => {
+it("puts the cards in plan order whatever order they arrive in, and a waiting card whose resume a billing decision holds says so (AC-PAGE-01; Kiln Follow Your Run UI AC-STOP-04)", async () => {
   const snapshot = restingCards();
   snapshot.inProgress!.reverse();
   snapshot.inProgress!.find(entry => entry.phaseId === "4")!.resumeHeldBy = { reason: "billing", activityKey: "2b" };
@@ -351,17 +360,18 @@ it("puts the cards in plan order whatever order they arrive in, and a waiting ca
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===5`);
     expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>e.dataset.phaseCard)")).toEqual(["1", "2b", "3", "4", "5"]);
     const heldCard = await page.evaluate<string>(cardText("4"));
-    expect(heldCard).toContain("Action required: a billing decision for phase 2b holds its automatic resume.");
-    expect(heldCard).not.toContain("resumes by itself");
-    expect(await page.evaluate<string>(cardText("1"))).toContain("resumes by itself");
+    expect(heldCard).toContain("It goes on once you have decided about billing.");
+    expect(heldCard).toContain("sign in to it in a terminal, then press Check again");
+    expect(heldCard).not.toMatch(/carries on by itself|Resume now/);
+    expect(await page.evaluate<string>(cardText("1"))).toContain("It carries on by itself");
   } finally { await page.close(); await server.close(); }
 });
 
-it("shows the whole run's stop on a card above the one phase that holds a place, and today's Needs you page for it once none does (AC-PAGE-01)", async () => {
+it("shows the whole run's stop on a card above the one phase that holds a place, and alone once none does (AC-PAGE-01; Kiln Follow Your Run UI AC-STOP-03)", async () => {
   const one = sideBySide();
   one.inProgress = one.inProgress!.slice(0, 1);
   one.runStops = one.runStops!.slice(0, 1);
-  one.header = { ...one.header!, state: { ...one.header!.state, inProgress: 1 } } as NonNullable<Snapshot["header"]>;
+  one.parallelHeader = { ...one.parallelHeader!, state: { ...one.parallelHeader!.state!, inProgress: 1 } };
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: one, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
   try {
@@ -370,23 +380,29 @@ it("shows the whole run's stop on a card above the one phase that holds a place,
     expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>e.dataset.phaseCard)")).toEqual(["2b"]);
     expect(await page.evaluate<boolean>("!!(document.querySelector('[data-run-stop]').compareDocumentPosition(document.querySelector('[data-phase-card]')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
     const stop = await page.evaluate<string>("document.querySelector('[data-run-stop]').innerText");
-    expect(stop).toMatch(/The phase plan doesn't read[\s\S]*phase-4-labels\.md: the dependency list names phase 9/);
+    expect(stop).toMatch(/The phase plan needs fixing[\s\S]*phase-4-labels\.md: the dependency list names phase 9/);
     expect(await page.evaluate<boolean>(`!!Array.from(document.querySelectorAll('[data-run-stop] button')).find(e=>e.textContent.trim()==="Check again")`)).toBe(true);
 
-    // No phase holds a place: the stop is today's Needs you page, with its Check again, and no card.
+    // No phase holds a place: the stop keeps its card, with its Check again, and no work's card stands under it.
     const none = sideBySide();
     const [planStop] = none.runStops!;
     Object.assign(none, { inProgress: [], runStops: [planStop], current: undefined, feature: { ...none.feature, state: "needs_you" },
       needsYou: { ...needsYouMessageSnapshot().needsYou!, phaseId: "run", kind: "done_check", title: planStop!.title, checks: planStop!.checks } });
     server.send("snapshot", none);
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===0 && document.body.innerText.includes('phase-4-labels.md: the dependency list names phase 9')`);
-    expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop]').length")).toBe(0);
-    expect(await page.evaluate<boolean>(`!!${button("Check again")}`)).toBe(true);
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop]').length")).toBe(1);
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-work-card=needs_you]').length")).toBe(0);
+    expect(await page.evaluate<string>("document.querySelector('[data-run-stop-line]').innerText")).toBe("Nothing new starts until it’s fixed.");
+    // Its actions are the run's one stop's, which name no phase.
+    server.commands.length = 0;
+    await page.evaluate(`document.querySelector('[data-run-stop] [data-check-again]').click()`);
+    await page.waitFor(`!document.querySelector('[data-run-stop] [data-check-again]').disabled`);
+    expect(server.commands.map(command => command.split(" ").slice(0, 2).join(" "))).toEqual(["POST /api/check-again"]);
   } finally { await page.close(); await server.close(); }
 });
 
 // Catches a running card showing the run's current phase's steps or link in place of its own (AC-PAGE-01).
-it("gives each running card its own progress steps and its own Control live session link", async () => {
+it("gives each running card its own progress steps and its own way to its session", async () => {
   const base = runningSnapshot();
   const steps = base.current!.steps.map((step, index) => ({ ...step, state: index < 3 ? "finished" as const : index === 3 ? "current" as const : "unreached" as const }));
   const sixth = { ...base.current!, phaseId: "6", sessionId: "session-6", steps };
@@ -398,7 +414,7 @@ it("gives each running card its own progress steps and its own Control live sess
       { phaseId: "2b", key: "2b", state: "working", headerState: "running", shown: true, current: base.current, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-2b", branch: "wt/customer-returns-phase-2b" }, controlToken: "token-2b" },
       { phaseId: "6", key: "6", state: "working", headerState: "running", current: sixth, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-6", branch: "wt/customer-returns-phase-6" }, controlToken: "token-6" },
     ],
-    header: { state: { kind: "running", phases: ["2b", "6"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
+    parallelHeader: { state: { kind: "running", phases: ["2b", "6"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
   } as unknown as Snapshot;
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
@@ -407,10 +423,10 @@ it("gives each running card its own progress steps and its own Control live sess
     const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.className.split(' ')[0]+':'+e.textContent.trim())`);
     expect(await stepsOf("6")).toEqual(steps.map(step => `${step.state}:${step.name}`));
     expect(await stepsOf("2b")).toEqual(base.current!.steps.map(step => `${step.state}:${step.name}`));
-    const link = (phase: string) => page.evaluate<string>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] a')).find(e=>e.textContent.includes('Control live session')).getAttribute('href')`);
+    const link = (phase: string) => page.evaluate<string>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] a')).find(e=>e.textContent.includes('Watch the session')).getAttribute('href')`);
     expect(await link("6")).toMatch(/\/phase\/6$/);
     expect(await link("2b")).toMatch(/\/phase\/2b$/);
-    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="6"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
+    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="6"] a')).find(e=>e.textContent.includes('Watch the session')).click()`);
     await page.waitFor(`location.pathname.endsWith('/phase/6')`);
   } finally { await page.close(); await server.close(); }
 });
@@ -432,7 +448,7 @@ function stoppedCards(): Snapshot {
     ...base,
     phases: base.phases.map(row => ["2b", "3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row),
     inProgress: [card(marked), card(startAgain), card(carry)],
-    header: { state: { kind: "needs_you", phases: ["2b", "3", "4"], inProgress: 3 }, maximum: 3 },
+    parallelHeader: { state: { kind: "needs_you", phases: ["2b", "3", "4"], inProgress: 3 }, maximum: 3 },
   } as unknown as Snapshot;
 }
 
@@ -444,10 +460,10 @@ it("gives each Needs you card the actions today's page offers for its stop, each
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===3`);
     const buttons = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] button')).map(e=>e.textContent.trim())`);
-    // Mark complete on the rechecked stop, Start again where the session never began, and Carry on where the conversation can't be reopened.
-    expect(await buttons("2b")).toEqual(["Send reply & resume Phase 2b", "Copy resume command", "Copy fresh-session prompt", "Have Kiln resume Phase 2b", "Check Phase 2b again", "Mark Phase 2b complete"]);
-    expect(await buttons("3")).toEqual(["Start Phase 3 again", "Check Phase 3 anyway"]);
-    expect(await buttons("4")).toEqual(["Send reply & continue Phase 4", "Check again", "Copy terminal command", "Copy recovery prompt", "Check Phase 4 anyway"]);
+    // Going on without a fix on the rechecked stop, Start again where the session never began, and a reply to a new session where the conversation can't be reopened.
+    expect((await buttons("2b")).filter(Boolean)).toEqual(["Resume", "Check again", "Mark phase 2b done anyway"]);
+    expect((await buttons("3")).filter(Boolean)).toEqual(["Check again", "Start Phase 3 again"]);
+    expect((await buttons("4")).filter(Boolean)).toEqual(["Check again", "Send reply & continue Phase 4", "Check again"]);
     expect(await page.evaluate<string>(cardText("4"))).toContain("Reply here and let Kiln carry on");
     const press = async (phase: string, label: string) => {
       sent.length = 0;
@@ -456,7 +472,11 @@ it("gives each Needs you card the actions today's page offers for its stop, each
       for (let tries = 0; tries < 100 && !sent.length; tries++) await new Promise(resolve => setTimeout(resolve, 25));
       return sent.map(one => [one.command, one.headers["x-kiln-phase"], one.headers["x-kiln-status"]]);
     };
-    expect(await press("2b", "Mark Phase 2b complete")).toEqual([["POST /api/mark-complete", "2b", "token-2b"]]);
+    // It asks first, and sends nothing until the person says yes (Kiln Follow Your Run UI AC-WAIVE-01).
+    await page.evaluate(`${cardButton("2b", "Mark phase 2b done anyway")}.click()`);
+    await page.waitFor(`!!${cardButton("2b", "Yes, mark it done")}`);
+    expect(sent).toEqual([]);
+    expect(await press("2b", "Yes, mark it done")).toEqual([["POST /api/mark-complete", "2b", "token-2b"]]);
     expect(await press("3", "Start Phase 3 again")).toEqual([["POST /api/start-again", "3", "token-3"]]);
     expect(await press("4", "Send reply & continue Phase 4")).toEqual([["POST /api/carry-on", "4", "token-4"]]);
   } finally { await page.close(); await server.close(); }
@@ -473,24 +493,21 @@ it("gives a card stopped for a repository Kiln couldn't find its question, and o
   } as NonNullable<Snapshot["needsYou"]>;
   const limited = { ...needsYouUsageLimitSnapshot().needsYou!, phaseId: "4" };
   const card = (stop: NonNullable<Snapshot["needsYou"]>) => ({ phaseId: stop.phaseId, key: stop.phaseId, state: "needs_you", headerState: "needs_you", needsYou: stop, workspace: { folder: `~/devel/acme-shop-kiln/customer-returns-phase-${stop.phaseId}`, branch: `wt/customer-returns-phase-${stop.phaseId}` }, controlToken: `token-${stop.phaseId}` });
-  const snapshot = { ...base, agents: needsYouUsageLimitSnapshot().agents, phases: base.phases.map(row => ["3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row), inProgress: [card(located), card(limited)], header: { state: { kind: "needs_you", phases: ["3", "4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
+  const snapshot = { ...base, agents: needsYouUsageLimitSnapshot().agents, phases: base.phases.map(row => ["3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row), inProgress: [card(located), card(limited)], parallelHeader: { state: { kind: "needs_you", phases: ["3", "4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1600, clock: USAGE_LIMIT_NOW + 60_000, timeZone: TIME_ZONE });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2`);
-    // The repository question, with its folder field and Use this folder, as today's Needs you page asks it.
+    // The repository question, with its folder field and Use this folder, as one stop's card asks it.
     const locateCard = await page.evaluate<string>(cardText("3"));
-    expect(locateCard).toContain("Phase 3 names acme-labs/inventory, and Kiln couldn’t add it to the workspace.");
     expect(locateCard).toContain("Kiln couldn’t find a checkout of acme-labs/inventory. It searched outward from ~/code/acme/, never above your home folder.");
     expect(locateCard).toMatch(/Where is it on this computer\?[\s\S]*Use this folder/);
     expect(await page.evaluate<boolean>(`!!document.querySelector('[data-phase-card="3"] [id="where-acme-labs/inventory"]')`)).toBe(true);
-    // The usage-limit stop: the limit and its reset, the signed-in account, and its two ways to carry on.
+    // The usage-limit stop: the limit and its reset above what the phase lacks, the 100% line beside Resume, and the command that signs in to another account (Kiln Follow Your Run UI AC-STOP-04).
     const limitCard = await page.evaluate<string>(cardText("4"));
-    expect(limitCard).toContain("Phase 4 stopped at the 5-hour usage limit.");
-    expect(limitCard).toContain("Resets at 3:40 PM, in 1h 11m.");
-    expect(limitCard).toMatch(/Two ways to carry on[\s\S]*1\s*Wait for the reset[\s\S]*2\s*Or switch to another Claude account now[\s\S]*claude auth login/i);
-    expect(limitCard).toMatch(/Signed in now[\s\S]*alex@acme-shop\.dev · Max plan[\s\S]*5-hour window 100%/i);
-    expect(limitCard).toContain("This account’s 5-hour usage limit is at 100% until 3:40 PM.");
+    expect(limitCard).toMatch(/Claude Code reported that this account’s 5-hour usage limit is used up\. Resets at 3:40 PM, in 1h 11m\.[\s\S]*Phase document closed\s+Not yet/);
+    expect(limitCard).toMatch(/Resume\s+This account’s 5-hour usage limit is at 100% until 3:40 PM\./);
+    expect(limitCard).toMatch(/claude --resume[\s\S]*Or use another Claude Code account: sign in to it in a terminal, then press Resume[\s\S]*claude auth login/);
     expect(await page.evaluate<boolean>(`!!${cardButton("4", "Resume")}`)).toBe(true);
   } finally { await page.close(); await server.close(); }
 });

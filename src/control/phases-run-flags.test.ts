@@ -37,7 +37,7 @@ describe("kiln settings --phases-run and --at-most", () => {
   });
 
   it("refuse One at a time with --at-most, and any other value, before anything is sent", () => {
-    expect(() => phasesRunSettingInputs({ "phases-run": "one-at-a-time", "at-most": "2" })).toThrow(/--at-most applies to In parallel/);
+    expect(() => phasesRunSettingInputs({ "phases-run": "one-at-a-time", "at-most": "2" })).toThrow(/--at-most goes with --phases-run in-parallel/);
     expect(() => phasesRunSettingInputs({ "phases-run": "parallel" })).toThrow(/one-at-a-time or in-parallel/);
     expect(() => phasesRunSettingInputs({ "at-most": "1" })).toThrow(/2 or 3/);
     expect(() => phasesRunSettingInputs({ "at-most": "4" })).toThrow(/2 or 3/);
@@ -46,8 +46,8 @@ describe("kiln settings --phases-run and --at-most", () => {
   it("show the choice as the page's Settings line does", () => {
     const record = (phasesRun?: { max: 2 | 3 }) => ({ settings: phasesRun ? { phasesRun } : {} }) as unknown as SavedWork["record"];
     expect(phasesRunLine(record())).toBe("One at a time");
-    expect(phasesRunLine(record({ max: 2 }))).toBe("In parallel, up to 2 at once");
-    expect(phasesRunLine(record({ max: 3 }))).toBe("In parallel, up to 3 at once");
+    expect(phasesRunLine(record({ max: 2 }))).toBe("Up to 2 at once");
+    expect(phasesRunLine(record({ max: 3 }))).toBe("Up to 3 at once");
   });
 });
 
@@ -75,11 +75,15 @@ describe("text-mode kiln status while phases run side by side (AC-CLI-01)", () =
       { phase_id: "2", header_state: "needs_you", title: "Part 2", launch_held_by: held("2") },
       { phase_id: "3", header_state: "running", title: "Part 3", launch_held_by: held(null) },
       { phase_id: "4", header_state: "running", title: "Part 4", launch_held_by: null },
+      { phase_id: "5", header_state: "running", title: "Part 5", launch_held_by: { ...held("2"), account_unread: true } },
+      { phase_id: "audit-7c1", header_state: "interrupted", title: "the delivery audit", launch_held_by: null },
     ] })!.split("\n").slice(1)).toEqual([
       "  Phase 1 · Part 1 · launch waits for the billing approval pending on phase 2 · --phase 1",
       "  Phase 2 · Part 2 · needs you · launch waits for the billing approval on this phase · --phase 2",
       "  Phase 3 · Part 3 · launch waits for the billing approval · --phase 3",
       "  Phase 4 · Part 4 · running · --phase 4",
+      "  Phase 5 · Part 5 · launch waits until Kiln can check the Claude Code account · --phase 5",
+      "  The delivery audit · interrupted",
     ]);
   });
 

@@ -1,5 +1,5 @@
 // Show usage and Hide usage on an account the run doesn't use, pressed in real Chrome on the built
-// view (Kiln Accounts and Usage AC-ACCT-04): the one line opens into the full entry in place, and
+// view under Show every limit (Kiln Accounts and Usage AC-ACCT-04, Kiln Follow Your Run UI AC-ACCOUNTS-01): the one line opens into the full entry in place, and
 // Hide usage brings the line back. What the server puts in the entry is proved in
 // src/engine/accounts.test.ts; the server render of both forms in view/src/components/AccountsCard.test.ts.
 import { afterEach, expect, it } from "vitest";
@@ -25,6 +25,10 @@ it("Show usage opens the one line into the full entry in place, and Hide usage c
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { clock: RUNNING_NOW, timeZone: "America/New_York" });
+  // No choice of this PRD names Cursor CLI, so it is listed only once every limit is shown.
+  await page.waitFor(`document.querySelector("[data-every-limit]")`);
+  expect(await page.evaluate(`!!${CURSOR}`)).toBe(false);
+  await page.click("[data-every-limit]");
   await page.waitFor(`${CURSOR}`);
 
   const line = await cursorState(page);
@@ -57,6 +61,8 @@ it("shows why Cursor runs in always-approve mode on pointing, focus and press, a
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { clock: RUNNING_NOW, timeZone: "America/New_York", width: 1200 });
   const tag = "[data-always-approve]";
+  await page.waitFor(`document.querySelector("[data-every-limit]")`);
+  await page.click("[data-every-limit]");
   await page.waitFor(`document.querySelector(${JSON.stringify(tag)})`);
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(tag)})].map(one => one.closest(".acct").querySelector(".aname").textContent)`)).toEqual(["Cursor CLI"]);
   const shown = () => page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(`${tag} [role="tooltip"]`)})).display`);

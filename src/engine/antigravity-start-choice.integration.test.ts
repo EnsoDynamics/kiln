@@ -49,7 +49,8 @@ it("starts on One model for everything with Antigravity CLI's start choice while
   for (const key of ["1", "2", "delivery_audit", "pull_request"]) expect(engine.notStartedChoice(key), key).toMatchObject(start);
   expect(engine.notStartedChoice("1").problem).toBeUndefined();
   expect(engine.fallbackOf("1")).toBeUndefined();
-  expect(buildSnapshot(engine).settings.models).toMatchObject({ source: "defaults", mode: "one_model", oneModel: { agentId: "antigravity", agent: "Antigravity CLI", family: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" } });
+  expect(buildSnapshot(engine).settings.models).toMatchObject({ source: "defaults", mode: "one_model" });
+  expect(buildSnapshot(engine).modelsTab.table).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", agent: "Antigravity CLI", family: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" } });
   expect(engine.isNeeded("antigravity")).toBe(true);
   expect(existsSync(modelDefaultsPath(h!.env))).toBe(false);
 
@@ -58,7 +59,7 @@ it("starts on One model for everything with Antigravity CLI's start choice while
   writeFileSync(modelDefaultsPath(h!.env), JSON.stringify({ schemaVersion: 6, fallback: { use: "threshold", thresholds: { antigravity: 80 } } }), { mode: 0o600 });
   expect(engine.notStartedChoice("1")).toMatchObject(start);
   expect(engine.fallbackThresholds).toBeUndefined();
-  expect(buildSnapshot(engine).settings.models).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", family: "gemini-neon" } });
+  expect(buildSnapshot(engine).modelsTab.table).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", family: "gemini-neon" } });
 
   // A saved mode is a model choice: Model for each kind of work then runs its rows, and the threshold setting comes into force.
   writeFileSync(modelDefaultsPath(h!.env), JSON.stringify({ schemaVersion: 6, mode: "recommended", fallback: { use: "threshold", thresholds: { antigravity: 80 } } }), { mode: 0o600 });
@@ -71,7 +72,7 @@ it("shows the start choice without a model while Antigravity CLI isn't signed in
   const engine = await onlyAntigravity(true);
   expect(engine.notStartedChoice("1")).toMatchObject({ agentId: "antigravity", modelName: "", from: "one_model", problem: ANTIGRAVITY_NOT_SIGNED_IN });
   expect(engine.notStartedChoice("1").model).toBeUndefined();
-  const one = buildSnapshot(engine).settings.models.oneModel;
+  const one = buildSnapshot(engine).modelsTab.table!.oneModel;
   expect(one).toMatchObject({ agentId: "antigravity", family: "", problem: ANTIGRAVITY_NOT_SIGNED_IN });
   expect(one).not.toHaveProperty("modelName");
   const started = await engine.start({ refinementConfirmed: true });

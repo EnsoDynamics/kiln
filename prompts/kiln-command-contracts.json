@@ -47,7 +47,7 @@
         "inventory_complete": "False means zero results cannot be assumed. True means every saved run is listed and counted; a row can still report missing details.",
         "counts": "Live controllers, working sessions, paused/waiting/Needs you, stopped unfinished, unknown.",
         "runs": "Canonical paths, controller identity and dated work facts. A stopped run with missing saved details has ok false and its own errors.",
-        "stop": "Complete final_message or explicit absence, failed_checks, human_requests and browser recovery instructions. refusedActions: [{tool, action, at}], each action Antigravity CLI asked permission for in any run of the stop's session and Kiln refused; absent when there are none, and never on a preflight's stop.",
+        "stop": "Complete final_message or explicit absence, failed_checks, human_requests and browser recovery instructions. refusedActions: [{tool, action, at}], each action Antigravity CLI asked permission for in any run of the stop's session and Kiln refused; absent when there are none, and never on a preflight's stop. With it, terminal_command.",
         "controls": "Each supported control has availability, reason, required_inputs and invocation. A compatible live controller enforces eligibility and existing authority; disconnected controls are unavailable.",
         "status_token": "Opaque current execution/controller/control-state token from reachable status; copy unchanged to --only-if-status-matches. Null when disconnected. Ordinary output alone does not invalidate it.",
         "session_history": "complete/errors/phases; Kiln selectors and provider IDs are separate; every attempt is retained.",
@@ -56,11 +56,13 @@
         "compatibility": "Agent compatibility notices from the saved record, present with the controller stopped: [{feature (live_messages, takeover, codex_history or antigravity_commands), agent, agent_version, detail, attempt_id, observed_at}], at most one per feature; empty when none. A listed feature is unavailable on that agent version; the rest of the run keeps working.",
         "live_control": "Exact live target, activity label/audit round, observedAt, input availability/reason, message receipts and reviewRequired IDs, takeover checkpoint/release progress. state current/stale; disconnected actions disabled. pause_status distinguishes takeover from an independent deferred pause.",
         "audit_loops": "Audit loop limits: settings {deliveryLimit, testLimit}, the limits saved in the run's settings; delivery and test {used, limit, closed, floor, skipped}, each kind's runs against its limit in force, whether no further audit of that kind runs, the lowest value kiln settings accepts, and whether its limit in force is 0, which skips that audit; frozen {at} once the first pull request session launched or the run completed, after which a change applies only to a continuation; position {audit delivery | test, loop, limit, fixing, batch {number, of}} naming the audit loop running, the latest test loop while a session of test fixes runs with batch k of the plan's current count when that session is a planned batch, or the latest loop at a Needs you stop. A loop is one audit plus the work it finds, and each limit is the most loops of that audit a run makes; Kiln never stops at a limit.",
-        "optional_steps": "Each implementation phase runs: deliverable_review, test_hardening and refactor_pass, each on or off, as the PRD's settings have them now. A change applies to each implementation phase Kiln starts afterwards.",
+        "optional_steps": "Extra steps in each phase: deliverable_review, test_hardening and refactor_pass, each on or off, as the PRD's settings have them now. A change applies to each implementation phase Kiln starts afterwards.",
         "steps": "The current activity's progress steps as its card shows them: [{name, state finished | current | unreached | observed | unobserved | skipped, started_at, asked_to_skip}]. skipped is a step the phase was asked to skip; asked_to_skip marks a step that started though the phase was asked to skip it. null with no current activity.",
         "delivered": "On a finished run, null otherwise: loops {delivery, test} each {used, limit, skipped}, the runs of each audit against its limit in force at delivery, skipped at a limit of 0; forYou {items, afterDelivery}, each item {id, kind, words, line, problem, action, waits_on, criterion, waived, waived_tag} in the order the finished page lists them, line word for word as each pull request's description has it, and the person actions the requirements place after delivery; pullRequests [{repository, number, url}].",
         "continuation": "On a finished run whose finished page has checked for new phases, null otherwise: check {status, attemptedAt, lastSuccessfulAt, errors}; answer {source, notRead, uncommitted, origin, phases}, with, when a branch holds later work, startFrom {selected, choices}, each choice {branch, available, reason, aheadOfOrigin, worktree, uncommittedCount, prdUncommitted} or {newFromBase}, addedSinceRun [{id, title, file, closedOn}], changedPhases [{id, title, change}] where the branch added no phase, and countedByHand [{kind, commit, committedAt, subject}], the audits run by hand that Continue counts as done; and, when there is something to continue, proposal {id, readiness, phases, problems, continueLabel, baseBranch}; proposal.id is what continue-with-phases takes, and a branch in startFrom.choices is what its --branch takes.",
-        "plan_models": "Every row of the plan as the browser shows it, rows Kiln hasn't allocated and planned audit and pull request rows included: id, title, kind, planned, tier (value and reason, phases only) and model (state will_run_on | running_on | ran_on | none_recorded, choice with agentId, model, modelName and effort, from model_defaults | changed, problem, and where Change is offered change { available, reason } and use_default as useDefault). null while no snapshot was saved. kiln model takes the phase id and the model values shown here. skips on an implementation phase's row: {when skipped | skipping | will_skip, steps, ran_anyway, line}, the optional steps it skipped, is skipping or will skip and any it ran though asked to skip, line as the page words it; null when there is nothing to name. skipped_by_limit true on an audit's row whose limit in force is 0."
+        "plan_models": "Every row of the plan as the browser shows it, rows Kiln hasn't allocated and planned audit and pull request rows included: id, title, kind, planned, tier (value and reason, phases only) and model (state will_run_on | running_on | ran_on | none_recorded, choice with agentId, model, modelName and effort, from model_defaults | changed, problem, and where Change is offered change { available, reason } and use_default as useDefault). null while no snapshot was saved. kiln model takes the phase id and the model values shown here. skips on an implementation phase's row: {when skipped | skipping | will_skip, steps, ran_anyway, line}, the optional steps it skipped, is skipping or will skip and any it ran though asked to skip, line as the page words it; null when there is nothing to name. skipped_by_limit true on an audit's row whose limit in force is 0.",
+        "terminal_command": "What a terminal can do, on stop, on pause while the run is paused or a restart holds the one piece of work, on each entry of phases_in_progress and run_stops, on requirements.review while it waits, and on after_delivery while a pull request waits to be merged: {kind reopens (the conversation) | starts_new (a new session told where the work stands) | signs_in (its agent is signed out: sign in first), command, state current | stale}, or null with terminal_command_reason, why there is nothing to run. A stop at a usage limit gives its conversation's command, not the one that signs in to another account. stale, with observed_at and reason, is the command last saved, with Kiln closed. Exit the terminal agent before resuming or checking again.",
+        "after_delivery": "On a finished run, null otherwise: pullRequests [{repository, number, state open | merged | closed, readAt, mergedAt, mergeCommit, conflicts, order, github}], github being what GitHub last said of it: openedAt, conflicts, behind {commits, readAt} against its base branch, checks {rows [{name, workflow, state passed | failed | running, url}], readAt} on its last push, and failure {at, problem, of} for what the latest reading couldn't read, with what was read before kept; readError; waiting; merge, the merge session's state; planPush; baseBranches. Kiln reads GitHub while a pull request waits or is being merged; github is absent on one it hasn't read."
       },
       "errors": [
         "invalid_input",
@@ -457,7 +459,7 @@
         "settings"
       ],
       "group": "inspect",
-      "purpose": "Read runtime settings, or explicitly change Phases run, keep-awake, automatic usage-limit recovery, the three optional implementation steps, the two audit loop limits and, for a PRD Kiln writes, Wait for me at the early review.",
+      "purpose": "Read runtime settings, or explicitly change how many phases to build at once, keep-awake, automatic usage-limit recovery, the three optional implementation steps, the two audit loop limits and, for a PRD Kiln writes, the early stakeholder review; or save this PRD's settings as your defaults, or go back to them.",
       "side_effect": "read",
       "implemented": true,
       "availability": "executable",
@@ -480,11 +482,11 @@
         },
         "phases-run": {
           "value": "one-at-a-time|in-parallel",
-          "source": "Phases run: whether the build's phases run one at a time or several at once. in-parallel alone chooses In parallel with at most 2, or keeps the number already chosen; one-at-a-time removes the choice, so a later In parallel starts again at 2, and takes no --at-most. Set it at a requirements run's final review too, so kiln start-build runs the build as chosen. Changing it requires command ID and current status token."
+          "source": "How many phases to build at once: one at a time, or up to 2 or 3 at once. in-parallel alone chooses up to 2 at once, or keeps the number already chosen; one-at-a-time removes the choice, so a later in-parallel starts again at 2, and takes no --at-most. Set it at a requirements run's final review too, so kiln start-build runs the build as chosen. Changing it requires command ID and current status token."
         },
         "at-most": {
           "value": "2|3",
-          "source": "How many phases run at once with In parallel. Alone it changes the number while In parallel is chosen; while One at a time is chosen it is refused: add --phases-run in-parallel. Changing it requires command ID and current status token."
+          "source": "The number of phases to build at once with in-parallel. Alone it changes the number while more than one is chosen; while One at a time is chosen it is refused: add --phases-run in-parallel. Changing it requires command ID and current status token."
         },
         "keep-awake": {
           "value": "on|off",
@@ -518,6 +520,14 @@
           "value": "N",
           "source": "Max test audit loops: A loop is one audit plus the work it finds. The most test audits the run makes, a whole number of 0 or more, 0 skipping that audit, and never below the test audits already made, the one under way included. Applies from Kiln's next decision whether to run a test audit; once the pull request session has started it applies only to a continuation. Changing it requires command ID and current status token."
         },
+        "save-as-defaults": {
+          "value": null,
+          "source": "Save as my defaults, as the PRD's Settings tab does: every setting that differs from your defaults becomes your default, for new PRDs and those that follow your defaults. Goes alone, without --back-to-defaults or a setting to change. Requires command ID and current status token."
+        },
+        "back-to-defaults": {
+          "value": null,
+          "source": "Go back to my defaults, as the PRD's Settings tab does: each setting that can still change takes your default. Goes alone, without --save-as-defaults or a setting to change. Requires command ID and current status token."
+        },
         "only-if-status-matches": {
           "value": "status_token",
           "source": "Copy unchanged from a fresh kiln status <PRD-path> --json; ordinary output does not invalidate it."
@@ -527,12 +537,20 @@
           "source": "Caller generates a new unique ASCII identifier of 1–128 characters [A-Za-z0-9_.-], preferably a UUID, for one instruction. Reuse only for identical retries."
         }
       },
-      "required_exclusive_groups": [],
+      "required_exclusive_groups": [
+        {
+          "at_most_one": [
+            "save-as-defaults",
+            "back-to-defaults"
+          ]
+        }
+      ],
       "limits": [
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Without setting flags this is a read of every setting, both audit loop limits included, and requires no command ID/token. With any setting flag, both safety flags are required; requested values apply atomically. An audit loop limit that is not a whole number of 0 or more, or is below the runs of that audit already made, is invalid_input; nothing is clamped. 0 skips that audit: it can be set only while no run of that audit has started, and raising it from 0 before the pull request session starts brings that audit back. A step option or a limit of 0 sent to a controller without the optional steps is instance_incompatible. Raising a limit after that kind's last loop runs that audit again, once the work under way ends, when there is work it has not checked. --after-last-test-audit-loop was removed and is refused as removed_command."
+        "Without setting flags this is a read of every setting, both audit loop limits included, and requires no command ID/token. With any setting flag, both safety flags are required; requested values apply atomically. An audit loop limit that is not a whole number of 0 or more, or is below the runs of that audit already made, is invalid_input; nothing is clamped. 0 skips that audit: it can be set only while no run of that audit has started, and raising it from 0 before the pull request session starts brings that audit back. A step option or a limit of 0 sent to a controller without the optional steps is instance_incompatible. Raising a limit after that kind's last loop runs that audit again, once the work under way ends, when there is work it has not checked. --after-last-test-audit-loop was removed and is refused as removed_command.",
+        "--save-as-defaults and --back-to-defaults settle nothing_to_save when no setting that counts differs from your defaults, and are instance_incompatible on a controller without settings_defaults among its features. The models have their own: kiln model-defaults save-as-defaults and use-defaults, each with --prd."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -549,7 +567,7 @@
         "operation.effects.reply": "not_applicable | not_sent | submitted | delivered | unknown. submitted means provider input was written; delivered requires matching provider conversation evidence.",
         "operation.effects.session": "not_started | starting | resumed | unknown. resumed requires a correlated saved attempt and provider start; it does not mean the phase finished.",
         "operation.effects.plan": "not_advanced | advanced | unknown. advanced accepts completion once; it does not promise the next model turn started.",
-        "operation.outcome": "completed records resulting values in operation.settings; it does not start/resume work.",
+        "operation.outcome": "completed records resulting values in operation.settings; it does not start/resume work. stale_revision: the settings or your defaults changed as it ran; send it again with a new command ID.",
         "operation.reason": "Refusal/failure/uncertainty explanation, or null. A completed operation may still have a domain outcome requiring operator choice.",
         "operation.reply_text": "Normalized literal accepted reply, or null for non-reply commands. A phase_already_complete reply stays not_sent and retained for the saved history lifetime.",
         "operation.acknowledged_by": "ID of the explicit advance operation acknowledging an unsent reply, otherwise null. Text is retained and never sent by acknowledgement.",
@@ -568,6 +586,7 @@
         "stale_status_token",
         "busy",
         "control_unavailable",
+        "nothing_to_save",
         "controller_unreachable",
         "instance_incompatible",
         "state_unavailable",
@@ -576,7 +595,7 @@
       "exits": {
         "0": "Instruction accepted or receipt replayed; inspect state/effects/outcome. Completed domain outcomes such as phase_already_complete and completion_checks_failed do not change this exit.",
         "2": "Invalid input/target or command_id_conflict; no new instruction accepted.",
-        "3": "stale_status_token, busy, control_unavailable or unsent_reply_acknowledgement_required; no newly accepted change.",
+        "3": "stale_status_token, busy, control_unavailable, nothing_to_save or unsent_reply_acknowledgement_required; no newly accepted change.",
         "4": "Controller/protocol/state unavailable or operation_indeterminate; acceptance/effects must not be guessed."
       },
       "examples": [
@@ -603,6 +622,20 @@
             "new-unique-id",
             "--json"
           ]
+        },
+        {
+          "request": "Make this PRD's settings my defaults.",
+          "argv": [
+            "kiln",
+            "settings",
+            "/work/shop/docs/prds/orders",
+            "--save-as-defaults",
+            "--only-if-status-matches",
+            "opaque-status-from-kiln",
+            "--command-id",
+            "new-unique-id",
+            "--json"
+          ]
         }
       ],
       "error_meanings": {
@@ -613,6 +646,7 @@
         "stale_status_token": "Exit 3: execution, controller epoch or relevant control state changed. No new effect; refresh status and obtain fresh operator intent with a new command ID. Do not retarget an old reply.",
         "busy": "Exit 3: another accepted or unresolved operation owns control. Inspect its receipt before issuing a new instruction.",
         "control_unavailable": "Exit 3: current browser eligibility or existing authority refuses this action. Read status controls/reason; refreshing alone does not grant permission.",
+        "nothing_to_save": "Exit 3: with --save-as-defaults or --back-to-defaults, nothing on this PRD differs from your defaults, or they can't be read. No instruction accepted.",
         "controller_unreachable": "Exit 4: matching live controller unavailable. New controls require it; command-status can read retained receipts after closure.",
         "instance_incompatible": "Exit 4: protocol, execution identity or durable-control capability does not match, or the controller predates audit loop limits (no audit_loops feature). Restart with compatible Kiln; never try legacy mutation routes.",
         "state_unavailable": "Exit 4: private state is unreadable, incomplete, corrupt or a durable write failed. No successful acceptance is implied; inspect the receipt if an effect may have begun.",
@@ -947,7 +981,7 @@
         "resume"
       ],
       "group": "answer",
-      "purpose": "Return unfinished work to the same saved conversation without a message.",
+      "purpose": "Return unfinished work to the same saved conversation without a message; with --all, every phase the run's pause stopped.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -985,19 +1019,31 @@
           "source": "Repeat for each uncertain message reviewed in the exact conversation. Copy receipt IDs from status.live_control.reviewRequired or command-status. Acknowledgement never resends or upgrades provider confirmation; only successful explicit Resume/Verify releases the hold.",
           "repeatable": true
         },
+        "all": {
+          "value": null,
+          "source": "Resume them all, as the page's button does: one instruction that resumes each phase the run's Pause now stopped, one after the other. A phase that can't go on stays stopped with its reason and doesn't keep the others. Taken while that pause holds at least one phase; takes the run's own status_token. Goes without --phase, --message-reviewed and --leave-branch-as-is."
+        },
         "phase": {
           "value": "id",
           "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
-      "required_exclusive_groups": [],
+      "required_exclusive_groups": [
+        {
+          "at_most_one": [
+            "all",
+            "phase"
+          ]
+        }
+      ],
       "limits": [
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "Exit the terminal agent first. Reviewed message receipts remain Delivery uncertain. Missing reviews, live/pending terminal owners, unresolved tracked work, history, billing and workspace restrictions retain the hold. Review acknowledgement alone never resumes or advances.",
         "Deliberate phase and audit takeover keeps its activity and audit round. Already-complete work returns phase_already_complete; use explicit verify-and-advance. --without-sending-reply acknowledges a retained unsent reply separately from --message-reviewed.",
-        "A stopped phase's untouched branch (no commits of its own, nothing uncommitted, behind its base) is fast-forwarded to the base's latest commit and pushed before the session, unless --leave-branch-as-is; a failure starts nothing and fails branch_catch_up_failed."
+        "A stopped phase's untouched branch (no commits of its own, nothing uncommitted, behind its base) is fast-forwarded to the base's latest commit and pushed before the session, unless --leave-branch-as-is; a failure starts nothing and fails branch_catch_up_failed.",
+        "--all is control_unavailable when no pause of the run holds a stopped phase, or while the run is still pausing, and instance_incompatible on a controller without resume_all among its features. Its receipt's action is resume-all."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -1013,7 +1059,7 @@
         "operation.effects.reply": "not_applicable | not_sent | submitted | delivered | unknown. submitted means provider input was written; delivered requires matching provider conversation evidence.",
         "operation.effects.session": "not_started | starting | resumed | unknown. resumed requires a correlated saved attempt and provider start; it does not mean the phase finished.",
         "operation.effects.plan": "not_advanced | advanced | unknown. advanced accepts completion once; it does not promise the next model turn started.",
-        "operation.outcome": "session_resumed, phase_already_complete (no resume or advance), or advanced for applicable dedicated recovery. No new message; exit the provider terminal session first. Launch refusal can be dispatch_not_started.",
+        "operation.outcome": "session_resumed, phase_already_complete (no resume or advance), or advanced for applicable dedicated recovery. No new message; exit the provider terminal session first. Launch refusal can be dispatch_not_started. With --all: run_resumed when at least one phase went on.",
         "operation.reason": "Refusal/failure/uncertainty explanation, or null. A completed operation may still have a domain outcome requiring operator choice.",
         "operation.reply_text": "Normalized literal accepted reply, or null for non-reply commands. A phase_already_complete reply stays not_sent and retained for the saved history lifetime.",
         "operation.acknowledged_by": "ID of the explicit advance operation acknowledging an unsent reply, otherwise null. Text is retained and never sent by acknowledgement.",
@@ -1022,7 +1068,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "operation.resume_all": "With --all: phases, those the pause held; released, those that went on; refused [{phase, code, reason}], those that stayed stopped and why."
       },
       "errors": [
         "invalid_input",
@@ -1071,6 +1118,20 @@
             "opaque-status-from-kiln",
             "--command-id",
             "new-handback-id",
+            "--json"
+          ]
+        },
+        {
+          "request": "Resume every phase I paused.",
+          "argv": [
+            "kiln",
+            "resume",
+            "/work/shop/docs/prds/orders",
+            "--all",
+            "--only-if-status-matches",
+            "opaque-status-from-kiln",
+            "--command-id",
+            "new-unique-id",
             "--json"
           ]
         }
@@ -1380,7 +1441,7 @@
         "reset"
       ],
       "group": "reset",
-      "purpose": "Reset Kiln for this PRD: Kiln forgets its progress on the PRD and returns to the first screen, Documents found, as if it had never run the PRD. This can't be undone. Kiln forgets which phase it was on and each phase's result; its sessions and their output; stops, completion waivers and audit results; its settings for this PRD; and its record of earlier deliveries. Nothing in Git changes: the feature branch and its commits, the worktree and its uncommitted files, any pull request and the phases closed in the plan stay exactly as they are. Afterwards nothing runs until someone opens the browser view with kiln run <PRD-path> and presses Start on Documents found, because a run is set up only in the browser. The reset happens at once; there is no confirming flag or step.",
+      "purpose": "Reset Kiln for this PRD: Kiln forgets its progress on the PRD and returns to the start page, as if it had never run the PRD. This can't be undone. Kiln forgets which phase it was on and each phase's result; its sessions and their output; stops, completion waivers and audit results; its settings for this PRD; and its record of earlier deliveries. Nothing in Git changes: the feature branch and its commits, the worktree and its uncommitted files, any pull request and the phases closed in the plan stay exactly as they are. Afterwards nothing runs until someone opens the browser view with kiln run <PRD-path> and presses Start on the start page, because a run is set up only in the browser. The reset happens at once; there is no confirming flag or step.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller for a started PRD, on every screen including Folder missing; status reports current eligibility.",
@@ -1466,7 +1527,7 @@
       },
       "examples": [
         {
-          "request": "Nothing on the page fixes the PRD's state; make Kiln forget its progress and start over from Documents found.",
+          "request": "Nothing on the page fixes the PRD's state; make Kiln forget its progress and start over from the start page.",
           "argv": [
             "kiln",
             "reset",
@@ -2662,7 +2723,7 @@
       "limits": [
         "Reads each installed agent's model list and readiness now, as the Model defaults page does.",
         "Without --prd, prints Model defaults and no PRD's own settings. With --prd, prints that PRD's own settings when it has them, otherwise Model defaults, and says which.",
-        "Subcommands: kiln model-defaults set, remember, forget, mode, one-model, fallback, restore and use-defaults."
+        "Subcommands: kiln model-defaults set, remember, forget, mode, one-model, fallback, restore, save-as-defaults and use-defaults."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -2791,7 +2852,7 @@
       ],
       "limits": [
         "Without --prd, changes a setting for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
-        "With --prd, saves for that PRD only, as This PRD only does on the Model defaults page: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
+        "With --prd, saves for that PRD only, as its Models tab does: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
         "With --prd, a save that names the Audits row's first choice (set --row audits with --first-agent, or restore), while that PRD's record holds its own choice for the audits, also returns the audits to the row. That changes the PRD's record, so the save goes through its running Kiln: with none running it is refused with controller_unreachable and changes nothing, and kiln run <PRD-path> is the next step.",
         "Takes neither --command-id nor --only-if-status-matches.",
         "Refused when the row's first choice and fallback would be on the same agent: to move a row to the other agent, change both sides in one command."
@@ -3173,7 +3234,7 @@
       ],
       "limits": [
         "Without --prd, changes a setting for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
-        "With --prd, saves for that PRD only, as This PRD only does on the Model defaults page: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
+        "With --prd, saves for that PRD only, as its Models tab does: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
         "Takes neither --command-id nor --only-if-status-matches.",
         "Give one setting, --threshold, or both. --agent goes only with --threshold; without --agent, --threshold sets every agent's. The setting has no effect while one model runs everything, which has no fallback."
       ],
@@ -3267,7 +3328,7 @@
         },
         "each-kind-of-work": {
           "value": null,
-          "source": "Model for each kind of work: each activity runs on its row's choice."
+          "source": "By kind of work: each activity runs on its row's choice."
         },
         "recommended": {
           "value": null,
@@ -3305,7 +3366,7 @@
       ],
       "limits": [
         "Without --prd, changes a setting for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
-        "With --prd, saves for that PRD only, as This PRD only does on the Model defaults page: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
+        "With --prd, saves for that PRD only, as its Models tab does: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
         "Takes neither --command-id nor --only-if-status-matches.",
         "--one-model without --agent and --model saves the one model the command would print: the one already picked, else Claude Code · Opus · high, or Codex · GPT Sol · high where Claude Code isn't installed, or Antigravity CLI · Gemini Neon · high where neither is (Gemini Hydrogen · high on an account without Gemini Neon).",
         "Each way of picking models keeps its settings while the other is selected."
@@ -3415,7 +3476,7 @@
       "limits": [
         "Changes only the one model. How Kiln picks a model stays as it is: under the model for each kind of work, the one model is kept and runs nothing until kiln model-defaults mode --one-model selects it.",
         "Without --prd, changes the one model for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
-        "With --prd, saves for that PRD only, as This PRD only does on the Model defaults page: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
+        "With --prd, saves for that PRD only, as its Models tab does: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
         "Takes neither --command-id nor --only-if-status-matches."
       ],
       "result_fields": {
@@ -3466,10 +3527,92 @@
     {
       "path": [
         "model-defaults",
+        "save-as-defaults"
+      ],
+      "group": "models",
+      "purpose": "Save as my defaults: every model choice of one PRD that differs from Model defaults becomes the one for every PRD on this computer, and the PRD follows them.",
+      "side_effect": "computer_setting",
+      "implemented": true,
+      "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
+      "usage": "kiln model-defaults save-as-defaults --prd <PRD-path> [--json]",
+      "arguments": [],
+      "flags": {
+        "json": {
+          "value": null,
+          "source": "Caller requests JSON; bot-control execution emits one versioned result on stdout, diagnostics on stderr. Existing helpers support JSON help and retain their own execution formats."
+        },
+        "help": {
+          "value": null,
+          "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
+        },
+        "prd": {
+          "value": "PRD-path",
+          "source": "A PRD file or directory Kiln has a record of, as kiln status lists it: the PRD whose models become your defaults."
+        }
+      },
+      "required_exclusive_groups": [
+        {
+          "required": [
+            "prd"
+          ]
+        }
+      ],
+      "limits": [
+        "Changes Model defaults at once, for every PRD that follows them; an activity that hasn't started takes them at its next resolution. A row whose work is over and wasn't changed for this PRD leaves the saved one as it is, and a choice made on the plan for one phase, audit, preflight or pull request stays the PRD's own.",
+        "Takes neither --command-id nor --only-if-status-matches.",
+        "nothing_to_save when no choice of the PRD differs from your defaults, or once the build is over. Refused when either settings file can't be read."
+      ],
+      "result_fields": {
+        "schema_version": "Public result schema, currently 1.",
+        "ok": "Whether the read or change completed.",
+        "observed_at": "Collection time in ISO 8601 UTC.",
+        "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
+        "prd_path": "With --prd, the canonical absolute PRD directory.",
+        "source": "defaults, or prd when the settings in force are the PRD's own.",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
+        "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
+        "errors": "Stable code, message, retryable, next_command and next_argv."
+      },
+      "errors": [
+        "invalid_input",
+        "target_not_found",
+        "nothing_to_save",
+        "state_unavailable"
+      ],
+      "exits": {
+        "0": "Read or change completed.",
+        "2": "Invalid input, a choice or value Kiln won't save, or --prd names a PRD Kiln has no record of; nothing changed.",
+        "3": "nothing_to_save; nothing changed.",
+        "4": "The settings in force can't be read (a file that doesn't parse, or one written by a newer Kiln); nothing changed."
+      },
+      "examples": [
+        {
+          "request": "Use the orders PRD's models for everything from now on.",
+          "argv": [
+            "kiln",
+            "model-defaults",
+            "save-as-defaults",
+            "--prd",
+            "/work/shop/docs/prds/orders",
+            "--json"
+          ]
+        }
+      ],
+      "error_meanings": {
+        "invalid_input": "Exit 2: a flag is missing or malformed. Nothing changed.",
+        "target_not_found": "Exit 2: Kiln has no record of the PRD --prd names. Open it once with kiln run <PRD-path>.",
+        "state_unavailable": "Exit 4: this PRD's own settings or Model defaults can't be read, so nothing is saved. kiln model-defaults restore rewrites Model defaults that don't parse; kiln model-defaults use-defaults --prd <PRD-path> removes a PRD's own.",
+        "nothing_to_save": "Exit 3: no choice of this PRD differs from your defaults, or its build is over. Nothing changed."
+      }
+    },
+    {
+      "path": [
+        "model-defaults",
         "use-defaults"
       ],
       "group": "models",
-      "purpose": "Use my defaults here: remove one PRD's own settings, so it follows Model defaults again.",
+      "purpose": "Go back to my defaults: remove one PRD's own settings, so it follows Model defaults again.",
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
@@ -3705,7 +3848,7 @@
         },
         "confirm": {
           "value": null,
-          "source": "Mark complete: waive every failing item of the latest check run since the stop and advance. Accepted only where status.stop.mark_complete.offered is true, after a recheck since the stop still failed. Without it the command is the stop's recheck (verify-and-advance at a hand-back stop, check-again otherwise) and never waives anything."
+          "source": "Go on without a fix: waive every failing item of the latest check run since the stop, or a check that couldn't finish, and advance. Accepted only where status.stop.mark_complete.offered is true, after a recheck asked for since the stop still failed or couldn't finish. Without it the command is the stop's recheck (verify-and-advance at a hand-back stop, check-again otherwise) and never waives anything."
         },
         "by": {
           "value": "name",
@@ -3721,9 +3864,9 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "At a preflight stop, Mark complete is offered at once: without --confirm the command returns that offer and its sentence with no operation and runs nothing, and with --confirm it reruns nothing and saves the preflight's items as the waiver.",
-        "Without --confirm: journaled as the stop's recheck, chosen by the controller before admission (verify-and-advance while a hand-back recovery target exists, check-again otherwise). Its receipt, rules and command-status are that action's; a command ID that already has a receipt keeps its action. When the recheck settles as completion_checks_failed, the receipt and kiln status carry mark_complete: what Mark complete would waive and do next, with next_argv repeating this command with --confirm, the new status token and <new-command-id> to replace with a fresh ID.",
-        "With --confirm: Kiln reruns every completion check under the same exclusive checking boundary. Only when the failing items equal the offered check run's does it save the waiver and advance (marked_complete, or continued for a plan or audit-readiness stop on an activity that has not started or is already complete). When everything passes it advances without a waiver (checks_passed); when any item changed it saves nothing and the receipt lists the changes (check_results_changed); when the check cannot finish nothing changes (check_unavailable).",
+        "At a preflight stop, going on without a fix is offered at once: without --confirm the command returns that offer and its sentence with no operation and runs nothing, and with --confirm it reruns nothing and saves the preflight's items as the waiver.",
+        "Without --confirm: journaled as the stop's recheck, chosen by the controller before admission (verify-and-advance while a hand-back recovery target exists, check-again otherwise). Its receipt, rules and command-status are that action's; a command ID that already has a receipt keeps its action. When the recheck settles as completion_checks_failed, or as check_unavailable where the work can go on without its check, the receipt and kiln status carry mark_complete: the question the page asks before going on (heading, sentence, checks), what it would waive and do next, with next_argv repeating this command with --confirm, the new status token and <new-command-id> to replace with a fresh ID.",
+        "With --confirm: Kiln reruns every completion check under the same exclusive checking boundary. Only when the failing items equal the offered check run's does it save the waiver and advance (marked_complete, or continued for a plan or audit-readiness stop on an activity that has not started or is already complete). When everything passes it advances without a waiver (checks_passed); when any item changed it saves nothing and the receipt lists the changes (check_results_changed); when the check cannot finish, an offer from a check that couldn't finish either goes on, one from a check that finished saves nothing and lists that under changes (check_results_changed), and otherwise nothing changes (check_unavailable).",
         "A waiver is never evidence of a deployment, verification, commit or push. Waived checks show as Waived, never Passed, in kiln status, the browser and the terminal summary."
       ],
       "result_fields": {
@@ -3753,7 +3896,7 @@
         "operation.waiver_id": "With --confirm: the saved waiver's ID for marked_complete or continued; absent otherwise.",
         "operation.changes": "With --confirm and check_results_changed: each item that newly fails, newly passes or changed text, as { check, subject, change, before, after }. Nothing was waived; read kiln status for the new check run.",
         "operation.action": "The journal action this instruction was recorded as: check-again or verify-and-advance without --confirm, waive-and-advance with it.",
-        "mark_complete": "On a recheck that settled as completion_checks_failed: the stop's Mark complete offer { offered, label, check_run_id, items, next_activity, resulting_label, sentence, next_argv }, or { offered: false, reason } when the stop has moved on."
+        "mark_complete": "On a recheck that settled as completion_checks_failed, or as check_unavailable where the work can go on without its check: the stop's offer to go on without a fix { offered, label, activity, heading, sentence, checks, unfinished_reason, check_run_id, items, next_activity, resulting_label, next_argv }, or { offered: false, reason } when the stop has moved on."
       },
       "errors": [
         "invalid_input",
@@ -3776,7 +3919,7 @@
         "0": "Instruction accepted or receipt replayed; inspect state/effects/outcome. completion_checks_failed and check_results_changed are completed domain outcomes and do not change this exit.",
         "2": "Invalid input/target or command_id_conflict; no new instruction accepted.",
         "3": "stale_status_token, busy, control_unavailable, mark_complete_not_offered, stale_check_run or unsent_reply_acknowledgement_required; no newly accepted change.",
-        "4": "Controller/protocol/state unavailable, check_unavailable on a replayed Mark complete, or operation_indeterminate; acceptance/effects must not be guessed."
+        "4": "Controller/protocol/state unavailable, check_unavailable on a replayed --confirm, or operation_indeterminate; acceptance/effects must not be guessed."
       },
       "examples": [
         {
@@ -3839,8 +3982,8 @@
         "operation_indeterminate": "Exit 4: on a mutation/lost response, acceptance or effects are unknown. Query command-status with the original ID before any retry. Receipt queries themselves exit 0 when retrieval succeeds, even for indeterminate operations.",
         "unsent_reply_acknowledgement_required": "Exit 3: this stop has preserved unsent replies. Read status/receipts; use --without-sending-reply only with explicit operator acknowledgement and a fresh ID/token.",
         "check_unavailable": "Exit 4: when reported as a command error, the rerun could not finish; nothing was waived or advanced. Receipt queries still exit 0.",
-        "mark_complete_not_offered": "Exit 3: Mark complete is not offered here: no check has run since the stop (run without --confirm first), a check is running, every check passed, or nothing is at Needs you. Read status.stop.mark_complete.reason.",
-        "stale_check_run": "Exit 3: Mark complete was offered on an earlier check run. Refresh status and decide again with a new command ID."
+        "mark_complete_not_offered": "Exit 3: going on without a fix is not offered here: no check asked for has run since the stop (run without --confirm first), a check is running, every check passed, or nothing is at Needs you. Read status.stop.mark_complete.reason.",
+        "stale_check_run": "Exit 3: going on without a fix was offered on an earlier check run. Refresh status and decide again with a new command ID."
       }
     },
     {
@@ -3897,8 +4040,8 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Accepted only while a stop open on a running Kiln asks about that repository (status.stop.locate). Before Start the question is answered only on Documents found, in the browser.",
-        "Kiln checks the folder as Documents found checks an answer: it exists, is not a link, is a repository's own checkout (not a worktree, submodule or folder inside a checkout), and its origin has the named path on GitHub. An accepted folder is remembered on this computer only and used by every PRD that names the repository; nothing is written to any repository.",
+        "Accepted only while a stop open on a running Kiln asks about that repository (status.stop.locate). Before Start the question is answered only on the start page, in the browser.",
+        "Kiln checks the folder as the start page checks an answer: it exists, is not a link, is a repository's own checkout (not a worktree, submodule or folder inside a checkout), and its origin has the named path on GitHub. An accepted folder is remembered on this computer only and used by every PRD that names the repository; nothing is written to any repository.",
         "At the stop before a phase, an accepted answer is checked as Check again checks the stop: the repository is added and the phase starts once nothing else holds the stop. At any other stop it answers a session's request, and the session's next request for the repository succeeds once the phase resumes."
       ],
       "result_fields": {
@@ -5276,7 +5419,7 @@
       "limits": [
         "Existing run behavior and exits 0/1/2 and signal exits 129/130/143; --json is help-only.",
         "Error names below describe legacy conditions in help; execution prints readable diagnostics, not bot-control error codes or receipts.",
-        "Starts or reopens the local browser/controller and stays in the foreground until stopped. Reopened eligible work waits at the phase overview for Resume, or status-bound kiln continue. --resume skips that review for already-started work. Needs you, intentional pauses and completed work retain their existing behavior. Initial setup and Start remain in the browser.",
+        "Starts or reopens the local browser/controller and stays in the foreground until stopped. Reopened eligible work waits on the run's page for Resume Kiln, or status-bound kiln continue. --resume skips that review for already-started work. Needs you, intentional pauses and completed work retain their existing behavior. Initial setup and Start remain in the browser.",
         "New-work checks require Git, a clean checkout, a GitHub origin, gh signed in to github.com, the PRD/technical design/phase documents and a valid phase plan; named repositories must be eligible sibling checkouts. Provider readiness and all billing/delivery gates still apply before model work."
       ],
       "result_fields": {

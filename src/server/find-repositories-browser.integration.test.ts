@@ -1,11 +1,13 @@
-// Documents found's repository rows and questions in a real browser, against the find
-// repositories anywhere mockup's states 1 to 4 (AC-SEE-04): each text inside the Repositories
-// list where the mockup puts it, relative to the list, in its color and type. The rest of each
-// drawn state is "as today", dimmed or summarized, and is compared by view-in-browser's screens.
+// The repository rows and questions of the Settings tab's Branch section in a real browser. The
+// question a row asks is drawn as the find repositories anywhere mockup's states 2 and 3 (AC-SEE-04):
+// each text where the mockup puts it, relative to the question, in its color and type. The rows
+// around it follow the Settings tab's own drawing (Kiln Follow Your Run UI AC-SETTINGS-01), so what
+// each says is checked for states 1 to 4 and its place isn't.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findRepositoriesSnapshot, runningRepositoriesSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 
 const MOCKUP = new URL("../../docs/changes/kiln-find-repositories-anywhere/mockups/kiln-find-repositories-anywhere.html", import.meta.url).href;
@@ -17,7 +19,9 @@ const CONTROL_TEXT = new Set(["main", "develop", "—", "▾", "/Volumes/work/st
 
 interface TextBox { text: string; box: number[]; color: string; font: string }
 
-/** Every text inside the list, its box relative to the list's top left, its color and type. */
+/** The rows on the Settings tab. */
+const ROWS = "[data-setting=branch] .repositories ul";
+/** Every text inside a question, its box relative to the question's top left, its color and type. */
 const LIST_LAYOUT = (list: string) => `(() => {
   const list = ${list};
   const origin = list.getBoundingClientRect();
@@ -35,8 +39,8 @@ const LIST_LAYOUT = (list: string) => `(() => {
     })];
 })()`;
 
-/** The list under a state's Repositories heading in the mockup. */
-const DRAWN_LIST = (state: number) => `[...document.querySelectorAll("main > section")][${state - 1}].querySelector(".screen ul:has(> li > div)")`;
+/** The question under a state's storefront row in the mockup. */
+const DRAWN_QUESTION = (state: number) => `[...[...document.querySelectorAll("main > section")][${state - 1}].querySelectorAll(".screen ul > li > div")].find(e => getComputedStyle(e).borderTopColor === "rgba(230, 180, 80, 0.55)")`;
 
 let chrome: HeadlessChrome;
 beforeAll(async () => { chrome = await launchChrome(); });
@@ -52,29 +56,28 @@ async function drawn(state: number): Promise<[number, TextBox[]]> {
       await Promise.all([...document.fonts].map((face) => face.load()));
       return true;
     })()`);
-    return await page.evaluate<[number, TextBox[]]>(LIST_LAYOUT(DRAWN_LIST(state)));
+    return await page.evaluate<[number, TextBox[]]>(LIST_LAYOUT(DRAWN_QUESTION(state)));
   } finally { await page.close(); }
 }
 
-async function shown(state: 1 | 2 | 3 | 4): Promise<[number, TextBox[]]> {
+async function shown(state: 2 | 3, width: number): Promise<[number, TextBox[]]> {
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: findRepositoriesSnapshot(state) });
   const page = await chrome.open(server.address, { width: 1400 });
   try {
-    await page.waitFor(`document.querySelector('ul[aria-labelledby="repos-h"]')`);
-    // The mockup draws the page 1240 wide with 40px sides and its two panels at 5:6, a frame wider than the
-    // view's own column; the rows are measured in a column of the drawn width.
-    await page.evaluate(`(() => { const main = document.querySelector("main"); main.style.maxWidth = "1240px"; main.style.padding = "36px 40px 40px"; document.querySelector(".columns").style.gridTemplateColumns = "minmax(0, 5fr) minmax(0, 6fr)"; return true; })()`);
+    // The mockup draws the question in a narrower column than the Settings tab, so it is measured at the drawn width.
+    await openTab(page, "settings");
+    await page.evaluate(`(() => { const question = document.querySelector(".question"), panel = document.querySelector("#panel-settings"); panel.style.width = panel.getBoundingClientRect().width - question.getBoundingClientRect().width + ${width} + "px"; return true; })()`);
     // State 2 draws the folder typed into the field, so Use this folder is ready.
     if (state === 2) {
       await page.evaluate(`(() => { const field = document.getElementById("where-acme-labs/storefront"); field.value = "/Volumes/work/storefront"; field.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
       await page.waitFor(`document.querySelector("button.use.ready")`);
     }
     await page.evaluate(`Promise.all([...document.fonts].map((face) => face.load())).then(() => true)`);
-    return await page.evaluate<[number, TextBox[]]>(LIST_LAYOUT(`document.querySelector('ul[aria-labelledby="repos-h"]')`));
+    return await page.evaluate<[number, TextBox[]]>(LIST_LAYOUT(`document.querySelector(".question")`));
   } finally { await page.close(); await server.close(); }
 }
 
-/** Each drawn text the view puts elsewhere in the list, or in another color or type, or not at all. */
+/** Each drawn text the view puts elsewhere in the question, or in another color or type, or not at all. */
 function differences(mockup: TextBox[], view: TextBox[]): string[] {
   const left = [...view];
   const found: string[] = [];
@@ -89,72 +92,68 @@ function differences(mockup: TextBox[], view: TextBox[]): string[] {
   return found;
 }
 
-describe("Documents found's repository rows as the mockup draws them (find repositories anywhere AC-SEE-04)", () => {
-  for (const state of [1, 2, 3, 4] as const) {
+describe("the rows before Start (find repositories anywhere AC-SEE-04, AC-ASK-05)", () => {
+  const STOREFRONT = {
+    1: "storefront Phases 2b and 3 develop main acme-labs/storefront · ~/code/acme-labs/storefront",
+    2: "storefront Phases 2b and 3 — acme-labs/storefront Kiln couldn’t find a checkout of acme-labs/storefront.",
+    3: "storefront Phases 2b and 3 — acme-labs/storefront Kiln found",
+    4: "storefront Phases 2b and 3 develop main acme-labs/storefront · /Volumes/work/storefront · You told Kiln where this is Change",
+  } as const;
+  it("say which checkout Kiln uses, ask where it doesn't know, and offer Change where the person told it", async () => {
+    for (const state of [1, 2, 3, 4] as const) {
+      const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: findRepositoriesSnapshot(state) });
+      const page = await chrome.open(server.address, { width: 1400 });
+      try {
+        await openTab(page, "settings");
+        const row = await page.evaluate<string>(`document.querySelector('${ROWS} [data-repository="storefront"]').innerText.replace(/\\s+/g, " ").trim()`);
+        expect(row.startsWith(STOREFRONT[state]), row).toBe(true);
+        expect(page.problems).toEqual([]);
+      } finally { await page.close(); await server.close(); }
+    }
+  });
+});
+
+describe("the question a row asks, as the mockup draws it (find repositories anywhere AC-SEE-04)", () => {
+  for (const state of [2, 3] as const) {
     it(`state ${state}`, async () => {
       const [mockupWidth, mockup] = await drawn(state);
-      const [viewWidth, view] = await shown(state);
+      const [viewWidth, view] = await shown(state, mockupWidth);
       expect(Math.abs(mockupWidth - viewWidth)).toBeLessThanOrEqual(3);
       expect(differences(mockup, view)).toEqual([]);
     });
   }
 });
 
-describe("the note under Start while a row asks, as the mockup draws it (AC-SEE-04)", () => {
-  const NOTE = { 2: "Tell Kiln where acme-labs/storefront is to start.", 3: "Tell Kiln which checkout of acme-labs/storefront to use to start." } as const;
-  const style = (text: string) => `(() => { const note = [...document.querySelectorAll("span")].find((e) => e.textContent.trim() === ${JSON.stringify(text)} && ![...e.children].length); if (!note) return null; const s = getComputedStyle(note); return [s.color, s.fontSize, s.fontWeight]; })()`;
-  for (const state of [2, 3] as const) {
-    it(`state ${state}`, async () => {
-      const mockup = await chrome.open(MOCKUP);
-      let drawnStyle: string[] | null;
-      try {
-        await mockup.waitFor(`document.readyState === "complete"`);
-        drawnStyle = await mockup.evaluate<string[] | null>(style(NOTE[state]));
-      } finally { await mockup.close(); }
+describe("the start card while a row asks (AC-SEE-04, as Kiln Follow Your Run UI AC-START-07 has it)", () => {
+  const ASKS = { 2: "Tell Kiln where acme-labs/storefront is.", 3: "Choose which checkout of acme-labs/storefront Kiln uses." } as const;
+  it("says what Kiln needs to know, holds the button, and leads to the row that asks", async () => {
+    for (const state of [2, 3] as const) {
       const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: findRepositoriesSnapshot(state) });
       const page = await chrome.open(server.address, { width: 1400 });
       try {
-        await page.waitFor(`document.querySelector('ul[aria-labelledby="repos-h"]')`);
-        expect(drawnStyle).toEqual(["rgb(230, 180, 80)", "12.5px", "400"]);
-        expect(await page.evaluate<string[] | null>(style(NOTE[state]))).toEqual(drawnStyle);
+        await page.waitFor(`document.querySelector("#start-card [data-hold]")`);
+        expect(await page.evaluate<string[]>(`[...document.querySelectorAll("#start-card [data-hold] p")].map(hold => hold.textContent.trim())`)).toEqual([ASKS[state]]);
+        await page.click("#start-card .refined input");
+        expect(await page.evaluate(`document.querySelector("#start-card .go").disabled`)).toBe(true);
+        await page.click('#start-card [data-hold] [data-opens="settings"]');
+        await page.waitFor(`document.querySelector('#panel-settings [data-repository="storefront"]')?.getClientRects().length && document.querySelector("#panel-settings .question")`);
       } finally { await page.close(); await server.close(); }
-    });
-  }
-
-  // The check that counts the repositories to locate, in the checks under Start: amber in its colour and type, as drawn.
-  for (const state of [2, 3] as const) {
-    it(`state ${state}'s "1 repository to locate" check`, async () => {
-      const check = "1 repository to locate";
-      const mockup = await chrome.open(MOCKUP);
-      let drawnStyle: string[] | null;
-      try {
-        await mockup.waitFor(`document.readyState === "complete"`);
-        drawnStyle = await mockup.evaluate<string[] | null>(style(check));
-      } finally { await mockup.close(); }
-      const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: findRepositoriesSnapshot(state) });
-      const page = await chrome.open(server.address, { width: 1400 });
-      try {
-        await page.waitFor(`document.querySelector('ul[aria-labelledby="repos-h"]')`);
-        expect(drawnStyle?.[0]).toBe("rgb(230, 180, 80)");
-        expect(await page.evaluate<string[] | null>(style(check))).toEqual(drawnStyle);
-      } finally { await page.close(); await server.close(); }
-    });
-  }
+    }
+  });
 });
 
-describe("the settings while Kiln works follow Documents found's repository rows (AC-SEE-04)", () => {
-  /** Each row's label, address path, separator and checkout folder: text, colour and type. */
-  const ROW_TYPE = (list: string) => `(() => { const list = ${list}; if (!list) return null; return [...list.querySelectorAll(":scope > li")].map((li) => [...li.querySelectorAll(".repo-name, .where > *")].map((e) => { const s = getComputedStyle(e); return [e.textContent.trim(), s.color, s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), s.fontSize, s.fontWeight, s.fontStyle]; })); })()`;
-  const FOUND = `document.querySelector('ul[aria-labelledby="repos-h"]')`;
-  const SETTINGS = `document.querySelector("ul.repos")`;
+describe("the rows while Kiln works are the rows before Start (AC-SEE-04)", () => {
+  /** Each row's label, address path and checkout folder: text, colour and type. */
+  const ROW_TYPE = (list: string) => `(() => { const list = ${list}; if (!list) return null; return [...list.querySelectorAll(":scope > li")].map((li) => [...li.querySelectorAll(".repository label, .where .mono")].map((e) => { const s = getComputedStyle(e); return [e.textContent.trim(), s.color, s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), s.fontSize, s.fontWeight, s.fontStyle]; })); })()`;
+  const FOUND = `document.querySelector("${ROWS}")`;
 
-  it("each row's texts in Documents found state 1's colour and type, every field fixed and no Change", async () => {
+  it("each row's texts in the same colour and type, every field fixed and no Change", async () => {
     const found = findRepositoriesSnapshot(1);
     const foundServer = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: found });
     const foundPage = await chrome.open(foundServer.address, { width: 1400 });
     let drawnRows: string[][][] | null;
     try {
-      await foundPage.waitFor(FOUND);
+      await openTab(foundPage, "settings");
       await foundPage.evaluate(`Promise.all([...document.fonts].map((face) => face.load())).then(() => true)`);
       drawnRows = await foundPage.evaluate<string[][][] | null>(ROW_TYPE(FOUND));
     } finally { await foundPage.close(); await foundServer.close(); }
@@ -163,26 +162,26 @@ describe("the settings while Kiln works follow Documents found's repository rows
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: running });
     const page = await chrome.open(server.address, { width: 1400 });
     try {
-      await page.waitFor(SETTINGS);
+      await openTab(page, "settings");
       await page.evaluate(`Promise.all([...document.fonts].map((face) => face.load())).then(() => true)`);
       expect(drawnRows!.map((row) => row.map(([text]) => text))).toEqual([
-        ["product", "acme/product", "·", "~/code/acme/product"],
-        ["returns-api", "acme/returns-api", "·", "~/code/acme/returns-api"],
-        ["storefront", "acme-labs/storefront", "·", "~/code/acme-labs/storefront"],
+        ["product", "acme/product", "~/code/acme/product"],
+        ["returns-api", "acme/returns-api", "~/code/acme/returns-api"],
+        ["storefront", "acme-labs/storefront", "~/code/acme-labs/storefront"],
       ]);
-      expect(await page.evaluate<string[][][] | null>(ROW_TYPE(SETTINGS))).toEqual(drawnRows);
-      expect(await page.evaluate<number>(`${SETTINGS}.querySelectorAll("button, input, select").length`)).toBe(0);
+      expect(await page.evaluate<string[][][] | null>(ROW_TYPE(FOUND))).toEqual(drawnRows);
+      expect(await page.evaluate<number>(`${FOUND}.querySelectorAll("button, input, select").length`)).toBe(0);
     } finally { await page.close(); await server.close(); }
   });
 
-  it("a row the person told Kiln about, Documents found state 4, keeps its texts and still offers no Change", async () => {
+  it("a row the person told Kiln about keeps its texts and offers no Change", async () => {
     const found = findRepositoriesSnapshot(4);
     expect(found.repositories.find((row) => row.name === "storefront")).toMatchObject({ located: "answer", checkoutFolder: "/Volumes/work/storefront" });
     const foundServer = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: found });
     const foundPage = await chrome.open(foundServer.address, { width: 1400 });
     let drawnRows: string[][][] | null;
     try {
-      await foundPage.waitFor(FOUND);
+      await openTab(foundPage, "settings");
       await foundPage.evaluate(`Promise.all([...document.fonts].map((face) => face.load())).then(() => true)`);
       drawnRows = await foundPage.evaluate<string[][][] | null>(ROW_TYPE(FOUND));
       // Documents found offers Change on that row; the settings while Kiln works must not.
@@ -193,12 +192,12 @@ describe("the settings while Kiln works follow Documents found's repository rows
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: running });
     const page = await chrome.open(server.address, { width: 1400 });
     try {
-      await page.waitFor(SETTINGS);
+      await openTab(page, "settings");
       await page.evaluate(`Promise.all([...document.fonts].map((face) => face.load())).then(() => true)`);
-      expect(drawnRows!.map((row) => row.map(([text]) => text))[2]).toEqual(["storefront", "acme-labs/storefront", "·", "/Volumes/work/storefront"]);
-      expect(await page.evaluate<string[][][] | null>(ROW_TYPE(SETTINGS))).toEqual(drawnRows);
-      expect(await page.evaluate<number>(`${SETTINGS}.querySelectorAll("button, input, select").length`)).toBe(0);
-      expect(await page.evaluate<boolean>(`${SETTINGS}.textContent.includes("Change")`)).toBe(false);
+      expect(drawnRows!.map((row) => row.map(([text]) => text))[2]).toEqual(["storefront", "acme-labs/storefront", "/Volumes/work/storefront"]);
+      expect(await page.evaluate<string[][][] | null>(ROW_TYPE(FOUND))).toEqual(drawnRows);
+      expect(await page.evaluate<number>(`${FOUND}.querySelectorAll("button, input, select").length`)).toBe(0);
+      expect(await page.evaluate<boolean>(`${FOUND}.textContent.includes("Change")`)).toBe(false);
     } finally { await page.close(); await server.close(); }
   });
 });

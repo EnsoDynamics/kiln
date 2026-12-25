@@ -28,4 +28,6 @@
   .person-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
   .person-items p { margin: 4px 0 0; }
   .effect, .tag, .label { color: var(--dim); font-size: 12.5px; }
+  /* Who waived it and when is a line's worth, so it wraps on a phone. */
+  .tag { display: inline-block; max-width: 100%; box-sizing: border-box; border-radius: 12px; white-space: normal; }
 </style>

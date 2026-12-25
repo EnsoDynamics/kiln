@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { writeSessionRecord } from "../state/records.js";
 import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { git } from "../test-support/git-repositories.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -64,6 +65,9 @@ describe("a phase Kiln couldn't start (AC-CASE-01, AC-CASE-02, AC-CASE-04)", () 
     // The process started and exited before beginning a conversation (AC-CASE-04): What Kiln found, from its last output.
     expect(stop.launchFailure).toMatchObject({ ran: "claude", sentence: "Kiln ran `claude` in the worktree, and it exited with code 1 before beginning a conversation.", error: expect.stringContaining("No conversation found") });
     expect(stop.work).toEqual({ repositories: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }], builtNothing: true });
+    // A new session in a terminal is told what Kiln got (Kiln Follow Your Run UI AC-STOP-02).
+    const { told } = terminalOffer(h.engine, "1")!;
+    expect(told).toContain(stop.launchFailure!.sentence); expect(told).toContain("No conversation found");
     // One way forward: no reply, resume or carry-on, and no completion checks until asked (AC-CASE-03).
     expect(stop).toMatchObject({ startAgain: { available: true }, resumeOffered: false, nothingToCheck: true });
     expect(stop.carryOn).toBeUndefined(); expect(stop.reopen).toBeUndefined(); expect(stop.resumeCommand).toBeUndefined();
@@ -119,7 +123,7 @@ describe("a phase that stopped before building anything (AC-CASE-01, AC-CASE-03,
     expect(stop.checks.map(check => check.name)).toContain("Phase doc closed");
     const offer = h.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, builtNothing: true });
-    expect(offer.offered && offer.sentence[0]).toBe("Phase 1 has built nothing: no commits and no uncommitted changes.");
+    expect(offer.offered && offer.sentence).toContain("Phase 1 has built nothing: no commits and no uncommitted changes.");
     expect(stop.case).toBe("built_nothing");
   });
 
@@ -184,7 +188,10 @@ describe("carrying on when the conversation can't be reopened (AC-CARRY-01, AC-C
   });
 
   it("returns the carry-on card after a carry-on that never began, with What Kiln found then the earlier last message", async () => {
-    harness = await createHarness({ sessions: [blocked("Blocked before any code.", { noTranscript: true }), exitsBeforeInit] });
+    // Claude Code writes its last message and gives it again as the run's result.
+    const said = blocked("Blocked before any code.", { noTranscript: true });
+    said.actions.splice(1, 0, { text: "Blocked before any code." });
+    harness = await createHarness({ sessions: [said, exitsBeforeInit] });
     const h = harness;
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
@@ -196,7 +203,11 @@ describe("carrying on when the conversation can't be reopened (AC-CARRY-01, AC-C
     const stop = buildSnapshot(h.engine).needsYou!;
     // The latest launch is the failed carry-on; the latest conversation, which resume and the target read, is the earlier one.
     expect(stop.launchFailure).toMatchObject({ sentence: expect.stringContaining("before beginning a conversation") });
-    expect(stop.conversationMessage).toMatchObject({ finalMessage: "Blocked before any code." });
+    expect(stop.conversationMessage).toMatchObject({ finalMessage: "Blocked before any code.", sessionId: earlier.sessionId });
+    // It opens at the message, not at the exit line below it (Kiln Follow Your Run UI AC-SAME-03).
+    const written = h.engine.outputLines(earlier);
+    expect(written.find(line => line.line === stop.conversationMessage!.line)?.text).toBe("Blocked before any code.");
+    expect(written.at(-1)!.line).toBeGreaterThan(stop.conversationMessage!.line);
     expect(h.engine.phaseRecoveryTarget()!.sessionId).toBe(earlier.sessionId);
     expect(stop).toMatchObject({ case: "built_nothing", carryOn: { available: true }, resumeOffered: false, nothingToCheck: true });
     expect(stop.reopen).toMatchObject({ state: "unavailable", reason: "missing" });

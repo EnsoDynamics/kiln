@@ -12,9 +12,11 @@ import type { RecordedPlanPhase } from "../state/records.js";
 
 /**
  * `featureBranch` marks a plan that couldn't be read because the feature branch and origin's hold
- * different work, which no waiver passes (Kiln Parallel Phases, "The run's stop").
+ * different work, which no waiver passes (Kiln Parallel Phases, "The run's stop"). `partly`: some
+ * phase document did read, so there is an order to go on in though the read itself failed (Kiln
+ * Follow Your Run UI AC-WAIVE-01).
  */
-export type PlanRead = { ok: true; plan: PhasePlan } | { ok: false; problem: string; unavailable?: true; featureBranch?: true };
+export type PlanRead = { ok: true; plan: PhasePlan } | { ok: false; problem: string; unavailable?: true; partly?: true; featureBranch?: true };
 
 /**
  * Reads the plan in a PRD directory. A missing worktree or directory, no phase documents, an
@@ -29,8 +31,15 @@ export function readPlanAt(worktreePath: string, prdDirectoryFromRoot: string): 
   try {
     return planFromFiles(readdirSync(prdDirectory).filter(isPhaseFileName).map((fileName) => ({ fileName, markdown: readFileSync(join(prdDirectory, fileName), "utf8") })), prdDirectory);
   } catch (error) {
-    return { ok: false, unavailable: true, problem: (error as Error).message };
+    return { ok: false, unavailable: true, problem: (error as Error).message, ...(readablePhaseFiles(prdDirectory).length ? { partly: true as const } : {}) };
   }
+}
+
+/** The phase documents of a PRD directory that can be read, leaving out each one that can't. */
+export function readablePhaseFiles(prdDirectory: string): PhaseFile[] {
+  let names: string[];
+  try { names = readdirSync(prdDirectory).filter(isPhaseFileName); } catch { return []; }
+  return names.flatMap(fileName => { try { return [{ fileName, markdown: readFileSync(join(prdDirectory, fileName), "utf8") }]; } catch { return []; } });
 }
 
 /** {@link readPlanAt} over phase documents already read, wherever from; `prdDirectory` is the folder its problem names. */
@@ -115,3 +124,6 @@ export function planStructure(plan: RecordedPlanPhase[]): Omit<RecordedPlanPhase
 export function recordedLeaves(plan: RecordedPlanPhase[]): RecordedPlanPhase[] {
   return plan.filter((phase) => phase.splitInto === undefined);
 }
+
+/** The ids of the phases a plan as read has closed, a split one's parts among them. */
+export const closedLeaves = (plan: RecordedPlanPhase[]): string[] => recordedLeaves(plan).filter(leaf => leaf.closed).map(leaf => leaf.id);

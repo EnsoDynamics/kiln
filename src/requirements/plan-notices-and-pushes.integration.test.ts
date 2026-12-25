@@ -20,6 +20,7 @@ import { boundPort } from "../test-support/os-ports.js";
 import { enumerateWork } from "../control/private-state.js";
 import { statusProjection } from "../control/projection.js";
 import { scanRepository } from "../home/scan.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 
 let h: Harness;
@@ -163,6 +164,10 @@ it.each(["unfinished report", "wrong branch", "rejected push"] as const)(
       // The session finished and committed everything, so the stop names Kiln's own step, with what Git said (Kiln Home Status and Navigation AC-WHY-01).
       expect(facts.stop!.ownStep).toEqual({ step: "push", detail: expect.stringMatching(/rejected/i) });
       expect(buildSnapshot(h.engine).needsYou?.ownStep).toEqual(facts.stop!.ownStep);
+      // Its conversation knows nothing of Kiln's push, so a terminal gets a new session that does (Kiln Follow Your Run UI AC-STOP-02).
+      const offer = terminalOffer(h.engine, "req-" + stages[0]!.activityId)!;
+      expect(offer).toMatchObject({ kind: "starts_new", line: expect.stringContaining("already knows the problem") });
+      expect(offer.told).toMatch(/^# Get the feature branch pushed[^]*rejected/);
       const work = enumerateWork(h.env).work.find(one => one.record.executionId === h.engine.record.executionId)!;
       expect((statusProjection(work, h.engine).stop as { own_step?: unknown }).own_step).toEqual(facts.stop!.ownStep);
       // The home's Needs you line says the work is committed and only Kiln's push failed (AC-GROUP-02).
@@ -273,10 +278,11 @@ it("pushes the person's own commits when Continue or Resume leaves a review and 
     const continueRun = () => fetch(`${origin}/api/review/continue`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json" }, body: "{}" });
     const refused = await continueRun();
     expect(refused.status).not.toBe(200);
-    expect(await refused.text()).toContain("Kiln couldn't push the feature branch");
+    // The card names what holds it, and Continue is refused with the same words (Kiln Follow Your Run UI AC-START-07).
+    expect(await refused.text()).toContain(`${branch} on origin has commits that this run’s worktree doesn’t`);
     expect(h.engine.reviewStop).toBe("early");
     expect(h.claudeCalls()).toHaveLength(2);
-    // Once Git takes it, Continue pushes the commit before the next stage starts.
+    // Once Git takes it, which opening the page reads, Continue pushes the commit before the next stage starts.
     git(h.sandbox, bare, "update-ref", `refs/heads/${branch}`, pushedBefore);
     const chrome = await launchChrome();
     try {
@@ -303,7 +309,7 @@ it("pushes the person's own commits when Continue or Resume leaves a review and 
   // Git rejects the push: the build doesn't start and Kiln stays at the final review.
   const elsewhereAgain = git(h.sandbox, bare, "commit-tree", `${more}^{tree}`, "-p", more, "-m", "elsewhere").trim();
   git(h.sandbox, bare, "update-ref", `refs/heads/${branch}`, elsewhereAgain);
-  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("Kiln couldn't push the feature branch") });
+  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("on origin has commits that this run’s worktree doesn’t") });
   expect(h.engine.reviewStop).toBe("final");
   expect(h.engine.record.requirements!.phase).toBe("final_review");
   git(h.sandbox, bare, "update-ref", `refs/heads/${branch}`, more);

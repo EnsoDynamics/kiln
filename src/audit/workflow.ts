@@ -95,6 +95,8 @@ export function latestTestContinues(context: Pick<AdmissionContext, "record" | "
 /** Whether each audit's checked work is what the next one started from (accepted or waiver snapshot). */
 export function untouchedBetweenAudits(context: AdmissionContext, chain: AuditActivity[]): boolean {
   const store = new AuditStore(context.stateDirectory);
+  // One completed with no snapshot of the work vouches for nothing.
+  if (chain.some(audit => !audit.snapshots.length)) return false;
   return chain.slice(1).every((next, index) => compareSnapshots(context.record, effectiveSnapshot(context.stateDirectory, chain[index]!, store), store.read<WorkSnapshot>(next.snapshots[0]!)).deliveryCurrent);
 }
 /**

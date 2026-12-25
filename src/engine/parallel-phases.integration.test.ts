@@ -13,6 +13,7 @@ import { FEATURE, LAND, markComplete, parallelHarness, parallelSession, planOf }
 import { writePrdRecord } from "../state/records.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { buildSnapshot } from "./snapshot.js";
+import { STARTING } from "./terminal-view.js";
 
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.cleanup(); harness = undefined; });
@@ -70,6 +71,14 @@ describe("a run with phases in parallel", () => {
     const tip = run(h.origin, "rev-parse", FEATURE);
     expect(run(prd, "rev-parse", "HEAD")).toBe(tip);
     for (const file of ["one", "two", "three"]) expect(existsSync(join(prd, "src", `${file}.txt`))).toBe(true);
+    // Each phase's session page has its own commits alone, and its steps end in Merge back (Kiln Follow Your Run UI AC-SESSION-01).
+    for (const phase of ["1", "2", "3"]) {
+      const found = (await h.engine.workRecord(phase))!;
+      expect(found.steps.at(-1)!.name).toBe("Merge back");
+      const files = found.repositories.flatMap(one => one.commits).map(commit => run(prd, "show", "--format=", "--name-only", commit.sha));
+      expect(files.length, phase).toBeGreaterThan(0);
+      for (const other of ["one", "two", "three"].filter((_, at) => String(at + 1) !== phase)) expect(files.join(" ")).not.toContain(`src/${other}.txt`);
+    }
     // Kiln pushed, merged and rebased nothing for a phase (AC-MERGE-02), however its git call is shaped.
     expect(landingCalls(["-C /w push -q origin HEAD:f", "-c a=b -C /w rebase origin/f", "--no-pager commit -m x", "merge origin/f", "merge --ff-only origin/f", "merge-base a b", "-C /w status"]))
       .toEqual(["-C /w push -q origin HEAD:f", "-c a=b -C /w rebase origin/f", "--no-pager commit -m x", "merge origin/f"]);
@@ -136,9 +145,15 @@ describe("a run with phases in parallel", () => {
     inside.readyPlace = async (key, known) => { if (key === "1") { reached = true; await held; } return readyPlace(key, known); };
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => reached);
-    const current = buildSnapshot(h.engine).current!;
+    const snapshot = buildSnapshot(h.engine), current = snapshot.current!;
     expect(current.phaseId).toBe("1");
     expect(h.engine.current!.session).toBeUndefined();
+    // With no session yet there is none to pause, and either pause leaves the phase for later (Kiln Follow Your Run UI AC-SESSION-03, AC-PAUSE-01).
+    expect(snapshot.work).toMatchObject([{ key: "1", state: "running", terminal: { kind: "later", line: STARTING } }]);
+    expect(snapshot.pause.words).toMatchObject({
+      now: { available: false, line: "Its session hasn’t started yet, so there is nothing to stop." },
+      after: { line: "Starts nothing new, then waits. Phase 1 hasn’t started its session, so it starts once you resume." },
+    });
     expect(h.claudeCalls()).toHaveLength(0);
     expect(current.steps.at(-1)!.name).toBe("Merge back");
     expect(current.steps.map(step => step.name)).not.toContain("Push");
@@ -191,8 +206,12 @@ describe("a run with phases in parallel", () => {
     // Nothing that depends on it starts while it is stopped.
     expect(h.claudeCalls()).toHaveLength(1);
     expect(h.engine.record.phases["2"]).toBeUndefined();
+    // While phase 2 works, phase 1's own folder is nobody else's, so its page gives its conversation (Kiln Follow Your Run UI AC-SESSION-03).
+    const beside = new Set<string | undefined>();
+    h.engine.onChange(() => { if (h.engine.forPhase("2", () => h.engine.current?.processRunning && h.engine.current.phaseKey === "2")) beside.add(buildSnapshot(h.engine).sessionTerminals?.["1"]?.kind); });
     await markComplete(h.engine);
     await h.engine.settled();
+    expect([...beside]).toEqual(["reopens"]);
     expect(h.claudeCalls().map(call => call.cwd)).toEqual([own("1"), own("2"), prd]);
     expect(existsSync(join(own("1"), "src/one.txt"))).toBe(true);
     expect(branches()).toEqual(["develop", FEATURE, branchOf("1")]);
@@ -217,6 +236,9 @@ describe("a run with phases in parallel", () => {
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(buildSnapshot(h.engine).needsYou!.workspace).toMatchObject({ allGone: true, closedOnOrigin: false });
+    // Going on is said to leave only what was merged back (Kiln Follow Your Run UI AC-WAIVE-02).
+    const offer = h.engine.markCompleteOffer();
+    expect(offer.offered && offer.sentence).toContain("Phase 1’s own folder and its branch are gone, so the final pull request has only what was merged back from them.");
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.claudeCalls()[1]!.cwd).toBe(own("1"));
@@ -298,10 +320,10 @@ describe("a run with phases in parallel", () => {
     const leftover = join(own("1"), "..");
     mkdirSync(leftover, { recursive: true });
     writeFileSync(join(leftover, "notes.txt"), "mine\n");
-    let whileSettingUp: ReturnType<typeof h.engine.parallelEstimates> | undefined;
+    let whileSettingUp: ReturnType<typeof h.engine.phasesAtOnce> | undefined;
     const stopWatching = h.engine.onChange(() => {
       if (!whileSettingUp && h.engine.phasesInProgress().includes("1") && !h.engine.latestSession("1") && !h.engine.record.phases["1"]?.stop) {
-        whileSettingUp = h.engine.parallelEstimates();
+        whileSettingUp = h.engine.phasesAtOnce();
       }
     });
     try {
@@ -387,9 +409,16 @@ describe("a run with phases in parallel", () => {
     expect(stop.checks!.map(check => [check.name, check.passed])).toEqual([["Feature branch current", false]]);
     expect(stop.checks![0]!.facts.join(" ")).toContain("acme-shop");
     expect(readFileSync(join(prd, "src/one.txt"), "utf8")).toBe("mine\n");
+    // The run's own card says so with no phase in progress too (Kiln Follow Your Run UI AC-STOP-03).
+    const view = buildSnapshot(h.engine);
+    expect(view.inProgress ?? []).toEqual([]);
+    expect(view.runStops).toMatchObject([{ title: "The feature branch isn’t current", found: { missing: [{ name: "Feature branch current", facts: stop.checks![0]!.facts }] } }]);
+    expect(view.runStopLine).toMatch(/^Nothing new starts until it’s up to date\./);
     expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("run");
+    // Still behind after the person's own check, it can't be passed over (Kiln Follow Your Run UI AC-WAIVE-01).
+    expect(h.engine.markCompleteOffer()).toEqual({ offered: false, reason: "Fix the feature branch, then Check again" });
     rmSync(join(prd, "src/one.txt"));
     expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
     await h.engine.settled();
@@ -406,10 +435,15 @@ describe("a run with phases in parallel", () => {
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [first, pullRequestSession()] }));
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
-    expect(h.engine.stoppedPhaseKey()).toBe("1");
-    const facts = buildSnapshot(h.engine).needsYou!.checks!.filter(check => !check.passed).flatMap(check => check.facts).join(" ");
+    // A branch that isn't current stops the whole run, beside the phase that met it (Kiln Follow Your Run UI AC-STOP-03).
+    expect(h.engine.record.phases["1"]!.stop).toBeDefined();
+    expect(h.engine.stoppedPhaseKey()).toBe("run");
+    const facts = h.engine.record.phases["1"]!.stop!.checks.filter(check => !check.passed).flatMap(check => check.facts).join(" ");
     for (const tip of [run(prd, "rev-parse", "HEAD"), run(h.origin, "rev-parse", FEATURE)]) expect(facts).toContain(tip.slice(0, 7));
     run(prd, "reset", "-q", "--hard", `origin/${FEATURE}`);
+    expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
+    await h.engine.settled();
+    expect(h.engine.stoppedPhaseKey()).toBe("1");
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "advance"))).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.claudeCalls()).toHaveLength(2);
@@ -435,6 +469,11 @@ describe("a run with phases in parallel", () => {
     await h.engine.settled();
     expect(h.claudeCalls()).toHaveLength(2);
     expect(h.engine.record.completedAt).toBeDefined();
+    // Closed by hand while the run was on, it is done, never done before Kiln (Kiln Follow Your Run UI AC-PLAN-01, AC-JOURNEY-02).
+    expect(h.engine.record.closedBefore).toEqual([]);
+    const { plan, journey } = buildSnapshot(h.engine);
+    expect(plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => row.pill)).toEqual(["Done", "Done"]);
+    expect(journey!.parts[1]!.words).toBe("Done");
   });
 
   it("removes, after a restart, the worktree of a phase that finished just before Kiln stopped", async () => {

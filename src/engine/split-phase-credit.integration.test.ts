@@ -10,6 +10,7 @@ import { git } from "../test-support/git-repositories.js";
 import { documentsDigest, finishedBy, recordAssessment, type DeliveryContext } from "./development-delivery.js";
 import { buildSnapshot } from "./snapshot.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 
 let h: Harness | undefined; let flags: string | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; if (flags) rmSync(flags, { recursive: true, force: true }); flags = undefined; });
@@ -94,6 +95,8 @@ describe("a phase split midway by its own session (development delivery)", () =>
     const needsYou = buildSnapshot(h.engine).needsYou!;
     expect(needsYou.phaseId).toBe("1a");
     expect(needsYou.bookkeeping).toEqual({ finishedBy: "1" });
+    // Nothing is left for a session to do, so its card has no command (Kiln Follow Your Run UI AC-STOP-02).
+    expect(terminalOffer(h.engine, "1a")).toEqual({ kind: "none" });
     // Not when a person finished it: then no check passed at that finish to fall back on.
     h.engine.record.phases["1"]!.finishedByPerson = true;
     expect(buildSnapshot(h.engine).needsYou!.bookkeeping).toBeUndefined();

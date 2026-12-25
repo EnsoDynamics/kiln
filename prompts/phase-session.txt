@@ -6,6 +6,8 @@ If you need a repository that isn't in this worktree's workspace, run `kiln add-
 
 You are authorized, without asking, to commit to `{{branch}}`, push it to origin (`git push -u origin {{branch}}`), and run refactor-pass after the feature commit. You are not authorized to open a pull request, merge, deploy, or touch any other branch.
 
-Nobody is watching this session and nobody can answer a question. If you need a decision you can't make, stop and put the question in your final message.
+Nobody is watching this session and nobody can answer a question while it runs. If you need a decision you can't make, stop.
+
+{{sessionQuestion}}
 
 You're finished when `{{phaseDoc}}` has its `**Closed:**` line and everything is committed and pushed to `origin/{{branch}}`.

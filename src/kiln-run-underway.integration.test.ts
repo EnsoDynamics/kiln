@@ -23,6 +23,9 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { git } from "./test-support/git-repositories.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 import { readPrdRecord, writePrdRecord } from "./state/records.js";
+import { stateRoot } from "./state/state-files.js";
+import { readWork } from "./control/private-state.js";
+import { statusProjection } from "./control/projection.js";
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
 let harness: Harness | undefined;
@@ -55,13 +58,13 @@ function kilnRun(h: Harness) {
  * `kiln run` in this process until its output shows `until`, then Ctrl+C, as a person stops a
  * Kiln that would otherwise stay in the foreground. The stop's own line is the output's last.
  */
-async function kilnRunUntil(h: Harness, until: (stdout: string) => boolean, whileRunning?: (rawStdout: () => string) => Promise<void>, resumeImmediately = true, opening: BrowserOpening = { kind: "opened" }) {
+async function kilnRunUntil(h: Harness, until: (stdout: string) => boolean, whileRunning?: (rawStdout: () => string) => Promise<void>, resumeImmediately = true, opening: BrowserOpening = { kind: "opened" }, path = "docs/prds/customer-returns") {
   let stdout = "";
   let stderr = "";
   const signals = new EventEmitter();
   /** Each browser open: the address, and how many sessions had been launched by then. */
   const opened: { address: string; claudeCalls: number }[] = [];
-  const done = runKilnCommand(["run", "docs/prds/customer-returns", ...(resumeImmediately ? ["--resume"] : [])], {
+  const done = runKilnCommand(["run", path, ...(resumeImmediately ? ["--resume"] : [])], {
     cwd: h.repository,
     env: kilnEnv(h),
     stdout: { write: (text: string) => (stdout += text) },
@@ -280,19 +283,20 @@ describe("kiln run on a feature underway", () => {
     });
     const lines = result.stdout.trimEnd().split("\n");
     // GitHub shows the pull request still open, so the terminal gives the card's waiting sentence, never a plan to reconcile (Kiln After Delivery AC-WAIT-01, AC-WAIT-02).
-    expect(lines[0]).toBe("Customer returns  ·  4 of 4 phases done  ·  earlier delivery complete; current plan checked");
+    expect(lines[0]).toBe("Customer returns  ·  4 of 4 phases done  ·  needs you · merge #218");
     expect(lines[1]).toContain("New phases: Kiln can check for them once #218 has merged into develop. It checks as soon as it confirms the merge.");
     expect(lines[1]).not.toContain("Plan needs reconciliation");
     expect(lines[1]).not.toContain("No new phases found");
     expect(lines[1]).toMatch(new RegExp(`${opened}$`));
-    expect(lines[2]).toBe("Kiln stopped. Customer returns is complete.");
+    expect(lines[2]).toBe("Kiln stopped. Customer returns needs you: merge #218.");
     expect(result.exitCode).toBe(130);
     expect(h.claudeCalls()).toHaveLength(modelCalls);
-    // One reading of the pull request, then the delivery history's three commit reads.
+    // One reading of the pull request, with its checks and how far behind it is, then the delivery history's three commit reads.
     const calls = h.ghCalls().slice(ghCalls);
-    expect(calls.filter(args => args[0] === "pr" && args[1] === "view")).toEqual([["pr", "view", "218", "--repo", "github.com/acme/acme-shop", "--json", "number,state,mergedAt,mergeCommit,headRefOid,baseRefName,mergeable,mergeStateStatus,body"]]);
+    expect(calls.filter(args => args[0] === "pr" && args[1] === "view")).toEqual([["pr", "view", "218", "--repo", "github.com/acme/acme-shop", "--json", "number,state,mergedAt,mergeCommit,headRefOid,baseRefName,mergeable,mergeStateStatus,body,createdAt"], ["pr", "view", "218", "--repo", "github.com/acme/acme-shop", "--json", "statusCheckRollup"]]);
+    expect(calls.filter(args => args[0] === "api" && args.some(arg => arg.includes("/compare/")))).toHaveLength(1);
     expect(calls.filter(args => args[0] === "api" && args.some(arg => arg.includes("/commits/") && arg.endsWith("/pulls?per_page=100")))).toHaveLength(3);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(6);
   });
 });
 
@@ -451,16 +455,17 @@ describe("restart review before model work", () => {
     git(h.sandbox, h.engine.worktreePath, "push", "-q", "-u", "origin", "feature/customer-returns");
     const chrome = await launchChrome();
     try {
-      await kilnRunUntil(h, stdout => stdout.includes("Ready to resume"), async stdout => {
+      await kilnRunUntil(h, stdout => stdout.includes("Press Resume Kiln on its page to go on"), async stdout => {
         expect(h.claudeCalls()).toHaveLength(1);
         const address = /Opened (\S+)/.exec(stdout())![1]!;
         const page = await chrome.open(address, { width: 1200, height: 1000 });
         try {
-          await page.waitFor("document.body.innerText.includes('READY TO RESUME')");
+          await page.waitFor("[...document.querySelectorAll('button')].some(e => e.textContent.includes('Resume Kiln'))");
           const words = await page.evaluate<string>("document.body.innerText");
-          expect(words).toContain("2 of 4 phases done");
+          expect(words).toContain("2 of 4 done");
           expect(words).toContain("Store credit"); expect(words).toContain("Returns dashboard");
-          expect(words).toContain("Next: phase 2b");
+          // The card that resumes it names the phase that starts next (Kiln Follow Your Run UI AC-STOP-03).
+          expect(words).toContain("Kiln was stopped before phase 2b started");
           await page.waitFor("[...document.querySelectorAll('button')].some(e => e.textContent.includes('Resume Kiln') && !e.disabled)");
           expect(h.claudeCalls()).toHaveLength(1);
           writeFileSync("/tmp/kiln-restart-overview-desktop.png", await page.screenshot());
@@ -472,10 +477,8 @@ describe("restart review before model work", () => {
           } finally { await narrow.close(); }
           await page.evaluate("[...document.querySelectorAll('button')].find(e => e.textContent.includes('Resume Kiln')).click()");
           await waitFor(() => h.claudeCalls().length === 2);
-          // The resumed session asks a question and builds nothing, so once Kiln has read the phase's
-          // work the headline names that case (run restart AC-CASE-01); before the read lands it briefly
-          // reads "needs your input".
-          await page.waitFor("document.body.innerText.includes('Phase 2b stopped before building anything.')");
+          // The resumed session builds nothing, and its card says so once Kiln has read the phase's work (run restart AC-CASE-01).
+          await page.waitFor("document.body.innerText.includes('It has built nothing: no commits and no uncommitted changes.')");
           expect(page.problems).toEqual([]);
         } finally { await page.close(); }
       }, false);
@@ -493,7 +496,7 @@ describe("restart review before model work", () => {
     const saved = readPrdRecord(h.stateDirectory)!;
     saved.settings.modelChoices.kept = { agentId: "claude_code", model: "unavailable-next-model", effort: "high" };
     writePrdRecord(h.stateDirectory, saved);
-    await kilnRunUntil(h, stdout => stdout.includes("Ready to resume"), async stdout => {
+    await kilnRunUntil(h, stdout => stdout.includes("Press Resume Kiln on its page to go on"), async stdout => {
       expect(h.claudeCalls()).toHaveLength(1);
       const address = /Opened (\S+)/.exec(stdout())![1]!;
       let statusOutput = "";
@@ -527,6 +530,10 @@ describe("restart review before model work", () => {
       expect(await again.decide({ review: true })).toMatchObject({ kind: "waiting" });
       await again.continue();
       expect(buildSnapshot(again)).toMatchObject({ feature: { state: "paused" }, restartReview: { activityKey: "1", action: "wait" } });
+      // Until then its card and Resume Kiln's list still say what it waits for (Kiln Follow Your Run UI AC-STOP-03, AC-STOP-04).
+      const limit = { agent: "Claude Code", limit: { resetsAt: expect.any(String) } };
+      expect(buildSnapshot(again).work).toMatchObject([{ key: "1", state: "waiting", wait: { ...limit, heldBy: "restart", resumeNow: false }, terminal: { kind: "signs_in" } }]);
+      expect(buildSnapshot(again).restart!.rows).toMatchObject([{ key: "1", action: "wait", limit }]);
       await new Promise(resolve => setTimeout(resolve, 300));
       expect(h.claudeCalls()).toHaveLength(1);
       expect(await again.start()).toEqual({ ok: true }); await again.settled();
@@ -612,6 +619,36 @@ it("rechecks terminal completion while reviewing instead of resuming the old con
     expect(h.claudeCalls()[1]!.prompt).toContain("phase-2b-store-credit.md");
     expect(again.record.phases["1"]?.doneAt).toBeDefined();
   } finally { again.close(); }
+});
+
+describe("a requirements stage in the terminal (Kiln Follow Your Run UI AC-JOURNEY-04)", () => {
+  it("is named by its number, never by the key it is saved under, in what kiln run prints, what a stop says and a pause", async () => {
+    const folder = "count-boxes", directory = `docs/prds/${folder}`;
+    const block = (name: string, body: object) => ({ result: `\`\`\`${name}\n${JSON.stringify(body)}\n\`\`\`` });
+    const plan = block("kiln-plan", { kilnPlan: 1, stages: [["prd-writing-standards", "Write the PRD", []], ["autonomous-prd-refinement", "Refine the PRD", ["prd_refined"]], ["technical-design-writing-standards", "Technical design", ["design_ready"]], ["phase-split", "Phase plan", ["requirements_finished"]]].map(([skill, title, reaches]) => ({ skill, title, reaches })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } });
+    const drafted = block("kiln-report", { kilnReport: 1, ran: [{ skill: "prd-writing-standards", title: "Write the PRD" }], finished: true, next: { kind: "requirements", skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] }, milestones: [], prdDirectory: directory });
+    harness = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [plan, { exit: 0 }] }], sessions: [], engineOptions: { stopWaitMs: 500 } });
+    const h = harness;
+    const refining = join(h.sandbox.root, "refining"), never = join(h.sandbox.root, "never");
+    writeFileSync(h.scenarioPath, JSON.stringify({ planSessions: [{ actions: [plan, { exit: 0 }] }], sessions: [
+      { actions: [{ write: { path: `${directory}/${folder}-prd.md`, content: "# PRD: Count boxes\n" } }, { commit: "draft" }, drafted, { exit: 0 }] },
+      { actions: [{ text: "Reading the PRD." }, { touch: refining }, { waitForFile: never }] }, { actions: [{ waitForFile: never }] },
+    ] }));
+    await h.engine.refreshAgents();
+    await waitFor(() => buildSnapshot(h.engine).requirements!.plan.status === "read", 20_000);
+    expect(await h.engine.start()).toMatchObject({ ok: true });
+    await waitFor(() => existsSync(refining));
+    // A pause names the stage it waits for, to kiln status too.
+    expect(h.engine.pause()).toEqual({ ok: true });
+    expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).pause_status).toBe("Will pause after Stage 2 finishes. Current work continues.");
+    expect(h.engine.cancelPause()).toEqual({ ok: true });
+    expect(await h.engine.stop("sigint")).toEqual({ text: "Interrupted stage 2, Refine the PRD.", grey: "Its session and uncommitted work are kept." });
+    h.engine.close();
+    const { stdout } = await kilnRunUntil(h, out => / R2 .* resumed/.test(out), undefined, true, { kind: "opened" }, `source-material/${folder}`);
+    expect(stdout).toMatch(new RegExp(`^${time}  R2  *Refine the PRD  *resumed$`, "m"));
+    expect(stdout.trimEnd().split("\n").at(-1)).toBe("Interrupted stage 2, Refine the PRD. Its session and uncommitted work are kept.");
+    expect(stdout).not.toContain("req-");
+  });
 });
 
 describe("the line a stop prints (AC-START-09)", () => {

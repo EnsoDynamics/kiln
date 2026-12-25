@@ -14,4 +14,6 @@ Never stash, commit, change or discard uncommitted work in the checkout, and nev
 
 A reply from the person may tell you to push the other commits too, or how to combine the documents. No reply permits a forced push or touching uncommitted work.
 
+{{sessionQuestion}}
+
 When the push succeeds, end with one line saying what you pushed. Kiln then reads origin/{{baseBranch}} itself and starts the build when the phases are still ready.

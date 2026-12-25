@@ -4,8 +4,10 @@
 import type { ChoiceStandingView, ChoiceView, FallbackView, LaunchDecisionView, LimitView, ModelView, TierView } from "../../../src/engine/activity-models.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { slotName, type BillingCard } from "../../../src/billing/cards.js";
-import type { AccountEntry } from "../../../src/engine/accounts-view.js";
-import type { Thresholds } from "../../../src/models/thresholds.js";
+import { cursorKey } from "../../../src/models/cursor-choice.js";
+import type { ModelDefaultsView } from "../../../src/models/model-defaults-edit.js";
+import { ROW_HELP } from "../../../src/models/model-rows.js";
+import type { PickerUsage } from "./accounts.js";
 
 /** A tag's words. */
 export const TIER_LABELS: Record<TierView["value"], string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", not_rated: "Not rated" };
@@ -103,33 +105,23 @@ export type ModelTarget = { phase: string } | "audits" | "preflight" | "pull_req
  * What a plan row's Change targets (Kiln Model Modes, "HTTP"; Kiln Preflight and Pull Request
  * Models AC-SPLIT-01): a Delivery audit or Test audit row the Audits choice; a Preflight row the
  * Preflight choice and a pull request row the Pull request choice, whatever phase id it also
- * carries; a phase its own. A merge or push row offers none.
+ * carries; a push of new phases' plan the Pull request choice it runs on; a phase its own. A merge
+ * row offers none.
  *
  *   rowModelTarget({ id: "pr", kind: "final_delivery" })  // "pull_request"
  */
 export function rowModelTarget(row: { id: string; kind?: string | undefined; plannedActivity?: boolean | undefined }): ModelTarget | undefined {
   if (row.kind === "delivery_audit" || row.kind === "test_audit") return "audits";
   if (row.kind === "preflight") return "preflight";
-  if (row.kind === "final_delivery") return "pull_request";
+  if (row.kind === "final_delivery" || row.kind === "plan_push") return "pull_request";
   return (row.kind === undefined || row.kind === "implementation") && !row.plannedActivity ? { phase: row.id } : undefined;
 }
 
 type ModelSettings = Snapshot["settings"]["models"];
 
-/**
- * The threshold an agent's limits are marked against, its own (Kiln Accounts and Usage
- * AC-THRESH-04), only while the threshold setting is in force: not under one model, Never or For
- * everything (Kiln Model Modes, "Launching").
- *
- *   thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 }, … } }, "cursor")  // 80
- */
-export function thresholdInForce(models: Pick<ModelSettings, "mode" | "fallback">, agentId: AgentId): number | undefined {
-  return models.mode === "recommended" && models.fallback.use === "threshold" ? models.fallback.thresholds[agentId] : undefined;
-}
-
-/** Where the settings in force are set, as an explanation names it. */
+/** Where the settings in force are set, as an explanation names it: this PRD's Models tab, or Model defaults (Kiln Follow Your Run UI AC-KEEP-01). */
 function settingsPlace(models: Pick<ModelSettings, "source"> | undefined): string {
-  return models?.source === "prd" ? "this PRD's own settings" : "Model defaults";
+  return models?.source === "prd" ? "on this PRD’s Models tab" : "in Model defaults";
 }
 
 /** What an information control shows (AC-TIER-02's table). */
@@ -144,7 +136,7 @@ const FROM_LINE = "From the phase document's Model tier line.";
  *   tierExplanation({ value: "mechanical", reason: "Repeats phase 1's label builder." })
  *   // { heading: "Why this phase is mechanical", body: "Repeats phase 1's label builder.", source: "From the phase document's Model tier line." }
  *
- * Standard says where the model is set: Model defaults, this PRD's own settings, or the one model
+ * Standard says where the model is set: Model defaults, this PRD's Models tab, or the one model
  * while it runs everything (Kiln Model Modes AC-MODE-02, AC-SAVE-04).
  */
 export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mode" | "source">): TierExplanation {
@@ -154,8 +146,8 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
       return { heading: `Why this phase is ${tier.value}`, body: tier.reason ?? "The phase document's Model tier line gives no reason.", source: FROM_LINE };
     case "standard":
       return { heading: "What standard means", body: models?.mode === "one_model"
-        ? `Each phase document rates how capable a model its build needs. Standard is the usual rating. One model runs everything for now, and it is set in ${settingsPlace(models)}.`
-        : `Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set in ${settingsPlace(models)}.` };
+        ? `Each phase document rates how capable a model its build needs. Standard is the usual rating. One model runs everything for now, and it is set ${settingsPlace(models)}.`
+        : `Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set ${settingsPlace(models)}.` };
     case "not_rated":
       return { heading: "What not rated means", body: "This phase document has no Model tier line, so Kiln treats the phase as standard." };
   }
@@ -164,9 +156,26 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
 /** One choice an editor offers: a model (a row's Change) or a family (Model defaults). */
 export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined; /** Antigravity CLI: the pair of limits it is listed under; null under no heading (AC-CHOOSE-02). */ group?: AntigravityPlace | undefined }
 type AntigravityPlace = import("../../../src/agents/antigravity-models.js").AntigravityPlace;
+/** A choice as an editor's buttons give it: a model or a family by its value, empty while a provider's model is still to be picked. */
+export interface PickedModel { agentId: string; value: string; effort?: string }
 /** An agent's choices in an editor; none while its list can't be read, with the reason. */
 export interface EditorAgent { agentId: AgentId; agent: string; options: EditorOption[]; problem?: string | undefined }
 type AgentId = import("../../../src/state/records.js").AgentId;
+
+/**
+ * What picking a provider starts on (Kiln Follow Your Run UI AC-MODELS-03): Kiln's own choice for
+ * the work, or the first model of an account that has none for it. Undefined while its models
+ * aren't known, and for Cursor CLI, whose model is always the person's to pick.
+ *
+ *   startingPick(agents, "codex", { value: "astra", effort: "high" })  // { agentId: "codex", value: "astra", effort: "high" }
+ */
+export function startingPick(agents: readonly EditorAgent[], agentId: string, start: { value: string; effort?: string | undefined } | undefined, effort?: string): PickedModel | undefined {
+  const agent = agents.find(one => one.agentId === agentId);
+  const first = start ? agent?.options.find(one => one.value === start.value) : agentId === "cursor" ? undefined : agent?.options[0];
+  if (!first || agent?.problem) return undefined;
+  const chosen = startingEffort(first, start?.effort ?? effort);
+  return { agentId, value: first.value, ...(chosen ? { effort: chosen } : {}) };
+}
 
 const EFFORT_WORDS: Record<string, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max", ultra: "ultra" };
 
@@ -184,15 +193,39 @@ export function rowEditorAgents(agents: Snapshot["agents"]): EditorAgent[] {
   return agents.filter(agent => agent.installed).map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: (agent.models ?? []).map(model => ({ value: model.value, name: model.displayName, efforts: model.efforts, defaultEffort: model.defaultEffort, ...(model.group !== undefined ? { group: model.group } : {}) })), ...(agent.models ? {} : { problem: agent.modelListError ?? `Reading ${agent.agent} models…` }) }));
 }
 
+/** What a row's Change shows of each agent's usage, and the model each choice counts against. */
+export function rowPickerUsage(snapshot: Pick<Snapshot, "accounts" | "agents">): PickerUsage {
+  return {
+    entries: snapshot.accounts.entries,
+    models: Object.fromEntries(snapshot.agents.map(agent => [agent.agentId, agent.models ?? []])),
+    modelOf: (agentId, value) => { const entry = snapshot.agents.find(agent => agent.agentId === agentId)?.models?.find(one => one.value === value); return entry ? entry.model ?? entry.value : undefined; },
+  };
+}
+
 /**
  * The agents a model family editor offers, from `GET /api/model-defaults`: each agent's families
  * at their newest version, none for one whose list can't be read, with the reason.
  *
  *   familyEditorAgents([{ agentId: "claude_code", agent: "Claude Code", families: [{ family: "opus", familyName: "Opus", modelName: "Opus 5.5", efforts: ["high"] }] }])
- *   // [{ agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus, latest (Opus 5.5)", efforts: ["high"] }] }]
+ *   // [{ agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus 5.5", efforts: ["high"] }] }]
  */
 export function familyEditorAgents(agents: { agentId: AgentId; agent: string; families: { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string | undefined; group?: AntigravityPlace | undefined }[]; modelListError?: string | undefined }[]): EditorAgent[] {
-  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: agent.agentId === "cursor" ? one.modelName : `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort, ...(one.group !== undefined ? { group: one.group } : {}) })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
+  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: one.modelName, efforts: one.efforts, defaultEffort: one.defaultEffort, ...(one.group !== undefined ? { group: one.group } : {}) })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
+}
+
+/**
+ * A Models tab's agents with Cursor CLI's models, which the snapshot carries once, under `agents`
+ * (`tabAgents` in the engine's `models-tab.ts`).
+ *
+ *   familyEditorAgents(withCursorModels(snapshot.modelsTab.agents, snapshot.agents))
+ */
+export function withCursorModels(tab: ModelDefaultsView["agents"], agents: Snapshot["agents"]): ModelDefaultsView["agents"] {
+  return tab.map(agent => {
+    if (agent.agentId !== "cursor") return agent;
+    const models = agents.find(one => one.agentId === "cursor")?.models;
+    if (!models) return { ...agent, modelListError: agent.modelListError ?? `Reading ${agent.agent} models…` };
+    return { ...agent, families: models.flatMap(({ model, parameters, launchSpec, displayName }) => model && parameters ? [{ model, parameters, ...(launchSpec ? { launchSpec } : {}), family: cursorKey({ agentId: "cursor", model, parameters }), familyName: displayName, modelName: displayName, efforts: [] }] : []) };
+  });
 }
 
 /**
@@ -206,79 +239,6 @@ export function startingEffort(option: Pick<EditorOption, "efforts" | "defaultEf
   if (current && option.efforts.includes(current)) return current;
   if (option.defaultEffort && option.efforts.includes(option.defaultEffort)) return option.defaultEffort;
   return option.efforts.includes("high") ? "high" : option.efforts[0];
-}
-
-/** One of the Models card's two labelled settings: what it is set to, and the line beneath when it has one. */
-export interface CardSetting { value: string; sub?: string }
-
-/**
- * The Models card's Using setting (Kiln Accounts and Usage AC-MODELS-01, AC-NAME-01; mockups 1
- * and 10 F): Model for each kind of work, or One model for everything with its agent, model and
- * effort beneath.
- *
- *   usingSetting({ mode: "recommended", oneModel })  // { value: "Model for each kind of work" }
- *   usingSetting({ mode: "one_model", oneModel: { agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "high", … } })
- *   // { value: "One model for everything", sub: "Claude Code · Opus 5.5 · high" }
- */
-export function usingSetting(models: Pick<ModelSettings, "mode" | "oneModel">): CardSetting {
-  return models.mode === "one_model" ? { value: "One model for everything", sub: oneModelLine(models.oneModel) } : { value: "Model for each kind of work" };
-}
-
-/**
- * The thresholds the Models card lists under At each account's threshold (Kiln Accounts and
- * Usage AC-MODELS-01; technical design, "The Models card"): one for each agent whose account the
- * run uses (not tagged Not used) and that has usage limits (its usage `read` or `unknown`, so not
- * billed separately and not without an account), in the card's order, each agent once. The number
- * is the agent's threshold from the settings in force, never the entry's own `threshold`, so an
- * account whose reading failed keeps its place.
- *
- *   cardThresholds({ claude_code: 95, codex: 95, cursor: 80 }, [
- *     { agentId: "claude_code", agent: "Claude Code", tag: "in_use", usage: "read" },
- *     { agentId: "codex", agent: "Codex", tag: "fallback", usage: "unknown" },
- *     { agentId: "cursor", agent: "Cursor CLI", tag: "not_used", usage: "read" },
- *   ])  // "Claude Code 95% · Codex 95%"
- */
-export function cardThresholds(thresholds: Thresholds, entries: readonly Pick<AccountEntry, "agentId" | "agent" | "tag" | "usage">[]): string {
-  const named = new Set<AgentId>();
-  const listed: string[] = [];
-  for (const entry of entries) {
-    if (entry.tag === "not_used" || (entry.usage !== "read" && entry.usage !== "unknown") || named.has(entry.agentId)) continue;
-    named.add(entry.agentId);
-    listed.push(`${entry.agent} ${thresholds[entry.agentId]}%`);
-  }
-  return listed.join(" · ");
-}
-
-/**
- * The Models card's Fallbacks setting (AC-MODELS-01's table; mockups 1 and 10 E and F): at a
- * threshold with each listed account's threshold beneath (`cardThresholds`), Off, Always, or Not
- * used while one model is in force, whatever the fallback setting says.
- *
- *   fallbacksSetting({ mode: "recommended", fallback: { use: "threshold", thresholds, … } }, entries)  // { value: "At each account's threshold", sub: "Claude Code 95% · Codex 95%" }
- *   fallbacksSetting({ mode: "recommended", fallback: { use: "never", … } }, entries)       // { value: "Off", sub: "A phase waits at its account's limit." }
- *   fallbacksSetting({ mode: "recommended", fallback: { use: "everything", … } }, entries)  // { value: "Always", sub: "Every phase runs on its fallback for now." }
- *   fallbacksSetting({ mode: "one_model", fallback }, entries)
- *   // { value: "Not used", sub: "One model has no fallback. At a usage limit this PRD waits and picks up again." }
- */
-export function fallbacksSetting(models: Pick<ModelSettings, "mode" | "fallback">, entries: readonly Pick<AccountEntry, "agentId" | "agent" | "tag" | "usage">[]): CardSetting {
-  if (models.mode === "one_model") return { value: "Not used", sub: "One model has no fallback. At a usage limit this PRD waits and picks up again." };
-  switch (models.fallback.use) {
-    case "never": return { value: "Off", sub: "A phase waits at its account's limit." };
-    case "everything": return { value: "Always", sub: "Every phase runs on its fallback for now." };
-    case "threshold": {
-      const listed = cardThresholds(models.fallback.thresholds, entries);
-      return listed ? { value: "At each account's threshold", sub: listed } : { value: "At each account's threshold" };
-    }
-  }
-}
-
-/**
- * The one model as the Models card names it under One model for everything.
- *
- *   oneModelLine({ agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "xhigh", … })  // "Claude Code · Opus 5.5 · extra high"
- */
-export function oneModelLine(one: Pick<ModelSettings["oneModel"], "agent" | "familyName" | "modelName" | "effort">): string {
-  return [one.agent, one.modelName ?? one.familyName, one.effort ? effortWord(one.effort) : undefined].filter(Boolean).join(" · ");
 }
 
 /**
@@ -306,15 +266,66 @@ export function fallbackNotUsedNote(fallback: FallbackView | undefined): string 
 }
 
 /**
- * The heads-up line on the next activity's row (AC-FALLBACK-04; mockup 3).
+ * What the next activity's row says while usage would send it to a fallback, which the row shows in
+ * place of its first choice (AC-FALLBACK-04; Kiln Follow Your Run UI AC-PLAN-02).
  *
- *   forecastLine({ choice, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 })
- *   // "Or on Codex · GPT Sol 6.2 · extra high, if Claude Code is still at or above 95% when it launches."
+ *   forecastLine({ choice: first, forecast: { choice, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 } })
+ *   // "It starts on this fallback only if Claude Code is still at or above 95% when it launches. Its first choice is Claude Code · Fable 5.2 · high."
  */
-export function forecastLine(forecast: ModelView["forecast"]): string | undefined {
+export function forecastLine(model: Pick<ModelView, "choice" | "forecast">): string | undefined {
+  const forecast = model.forecast;
   if (!forecast) return undefined;
   const still = forecast.limit.percent === undefined ? `${forecast.limit.agent} still reports ${forecast.limit.label}` : `${forecast.limit.agent} is still at or above ${forecast.threshold}%`;
-  return `Or on ${choiceLine(forecast.choice)}${forecast.slot ? ` (forecast: Fallback ${forecast.slot})` : ""}, if ${still} when it launches.${forecast.observedAt ? " Usage observed " + forecast.observedAt + "." : ""}${forecast.skipped?.length ? " " + forecast.skipped.join(" ") : ""}`;
+  return [`It starts on this fallback only if ${still} when it launches.`, model.choice && `Its first choice is ${choiceLine(model.choice)}.`, forecast.observedAt && `Usage observed ${forecast.observedAt}.`, ...forecast.skipped ?? []].filter(Boolean).join(" ");
+}
+
+/**
+ * What a plan row says it runs on, in one place whether it hasn't started, runs or is done (Kiln
+ * Follow Your Run UI AC-PLAN-02): the model with its effort, the provider beneath, a fallback's
+ * position and whose choice it is.
+ *
+ *   rowRunsOn({ state: "will_run_on", choice: { agent: "Claude Code", modelName: "Fable 5.2", effort: "high", … }, from: "changed" })
+ *   // { model: "Fable 5.2 · high", agent: "Claude Code", marks: ["Changed by you"] }
+ */
+export function rowRunsOn(model: ModelView): { model: string; agent?: string; fallback?: string; marks: string[] } | undefined {
+  if (model.state === "none_recorded") return { model: "No model recorded", marks: [] };
+  const choice = model.forecast?.choice ?? model.choice;
+  if (!choice) return undefined;
+  const slot = model.forecast ? model.forecast.slot : model.fallback?.used ? model.fallback.slot : undefined;
+  return {
+    model: [choice.modelName, choice.effort && effortWord(choice.effort)].filter(Boolean).join(" · "), agent: choice.agent,
+    ...(model.forecast || model.fallback?.used ? { fallback: slot ? `Fallback ${slot}` : "Fallback" } : {}),
+    marks: model.from === "changed" ? ["Changed by you"] : model.from === "saved" ? ["Saved for every PRD"] : [],
+  };
+}
+
+/** One line a plan row says about its model; `problem` for what keeps it from running. */
+export interface RowNote { key: string; text: string; problem?: true }
+
+/**
+ * What a plan row says about its model beneath its title: why it can't run on it, why it runs on
+ * another than its first choice, or why it has no fallback. A row whose choice simply runs says
+ * nothing, and none lists its fallbacks (Kiln Follow Your Run UI AC-PLAN-02).
+ */
+export function rowNotes(model: ModelView, decision: LaunchDecisionView | undefined): RowNote[] {
+  const notes: RowNote[] = [];
+  const say = (key: string, text: string | undefined, problem = false) => { if (text && !notes.some(note => note.text === text)) notes.push({ key, text, ...(problem ? { problem: true as const } : {}) }); };
+  const launched = model.state === "running_on" || model.state === "ran_on";
+  say("problem", model.problem, true);
+  const choices = model.choices ?? [];
+  const used = choices.find(choice => choice.standing === "used");
+  if (used?.why) say("billing", `It runs ${used.why}.`);
+  // Nothing it could launch on: each choice's own reason, in order. One the fallback setting passes over isn't one.
+  if (choices.length && !used) for (const choice of choices) if (choice.standing === "skipped" && choice.why && !(choice.slot === 0 && model.fallback?.forEverything)) say(`choice-${choice.slot}`, choice.slot === 0 ? choice.why : `${choicePosition(choice.slot)}: ${choice.why}`, true);
+  const none = noFallbackNote(model);
+  say("no-fallback", none);
+  if (model.claudeCodeMissing && !none) say("stand-in", codexStandInNote(model, launched));
+  const decided = launchDecisionNote(decision, !launched);
+  say("launch-decision", decided);
+  if (!decided) say("fallback-not-used", fallbackNotUsedNote(model.fallback));
+  if (model.forecastAt && model.fallback?.first) say("first-choice", [`First choice: ${choiceLine(model.fallback.first)}.`, `Forecast as of ${model.forecastAt}.`, ...model.fallback.skipped ?? []].join(" "));
+  say("forecast", forecastLine(model));
+  return notes;
 }
 
 /**
@@ -381,8 +392,20 @@ export function planReadRouteText(facts: PlanReadFacts, status: "reading" | "rea
   return [facts.ranOn ? `${verb} ${choiceLine(facts.ranOn)}.` : undefined, ...why].join(" ") || undefined;
 }
 
-/** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */
-export function cursorCatalogKey(agents: Snapshot["agents"]): string {
-  const cursor = agents.find(agent => agent.agentId === "cursor");
-  return cursor ? JSON.stringify([cursor.installed, cursor.pending, cursor.modelListError, cursor.models?.map(model => model.value)]) : "";
+/**
+ * What the Preflight row's name says beneath it: the work the next one stands before, a phase by its
+ * number (Kiln Follow Your Run UI AC-MODELS-04).
+ *
+ *   preflightHelp({ preflight: { planned: { before: "3" } } })  // "Access check before phase 3"
+ */
+export function preflightHelp(snapshot: Pick<Snapshot, "preflight">): string {
+  const before = snapshot.preflight?.planned?.before;
+  if (before === undefined || before === "build" || before === "end") return ROW_HELP.preflight;
+  if (/^\d/.test(before)) return `Access check before phase ${before}`;
+  return `Access check before the ${before.includes("delivery") ? "delivery audit" : before.includes("test") ? "test audit" : "final pull request"}`;
+}
+
+/** Model defaults' families are read separately from the live snapshot, again when any provider's list changes: read after the page opened, refused, or offering other models or efforts (Kiln Follow Your Run UI AC-MODELS-02). */
+export function modelCatalogKey(agents: Snapshot["agents"]): string {
+  return JSON.stringify(agents.map(agent => [agent.agentId, agent.installed, agent.pending, agent.modelListError, agent.models?.map(model => [model.value, model.displayName, model.efforts])]));
 }

@@ -49,7 +49,7 @@ nativeIt("permanently supersedes a target grant when scope moves, even if the ea
   expect(h.claudeCalls()).toHaveLength(0);
 });
 
-nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "source", "provider_settings", "unavailable"])("retains irreversible grant decisions after incomplete %s discovery and restart", async change => {
+nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "unbound_settings", "source", "provider_settings", "unavailable"])("retains irreversible grant decisions after incomplete %s discovery and restart", async change => {
   const f = await fixture("exit 0", "branch `develop`");
   const check = await h.engine.checkCompletedPlan(); const proposal = check.result!.proposal!;
   const grantBody = { executionId: h.engine.record.executionId!, proposalId: proposal.id, authorizationRevision: 0, target: { repository: "github.com/fictional/comet-library", baseBranch: "develop" }, commandId: "partial-observation-grant", statusToken: h.engine.controlView().token };
@@ -60,7 +60,9 @@ nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "source",
   const base = git(h.sandbox, h.repository, "rev-parse", "HEAD").trim();
   const permissionFile = join(h.env.CLAUDE_CONFIG_DIR!, "settings.json"); const oldPermissions = existsSync(permissionFile) ? readFileSync(permissionFile, "utf8") : undefined;
   if (change === "candidate") { writeFileSync(file, text.replace("capability 10", "capability ten")); git(h.sandbox, h.repository, "add", COMET_DIRECTORY); git(h.sandbox, h.repository, "commit", "-qm", "test: change candidate scope"); f.publish(); }
-  if (change === "settings") h.engine.record.settings.resumeAfterUsageLimit = !settings.resumeAfterUsageLimit;
+  // An offer is bound to the branch, bases and folders; the other settings can change while it stands (Kiln Follow Your Run UI AC-SETTINGS-01).
+  if (change === "settings") h.engine.record.settings.workspaceFolder = `${settings.workspaceFolder ?? h.sandbox}-moved`;
+  if (change === "unbound_settings") h.engine.record.settings.resumeAfterUsageLimit = !settings.resumeAfterUsageLimit;
   if (change === "base" || change === "fetch") { git(h.sandbox, h.repository, "commit", "--allow-empty", "-qm", "test: move disposable base"); f.publish(); }
   if (change === "source") git(h.sandbox, h.repository, "update-ref", "refs/heads/wt/catalog-accessibility", base, f.sha);
   if (change === "provider_settings") writeFileSync(permissionFile, JSON.stringify({ env: { KILN_FICTIONAL_PERMISSION_INPUT: "changed" } }));
@@ -76,7 +78,7 @@ nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "source",
   const failed = await h.engine.checkCompletedPlan(); failure.mockRestore(); fetchFailure?.mockRestore(); identityFailure?.mockRestore();
   expect(failed.status).toBe("failed"); expect(failed.result).toBeUndefined();
   const { readPendingAuthority } = await import("./continuation-authority.js");
-  const unchanged = change === "unavailable" || change === "provider_settings";
+  const unchanged = change === "unavailable" || change === "unbound_settings" || change === "provider_settings";
   expect(readPendingAuthority(h.stateDirectory, h.engine.record)?.state).toBe(unchanged ? "pending" : "superseded");
   writeFileSync(file, text); h.engine.record.settings = settings;
   if (change === "repository") git(h.sandbox, h.repository, "config", "remote.origin.url", originalOrigin);

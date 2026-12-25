@@ -1,64 +1,49 @@
-// The setting is additive to current schema-5 snapshots; historical restricted drawings remain unchanged.
+// Early merges on the page (Kiln Development Deployments AC-PERMIT-02 to 04, AC-DISPLAY-01 to 03;
+// Kiln Follow Your Run UI AC-SETTINGS-01, AC-SETTINGS-04, AC-KEEP-01): the row on the Settings tab
+// and the record beneath it, the request a stop makes, and what each merge came to.
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { documentsFoundSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
+import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
 import EarlyMergeTarget from "../components/EarlyMergeTarget.svelte";
-function page(enabled: boolean) {
-  const snapshot=documentsFoundSnapshot();snapshot.settings.developmentDeployments={enabled,targets:[]};snapshot.repositories=snapshot.repositories.map(row=>({...row,github:"github.com/acme/acme-shop"}));
-  return render(DocumentsFound,{props:{snapshot,config:{token:"fixture-token",base:"/customer-returns"},connected:true,now:Date.now()}}).body;
-}
-describe("current execution development setting",()=>{
-  it("offers the new off-by-default option with its shared-environment risk",()=>{
-    const html=page(false);expect(html).toContain("Allow early merges");expect(html).toContain("existing CI/CD may run before the PRD finishes");const option=html.match(/<label\b[^>]*>(?:(?!<\/label>)[\s\S])*Allow early merges(?:(?!<\/label>)[\s\S])*<\/label>/)?.[0];expect(option).toBeDefined();expect(option).not.toContain('checked=""');
+
+const TWO = [{ label: "pricing", target: { repository: "github.com/acme/pricing", baseBranch: "develop" }, covered: false, setUp: true }, { label: "web", target: { repository: "github.com/acme/web", baseBranch: "main" }, covered: false, setUp: true }];
+describe("Allow early merges on the Settings tab (AC-SETTINGS-01, AC-DEFAULTS-04)", () => {
+  const row = (rows?: Snapshot["settingsRows"]) => {
+    const snapshot = documentsFoundSnapshot();
+    if (rows) snapshot.settingsRows = rows;
+    return settingRow(renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body, "early_merges");
+  };
+  it("is off on a new PRD, names the base branch and says every new PRD starts with it off, with nothing to remember or reuse", () => {
+    expect(row()).toMatch(/role="switch" aria-label="Allow early merges" aria-checked="false"/);
+    expect(words(row())).toContain("Merge into develop during the build, when a phase needs a deployment to check its work. Off on every new PRD");
+    expect(words(row())).not.toMatch(/Remember these|Use these saved|Choices are saved locally/);
   });
-  it("identifies the actual repository and base branch for early merges",()=>{
-    const html=page(true);expect(html).toContain("github.com/acme/acme-shop");expect(html).toContain("May merge into");expect(html).toContain("Early merges may happen on approved repository branches");expect(html).not.toContain("Never merge, deploy, or touch other branches");expect(html).toContain("Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page");expect(html).toContain("documents to develop only when you press Continue on the finished page");
+  it("names the base branch in each repository, and a repository that isn't covered yet, once on", () => {
+    const on = row(sampleSettingsRows({}, { earlyMerges: true }, { mergeBranches: [{ ...TWO[0]!, covered: true }, TWO[1]!] }));
+    expect(on).toMatch(/role="switch" aria-label="Allow early merges" aria-checked="true"/);
+    expect(words(on)).toContain("Merge into develop in pricing and main in web during the build");
+    expect(words(on)).toContain("main in web isn’t covered. Allow early merges there too");
   });
 });
 
 it("disables a grant action when its screen is disconnected", () => {
-  const html = render(EarlyMergeTarget, { props: { name: "pricing", repository: "github.com/acme/pricing", branch: "develop", mode: "grant", disabled: true } }).body;
+  const html = render(EarlyMergeTarget, { props: { name: "pricing", repository: "github.com/acme/pricing", branch: "develop", disabled: true, onauthorize: () => {} } }).body;
   expect(html.match(/<button\b[^>]*>/)?.[0]).toMatch(/\bdisabled(?:[\s=>])/);
 });
 
-it("summarizes a branch without a second permission checkbox", () => {
-  const html = render(EarlyMergeTarget, { props: { name: "pricing", repository: "github.com/acme/pricing", branch: "develop", mode: "summary", disabled: false } }).body;
-  expect(html).toContain("May merge into");
-  expect(html).not.toMatch(/<input\b|<button\b/);
-});
-
-it("shows the complete earlier limited scope before selecting all repositories anew", () => {
-  const snapshot = documentsFoundSnapshot();
-  snapshot.repositories[0]!.github = "github.com/acme/pricing";
-  snapshot.repositories[0]!.name = "pricing";
-  snapshot.repositories[0]!.baseBranch = "develop";
-  snapshot.repositories.push({ ...snapshot.repositories[0]!, name: "other", github: "github.com/acme/other" });
-  snapshot.settings.developmentDeployments = { enabled: true, targets: ["dev-a", "dev-b"].map(environment => ({ target: { repository: "github.com/acme/pricing", baseBranch: "develop", environment }, confirmedNonProduction: true })) };
-  const html = render(DocumentsFound, { props: { snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() } }).body;
-  const section = html.split('aria-label="Early merges"')[1]!.split('</section>')[0]!;
-  expect(section).toContain("keeps its earlier branch permissions");
-  expect(section).toContain("dev-a, dev-b");
-  expect(section).not.toContain('Early merges for other');
-});
-
-// AC-PERMIT-03: every new PRD reviews its own choices.
-it("explains current-PRD scope without remember or reuse controls", () => {
-  const html = page(false);
-  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-  expect(text).toContain("Applies to this PRD only. Each new PRD starts with early merges off.");
-  expect(text).not.toMatch(/Remember these|Use these saved|Choices are saved locally/);
+it("says what an earlier permission was limited to where a stop asks for the whole branch, and nothing where there was none", () => {
+  const html = (legacyEnvironment?: string) => words(render(EarlyMergeTarget, { props: { name: "pricing", repository: "github.com/acme/pricing", branch: "develop", disabled: false, onauthorize: () => {}, ...(legacyEnvironment ? { legacyEnvironment } : {}) } }).body);
+  expect(html("dev-a, dev-b")).toContain("Existing permission is limited to dev-a, dev-b.");
+  expect(html()).not.toContain("Existing permission");
 });
 
 // AC-DISPLAY-01/02/03: exercise the actual screen boundary, not just snapshot helpers.
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { checkpointAgainst, type DeliveryCheckpoint } from "../../../src/state/development-delivery.js";
 import { completeRepositoriesSnapshot, completeSnapshot, needsYouMessageSnapshot, runningRepositoriesSnapshot, runningSnapshot, waitingSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
-import Complete from "./Complete.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
+import { cardsOf, headerOf, settingRow, tabOf, workCard } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const sourceSha = "123456789abc" + "1".repeat(28);
@@ -89,37 +74,30 @@ function enabled(snapshot: Snapshot): Snapshot {
     authorization: { revision: 1, enabled: true, grants: [{ target, confirmedAt: observedAt, source: "start" }] },
     assessments: [], checkpoints: [checkpoint], splits: [], repositoryResults: [], checkedAt: observedAt,
   };
-  const shown = snapshot.settings.earlyMerges!;
-  snapshot.settings.earlyMerges = { ...shown, on: true, covered: [...shown.targets, { label: "returns-api", repository: target.repository, baseBranch: target.baseBranch }] };
+  snapshot.settings.earlyMerges = { on: true, pending: false };
+  snapshot.settingsRows = sampleSettingsRows({ runStarted: true }, { earlyMerges: true }, { mergeBranches: snapshot.settingsRows.mergeBranches.map(branch => ({ ...branch, covered: true })) });
   return snapshot;
 }
-const runningPage = (snapshot: Snapshot) => render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body;
-const completePage = (snapshot: Snapshot) => render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body;
+const runningPage = (snapshot: Snapshot) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body;
+const completePage = (snapshot: Snapshot) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body;
 
-it.each([false, true])("shows exact saved authority in ongoing settings for multi-repository=%s without the restricted prohibition", multi => {
+it.each([false, true])("keeps what was allowed and merged under Allow early merges for multi-repository=%s, and nothing there where none was", multi => {
+  const at = (snapshot: Snapshot) => settingRow(runningPage(snapshot), "early_merges");
   const snapshot = enabled(multi ? runningRepositoriesSnapshot() : runningSnapshot());
-  const html = words(runningPage(snapshot));
+  const html = words(at(snapshot));
+  expect(at(snapshot)).toMatch(/role="switch" aria-label="Allow early merges" aria-checked="true"/);
   expect(html).toContain("Early merges allowed");
   expect(html).toContain("github.com/acme/returns-api · develop · Existing scope: returns-api-dev");
   expect(html).toContain("Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes");
-  expect(html).not.toContain("never deploys or touches other branches");
-  // The settings' switch is on, and its collapsed list says what Kiln does (Kiln Development Deployments AC-PERMIT-04).
-  expect(html).toContain("Allow early merges Kiln may merge into each base branch when a phase needs a deployment to check its work. On");
-  expect(html).toContain(`Merges into the base branch early when a phase needs a deployment; required checks and reviews still apply Opens one pull request for whatever is left once every phase closes${multi ? ", added repositories included" : ""}`);
-  // With early merges on, the merge and the plan push are still stated (Kiln After Delivery AC-MERGE-08).
-  expect(html).toContain(multi
-    ? "Merges those pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, pushes this PRD’s documents to its base only when you press Continue there Never touches other branches or does anything destructive"
-    : "Merges that pull request only when you press Merge with Claude Code on the finished page Pushes this PRD’s documents to its base only when you press Continue there Never touches other branches or does anything destructive");
   // Switched off once something is recorded, the delivery record stays, with no branch approved (AC-PERMIT-04).
   const off = enabled(multi ? runningRepositoriesSnapshot() : runningSnapshot());
   off.developmentDelivery!.authorization.grants = [];
-  const offWords = words(runningPage(off));
+  const offWords = words(at(off));
   expect(offWords).toContain("Early merges off");
   expect(offWords).not.toContain("Early merges allowed");
   expect(offWords).not.toContain("the repository’s existing CI/CD may run before the PRD finishes");
-  const restricted = words(runningPage(multi ? runningRepositoriesSnapshot() : runningSnapshot()));
-  expect(restricted).not.toContain("Early merges allowed");
-  expect(restricted).toContain("Never deploys or touches other branches");
+  const never = words(at(multi ? runningRepositoriesSnapshot() : runningSnapshot()));
+  expect(never).not.toMatch(/Early merges allowed|Early merges off/);
 });
 
 it.each(["Merging", "Deploying", "Verifying", "Implementing"])("renders observed %s activity independently of historical Push and Follow-up", label => {
@@ -128,22 +106,18 @@ it.each(["Merging", "Deploying", "Verifying", "Implementing"])("renders observed
   snapshot.current!.followUp = true;
   snapshot.current!.steps = snapshot.current!.steps.map(step => ({ ...step, state: "finished" }));
   const html = runningPage(snapshot);
-  const activity = html.match(/<p class="seen-text[^>]*>([\s\S]*?)<\/p>/)?.[1];
+  // On the card of that work (Kiln Follow Your Run UI AC-KEEP-01).
+  const activity = workCard(html).match(/<p class="quiet[^>]*data-delivery-activity[^>]*>([\s\S]*?)<\/p>/)?.[1];
   expect(activity && words(activity)).toBe(label === "Implementing" ? label : `${label} · github.com/acme/returns-api · returns-api-dev`);
   const text = words(html);
   expect(text).toContain("Follow-up");
   expect(text).toContain("Push");
-  expect(text).toContain("Started");
   expect(text).toContain("Store credit");
 });
 
-it.each(["phase detail", "needs you", "waiting"])("retains distinct pending, merged and verification outcomes in %s", screen => {
-  const snapshot = enabled(screen === "needs you" ? needsYouMessageSnapshot() : screen === "waiting" ? waitingSnapshot() : runningSnapshot());
-  const html = screen === "phase detail"
-    ? render(PhaseDetail, { props: { snapshot, phaseId: "2b", connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body
-    : screen === "needs you"
-      ? render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body
-      : render(Waiting, { props: { snapshot, now: RUNNING_NOW } }).body;
+it.each(["needs you", "waiting"])("retains distinct pending, merged and verification outcomes in %s", screen => {
+  const snapshot = enabled(screen === "needs you" ? needsYouMessageSnapshot() : waitingSnapshot());
+  const html = renderPage({ snapshot, now: RUNNING_NOW }).body;
   const text = words(html);
   expect(text).toContain("github.com/acme/returns-api · develop · returns-api-dev : 1 needs attention · latest #41 #41: Artifact verification failed: expected the deployed revision. Merge details (1)");
   expect(html).toMatch(/<details class="merge-details[^"]*"><summary[^>]*>[\s\S]*?Merge details \(1\)<\/summary>[\s\S]*Merge confirmed/);
@@ -154,11 +128,17 @@ it.each(["phase detail", "needs you", "waiting"])("retains distinct pending, mer
   expect(text).toContain("deployment: success · returns-api-dev · abcdef123456");
   expect(text).toContain("verification: unresolved · returns-api-dev · abcdef123456");
   expect(text).toContain("Artifact verification failed: expected the deployed revision.");
-  expect(text).toContain(screen === "waiting" ? "Waiting for usage" : screen === "needs you" ? "Needs you" : "Session ID");
+  expect(text).toContain(screen === "waiting" ? "Waiting for usage" : "Needs you");
+});
+
+it("leaves the run's early merges off a session's own page (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  const text = words(renderSession({ snapshot: enabled(runningSnapshot()), phaseId: "2b", now: RUNNING_NOW }).body);
+  expect(text).toContain("Session ID");
+  expect(text).not.toContain("Merge details");
 });
 
 describe("the early-merges summary line", () => {
-  const summary = (snapshot: Snapshot) => words(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body).match(/returns-api-dev : [^]*?(?=Merge details)/)?.[0];
+  const summary = (snapshot: Snapshot) => words(renderPage({ snapshot, now: RUNNING_NOW }).body).match(/returns-api-dev : [^]*?(?=Merge details)/)?.[0];
   /** A copy of the fixture checkpoint with its own id, source and merge number; merged and passing unless changed. */
   const another = (snapshot: Snapshot, id: string, number: number | undefined): DeliveryCheckpoint => {
     const base = structuredClone(snapshot.developmentDelivery!.checkpoints[0]!);
@@ -207,8 +187,7 @@ it("renders all-delivered completion without an invented final session or review
   expect(html).toContain(`href="${mergeUrl}"`);
   expect(text).toContain("Merge confirmed");
   expect(text).not.toContain("Ready for review");
-  expect(text).not.toContain("Final pull request");
-  expect(text).not.toContain("Finalize delivery");
+  expect(words(cardsOf(html) + tabOf(html, "plan"))).not.toMatch(/Final pull request|Finalize delivery/);
   expect(text).toContain("Claude Code");
   expect(text).toContain("Store credit");
   expect(text).toContain(snapshot.settings.worktreePath);
@@ -227,7 +206,7 @@ it("shows each repository's result by its label, not Kiln's name for it (find re
   expect(text).not.toContain("acme-labs+admin");
 });
 
-it("renders mixed repositories with separate historical merges and current review links and a real finalization row", () => {
+it("renders mixed repositories with separate historical merges and current review links and one row for the final pull requests", () => {
   const snapshot = delivered(completeRepositoriesSnapshot());
   const api = snapshot.pullRequests!.find(pr => pr.repository === "returns-api")!;
   const web = snapshot.pullRequests!.find(pr => pr.repository === "storefront")!;
@@ -238,16 +217,20 @@ it("renders mixed repositories with separate historical merges and current revie
     { repository: "storefront", state: "review", deliveredCheckpointIds: [], reviewPullRequest: web, reasons: [] },
   ];
   const html = completePage(snapshot); const text = words(html);
-  expect(text).toContain("Development delivered; review remaining");
+  // What is left to do is the two merges; the results below say what was delivered already.
+  expect(headerOf(html)).toBe("Needs you Waiting for you Merge #57 and #218");
   expect(text).toContain("returns-api: mixed");
   expect(text).toContain("storefront: review");
   expect(text).toContain("Merge confirmed");
+  // Once the pull requests are open the early merges' details stand with them, once, and no longer on the Settings tab (Kiln Follow Your Run UI AC-KEEP-01).
+  expect(html.match(/<details class="merge-details/g)).toHaveLength(1);
+  expect(settingRow(html, "early_merges")).not.toContain("merge-details");
   expect(text).toContain("Review #57");
   expect(text).toContain("Review #218");
   for (const url of [mergeUrl, api.url, web.url]) expect(html).toContain(`href="${url}"`);
-  expect(text).toContain("Remaining work ready for review");
-  expect(text).toContain("Finalize delivery");
-  expect(text).not.toContain("Final pull request");
+  // The pull requests follow what the card says of the merge, and the early merges follow them.
+  for (const number of [57, 218]) { expect(html).toContain(`data-pull-request="${number}"`); expect(html.indexOf(`data-pull-request="${number}"`)).toBeLessThan(html.indexOf('<details class="merge-details')); }
+  expect(text).toContain("Final pull requests #57 into develop in returns-api, then #218 into develop in storefront");
   expect(text).toContain("Claude Code");
   expect(text).toContain("Store credit");
   expect(text).toContain("customer-returns");
@@ -261,7 +244,12 @@ it("names each repository by its label in the Needs you stop's Allow merging int
     { ...row, name: "admin", label: "acme/admin", github: "github.com/acme/admin", baseBranch: "develop" },
     { ...row, name: "acme-labs+admin", label: "acme-labs/admin", github: "github.com/acme-labs/admin", baseBranch: "develop" },
   ];
-  const text = words(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+  // Offered on the card of the work that asks, and only for what it asks (Kiln Follow Your Run UI AC-KEEP-01).
+  expect(words(renderPage({ snapshot, now: RUNNING_NOW }).body)).not.toContain("Allow merging into");
+  snapshot.needsYou!.earlyMergeRequest = ["admin"];
+  expect(words(renderPage({ snapshot, now: RUNNING_NOW }).body)).not.toContain("acme-labs/admin / develop");
+  snapshot.needsYou!.earlyMergeRequest = ["admin", "acme-labs+admin"];
+  const text = words(renderPage({ snapshot, now: RUNNING_NOW }).body);
   const section = text.slice(text.indexOf("Allow merging into a selected branch"));
   expect(section).toContain("acme/admin");
   expect(section).toContain("acme-labs/admin");
