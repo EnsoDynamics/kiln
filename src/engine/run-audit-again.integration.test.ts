@@ -130,10 +130,11 @@ it("starts one new session of a stopped delivery audit, told what the earlier on
 
   const calls = h.claudeCalls(); expect(calls).toHaveLength(2);
   const prompt = calls[1]!.prompt;
-  for (const part of [`Pinned CLI:`, "delivery-audit", "do not start it over", "add none of them a second time", "docs(proof): add completion phase 2", "Phase 2", "The staging job is fixed.", "BEGIN EARLIER SESSION'S LAST MESSAGE\nThe staging job is blocked.\nEND"]) expect(prompt, part).toContain(part);
+  for (const part of [`Pinned CLI:`, "delivery-audit", "do not start it over", "add none of them a second time", "docs(proof): add completion phase 2", "Phase 2", "The staging job is fixed.", `No report yet at \`${audits()[0]!.reportPath}\``, "BEGIN EARLIER SESSION'S LAST MESSAGE\nThe staging job is blocked.\nEND"]) expect(prompt, part).toContain(part);
   expect(calls[1]!.args).not.toContain("--resume");
-  // The same audit and loop, in the same worktree, with the earlier session kept in its history.
+  // The same audit and loop, in the same worktree and on the same branch, with the earlier session kept in its history.
   expect(calls[1]!.cwd).toBe(calls[0]!.cwd);
+  expect(git(h.sandbox, calls[1]!.cwd, "branch", "--show-current").trim()).toBe(h.engine.record.settings.featureBranch);
   expect(audits()).toHaveLength(1);
   const [kept, again] = recordsOf(h.engine, key);
   expect(kept!.sessionId).toBe(first.sessionId); expect(kept!.runs).toEqual(first.runs);
@@ -183,8 +184,10 @@ it("runs each stopped audit again on its own choice, keeps the loop count, and l
   expect(JSON.stringify(h.engine.record)).toBe(saved);
   expect(h.claudeCalls()).toHaveLength(1);
 
-  expect((await post("/api/run-audit-again", { choice: { agentId: "claude_code", model: "sonnet", effort: "low" } }, "press-1")).body).toMatchObject({ ok: true, outcome: "session_started" });
+  // The page's button, with the person's note, which reaches the session (AC-AGAIN-01).
+  expect((await post("/api/run-audit-again", { note: "Leave the seed data alone.", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } }, "press-1")).body).toMatchObject({ ok: true, outcome: "session_started" });
   await h.engine.settled();
+  expect(h.claudeCalls()[1]!.prompt).toContain("Leave the seed data alone.");
   expect(modelOf(h.claudeCalls()[1]!.args)).toEqual({ model: "sonnet", effort: "low" });
   // Its row says what it runs on now, not what it first ran on (AC-PAGE-04).
   expect(rowModel()).toMatchObject({ state: "running_on", choice: { agentId: "claude_code", modelName: expect.stringContaining("Sonnet"), effort: "low" } });
@@ -208,6 +211,11 @@ it("runs each stopped audit again on its own choice, keeps the loop count, and l
   expect(await cli(["run-audit-again", "--model", "sonnet", ...flags, "cli-1"])).toMatchObject({ code: 2 });
   expect(await cli(["run-audit-again", "--only-if-status-matches", "stale:token", "--command-id", "cli-2"])).toMatchObject({ code: 3 });
   expect(h.claudeCalls()).toHaveLength(4);
+  // Its note comes from standard input or a file, and not from both.
+  const note = join(h.sandbox.root, "note.txt"); writeFileSync(note, "From a file.\n");
+  const both = await cli(["run-audit-again", "--message-file", note, "--message-from-stdin", ...flags, "cli-both"], "From stdin.\n");
+  expect(both.code).toBe(2); expect(JSON.stringify(both.body)).toContain("At most one of --message-file, --message-from-stdin");
+  expect(h.claudeCalls()).toHaveLength(4);
   const started = await cli(["run-audit-again", "--message-from-stdin", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", ...flags, "cli-3"], "Only the refund tests are left.");
   expect(started.code, started.error).toBe(0);
   await h.engine.commands.settled("cli-3");
@@ -218,6 +226,16 @@ it("runs each stopped audit again on its own choice, keeps the loop count, and l
   expect(audits().map(one => [one.kind, one.round, one.sessionIds.length])).toEqual([["delivery_audit", 1, 3], ["test_audit", 1, 2]]);
   expect(h.engine.record.completedAt).toBeDefined();
 }, 90_000);
+
+it("takes the note for kiln run-audit-again from a file (AC-AGAIN-03)", async () => {
+  await auditRun([lost(), lost()]);
+  const note = join(h.sandbox.root, "note.txt"); writeFileSync(note, "Only the refund tests are left.\n");
+  const status = await cli(["status"]);
+  const started = await cli(["run-audit-again", "--message-file", note, "--only-if-status-matches", String(status.body.status_token), "--command-id", "cli-file"]);
+  expect(started.code, started.error).toBe(0);
+  await h.engine.commands.settled("cli-file"); await h.engine.settled();
+  expect(h.claudeCalls()[1]!.prompt).toContain("Only the refund tests are left.");
+});
 
 it("keeps a Run again instruction through an unanswered audit skill check", async () => {
   await auditRun([lost(), lost()]);
@@ -467,6 +485,8 @@ it("keeps the items of the audit's latest valid report when a later session's re
   const listed = items(); expect(listed).toMatchObject([{ problem: "Required evidence is unavailable." }]);
   await instruct(h.engine, "run-audit-again"); await h.engine.settled();
   expect(recordsOf(h.engine, auditKey(audits()[0]!))).toHaveLength(2);
+  // The new session is told the earlier one's report is there (AC-AGAIN-01).
+  expect(h.claudeCalls()[1]!.prompt).toContain(`A report is at \`${audits()[0]!.reportPath}\``);
   expect(new AuditStore(h.stateDirectory).read<AuditResult>(audits()[0]!.attempts.at(-1)!).refusal).toBeDefined();
   expect(page().mainCard).toBe("run_again");
   expect(items()).toEqual(listed);
@@ -476,6 +496,16 @@ it("keeps the items of the audit's latest valid report when a later session's re
   const attempts = audits()[0]!.attempts;
   attempts.splice(attempts.findIndex(id => store.read<AuditResult>(id).refusal), 0, later);
   expect(items()).toMatchObject([{ problem: "The staging job has no owner." }]);
+});
+
+it("keeps the page a stopped batch of test fixes has today, with nothing that runs it again (AC-PAGE-01)", async () => {
+  await auditRun([passes(), passes({ continueTest: true, fixBatches: [{ criteria: ["AC-PROOF-01"] }] }), lost()]);
+  expect(audits().map(one => [one.kind, one.continuationIndex])).toEqual([["delivery_audit", 1], ["test_audit", 1], ["test_audit", 2]]);
+  expect(stop()).toMatchObject({ phaseId: auditKey(audits()[2]!), finalMessage: "The staging job is blocked." });
+  expect(stop().audit).toBeUndefined();
+  expect(offered()).toContain("check-again"); expect(offered()).not.toContain("run-audit-again");
+  expect(refused()).toBe("Running the audit again isn't offered here.");
+  expect(h.claudeCalls()).toHaveLength(3);
 });
 
 it("starts no replacement for a session refused at a usage limit while the audit's work can't be read, and says why", async () => {
@@ -502,7 +532,8 @@ it("gives the session that replaces one refused at a usage limit everything the 
   // Its replacement is first stopped at a launch check, and goes on from there once that clears.
   const signedOut = vi.spyOn(h.engine as unknown as { selectionIssue(): string | undefined }, "selectionIssue").mockReturnValue("Claude Code isn't signed in.");
   expect(await h.engine.resume({})).toMatchObject({ ok: true }); await h.engine.settled();
-  expect(stop().kind).toBe("selection"); expect(h.claudeCalls()).toHaveLength(2);
+  // An agent that isn't signed in keeps the page it has today (AC-PAGE-01).
+  expect(stop().kind).toBe("selection"); expect(stop().audit).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(2);
   signedOut.mockRestore();
   await instruct(h.engine, "check-again"); await h.engine.settled();
   expect(recordsOf(h.engine, key)).toHaveLength(3);
@@ -520,6 +551,19 @@ it("gives the session that replaces one refused at a usage limit everything the 
     expect(call.prompt.includes("The export is fixed too.")).toBe(index === 2);
   }
   expect(audits()[0]!.acceptedResult).toBeDefined();
+});
+
+it("keeps the page a billing hold has today, on an audit that stopped (AC-PAGE-01)", async () => {
+  // Its conversation can be picked up, so Resume is what meets the billing.
+  await auditRun([{ actions: [{ text: "Which table?" }, { result: "Which table?" }, { exit: 0 }] }]);
+  const key = auditKey(audits()[0]!);
+  expect(page()).toMatchObject({ mainCard: "reply" });
+  const restore = await introduceExternalBilling(h.engine);
+  await h.engine.resume({}); await h.engine.settled();
+  expect(h.engine.record.billing?.hold?.phaseKey).toBe(key);
+  expect(stop()).toMatchObject({ phaseId: key, kind: "billing" }); expect(stop().audit).toBeUndefined();
+  expect(offered()).not.toContain("run-audit-again"); expect(h.claudeCalls()).toHaveLength(1);
+  await restore();
 });
 
 it("describes the session by the run that ended last, whichever agent ran it and whether or not Kiln launched it again (AC-PAGE-01)", async () => {

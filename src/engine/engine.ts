@@ -2845,9 +2845,13 @@ export class Engine {
     let gateless = false; let exited = false;
     const firstRelease = pauseNow && hold.releasedAt === undefined;
     try {
-      const session = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
-      const run = session?.runs.find((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session!, i)) === hold.target.attemptId);
-      if (!session || !run) throw new OwnershipError("ownership_unknown", "The paused attempt's saved record is unavailable.");
+      const savedAttempt = () => {
+        const session = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
+        const run = session?.runs.find((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session, i)) === hold.target.attemptId);
+        if (!session || !run) throw new OwnershipError("ownership_unknown", "The paused attempt's saved record is unavailable.");
+        return { session, run };
+      };
+      let { session, run } = savedAttempt();
       gateless = !run.live;
       const latestActivityAt = run.live ? readGate(run.live.gateDirectory).observedAt : runLastOutputAt(this.stateDirectory, session, session.runs.indexOf(run));
       if (latestActivityAt) hold.latestActivityAt = latestActivityAt;
@@ -2859,6 +2863,8 @@ export class Engine {
       if (this.current?.processRunning && running?.sessionId === hold.target.sessionId && attempt && (attempt.control?.attemptId ?? this.legacyAttempt(running, running.runs.length - 1)) === hold.target.attemptId) throw new OwnershipError("takeover_pending", "Waiting for final attempt and tracked-process observations to finish.");
       // One an earlier Kiln launched from this pause still runs: it is no terminal of the person's, and it has the conversation until it ends.
       if (this.current?.processRunning && this.recoveredLive) throw new OwnershipError("takeover_pending", `${this.lane.unconfirmed ? SESSION_UNCONFIRMED : "The session Kiln launched from this pause is still running."} Kiln waits for it to end.`);
+      // The attempt's end may have been saved while its process was looked at: it is read again, so nothing older is written over it.
+      ({ session, run } = savedAttempt());
       // No Kiln saw the attempt end, so its hold saves that it did (Kiln Run It Again AC-LIVE-02). Cursor's is saved as its terminal is closed.
       if (run.endedAt === undefined && session.agentId !== "cursor") {
         // Antigravity CLI's own cleanup comes first, as at any other end no Kiln saw.

@@ -15,7 +15,8 @@ import { LAUNCH_CONTROLS, type LaunchControls } from "../session/launch-end.js";
 import { removePendingLaunch } from "../state/pending-launch.js";
 import * as records from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
-import type { Harness } from "./engine-harness.js";
+import { waitFor, type Harness } from "./engine-harness.js";
+import { saidWorking } from "./working-marks.js";
 
 export const IDENTITY_FAILURE = "Process identity lookup failed: it took longer than 5 seconds";
 
@@ -213,6 +214,24 @@ export async function killedOutright(h: Harness, edit?: () => void, saved = join
   renameSync(saved, h.stateDirectory);
   edit?.();
   return h.reopenFromDisk();
+}
+
+/**
+ * Has Kiln killed outright while the session of `key` works, and checks that the Kiln started next
+ * saves its end before anything says it works, and waits at the restart review (Kiln Run It Again AC-LIVE-02).
+ *
+ *   await expectEndedByRestart(h, MERGE_KEY);  // its session is running now
+ */
+export async function expectEndedByRestart(h: Harness, key: string): Promise<void> {
+  const saved = () => recordsOf(h.engine, key).at(-1)!.runs.at(-1)!;
+  await waitFor(() => recordsOf(h.engine, key).at(-1)?.runs.at(-1)?.handoff === "confirmed" && !h.engine.commands.busy);
+  await killedOutright(h);
+  expect(saved().endedAt).toBeUndefined();
+  expect(await h.engine.prepare()).toEqual({ ok: true });
+  await h.engine.decide({ review: true }); await h.engine.settled();
+  expect(saved()).toMatchObject({ endedAt: expect.any(String), interruptedBy: "kiln_stopped" });
+  expect(saidWorking(h)).toEqual([]);
+  expect(buildSnapshot(h.engine).restartReview).toMatchObject({ activityKey: key });
 }
 
 /** What launches are counted by, and the end an earlier Kiln never saved, all missing from its record. */

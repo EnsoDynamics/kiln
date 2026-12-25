@@ -14,7 +14,7 @@ import { runLine } from "../control/run-line.js";
 import { homeExit } from "../home/home.js";
 import { scanRepository, type HomeItem } from "../home/scan.js";
 import { runKilnCommand } from "../kiln-command.js";
-import { readPrdRecord } from "../state/records.js";
+import { readPrdRecord, readSessionRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "../test-support/engine-harness.js";
@@ -22,6 +22,7 @@ import { holdInstruction } from "../test-support/held-instruction.js";
 import { failingLaunches, instruct, killedOutright, processRunning, recordsOf, submitTo } from "../test-support/launch-failures.js";
 import { drivenRun, gates, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { saidWorking } from "../test-support/working-marks.js";
+import type { ExitNotice } from "./engine.js";
 import { setPreflightDue } from "./preflight.js";
 import { buildSnapshot, type Snapshot } from "./snapshot.js";
 
@@ -202,6 +203,23 @@ describe("a held instruction", () => {
     const held = await heldAtBoundaryExit();
     expect(readReceipts(h.stateDirectory).find(one => one.id === held.id)).toMatchObject({ state: "indeterminate" });
     expect(h.claudeCalls()).toHaveLength(1);
+  });
+
+  it("never holds Exit now back, which interrupts the step going on and leaves the instruction for the next start (AC-HOLD-02)", async () => {
+    const ended: Promise<unknown>[] = [];
+    h = await createHarness({ sessions: [{ actions: [{ touch: "started" }, { work: "npm test" }] }], engineOptions: { onExit: () => { ended.push(h.engine.stop("sigterm")); } } });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => existsSync(join(h.engine.worktreePath, "started")) && !h.engine.commands.busy);
+    const held = await holdInstruction(h.engine, h.stateDirectory, { origin: "browser" });
+    await host();
+    const told: ExitNotice[] = []; h.engine.onExited(exit => told.push(exit));
+    const { pid } = recordsOf(h.engine, "1")[0]!.runs[0]!; expect(processRunning(pid!)).toBe(true);
+    expect(await press("/api/exit", { body: { mode: "now" } })).toMatchObject({ status: 200, body: { ok: true, outcome: "exited" } });
+    await waitFor(() => ended.length > 0); await Promise.all(ended);
+    expect(told).toMatchObject([{ via: "browser", interrupted: [{ doing: "Implementing phase 1" }] }]);
+    expect(processRunning(pid!)).toBe(false);
+    expect(readSessionRecord(h.stateDirectory, "1", recordsOf(h.engine, "1")[0]!.sessionId)!.runs).toMatchObject([{ interruptedBy: "sigint", endedAt: expect.any(String) }]);
+    expect(readReceipts(h.stateDirectory).find(one => one.id === held.id)).toMatchObject({ state: "indeterminate" });
   });
 
   it.each(["waiting at a usage limit", "whose next launch the exit holds back"])("never holds an exit after the current step back with phases in parallel and one %s", async kind => {

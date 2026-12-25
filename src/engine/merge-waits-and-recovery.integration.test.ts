@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { heldAcrossRestart } from "../test-support/held-instruction.js";
+import { expectEndedByRestart } from "../test-support/launch-failures.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { saidWorking } from "../test-support/working-marks.js";
@@ -162,6 +163,12 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(done.feature.timing!.advancing).toBeUndefined();
     expect(done.feature.timing!.asOf).toBe(h!.engine.record.afterDelivery!.merge!.closedAt);
     expect(done.feature.completeUntil).toBe(h!.engine.record.afterDelivery!.merge!.closedAt);
+  });
+
+  it("saves the end of a merge session Kiln was killed during, before anything says it works (Kiln Run It Again AC-LIVE-02)", async () => {
+    await finished([hanging()]);
+    await pressWhileRunning();
+    await expectEndedByRestart(h!, MERGE_KEY);
   });
 
   it("closes the activity at kiln run, with no review, when the merge was finished on GitHub meanwhile", async () => {

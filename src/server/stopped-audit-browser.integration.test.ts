@@ -98,13 +98,19 @@ it("changes its main card with what Kiln finds, with no reload: Resume, then not
     // A completion phase the plan can't place is counted, and the card says why (AC-PAGE-03).
     inOrder(await text(page, "[data-audit-work]"), ["1 completion phase added, not in the phase plan", UNPLACED.unplaced.problem]);
     all = await text(page);
+    // A test audit's page is the delivery audit's: the headline, how it ended, and the failed checks above its last message (AC-PAGE-01).
+    inOrder(all, [HEADLINE, "This is how the session ended.", "WHY KILN STOPPED", "Audit result recorded", "LAST MESSAGE FROM CLAUDE CODE", "I added phase 5", "Full session output", "Have Kiln run the audit again"]);
     inOrder(all, ["so work already committed is kept and not done twice.", "2 commits · 3 files not committed · report written", "Run the test audit again", "This audit hasn't started, and its model choice is no longer the one the earlier conversation ran on, so it isn't reopened.", "Mark test audit complete"]);
     // A conversation Kiln won't hand to an agent, with the command that fixes it (AC-CARRY-02 in Kiln Run Restart).
     server.send("snapshot", stoppedAuditSnapshot({ reopen: { state: "unavailable", reason: "unsafe", path: "/home/a/1.jsonl", defects: ["writable_by_others"], fixCommand: "chmod go-w /home/a/1.jsonl" } }));
     await page.waitFor("document.querySelector('[data-not-reopened]')?.innerText.includes('chmod go-w /home/a/1.jsonl')");
+    // A test audit no launch of which began.
+    server.send("snapshot", neverBegan({ kind: "test_audit" }));
+    await page.waitFor("document.querySelector('[data-never-began]')");
+    inOrder(await text(page), [HEADLINE, "The session ended before it began the audit, and so did the two Kiln started after it. Nothing was lost.", "WHY KILN STOPPED", "Audit result recorded", "WHAT KILN FOUND", FAILURE.error, "Have Kiln run the audit again", "Run the test audit again"]);
     // A failed launch after a conversation: its last message stands below what Kiln found.
     server.send("snapshot", neverBegan({ reopen: { state: "unavailable", reason: "missing" }, earlierMessage: "The staging job is blocked.", earlierAgent: "Codex" }));
-    await page.waitFor("document.querySelector('[data-never-began]')");
+    await page.waitFor("document.querySelector('[data-stopped-audit]').innerText.includes('The staging job is blocked.')");
     inOrder(await text(page), ["WHAT KILN FOUND", "LAST MESSAGE FROM CODEX", "The staging job is blocked.", "Have Kiln run the audit again"]);
 
     // A Resume interrupted before it had its prompt: when that was, above the earlier message, with Resume still there (AC-PAGE-01).
@@ -116,11 +122,16 @@ it("changes its main card with what Kiln finds, with no reload: Resume, then not
     expect(await page.evaluate("document.querySelector('[data-never-began]') === null")).toBe(true);
 
     // A session with no last message shows its last lines, and once a check has run Mark complete is offered, never solid (AC-PAGE-05).
-    const silent = stoppedAuditSnapshot({}, { markComplete: markCompleteOfferSample(), lastLines: [{ sequence: 1, time: "2026-10-17T15:43:00Z", kind: "text", text: "Reading the staging job." }] as never });
+    const silent = stoppedAuditSnapshot({}, { markComplete: { ...markCompleteOfferSample(), label: "Mark delivery audit complete" }, lastLines: [{ sequence: 1, time: "2026-10-17T15:43:00Z", kind: "text", text: "Reading the staging job." }] as never });
     delete silent.needsYou!.finalMessage; server.send("snapshot", silent);
     await page.waitFor("document.querySelector('[data-stopped-audit]').innerText.includes('Reading the staging job.')");
     expect(await text(page)).toContain("Full session output");
     expect(await solid(page)).toEqual(["Run the delivery audit again"]);
+    const mark = "[...document.querySelectorAll('.column-side button')].find(e => e.innerText.trim() === 'Mark delivery audit complete')";
+    expect(await page.evaluate(`${mark}.disabled`)).toBe(false);
+    await page.evaluate(`${mark}.click()`);
+    await page.waitFor(`${mark}?.disabled === false`);
+    expect(server.commands.filter(one => one.startsWith("POST /api/mark-complete"))).toEqual([`POST /api/mark-complete ${JSON.stringify({ checkRunId: "run-2b-recheck" })}`]);
     // Once a check of its completion checks has run, the passing ones carry that name, as on every other stop (AC-STOPCHECK-03 in Kiln Checks at a Stop).
     server.send("snapshot", stoppedAuditSnapshot({}, { rowsAreCompletionChecks: true, checkedAt: "2026-10-17T15:50:00Z", checkRun: { id: "run-2", at: "2026-10-17T15:50:00Z", origin: "recheck", finished: true } as never }));
     await page.waitFor("document.querySelector('[data-stopped-audit]').innerText.includes('Checked again')");

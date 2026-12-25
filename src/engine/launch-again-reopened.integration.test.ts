@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receipt } from "../control/commands.js";
 import { readWork } from "../control/private-state.js";
 import { statusProjection } from "../control/projection.js";
+import { runLine } from "../control/run-line.js";
 import { readPendingLaunch } from "../state/pending-launch.js";
 import { stateRoot } from "../state/state-files.js";
 import { processStartTime } from "../platform/process-start-time.js";
@@ -259,6 +260,8 @@ describe("the wait before the next launch", () => {
       expect(processRunning(launches.pids[0]!)).toBe(true);
       expect(h.engine.workingSessions).toBe(0);
       expect(needsYou()).toBeUndefined();
+      // What is left is the reason the page gives, since the launch ended (AC-RETRY-02).
+      expect(buildSnapshot(h.engine).current!.unconfirmed).toEqual({ since: first!.runs[0]!.endedAt, reason: expect.stringContaining(`Process ${launches.pids[0]}`) });
     } finally { stuck.end(); }
     await waitFor(() => h.engine.record.phases["1"]?.doneAt !== undefined);
     const [first, second, ...more] = recordsOf(h.engine, "1");
@@ -303,6 +306,14 @@ describe("the wait before the next launch", () => {
     expect(view.needsYou).toBeUndefined();
     expect(view.feature.state).toBe("implementing");
     expect(view.activities!.find(one => one.id === "1")!.state).toBe("implementing");
+    // The step is being started, and the page, the home's line and kiln status each say it is working (AC-LIVE-01).
+    expect(h.engine.workingSessions).toBe(1);
+    expect(runLine(h.engine, view)).toMatchObject({ working: true, doing: { text: "Implementing phase 1" } });
+    const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine);
+    expect(saidWorking(h)).toEqual(expect.arrayContaining(["row 1", "kiln status 1", "current 1", "line Implementing phase 1"]));
+    // Nothing its card or any other place says tells of a launch that failed (AC-RETRY-02).
+    for (const told of ["earlierLaunches", "unconfirmed"]) expect(view.current).not.toHaveProperty(told);
+    for (const told of [IDENTITY_FAILURE, "launchFailure", "earlierLaunches", "launchTry", "launch_try", "ended before", "tried again"]) expect(JSON.stringify([view, status]), told).not.toContain(told);
     expect(h.engine.commands.busy).toBe(false);
     const before = Date.now();
     await h.engine.stop("sigterm");

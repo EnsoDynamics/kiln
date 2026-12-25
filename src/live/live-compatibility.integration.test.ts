@@ -10,7 +10,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { canonicalLiveTarget, type LiveTarget } from "./target.js";
@@ -22,6 +22,7 @@ import { git } from "../test-support/git-repositories.js";
 import { isProcessLive } from "../platform/process-start-time.js";
 import { readPrdRecord } from "../state/records.js";
 import { statusCompatibility } from "../engine/compatibility-notices.js";
+import * as ownership from "./ownership.js";
 import { soleHold } from "../test-support/holds.js";
 import { failingLaunches, recordsOf } from "../test-support/launch-failures.js";
 import type { EngineOptions } from "../engine/engine.js";
@@ -206,6 +207,25 @@ darwin("Live launch arguments: a Claude Code that rejects --replay-user-messages
   expect(h!.engine.record.compatibility).toBeUndefined();
   expect(h!.claudeCalls()[2]!.args).toEqual(expect.arrayContaining(["--replay-user-messages", "--settings"]));
   writeFileSync(file("three-release"), ""); await h!.engine.settled();
+});
+
+darwin("Pause & take over keeps the end Kiln saw its attempt come to, though it was saved while Kiln looked at the attempt's process (Kiln Run It Again AC-LIVE-02)", async () => {
+  await start("2.1.320", () => [{ actions: [...paused("one"), { result: "Stopped." }] }]);
+  await waitFor(() => existsSync(file("one-ready"))); await idle();
+  expect(submit("take-over", "hold", h!.engine.liveTarget()!).ok).toBe(true);
+  await h!.engine.commands.settled();
+  // A look that begins while the attempt runs, and answers once Kiln has saved how it ended.
+  let looked = false;
+  const look = vi.spyOn(ownership, "requireExited").mockImplementationOnce(async () => {
+    expect(run("1").endedAt).toBeUndefined(); looked = true;
+    writeFileSync(file("one-release"), "");
+    await waitFor(() => run("1").endedAt !== undefined && !h!.engine.current?.processRunning);
+  });
+  try {
+    await waitFor(async () => { await h!.engine.reconcileTakeover(); return soleHold(h!.engine.record)?.state === "released"; });
+  } finally { look.mockRestore(); }
+  expect(looked).toBe(true);
+  expect(run("1").exitCode).toBe(0);
 });
 
 darwin("Live launch arguments: an exit before the first event that names no live argument stays the launch failure it is, never launched without its live arguments and with no notice", async () => {

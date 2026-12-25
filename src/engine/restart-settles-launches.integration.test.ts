@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { auditKey } from "../audit/workflow.js";
-import type { Receipt } from "../control/commands.js";
+import { readReceipts, type Receipt } from "../control/commands.js";
 import { readWork } from "../control/private-state.js";
 import { handoffProjection, statusProjection } from "../control/projection.js";
 import { processStartTime, type ProcessProbe } from "../platform/process-start-time.js";
@@ -71,7 +71,7 @@ const waitingAfter = (count: number, key: () => string = () => "1") => waitFor((
   const run = lastRun(key());
   return run.launchError !== undefined && run.endedAt !== undefined && !h.engine.commands.all().some(one => one.source === "automatic" && one.state === "in_progress");
 }, 30_000);
-const phaseOneDone = () => waitFor(() => h.engine.record.phases["1"]!.doneAt !== undefined, 30_000);
+const phaseOneDone = () => waitFor(() => h.engine.record.phases["1"]?.doneAt !== undefined, 30_000);
 /** What a restart may never leave: a page that says a session works, or an instruction nothing settles. */
 function expectNothingUnderWay(): void {
   expect(h.engine.workingSessions).toBe(0);
@@ -135,6 +135,25 @@ describe("killed between two launches of its own", () => {
     expect(second!.runs[0]!.seriesId).toBe(first!.runs[0]!.seriesId);
     expect(second!.runs[0]!.control!.promptDigest).toBe(first!.runs[0]!.control!.promptDigest);
     expect(readPendingLaunch(h.stateDirectory, first!)).toBeUndefined();
+  });
+
+  it("makes the next launch of a preflight killed between its tries, once Resume Kiln is pressed", async () => {
+    const ready: ScenarioSession = { actions: [{ result: "Preflight: ready\n\n3 phases." }, { exit: 0 }] };
+    const sessions = [landingSession("src/one.txt"), ...rest];
+    await harness(["fails"], sessions, { preflight: true, engineOptions: { launchBackoffMs: LONG_WAIT } });
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions, preflightSessions: [ready] }));
+    const key = () => h.engine.record.activities?.find(one => one.kind === "preflight")?.key ?? "none yet";
+    await start(); await waitingAfter(1, key);
+    await startedAgain(await killedOutright(h));
+    expect(view()).toMatchObject({ feature: { state: "paused" }, restartReview: { activityKey: key() } });
+    expectNothingUnderWay();
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await phaseOneDone();
+    const [first, second, ...more] = recordsOf(h.engine, key());
+    expect(more).toEqual([]);
+    expect([first!, second!].map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
+    expect(second!.runs[0]!.control!.promptDigest).toBe(first!.runs[0]!.control!.promptDigest);
+    expect(view().activities!.find(one => one.kind === "preflight")).toMatchObject({ state: "done", preflight: { outcome: "ready" } });
   });
 
   it.skipIf(process.platform === "win32")("exits at once while something the failed launch left is running, and makes the next only once that has gone", async () => {
@@ -282,7 +301,7 @@ describe("killed during a launch, before the agent had anything", () => {
     expectNothingUnderWay();
   });
 
-  it("ends a preflight as No report when that was its third launch", async () => {
+  it("ends a preflight as No report when that was its third launch, and Resume Kiln goes on to the phase it came before", async () => {
     await harness(["fails", "fails"], [landingSession("src/one.txt"), ...rest], { controls: slowAt(3), preflight: true });
     await start();
     const key = () => h.engine.record.activities!.find(one => one.kind === "preflight")!.key;
@@ -293,6 +312,10 @@ describe("killed during a launch, before the agent had anything", () => {
     expect(view().needsYou).toBeUndefined();
     expect(view().feature.state).toBe("paused");
     expectNothingUnderWay();
+    h.engine["options"].launchControls = launches.controls;
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await phaseOneDone();
+    expect(recordsOf(h.engine, key())).toHaveLength(3);
   });
 
   it("leaves alone a process it can't tell from a later one, says which, and goes on once that has ended", async () => {
@@ -527,6 +550,27 @@ describe("killed while a session it won't watch worked, when it can't look at th
     await waitFor(() => h.engine.record.completedAt !== undefined, 30_000);
     await h.engine.settled();
     expectPickedUpOnce();
+  });
+
+  it("never holds Exit Kiln back while a launch of its own is in doubt behind that process, and leaves both for the next start (AC-HOLD-02)", async () => {
+    blind = 0;
+    const ended: Promise<unknown>[] = [];
+    const engine = await toPullRequest({ onExit: () => { ended.push(h.engine.stop("sigterm")); } });
+    blind = Infinity;
+    await startedAgain(engine, true);
+    const doubted = h.engine.commands.all().filter(one => one.source === "automatic").at(-1)!;
+    Object.assign(doubted, { state: "indeterminate", stage: "dispatching", outcome: null, reason: "The session may have started." });
+    h.engine.commands.checkpoint(doubted);
+    // Nor does its saved run say whether the agent had the prompt, so nothing settles it.
+    const session = recordsOf(h.engine, "pr").at(-1)!; const run = session.runs.at(-1)!;
+    run.handoff = "send_intent"; delete run.control!.submitted; delete run.control!.delivered;
+    writeSessionRecord(h.stateDirectory, session);
+    expect(view().heldInstruction).toMatchObject({ receiptId: doubted.id, origin: "kiln" });
+    expect(h.engine.exitView()).toMatchObject({ available: true, modes: ["nothing_working"] });
+    expect(await instruct(h.engine, "exit", { mode: "nothing_working" })).toMatchObject({ state: "completed" });
+    await waitFor(() => ended.length > 0); await Promise.all(ended);
+    expect(readReceipts(h.stateDirectory).find(one => one.id === doubted.id)).toMatchObject({ state: "indeterminate" });
+    expect(launches.pids).toHaveLength(2);
   });
 
   it("never settles that launch for lost, or writes over it, while the restart that picked it up is making it", async () => {

@@ -18,6 +18,7 @@ import { expectedEarlier, expectLaunchedAgain, failingLaunches, IDENTITY_FAILURE
 import { markComplete } from "../test-support/parallel-run.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
+import { readPrdRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { buildSnapshot, type PhaseView } from "./snapshot.js";
@@ -191,4 +192,12 @@ it("stops after the third launch with what Kiln found, and ends a preflight as N
   await merge();
   stoppedAt(MERGE_KEY, "merge_check");
   expect(launches.pids.filter(processRunning)).toEqual([]);
+
+  // Reset is taken there as anywhere, and forgets the run (AC-HOLD-01).
+  const { executionId } = h.engine.record;
+  expect(h.engine.resetControl()).toEqual({ available: true });
+  expect(await instruct(h.engine, "reset")).toMatchObject({ state: "completed", outcome: "reset" });
+  const fresh = readPrdRecord(h.stateDirectory)!;
+  expect(fresh.executionId).not.toBe(executionId);
+  expect(fresh.startedAt).toBeUndefined(); expect(fresh.phases).toEqual({});
 }, 120_000);

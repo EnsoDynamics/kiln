@@ -17,11 +17,11 @@ import { readPrdRecord, writePrdRecord } from "../state/records.js";
 import { antigravityHarness } from "../test-support/antigravity-engine.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { startFixtureController } from "../test-support/controller-server.js";
-import { createHarness, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
 import { heldAcrossRestart } from "../test-support/held-instruction.js";
-import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectEndedByRestart, expectLaunchedAgain, expectWaitedToLook, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { runPrdOn } from "../test-support/model-choices.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { Engine } from "./engine.js";
@@ -51,7 +51,8 @@ const auditFiles = {
   "value.test.mjs": "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n",
 };
 const audit = (behavior: Record<string, unknown> = {}) => ({ actions: [{ auditReport: behavior }, { result: "Audit ended." }, { exit: 0 }] });
-async function auditRun(outcomes: IdentityOutcome[], auditSessions: unknown[]): Promise<void> {
+/** Runs the audits until the run stops or finishes, or until `reached`. */
+async function auditRun(outcomes: IdentityOutcome[], auditSessions: unknown[], reached?: () => boolean): Promise<void> {
   h = await createHarness({ folder: "proof", files: auditFiles, sessions: [], auditCycles: true, engineOptions: { launchControls: failing(outcomes) } });
   h.useGithubOrigin();
   writeFileSync(join(h.repository, ".gitignore"), ".proof/\n"); git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-m", "test(audit): ignore transient requests"); git(h.sandbox, h.repository, "push", "origin", "develop");
@@ -59,7 +60,7 @@ async function auditRun(outcomes: IdentityOutcome[], auditSessions: unknown[]): 
   const hosted = await startFixtureController({ engine: h.engine, folderName: "proof", featureName: "Audit value", token: h.engine.record.token });
   server = hosted.server; release = hosted.release;
   expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
-  await h.engine.settled();
+  await (reached ? waitFor(reached) : h.engine.settled());
 }
 const auditKeys = () => h.engine.record.completionAudits!.activities.map(auditKey);
 
@@ -73,11 +74,20 @@ it("launches a delivery audit, a test audit and a batch of test fixes again", as
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 120_000);
 
-it("stops an audit whose three launches ended before they began, with what Kiln found", async () => {
-  await auditRun(["fails", "fails", "fails"], [audit(), audit()]);
-  const [key] = auditKeys();
-  expect(buildSnapshot(h.engine).needsYou).toMatchObject({ phaseId: key, launchFailure: { launches: 3, error: expect.stringContaining(IDENTITY_FAILURE) } });
-  expect(recordsOf(h.engine, key!).map(one => one.runs[0]!.launchTry)).toEqual([1, 2, 3]);
+it("stops a delivery audit, then a test audit, whose three launches ended before they began, with what Kiln found (AC-RETRY-03)", async () => {
+  const never: IdentityOutcome[] = ["fails", "fails", "fails"];
+  await auditRun([...never, "ok", ...never], [audit(), audit()]);
+  /** The stopped audit's page, for the audit that was just launched three times. */
+  const stopped = (kind: "delivery_audit" | "test_audit") => {
+    const key = auditKeys().at(-1)!;
+    expect(buildSnapshot(h.engine)).toMatchObject({ feature: { state: "needs_you" }, needsYou: { phaseId: key, audit: { kind, began: false, mainCard: "run_again" }, launchFailure: { launches: 3, error: expect.stringContaining(IDENTITY_FAILURE) } } });
+    expect(recordsOf(h.engine, key).map(one => one.runs[0]!.launchTry)).toEqual([1, 2, 3]);
+  };
+  stopped("delivery_audit");
+  expect(await instruct(h.engine, "run-audit-again")).toMatchObject({ state: "completed", effects: { session: "started" } });
+  await h.engine.settled();
+  expect(auditKeys()).toHaveLength(2);
+  stopped("test_audit");
   // Its page's own way on still works, and the run goes on to its pull request.
   expect(await instruct(h.engine, "check-again")).toMatchObject({ state: "completed" });
   await h.engine.settled();
@@ -85,11 +95,28 @@ it("stops an audit whose three launches ended before they began, with what Kiln 
   expect(h.engine.commands.blocked).toBe(false);
 }, 60_000);
 
-it("launches a push of the plan again, though Kiln is killed before the second launch", async () => {
+it("stops a batch of test fixes whose three launches ended before they began, with what Kiln found (AC-RETRY-03)", async () => {
+  await auditRun(["ok", "ok", "fails", "fails", "fails"], [audit(), audit({ continueTest: true, fixBatches: [{ criteria: ["AC-PROOF-01"] }] })]);
+  expect(auditKeys()).toHaveLength(3); const key = auditKeys()[2]!;
+  const { needsYou, feature } = buildSnapshot(h.engine);
+  expect(feature.state).toBe("needs_you");
+  expect(needsYou).toMatchObject({ phaseId: key, launchFailure: { launches: 3, error: expect.stringContaining(IDENTITY_FAILURE) } });
+  expect(needsYou!.audit).toBeUndefined();
+  expect(recordsOf(h.engine, key).map(one => one.runs[0]!.launchTry)).toEqual([1, 2, 3]);
+}, 60_000);
+
+it("saves the end of a batch of test fixes Kiln was killed during, before anything says it works (AC-LIVE-02)", async () => {
+  await auditRun([], [audit(), audit({ continueTest: true, fixBatches: [{ criteria: ["AC-PROOF-01"] }] }), { actions: [{ touch: "fixing" }, { work: "npm test" }] }], () => existsSync(join(h.engine.worktreePath, "fixing")));
+  expect(h.engine.record.completionAudits!.activities.at(-1)).toMatchObject({ kind: "test_audit", continuationIndex: 2 });
+  await expectEndedByRestart(h, auditKeys()[2]!);
+}, 60_000);
+
+/** A finished run whose plan gained a phase, accepted as its next work, so its first session is a push of the plan: that step's key. */
+async function pushingPlan(outcomes: IdentityOutcome[], launchBackoffMs: [number, number], push: ScenarioSession = { actions: [{ bash: "git push -q origin develop" }, { result: "Pushed." }, { exit: 0 }] }): Promise<{ planPush: string; execution: string }> {
   const directory = "docs/prds/comet-library";
   h = await createHarness({
-    folder: "comet-library", auditCycles: true, engineOptions: { launchControls: failing(["fails", "ok"]), launchBackoffMs: [60_000, 60_000] },
-    sessions: [{ actions: [{ bash: "git push -q origin develop" }, { result: "Pushed." }, { exit: 0 }] }, { actions: [{ result: "Started phase 9." }, { exit: 0 }] }],
+    folder: "comet-library", auditCycles: true, engineOptions: { launchControls: failing(outcomes), launchBackoffMs },
+    sessions: [push, { actions: [{ result: "Started phase 9." }, { exit: 0 }] }],
     files: { "comet-prd.md": "# PRD: Comet\n\n## Acceptance Criteria\n\n- [ ] **AC-COMET-01** Find books.\n", "comet-technical-design.md": "# Design\nCatalog.\n", "phase-1-catalog.md": "# Phase 1: Catalog\n\n**Closed:** 2026-10-01\n\n## Acceptance criteria covered\nAC-COMET-01\n" },
   });
   h.useGithubOrigin();
@@ -111,6 +138,28 @@ it("launches a push of the plan again, though Kiln is killed before the second l
   const answer = await h.engine.continuationCommand("accept", { proposalId: check.result!.proposal!.id, executionId: execution, commandId: "continue-1", statusToken: h.engine.controlView().token });
   const { planPush } = answer as { planPush: string };
   expect(planPush.startsWith(planPushKey("")), JSON.stringify(answer)).toBe(true);
+  return { planPush, execution };
+}
+
+it("stops a push of the plan whose three launches ended before they began, with what Kiln found and nothing pushed (AC-RETRY-03)", async () => {
+  const { planPush } = await pushingPlan(["fails", "fails", "fails"], [20, 20]);
+  const pushed = git(h.sandbox, h.origin, "rev-parse", "refs/heads/develop").trim();
+  await waitFor(() => buildSnapshot(h.engine).needsYou !== undefined); await h.engine.settled();
+  expect(buildSnapshot(h.engine)).toMatchObject({ feature: { state: "needs_you" }, needsYou: { phaseId: planPush, kind: "plan_push_check", launchFailure: { launches: 3, error: expect.stringContaining(IDENTITY_FAILURE) } } });
+  expect(recordsOf(h.engine, planPush).flatMap(one => one.runs)).toMatchObject([1, 2, 3].map(launchTry => ({ launchTry, handoff: "not_started" })));
+  expect(git(h.sandbox, h.repository, "rev-parse", "HEAD").trim()).not.toBe(pushed);
+  expect(git(h.sandbox, h.origin, "rev-parse", "refs/heads/develop").trim()).toBe(pushed);
+  expect(h.engine.commands.all().filter(one => one.state === "in_progress")).toEqual([]);
+  expect(h.engine.commands.blocked).toBe(false);
+}, 60_000);
+
+it("saves the end of a push of the plan Kiln was killed during, before anything says it works (AC-LIVE-02)", async () => {
+  const { planPush } = await pushingPlan([], [20, 20], { actions: [{ work: "npm test" }] });
+  await expectEndedByRestart(h, planPush);
+}, 60_000);
+
+it("launches a push of the plan again, though Kiln is killed before the second launch", async () => {
+  const { planPush, execution } = await pushingPlan(["fails", "ok"], [60_000, 60_000]);
   await waitFor(() => launches.pids.length === 1 && recordsOf(h.engine, planPush).at(-1)?.runs[0]?.endedAt !== undefined && !h.engine.commands.all().some(one => one.state === "in_progress"));
   // The next Kiln makes that launch once Resume Kiln is pressed (Kiln Run It Again AC-HOLD-04).
   const again = await killedOutright(h);
@@ -147,12 +196,31 @@ it("stops a requirements stage after its third launch, and launches it again whe
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 60_000);
 
+it("launches a requirements stage again, though Kiln is killed before the second launch (AC-HOLD-04)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", engineOptions: { launchControls: failing(again), launchBackoffMs: [60_000, 60_000] }, sessions: [
+    { actions: [{ result: "I need an answer." }, { exit: 0 }] },
+  ] });
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  const stage = () => `req-${h.engine.record.requirements!.stages.at(-1)!.activityId}`;
+  await waitFor(() => launches.pids.length === 1 && recordsOf(h.engine, stage()).at(-1)?.runs[0]?.endedAt !== undefined && !h.engine.commands.all().some(one => one.state === "in_progress"));
+  const engine = await killedOutright(h);
+  expect(await engine.prepare()).toEqual({ ok: true });
+  await engine.decide({ review: true }); await engine.settled();
+  expect(buildSnapshot(engine)).toMatchObject({ restartReview: { activityKey: stage() } });
+  expect(launches.pids).toHaveLength(1); expect(engine.commands.blocked).toBe(false);
+  expect(await engine.start()).toEqual({ ok: true }); await engine.settled();
+  expectLaunchedAgain(engine, stage());
+}, 60_000);
+
 it("lists the launches before a requirements stage that has begun while a restarted Kiln waits to go on with it (AC-RETRY-02)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", engineOptions: { launchControls: failing(again), launchBackoffMs: [20, 20] }, sessions: [
     { actions: [{ text: "Drafting." }, { waitForFile: join("no", "such", "file") }] },
   ] });
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await waitFor(() => h.engine.current?.latestLine?.text?.includes("Drafting.") === true, 30_000);
+  // Its Session card lists it from the moment it works.
+  const drafting = `req-${h.engine.record.requirements!.stages.at(-1)!.activityId}`;
+  expect(buildSnapshot(h.engine).current).toMatchObject({ phaseId: drafting, earlierLaunches: expectedEarlier(h.engine, drafting) });
   const engine = await killedOutright(h);
   expect(await engine.prepare()).toEqual({ ok: true });
   await engine.decide({ review: true }); await engine.settled();

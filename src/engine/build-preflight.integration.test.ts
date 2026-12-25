@@ -18,6 +18,7 @@ import { isPreflightKey } from "../state/activity-keys.js";
 import { PREFLIGHT_PAUSE_REASON, PREFLIGHT_STOP_REASON, preflightSettled } from "./preflight.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
 import { Engine } from "./engine.js";
+import { expectEndedByRestart } from "../test-support/launch-failures.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { rowModelTarget } from "../../view/src/lib/models.js";
@@ -504,6 +505,13 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
     await h.engine.settled();
     expect(h.engine.record.preflight!.activities.map(one => one.result?.outcome)).toEqual(["no_report", "ready"]);
     expect(h.engine.record.completedAt).toBeDefined();
+  });
+
+  it("saves the end of a preflight Kiln was killed during, before anything says it works (Kiln Run It Again AC-LIVE-02)", async () => {
+    const h = await fixture([{ actions: [{ text: "Reading the plan." }, { work: "npm test" }] }]);
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.engine.current?.processRunning === true && isPreflightKey(h.engine.current.phaseKey));
+    await expectEndedByRestart(h, h.engine.current!.phaseKey);
   });
 
   it("a session ending with no final message reads as No report and the run goes on", async () => {

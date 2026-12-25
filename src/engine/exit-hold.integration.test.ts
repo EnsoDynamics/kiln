@@ -16,7 +16,7 @@ import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { heldAcrossRestart } from "../test-support/held-instruction.js";
-import { killedOutright } from "../test-support/launch-failures.js";
+import { expectEndedByRestart } from "../test-support/launch-failures.js";
 import { saidWorking } from "../test-support/working-marks.js";
 import { afterDeliveryView, buildSnapshot } from "./snapshot.js";
 import { runLine } from "../control/run-line.js";
@@ -587,11 +587,8 @@ describe("the hold before the next requirements stage (AC-EXIT-04, AC-EXIT-05)",
     const second = h.engine.current!.phaseKey;
     expect(second).not.toBe(first);
     expect(h.engine.heldForExit).toBe(false);
-    // Killed there, the next Kiln shows the stage as cut off, whatever its record says (Kiln Run It Again AC-LIVE-02).
-    await killedOutright(h);
-    expect(await h.engine.prepare()).toEqual({ ok: true });
-    await h.engine.decide({ review: true });
-    expect(buildSnapshot(h.engine)).toMatchObject({ restartReview: { activityKey: second } });
+    // Killed there, the next Kiln saves the stage's end and shows it as cut off, whatever its record says (Kiln Run It Again AC-LIVE-02).
+    await expectEndedByRestart(h, second);
     await heldAcrossRestart(h);
   }, 120_000);
 });
