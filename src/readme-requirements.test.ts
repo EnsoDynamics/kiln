@@ -268,7 +268,7 @@ describe("the README's guide to the home screen (Kiln Home Status and Navigation
 
   it("says a run opens in the same tab with All work to return, and describes Set aside and Exit Kiln from the header", () => {
     expect(start).toContain("**Open**, or **Review and start** on source material, shows the run in the same tab.");
-    expect(start).toContain("**All work** at the top of every page of the run returns to the home screen");
+    expect(start).toContain("**All work** at the top of the start page and the run's page returns to the home screen; a session's page has **Back to the run** there instead");
     expect(start).toContain("**Set aside** moves a line under Needs you, Idle, Ready to start or Not ready yet to the Set aside group");
     expect(start).toContain("**Put back** returns it");
     expect(start).toContain("**Exit Kiln** is in the header of every page.");
@@ -500,7 +500,9 @@ describe("the guides on the new pages", () => {
     expect(readme).toContain("with the reason behind the tier's own button");
     expect(readme).toContain("The setting has one field for each provider the table names");
     expect(readme).toContain("every limit of the account with how much of it is used");
-    expect(guide).toContain("presses **Start the requirements** or **Start the build**");
+    expect(readme).toContain("Each of the three keeps that choice until you press **Use the model from the Models tab** there or pick a first choice for the same row on the Models tab.");
+    expect(guide).toContain("Some saves with `--prd` need the PRD's running Kiln");
+    expect(guide).toContain("presses **Start the requirements**, **Continue the requirements** or **Start the build**");
   });
 
   it("the README keeps the list of what Kiln may do with a person's code", () => {

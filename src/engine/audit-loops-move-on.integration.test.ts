@@ -2,12 +2,13 @@
 // provider sessions writing version-2 reports and the packaged CLI submitting them. No paid model calls.
 // A loop is one run of an audit; every finding is built; a kind whose runs reach its limit gets no
 // further audit, and the run goes on instead of stopping to ask.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
+import { READINESS_CHECK } from "./waivers.js";
 import { buildSnapshot } from "./snapshot.js";
 import { auditKey, effectiveAudit } from "../audit/workflow.js";
 import { LOOP_STOP_LINE } from "../state/audit-loops.js";
@@ -166,6 +167,9 @@ describe("after a kind's last loop, no audit of that kind runs again (AC-LAST-03
     writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions: [audit(), audit({ directFix: true }), audit(), audit({ beforeSubmitFile: path })] }));
     await current.engine.start({ refinementConfirmed: true });
     await reached(path);
+    // The Settings tab's lines count the audit under way, which can be the last (Kiln Follow Your Run UI AC-SETTINGS-01).
+    const shown = buildSnapshot(current.engine).auditLoops!;
+    expect([shown.test.underWay, shown.delivery.underWay]).toEqual([true, undefined]);
     // While test audit loop 2 runs, a test limit below the test runs already made is refused (AC-CHOICE-02).
     expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 4, testLimit: 1 } })).toMatchObject({ ok: false, status: 422, fieldErrors: { testLimit: "Enter 2 or more: this run has already made 2 test audit loops." } });
     expect(current.engine.record.settings.auditLoops).toEqual({ deliveryLimit: 4, testLimit: 4 });
@@ -342,16 +346,62 @@ describe("the run's page names a phase an audit added, with no loop (AC-STOP-05)
     const held = landing(); held.actions.splice(1, 0, { waitForFile: path });
     writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [held, pullRequestSession()], auditSessions: [audit({ gap: true }), audit(), audit()] }));
     await current.engine.start({ refinementConfirmed: true });
-    await waitFor(() => current.engine.record.phases["2"]?.sessionIds.length === 1 && buildSnapshot(current.engine).current?.phaseId === "2", 90_000);
+    await waitFor(() => current.engine.record.phases["2"]?.sessionIds.length === 1 && current.engine.startedSessionOf("2") !== undefined && buildSnapshot(current.engine).current?.phaseId === "2", 90_000);
     const snapshot = buildSnapshot(current.engine);
     // The delivery audit that checks the added phase has its row before the test audit's (Kiln Follow Your Run UI AC-PLAN-02).
     const ahead = snapshot.plan!.sections.flatMap(section => section.rows).map(row => row.title);
     expect(ahead).toEqual(["Requirements", "Return value", "Delivery audit, loop 1", "Repair value", "Delivery audit, loop 2", "Test audit", "Final pull request"]);
+    const workAhead = () => (current.engine as unknown as { rowsAhead(): { row: string }[] }).rowsAhead().map(one => one.row);
+    const workBefore = workAhead();
+    expect(workBefore).toEqual(expect.arrayContaining(["the delivery audit", "the test audit"]));
+    // A stop met while the next audit was being chosen is recorded on the audit before it, whose account isn't the one in use (AC-ACCOUNTS-01).
+    const audited = auditKey(current.engine.record.completionAudits!.activities[0]!);
+    current.engine.record.phases[audited]!.stop = { kind: "selection", checkedAt: new Date().toISOString(), checks: [{ name: READINESS_CHECK, passed: false, facts: ["No agent can run it."] }] } as never;
+    const stop = current.engine.record.phases[audited]!.stop;
+    expect(current.engine.accountsContext(audited, false).subject?.name).toBe("phase 2");
+    delete current.engine.record.phases[audited]!.stop;
+    // While there is no audit before it, on the pull request.
+    const { activities } = current.engine.record.completionAudits!;
+    current.engine.record.completionAudits!.activities = []; current.engine.record.phases.pr = { sessionIds: [], stop } as never;
+    expect(current.engine.accountsContext("pr", false).subject?.name).toBe("phase 2");
+    current.engine.record.completionAudits!.activities = activities; delete current.engine.record.phases.pr;
+    // The next audit's account is judged for the skill of the audit it is (AC-ACCOUNTS-02).
+    const judged = vi.spyOn(current.engine as unknown as { fallbackReadyProblem(key: string, choice: unknown, account: unknown, endsWait: boolean, kind?: string): string | undefined }, "fallbackReadyProblem");
+    expect(current.engine.accountsContext("2", false).next?.name).toBe("the delivery audit");
+    const kinds = judged.mock.calls.filter(([key]) => key === "audit-planned").map(([, , , , kind]) => kind);
+    expect(kinds).toContain("delivery_audit");
+    expect(kinds).not.toContain(undefined);
+    judged.mockRestore();
+    // What the run says while its first finish is ahead: where it would start on a fallback, what is behind it, and the limits.
+    const inner = current.engine as unknown as { forecastDecision(key: string): unknown; releaseLimits(): boolean };
+    const says = () => {
+      const forecast = vi.spyOn(inner, "forecastDecision").mockImplementation(() => ({ choice: { agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol" }, fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95 } }));
+      const marks = vi.spyOn(current.engine, "fallbackThresholds", "get").mockReturnValue({ claude_code: 95, codex: 95, cursor: 95, antigravity: 95 });
+      const said = { headsUps: current.engine.headsUps().map(one => one.key), prDone: current.engine.isPhaseDone("pr"), preflight: current.engine.preflightAhead, audits: buildSnapshot(current.engine).settings.models.audits, refused: current.engine.rowReturnRefusal(["audits"]) };
+      forecast.mockRestore(); marks.mockRestore();
+      return said;
+    };
+    const saidBefore = says();
+    expect(saidBefore).toMatchObject({ headsUps: ["audit-planned"], prDone: false });
     // A finished run that works again, as one whose completion a permission to merge early left open, plans the same audits.
     const { record } = current.engine; const { completedAt, developmentAuthorization } = record;
     Object.assign(record, { completedAt: new Date().toISOString(), developmentAuthorization: { revision: 1, enabled: true, grants: [] } });
     const again = buildSnapshot(current.engine);
     expect(again.feature.workingAgain).toBe(true);
+    // Its rows offer what they did before it was first finished, and each change they offer is taken (AC-PLAN-02).
+    const rows = (of: typeof again) => [...of.phases, ...of.activities ?? []].map(row => [row.id, row.model]);
+    expect(rows(again)).toEqual(rows(snapshot));
+    expect(again.activities!.filter(row => row.kind === "test_audit" && row.model?.change?.available)).not.toEqual([]);
+    for (const target of ["audits", "pull_request"] as const) expect(current.engine.checkModelChange(target, "default"), target).toMatchObject({ ok: true });
+    expect(current.engine.controlView().controls.find(one => one.name === "model")).toMatchObject({ available: true });
+    // What Kiln goes on to, which the accounts read, is what it was (AC-ACCOUNTS-02).
+    expect(workAhead()).toEqual(workBefore);
+    expect(says()).toEqual(saidBefore);
+    // The limits its first finish fixed open again until its next pull request session, which reads them afresh.
+    current.engine.record.auditLoops!.atPullRequest = { at: new Date().toISOString(), deliveryLimit: 4, testLimit: 4 };
+    expect(current.engine.loopFloor("delivery")).toBe(1);
+    expect(inner.releaseLimits()).toBe(true);
+    expect(current.engine.record.auditLoops!.atPullRequest).toBeUndefined();
     expect([again.plan!.sections[2]!.rows.map(row => [row.title, row.state]), again.workHeading]).toEqual([snapshot.plan!.sections[2]!.rows.map(row => [row.title, row.state]), snapshot.workHeading]);
     if (completedAt === undefined) delete record.completedAt;
     if (developmentAuthorization) record.developmentAuthorization = developmentAuthorization; else delete record.developmentAuthorization;

@@ -343,7 +343,11 @@ describe("any other item is reported with the delivery (AC-ITEM-03, AC-LAST-05)"
     expect((await current.engine.changeSettings({ autoMerge: true })).ok).toBe(true);
     // The page stops saying it merges by itself once no audit is left that could settle the finding, not only when the merge comes (Kiln Follow Your Run UI AC-JOURNEY-02, AC-PLAN-04).
     const said: string[] = [];
+    const mergesNext = () => (current.engine as unknown as { mergesNext: boolean }).mergesNext;
+    // Held, the merge is no work Kiln goes on to by itself, though it merges by itself until the finding is there (AC-ACCOUNTS-02).
+    const nextIsMerge = new Set<string>();
     const off = current.engine.onChange(() => {
+      nextIsMerge.add(`${current.engine.current?.phaseKey.replace(/^audit-.*/, "audit") ?? "none"}: ${mergesNext()}`);
       const { journey, plan } = buildSnapshot(current.engine);
       const words = `${current.engine.current?.phaseKey.replace(/^audit-.*/, "audit") ?? "none"}: ${journey!.parts[3]!.words}, ${plan!.sections[3]!.rows[0]!.tags?.[0]?.text ?? "no tag"}`;
       if (!said.includes(words)) said.push(words);
@@ -352,9 +356,13 @@ describe("any other item is reported with the delivery (AC-ITEM-03, AC-LAST-05)"
     off();
     expect(said.filter(words => words.startsWith("audit"))).toEqual(["audit: Merges by itself, no tag", "audit: Final pull request, Waits for you"]);
     expect(said.filter(words => words.startsWith("pr:"))).toEqual([expect.not.stringContaining("Merges by itself")]);
+    expect([...nextIsMerge]).toEqual(expect.arrayContaining(["audit: true", "pr: false"]));
+    expect(nextIsMerge).not.toContain("pr: true");
     expect(current.engine.record.completedAt, JSON.stringify(current.engine.record.phases)).toBeTruthy();
     await waitFor(() => current.engine.record.afterDelivery?.autoMerge !== undefined);
     expect(current.engine.record.afterDelivery).toMatchObject({ autoMerge: { outcome: "held" } });
+    // Until the merge starts its row can still change, and a choice made for it says where, though the run is complete (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(current.engine.launchSourceOf("merge", { from: "changed" } as never)).toBe("A change for this PRD. Change the Final pull request row on this PRD's Models tab.");
     expect(current.engine.record.afterDelivery!.merge).toBeUndefined();
     expect(buildSnapshot(current.engine).afterDelivery?.autoMerge?.outcome).toBe("held");
     // Decided for this finish; a run working again has its own to come, which the finding still holds (Kiln Follow Your Run UI AC-MERGE-02).

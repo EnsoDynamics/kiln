@@ -30,7 +30,7 @@
     table: ModelsTableView; agents: ModelDefaultsView["agents"]; starts: RowStarts; snapshot: Snapshot;
     /** Saves one change; called one at a time, in the order the changes were made. */
     save: (change: SettingsChange) => Promise<Saved>;
-    /** One PRD's own table: saving a first choice also gives up the one made on the plan for that row, so pressing the one shown is saved too (AC-PLAN-02). */
+    /** One PRD's own table, which alone says anything about that PRD (AC-MODELS-06): saving a first choice also gives up the one made on the plan for that row, so pressing the one shown is saved too (AC-PLAN-02). */
     planned?: boolean;
   } = $props();
   const { router, connection } = viewContext();
@@ -85,12 +85,20 @@
     const onOne = mode === "one_model" && !view.fallbacks.length && same(asPicked(view.first), asPicked(table.oneModel));
     return PLACES.filter(at => at === 0 || !!shownIn(row, at) || !onOne && (at === 1 || !!shownIn(row, 1)?.value));
   }
-  const help = (row: DefaultsRow) => table.rows[row].reason ?? (row === "preflight" ? preflightHelp(snapshot) : ROW_HELP[row]);
+  const help = (row: DefaultsRow) => table.rows[row].reason ?? (planned && row === "preflight" ? preflightHelp(snapshot) : ROW_HELP[row]);
 
-  /** Saves behind any change still on its way, so two picks in a row are never written out of order. */
-  async function send(key: string, change: SettingsChange): Promise<boolean> {
+  /** A pick on its way: once answered, whether its place holds a choice, this one or one picked just before it. */
+  interface Sending { saved?: boolean }
+  const sending = new Map<string, Sending>();
+  /** Saves behind any change still on its way, so two picks in a row are never written out of order. `after`: the pick this change undoes, with nothing to undo when it was refused. */
+  async function send(key: string, change: SettingsChange, sent?: Sending, after?: Sending, before?: Sending): Promise<boolean> {
     refused = undefined;
-    const run = modelDefaultsSaves.queue(() => save(change)).then(answer => {
+    const run = modelDefaultsSaves.queue(async () => {
+      if (after?.saved === false) return { ok: true as const };
+      const answer = await save(change);
+      if (sent) sent.saved = answer.ok || before?.saved === true;
+      return answer;
+    }).then(answer => {
       if (!answer.ok && mounted) refused = { key, reason: answer.reason };
       return answer.ok;
     });
@@ -104,7 +112,10 @@
     refused = undefined;
     picked[key] = choice;
     if (!choice.value) return;
-    await send(key, { rows: { [row]: { [FIELDS[at]]: editorFamily(choice.agentId, choice.value, choice.effort) } } });
+    const sent: Sending = {}; const before = sending.get(key);
+    sending.set(key, sent);
+    await send(key, { rows: { [row]: { [FIELDS[at]]: editorFamily(choice.agentId, choice.value, choice.effort) } } }, sent, undefined, before);
+    if (sending.get(key) === sent) sending.delete(key);
     if (picked[key] === choice || same(picked[key], choice)) delete picked[key];
   }
   const same = (a: PickedModel | undefined, b: PickedModel) => a?.agentId === b.agentId && a.value === b.value && a.effort === b.effort;
@@ -127,10 +138,11 @@
     editing = undefined; refused = undefined;
   }
   function remove(row: DefaultsRow, at: At) {
-    const unsaved = !held(table.rows[row], at);
+    // A fallback picked a moment ago may still be on its way: its removal goes behind it (AC-MODELS-02).
+    const saved = !!held(table.rows[row], at); const sent = sending.get(keyOf(row, at));
     delete picked[keyOf(row, at)];
     editing = undefined;
-    if (!unsaved) void send(row, { rows: { [row]: { removeFallback: at as 1 | 2 } } });
+    if (saved || sent) void send(row, { rows: { [row]: { removeFallback: at as 1 | 2 } } }, undefined, saved ? undefined : sent);
   }
 
   async function setMode(next: ModelMode) {
@@ -209,7 +221,7 @@
   {#if mode === "one_model"}
     <div class="one" data-one-model>
       <ModelEditor title="One model for everything" agents={options} agentId={one.agentId} value={one.value} name={one.text} effort={one.effort} {usage} startOf={startOf("audits")} disabled={!table.canChange} reason={refused?.key === "one" ? refused.reason : one.problem} onpick={pickOne} />
-      <p class="note">{#if !groups.length}Every stage, phase and check runs on it.{:else if table.canChange}Everything still to run uses it.{/if}{" "}{snapshot.settings.resumeAfterUsageLimit ? "At a usage limit Kiln waits for the reset, then carries on." : "At a usage limit Kiln stops and shows you how to finish by hand."}</p>
+      <p class="note">{#if !groups.length}Every stage, phase and check runs on it.{:else if table.canChange}Everything still to run uses it.{/if}{" "}{!planned ? "At a usage limit each PRD does what its Settings tab says." : snapshot.settings.resumeAfterUsageLimit ? "At a usage limit Kiln waits for the reset, then carries on." : "At a usage limit Kiln stops and shows you how to finish by hand."}</p>
     </div>
   {/if}
   {#if groups.length}

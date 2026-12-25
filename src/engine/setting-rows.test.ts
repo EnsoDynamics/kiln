@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { SavedSettings } from "../state/settings-defaults.js";
-import { BRANCH_MADE, differentSettings, goBackChange, NEW_PHASES_ACCEPTED, savedChange, SETTING_ROWS, SETTING_RUN_UP, settingRows, settingsStanding, type SettingMoments, type SettingRowKey, type SettingValues } from "./setting-rows.js";
+import { BRANCH_BY_START_FROM, BRANCH_CUT_FROM_BASE, BRANCH_MADE, differentSettings, goBackChange, MERGE_AFTER_EXIT, NEW_PHASES_ACCEPTED, savedChange, SETTING_ROWS, SETTING_RUN_UP, settingRows, settingsStanding, type SettingMoments, type SettingRowKey, type SettingValues } from "./setting-rows.js";
 
 const SAVED: SavedSettings = { waitAtEarlyReview: true, phasesRun: { choice: "one_at_a_time" }, auditLoops: { deliveryLimit: 4, testLimit: 4 }, resumeAfterUsageLimit: true, keepAwake: true };
 const VALUES: SettingValues = { ...SAVED, autoMerge: false, stepsOff: [], earlyMerges: false };
@@ -85,6 +85,8 @@ describe("the rows of the Settings tab", () => {
   it("say what an open pull request waits for: Kiln under Merge automatically, unless it left the merge to the person", () => {
     expect(row("pull_request", {}, { autoMerge: true }, OPEN)).toMatchObject({ canChange: false, reason: "The merge is starting" });
     expect(row("pull_request", { mergeHeld: true }, { autoMerge: true }, OPEN)).toMatchObject({ canChange: false, reason: "Waiting for you now", mark: "person" });
+    // One Kiln was going to start waits while Kiln exits first (AC-SETTINGS-01).
+    expect(row("pull_request", { mergeWaitsForExit: true }, { autoMerge: true }, OPEN)).toMatchObject({ canChange: false, reason: MERGE_AFTER_EXIT });
   });
 
   it("never let an audit limit go below the loops already run", () => {
@@ -99,7 +101,9 @@ describe("the rows of the Settings tab", () => {
     expect(row("delivery_audit_loops", offered, {}, OPEN).minimum).toBe(0);
     expect(row("early_merges", offered, { earlyMerges: true }, OPEN)).toMatchObject({ value: false, canChange: false, reason: "Off until the new phases have started" });
     expect(row("early_review", offered, {}, OPEN)).toMatchObject({ canChange: false, reason: "Done" });
-    expect(row("branch", offered, {}, OPEN)).toMatchObject({ canChange: false, reason: "Start from, beside the new phases, decides it" });
+    // Start from is named only when the offer has it.
+    expect(row("branch", { ...offered, startFrom: true }, {}, OPEN)).toMatchObject({ canChange: false, reason: BRANCH_BY_START_FROM });
+    expect(row("branch", offered, {}, OPEN)).toMatchObject({ canChange: false, reason: BRANCH_CUT_FROM_BASE });
   });
 
   it("give Merge automatically chosen beside new phases to the run they start, never to the finished run once the offer is gone", () => {
@@ -178,9 +182,9 @@ describe("the line at the top of the tab", () => {
     expect(standing({}, { mergeStarted: true }, OPEN)).toMatchObject({ standing: "closed", mergeStarted: true });
   });
 
-  it("offers the buttons again while new phases are offered, and not once they are accepted", () => {
+  it("offers the buttons again while new phases are offered, and says nothing can change once they are accepted (AC-DEFAULTS-01)", () => {
     expect(standing({ keepAwake: false }, { newPhases: "offered" }, OPEN)).toMatchObject({ standing: "own", ...buttons(true) });
     expect(standing({ earlyMerges: true }, { newPhases: "offered" }, OPEN)).toMatchObject({ standing: "defaults", ...buttons(false) });
-    expect(standing({ keepAwake: false }, { newPhases: "accepted" }, OPEN, ["keep_awake"])).toMatchObject({ standing: "own", ...buttons(false) });
+    expect(standing({ keepAwake: false }, { newPhases: "accepted" }, OPEN, ["keep_awake"])).toMatchObject({ standing: "closed", mergeStarted: true, ...buttons(false) });
   });
 });

@@ -11,7 +11,7 @@ import { prdTreeAtHead } from "../engine/worktree-setup.js";
 import { DEFAULTS_ROWS, ROW_NAMES } from "../models/model-rows.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
-import { cell, choices, editor, editorOf, FALLBACK, gate, openCell, openModels, pick, press, pressText, words, type ModelsPages } from "../test-support/models-table-page.js";
+import { cell, choices, editor, editorOf, FALLBACK, gate, held, openCell, openModels, pick, press, pressText, release, sent, words, type ModelsPages } from "../test-support/models-table-page.js";
 
 let h: Harness | undefined;
 let codex: ReturnType<typeof codexWorkFixture> | undefined;
@@ -76,6 +76,39 @@ it("removes a fallback and fills it again at once, and says why where a save is 
   expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { mechanical: { fallbacks: [] } } });
   await page.waitFor(`document.querySelector('${cell("mechanical", 1)}').classList.contains("add")`);
   expect(await choices(page, "mechanical")).toEqual(before.slice(0, 1));
+  // Filled and removed again before its save has answered, it stays removed.
+  await gate(page, { hold: true });
+  await openCell(page, "mechanical", 1);
+  await held(page, 1);
+  await pressText(page, "Remove this fallback", mechanical);
+  await release(page); await held(page, 1); await release(page);
+  await page.waitFor(`window.__gate.sent.length === 2 && document.querySelector('${cell("mechanical", 1)}').classList.contains("add")`);
+  await gate(page, { hold: false });
+  await waitFor(() => json(defaults).rows?.mechanical?.fallbacks?.length === 0);
+  expect(await choices(page, "mechanical")).toEqual(before.slice(0, 1));
+  // Its save refused, there is nothing to remove and nothing more is sent.
+  const { length } = await sent(page);
+  await gate(page, { hold: true, refuse: "Kiln could not write Model defaults." });
+  await openCell(page, "mechanical", 1);
+  await held(page, 1);
+  await pressText(page, "Remove this fallback", mechanical);
+  await release(page);
+  await gate(page, { refuse: null });
+  // Saved, then changed, with only the change refused, the one that was saved is still removed.
+  await openCell(page, "mechanical", 1);
+  await held(page, 1);
+  expect(await sent(page)).toHaveLength(length + 2);
+  await press(page, `${mechanical} [aria-label="Effort"] [aria-pressed="false"]`);
+  await pressText(page, "Remove this fallback", mechanical);
+  await release(page); await held(page, 1);
+  await gate(page, { refuse: "Kiln could not write Model defaults." });
+  await release(page); await held(page, 1);
+  await gate(page, { refuse: null });
+  await release(page);
+  await gate(page, { hold: false });
+  await waitFor(() => json(defaults).rows?.mechanical?.fallbacks?.length === 0);
+  expect(JSON.stringify((await sent(page)).at(-1))).toContain('{"rows":{"mechanical":{"removeFallback":1}}}');
+  await page.waitFor(`document.querySelector('${cell("mechanical", 1)}').classList.contains("add")`);
   // Filled again, it starts on the provider the row doesn't use.
   await openCell(page, "mechanical", 1);
   await waitFor(() => json(defaults).rows?.mechanical?.fallbacks?.length !== 0);

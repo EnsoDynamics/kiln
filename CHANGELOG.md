@@ -199,6 +199,12 @@ section to the new version.
 - A model chosen for the **Next stage** before the start is kept when the plan arrives.
 - After a pause, and while an agent hasn't answered yet, the plan and the Accounts card go by the work
   that really comes next, a preflight included, when they say what it starts on.
+- **Model defaults** offers the models of an agent whose list is read after the page opened, and a
+  fallback you remove while it is still being saved stays removed.
+- `kiln model-defaults use-defaults --prd` keeps what finished work ran with. Kiln does that itself
+  while it is running for the PRD, and the command says when it has to be.
+- A finished run that is working again lets you change the models of what is still to run, and the
+  Accounts card shows the account the next work uses.
 - Two phases that start at the same moment on one account both start. One of them sometimes never did.
 - A question from the session that prepares a phase's prerequisites is shown on its card.
 - When Kiln itself found the problem, the stop's terminal command always starts a session that is told

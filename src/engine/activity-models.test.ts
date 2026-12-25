@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ModelEntry } from "../account/model-list.js";
 import type { PrdRecord } from "../state/records.js";
-import { activityFallback, activityGroup, choiceOrigin, launchSource, modelView, notStartedChoice, rowOfActivity, type ModelContext } from "./activity-models.js";
+import { activityFallback, activityGroup, changePlaceOfOwn, choiceOrigin, launchSource, modelView, notStartedChoice, rowOfActivity, type ModelContext } from "./activity-models.js";
 import { choiceStopFact } from "./engine.js";
 
 let dir: string;
@@ -210,6 +210,9 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
   it("keeps the words a Model defaults choice and a change for this PRD had, and names the rows that now offer Change", () => {
     expect(launchSource("2", { from: "model_defaults" }, "demanding")).toBe("Model defaults. Change it in Model defaults, or on its row in the plan.");
     expect(launchSource("2", { from: "changed" }, "demanding")).toBe("A change for this PRD. Change it on its row in the plan.");
+    // Once the PRD has models of its own, a change goes there, wherever the launch's choice came from; once it follows the defaults again, to Model defaults (AC-MODELS-06).
+    expect(launchSource("2", { from: "model_defaults" }, "demanding", { ownNow: true })).toBe("Model defaults. Change it on this PRD's Models tab, or on its row in the plan.");
+    expect(launchSource("2", { from: "model_defaults", ownSettings: true }, "standard", { ownNow: false })).toBe("This PRD's own settings (Standard row). Change the Standard row in Model defaults.");
     expect(launchSource("audit-7f3a", { from: "model_defaults" }, "audits")).toBe("Model defaults. Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan.");
     expect(launchSource("audit-7f3a", { from: "changed" }, "audits")).toBe("A change for this PRD. Change the Audits row on this PRD's Models tab, or use Change on an audit's row in the plan.");
     // The preflight and the pull request session each have a row of their own, and their plan row's Change (AC-SPLIT-01).
@@ -217,6 +220,22 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
     expect(launchSource("preflight-1", { from: "model_defaults" }, "preflight")).toBe("Model defaults. Change the Preflight row in Model defaults, or change it for this PRD on the Preflight row in the plan.");
     expect(launchSource("preflight-1", { from: "changed" }, "preflight")).toBe("A change for this PRD. Change it on the Preflight row in the plan.");
     expect(launchSource("pr", { from: "changed" }, "pull_request")).toBe("A change for this PRD. Change it on the Final pull request row in the plan.");
+  });
+
+  it("moves a stop's saved words to the Models tab once the PRD has models of its own, and no others (Kiln Follow Your Run UI AC-MODELS-06)", () => {
+    const fallback = { used: true, limit: { agentId: "claude_code" as const, label: "Weekly", percent: 97 }, threshold: 95 };
+    const everything = { used: true, forEverything: true as const, first: { agentId: "claude_code" as const, model: "fable", modelName: "Fable 5.2", effort: "high" } };
+    const launches: [string, Parameters<typeof launchSource>[1], Parameters<typeof launchSource>[2]][] = [
+      ["2", { from: "model_defaults" }, "demanding"], ["2", { from: "one_model" }, "demanding"], ["2", { from: "model_defaults", fallback }, "demanding"], ["2", { from: "model_defaults", fallback: everything }, "demanding"],
+      ["audit-7f3a", { from: "model_defaults" }, "audits"], ["preflight-1", { from: "model_defaults" }, "preflight"], ["pr", { from: "one_model" }, "pull_request"], ["merge", { from: "model_defaults" }, "pull_request"],
+    ];
+    for (const [key, launch, row] of launches) {
+      const said = launchSource(key, launch, row), now = launchSource(key, launch, row, { ownNow: true });
+      expect(now, key).toContain("this PRD's Models tab");
+      expect(changePlaceOfOwn(`Codex isn't signed in. Chosen from: ${said}`), key).toBe(`Codex isn't signed in. Chosen from: ${now}`);
+      expect(changePlaceOfOwn(now), key).toBe(now);
+    }
+    expect(changePlaceOfOwn("The check failed. Model defaults hold the choice.")).toBe("The check failed. Model defaults hold the choice.");
   });
 
   it("names the row whose Fallback column a threshold fallback came from", () => {
@@ -242,10 +261,11 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
     expect(launchSource("audit-7f3a", { from: "model_defaults", ownSettings: true }, "audits")).toBe("This PRD's own settings (Audits row). Change the Audits row on this PRD's Models tab, or use Change on an audit's row in the plan.");
   });
 
-  it("names only the row in Model defaults for the merge and a plan push, which run once no row offers Change", () => {
+  it("names only the row in Model defaults for the merge and a plan push, and the tab's row for a choice made for this PRD while it can change (Kiln Follow Your Run UI AC-MODELS-04)", () => {
     expect(choiceOrigin({ key: "merge", from: "model_defaults", row: "pull_request" })).toEqual({ from: "Model defaults (Final pull request row)", where: "Change the Final pull request row in Model defaults." });
     expect(choiceOrigin({ key: "plan-push-op-1", from: "model_defaults", row: "pull_request", ownSettings: true })).toEqual({ from: "this PRD's own settings (Final pull request row)", where: "Change the Final pull request row on this PRD's Models tab." });
-    expect(choiceOrigin({ key: "merge", from: "changed", row: "pull_request" })).toEqual({ from: "a change for this PRD", where: "It can't be changed once the run is complete." });
+    expect(choiceOrigin({ key: "merge", from: "changed", row: "pull_request" })).toEqual({ from: "a change for this PRD", where: "Change the Final pull request row on this PRD's Models tab." });
+    expect(choiceOrigin({ key: "merge", from: "changed", row: "pull_request", rowFixed: true }).where).toBe("It can't be changed any more.");
     expect(choiceOrigin({ key: "merge", from: "one_model", row: "pull_request" }).where).toBe("Change the one model in Model defaults.");
   });
 });
@@ -279,7 +299,7 @@ describe("a stop's words for a choice that can't be used", () => {
     expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "model_defaults", problem: "Codex is not signed in." }, "preflight-1"))
       .toBe("The preflight runs on Codex · GPT Sol · medium from Model defaults (Preflight row): Codex is not signed in. Change the Preflight row in Model defaults, or change it for this PRD on the Preflight row in the plan.");
     expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "changed", problem: "Codex is not signed in." }, "plan-push-op-1"))
-      .toBe("The push session runs on Codex · GPT Sol · medium from a change for this PRD: Codex is not signed in. It can't be changed once the run is complete.");
+      .toBe("The push session runs on Codex · GPT Sol · medium from a change for this PRD: Codex is not signed in. Change the Final pull request row on this PRD's Models tab.");
     // A requirements stage is named by its row and points to the requirements plan and its own Model defaults row (Kiln Requirements Stages AC-MODEL-06).
     expect(choiceStopFact({ agentId: "claude_code", modelName: "Fable", effort: "high", from: "model_defaults", row: "requirements", problem: "Claude Code doesn't offer Fable on this account." }, "req-abc", "Write the PRD"))
       .toBe("Write the PRD runs on Claude Code · Fable · high from Model defaults (Requirements stages row): Claude Code doesn't offer Fable on this account. Change the Requirements stages row in Model defaults, or this stage on its row in the plan.");

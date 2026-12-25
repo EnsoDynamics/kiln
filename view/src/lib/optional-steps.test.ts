@@ -22,6 +22,13 @@ describe("the line under a step that is off follows whether its audit can still 
     expect(offLine("refactorPass", both)).toBe("Skipped. Nothing tidies this code later.");
   });
 
+  it("says, while the last audit allowed is under way, that nothing checks a phase built after it (Kiln Follow Your Run UI AC-SETTINGS-01)", () => {
+    const last = { delivery: "last", test: "last" } as const;
+    expect(offLine("deliverableReview", last)).toBe("Skipped. The delivery audit under way is the last one, so nothing checks a phase built after it against the acceptance criteria.");
+    expect(offLine("testHardening", last)).toBe("Skipped. The test audit under way is the last one, so nothing strengthens the tests of a phase built after it.");
+    expect(skipQuestion("last").body).toContain("The delivery audit under way is the last one");
+  });
+
   it("follows each step's own audit when one can still run and the other cannot", () => {
     const deliveryOnly = { delivery: true, test: false };
     const testOnly = { delivery: false, test: true };
@@ -36,6 +43,11 @@ describe("the line under a step that is off follows whether its audit can still 
     expect(auditsCanRun({ auditLoops: auditLoopsView({ delivery: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, test: { used: 0, limit: 0, closed: true, floor: 0, skipped: true } }) })).toEqual({ delivery: false, test: false });
     expect(auditsCanRun({ auditLoops: auditLoopsView({ delivery: { used: 0, limit: 0, closed: true, floor: 0, skipped: true } }) })).toEqual({ delivery: false, test: true });
     expect(auditsCanRun({ auditLoops: auditLoopsView({ test: { used: 2, limit: 2, closed: true, floor: 2, skipped: false } }) })).toEqual({ delivery: true, test: false });
+    // One under way at its limit is the last, and new phases on offer count theirs from none (Kiln Follow Your Run UI AC-SETTINGS-01).
+    const used = { used: 4, limit: 4, closed: true, floor: 4, skipped: false };
+    const last = { auditLoops: auditLoopsView({ delivery: { ...used, underWay: true }, test: used }) };
+    expect(auditsCanRun(last)).toEqual({ delivery: "last", test: false });
+    expect(auditsCanRun({ ...last, settingsRows: { newPhases: true } })).toEqual({ delivery: true, test: true });
     // Before a snapshot carries the loops, from the limits shown: the defaults of 4.
     expect(auditsCanRun({})).toEqual({ delivery: true, test: true });
   });

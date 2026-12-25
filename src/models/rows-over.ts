@@ -26,7 +26,7 @@ export interface RowsOverMoments {
   /** The build has started, the run started from finished documents, or it goes on after an earlier run. */
   requirementsOver: boolean;
   buildOver: boolean;
-  /** The latest preflight reported ready or was marked done, and none is due. */
+  /** The latest preflight reported ready or was marked done, or the build is over, and going on would run no other. */
   preflightOver: boolean;
   mergeStarted: boolean;
 }
@@ -40,7 +40,7 @@ export function rowsOver(moments: RowsOverMoments): DefaultsRow[] {
   const over: Record<DefaultsRow, boolean> = {
     requirements: moments.requirementsOver, refining_design: moments.requirementsOver,
     demanding: moments.buildOver, standard: moments.buildOver, mechanical: moments.buildOver, audits: moments.buildOver,
-    preflight: moments.preflightOver || moments.buildOver, pull_request: moments.mergeStarted,
+    preflight: moments.preflightOver, pull_request: moments.mergeStarted,
   };
   return DEFAULTS_ROWS.filter(row => over[row]);
 }

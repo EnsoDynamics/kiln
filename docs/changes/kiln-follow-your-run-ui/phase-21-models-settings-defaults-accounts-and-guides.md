@@ -1,5 +1,7 @@
 # Phase 21: Models, settings, defaults and accounts keep to what can still change, and the guides match
 
+**Closed:** 2026-12-24
+
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "Settings", "The Person's Defaults", "Models", "Accounts"

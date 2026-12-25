@@ -94,6 +94,10 @@ it("holds a provider picked before its models are read, offers no Fallback 2 mea
     writeSettings(h.env, { rows: { demanding: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallbacks: [] } } });
     const listed = codex.value; codex.set({ ...listed, modelsError: true }); read = () => codex.set(listed);
   });
+  // Model defaults, open since before that read, comes to offer them too.
+  const everyPrd = await open("/model-defaults");
+  const mechanical = await openCell(everyPrd, "mechanical", 1);
+  expect((await editor(everyPrd, mechanical)).efforts).toBe(0);
   const plan = await open("?tab=plan");
   const row = `li[data-plan-row][data-phase="1"]`;
   await pressText(plan, "Change", row);
@@ -112,7 +116,10 @@ it("holds a provider picked before its models are read, offers no Fallback 2 mea
   expect(json(own).rows.demanding.fallbacks).toEqual([{ agentId: "codex", family: "astra", effort: "high" }]);
   expect(h.engine.record.settings.modelChoices.phases["1"]).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high" });
   await page.waitFor(`document.querySelector('${cell("demanding", 2)}') !== null`);
+  await waitFor(async () => (await editor(everyPrd, mechanical)).efforts > 0);
+  expect((await editor(everyPrd, mechanical)).models.length).toBe(2);
   expect(page.problems).toEqual([]);
+  expect(everyPrd.problems).toEqual([]);
   expect(plan.problems).toEqual([]);
 });
 

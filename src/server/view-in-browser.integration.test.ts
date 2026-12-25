@@ -230,7 +230,7 @@ const SCREENS: {
       settings: [
         "For the phases that haven’t started; phase 2b carries on. The audits and the merge aren’t counted.",
         "Extra steps in each phase Every new PRD starts with all three on Deliverable review Test hardening Refactor pass A change applies from the next phase to start. Phase 2b keeps the steps it started with.",
-        `${WHILE_IT_RUNS} Branch Work on Set when the run started Feature branch feature/customer-returns Branch from, and merge into develop Worktree ~/devel/acme-shop-kiln/customer-returns`,
+        `${WHILE_IT_RUNS} Branch Work on Set when the run started Kiln’s work lands on this branch, and is merged into the base branch. Feature branch feature/customer-returns Branch from, and merge into develop Worktree ~/devel/acme-shop-kiln/customer-returns`,
       ],
     },
   },

@@ -4,14 +4,16 @@
 // writes, what each button refuses, and saved settings that can't be read holding Start.
 
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { saveSettingsDefaults, settingsDefaultsPath } from "../state/settings-defaults.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { saveSettings } from "../models/model-defaults-edit.js";
 import { newRequirements } from "../requirements/stages.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createRepository, git } from "../test-support/git-repositories.js";
+import { runKilnCommand } from "../kiln-command.js";
 import type { Engine } from "./engine.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import type { SettingsTabView } from "./settings-tab.js";
@@ -121,6 +123,52 @@ describe("the person's saved settings", () => {
     const { first } = await opened();
     first.setNamedRows([], ["Kiln can’t set up acme/admin."], ["acme/admin"]);
     expect(first.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toEqual([["acme-shop", "develop"], ["acme/admin", undefined]]);
+  });
+
+  it("name both of two repositories with one short name, and a base branch that couldn't be read once its origin answers (AC-SETTINGS-04)", async () => {
+    const { h, first } = await opened();
+    const checkout = createRepository(h.sandbox, "globex-api");
+    const origin = join(h.sandbox.root, "globex-api.git");
+    git(h.sandbox, checkout, "remote", "add", "origin", origin);
+    const inner = first as unknown as { readNamedNotSetUp(rows: unknown[], unusable: string[]): Promise<void> };
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const askAgain = () => timers.mock.calls.filter(([, after]) => after === 30_000).map(([then]) => then as () => void);
+    first.record.startedAt = first.record.setupCompletedAt = new Date().toISOString();
+    first.record.repositories = [{ name: "acme-shop", kind: "prd", mainCheckoutPath: h.repository, github: "acme/acme-shop", baseBranch: "develop", worktreePath: h.repository, baseCommit: "a".repeat(40), setupCompletedAt: new Date().toISOString() }];
+    const row = (addressPath: string, found?: string) => ({ shortName: "api", addressPath, name: addressPath, ...(found ? { found: { shortName: "api", github: addressPath, mainCheckoutPath: found } } : {}) });
+    await inner.readNamedNotSetUp([row("acme/api"), row("globex/api", checkout)], []);
+    const named = () => first.mergeBranches().map(one => [one.label, one.target?.baseBranch]);
+    expect(named()).toEqual([["acme-shop", "develop"], ["acme/api", undefined], ["globex/api", undefined]]);
+    // Its origin answers the next time Kiln asks, and the page hears of it.
+    git(h.sandbox, checkout, "init", "-q", "--bare", origin);
+    git(h.sandbox, checkout, "push", "-q", "origin", "HEAD:refs/heads/develop");
+    git(h.sandbox, origin, "symbolic-ref", "HEAD", "refs/heads/develop");
+    let noticed = 0;
+    first.onChange(() => { noticed++; });
+    expect(askAgain()).toHaveLength(1);
+    askAgain()[0]!();
+    await waitFor(() => noticed > 0);
+    expect(named()).toEqual([["acme-shop", "develop"], ["acme/api", undefined], ["globex/api", "develop"]]);
+    // Every branch it can read is known, so it asks no more.
+    expect(askAgain()).toHaveLength(1);
+    timers.mockRestore();
+  });
+
+  it("are read again before a PRD's first own change, and followed again after a change to a setting they never hold; `kiln settings` prints them (AC-DEFAULTS-03)", async () => {
+    const { h, first, second, path } = await opened();
+    // Saved a moment ago, before the other PRD's page was drawn again.
+    saveSettingsDefaults(path, () => undefined, TWO);
+    let said = "";
+    const write = (text: string) => { said += text; };
+    expect(await runKilnCommand(["settings", first.record.prdDirectory!, "--json"], { cwd: h.repository, env: h.env, stdout: { write }, stderr: { write } }), said).toBe(0);
+    expect(JSON.parse(said).data).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 } });
+    await second.changeSettings({ resumeAfterUsageLimit: false });
+    expect([value(second, "phases_at_once"), ...standing(second)]).toEqual([2, "own", true, true]);
+    // The defaults come to match it; the next change here, though to a setting they never hold, finds nothing left that differs.
+    saveSettingsDefaults(path, () => undefined, { ...TWO, resumeAfterUsageLimit: false });
+    expect(await second.changeSettings({}, undefined, { refactor_pass: false })).toEqual({ ok: true });
+    expect(second.record).not.toHaveProperty("ownSettings");
+    expect([value(second, "extra_steps"), standing(second)]).toEqual([["refactor_pass"], ["own", false, false]]);
   });
 
   it("never hold what is chosen on each PRD, which Go back to my defaults leaves alone but for an audit set to 0 (AC-DEFAULTS-04)", async () => {

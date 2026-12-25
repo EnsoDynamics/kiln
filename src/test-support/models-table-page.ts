@@ -119,14 +119,14 @@ export const search = (page: BrowserPage, scope: string, text: string) => page.e
 /** The values of the models an open editor lists. */
 export const listed = (scope: string) => `[...document.querySelectorAll(${JSON.stringify(`${scope} [aria-label="Model"] [data-value]`)})].map(one => one.dataset.value)`;
 
-/** Wraps the page's fetch of a models save, as `window.__gate`: `hold` keeps each one until `release`, `refuse` answers in the server's place, and `sent` lists them. */
+/** Wraps the page's fetch of a models save, as `window.__gate`: `hold` keeps each one until `release`, `refuse` answers in the server's place, a held one once it is released, and `sent` lists them. */
 export const gate = (page: BrowserPage, state: { hold?: boolean; refuse?: string | null } = {}) => page.evaluate(`(() => {
   if (!window.__gate) { const real = window.fetch.bind(window); const gate = window.__gate = { hold: false, refuse: null, held: [], sent: [] };
     window.fetch = (url, init) => {
       if (!init || init.method !== "POST" || !String(url).endsWith("/api/model-defaults")) return real(url, init);
       gate.sent.push(JSON.parse(init.body));
-      if (gate.refuse) return Promise.resolve(new Response(JSON.stringify({ ok: false, reason: gate.refuse }), { status: 500, headers: { "Content-Type": "application/json" } }));
-      return gate.hold ? new Promise(resolve => gate.held.push(() => resolve(real(url, init)))) : real(url, init);
+      const answer = () => gate.refuse ? Promise.resolve(new Response(JSON.stringify({ ok: false, reason: gate.refuse }), { status: 500, headers: { "Content-Type": "application/json" } })) : real(url, init);
+      return gate.hold ? new Promise(resolve => gate.held.push(() => resolve(answer()))) : answer();
     }; }
   Object.assign(window.__gate, ${JSON.stringify(state)}); return true; })()`);
 export const held = (page: BrowserPage, count: number) => page.waitFor(`window.__gate.held.length === ${count}`);

@@ -74,7 +74,7 @@ import { parseGithubOrigin } from "../github-origin.js";
 import { deliveredInHistory } from "../control/delivery-evidence.js";
 import { resolve } from "node:path";
 import { CommandJournal, ACTIONS, ONE_PHASE_ACTIONS, instructionPhase, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView, type InstructionScope, type ResumedPhases } from "../control/commands.js";
-import { earlierRequirements, newPhasesStanding, requirementsStanding, settingMoments } from "./setting-moments.js";
+import { earlierRequirements, finishedRun, newPhasesStanding, worksAgain, requirementsStanding, settingMoments } from "./setting-moments.js";
 import { SettingsTab, rowsNamed } from "./settings-tab.js";
 import type { SettingMoments, SettingRowKey } from "./setting-rows.js";
 import { SETTINGS_DEFAULTS_FILE } from "../state/settings-defaults.js";
@@ -129,7 +129,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, onThisComputer, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, type ChoiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, type ChoiceView, launchMarks, changePlaceOfOwn, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, startChoice, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -349,8 +349,8 @@ const GATELESS_PAUSE_REASON = "Input connection lost. Pause now waits for this s
 /** `earlyMerges`: Allow early merges (Kiln Development Deployments AC-PERMIT-04), with the repository branches its question named, or without them for every one known (Kiln Follow Your Run UI AC-SETTINGS-04). */
 export type SettingsChange = Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; steps?: Partial<Record<OptionalStep, boolean>>; earlyMerges?: boolean; earlyMergeTargets?: MergeTarget[] };
 const PLANNED_PREFLIGHT = { key: PLANNED_PREFLIGHT_KEY, row: "the preflight" };
-/** A repository the plan names, for the merge questions: `baseBranch` is empty while Kiln can't read it. */
-interface NamedBase { label: string; github: string; baseBranch: string }
+/** A repository the plan names, for the merge questions: `baseBranch` is empty while Kiln can't read it. With a `shortName` its label is worked out among all the questions name; `unread` is the checkout whose origin didn't answer, read again until it does. */
+interface NamedBase { label: string; shortName?: string; github: string; baseBranch: string; unread?: string }
 /**
  * A repository the run's merges can land in, as both merge questions name it (Kiln Follow Your Run
  * UI AC-SETTINGS-04). `target` is absent while Kiln can't read its checkout or base branch, so it
@@ -1043,6 +1043,7 @@ export class Engine {
     // A save as the defaults may have been cut off, or the saved settings changed, while Kiln was closed (Kiln Follow Your Run UI AC-DEFAULTS-01, AC-DEFAULTS-02).
     this.settingsTab.finishCutOffSave();
     this.settingsTab.follow();
+    this.stopsNameOwnModels();
     this.record.controlEpoch = this.controlEpoch;
     this.save();
     if (this.record.liveControl) this.watchTakeover();
@@ -1356,7 +1357,7 @@ export class Engine {
       // Keep Kiln open for the run's own waiting exit succeeds when nothing waits (AC-EXIT-08).
       "cancel-exit": !this.exiting && !this.stopping,
       // `kiln model` (AC-PICK-05): in a run underway that isn't complete, whatever any activity's state, since --audits is never refused for one; withdrawn only as settings is.
-      model: this.isUnderway && !this.record.completedAt && !this.folderMissing && !this.settingUp && !this.completedPlanReading && !journalBusy && !this.billing.busy,
+      model: this.isUnderway && (!this.runComplete || this.planPushAhead) && !this.folderMissing && !this.settingUp && !this.completedPlanReading && !journalBusy && !this.billing.busy,
     };
     // While more than one phase holds a place, the After choice acts on the run, whatever one phase's stop, wait or pause (Kiln Parallel Phases, "Pause after").
     if (this.pauseAfterIsTheRuns) available["request-pause"] = this.isUnderway && !this.currentlyComplete && !this.record.pause.requestedAt && !this.record.pause.activeSince && !this.runPause && !this.restartReview && !journalBusy;
@@ -1401,7 +1402,7 @@ export class Engine {
       merge: this.mergeControl().reason ?? "Merge with the agent isn't offered here.",
       exit: this.exitControl().reason ?? "Exit Kiln isn't offered here.",
       "cancel-exit": this.exiting ? "Kiln is exiting." : "Kiln is stopping.",
-      model: !this.isUnderway ? "No run is underway. Change models on the start page." : this.record.completedAt ? RUN_COMPLETE_REASON : this.folderMissing ? FOLDER_MISSING_REASON : "Kiln is checking, dispatching or reconciling an instruction.",
+      model: !this.isUnderway ? "No run is underway. Change models on the start page." : this.runComplete && !this.planPushAhead ? RUN_COMPLETE_REASON : this.folderMissing ? FOLDER_MISSING_REASON : "Kiln is checking, dispatching or reconciling an instruction.",
       ...(afterDeliveryRunning ? { "take-over": liveReason, message: liveReason, "request-pause": liveReason } : {}),
       ...(preflightStop ? { reply: PREFLIGHT_STOP_REASON, resume: PREFLIGHT_STOP_REASON, "carry-on": PREFLIGHT_STOP_REASON, "start-again": PREFLIGHT_STOP_REASON, "verify-and-advance": PREFLIGHT_STOP_REASON } : {}),
       ...(preflightRunning ? { "request-pause": PREFLIGHT_PAUSE_REASON } : {}),
@@ -3261,13 +3262,28 @@ export class Engine {
       lists[id] = !this.installed(id) ? { installed: false, error: id === "cursor" || id === "antigravity" ? installRemedy(id) : `${AGENT_NAMES[id]} isn't installed.` } : { installed: true, models: metadata.models, error: metadata.modelListError, pending: metadata.pending && !metadata.models };
     }
     return {
-      record: this.record, plan: this.shownPlan, defaultsPath: this.defaultsPath, settingsPath: this.settingsPath, claudeCodeInstalled: this.claudeCodeInstalled,
+      record: this.record, plan: this.plannedWork, defaultsPath: this.defaultsPath, settingsPath: this.settingsPath, claudeCodeInstalled: this.claudeCodeInstalled,
       lists,
       ...(this.snapshotSettings && { snapshotSettings: this.snapshotSettings }),
       session: (key, id) => this.sessionRecord(key, id),
       firstResponse: (key, id) => this.sessionFirstResponse(key, id),
       stageInfo: stageKey => this.stageInfo(stageKey),
     };
+  }
+
+  /** The plan each activity's choices are read from: while a push of new phases' plan is open, those phases too, which Kiln starts next. */
+  private get plannedWork(): RecordedPlanPhase[] {
+    const push = openPlanPush(this.record);
+    const offered = push && this.offeredPlan();
+    return offered ? [...this.shownPlan, ...offered.filter(phase => push.offered.some(one => one.id === phase.id))] : this.shownPlan;
+  }
+
+  /** The plan with the new phases the plan check found, read once for each check that finds one. */
+  private offeredPlan(): RecordedPlanPhase[] | undefined {
+    const result = this.record.completedPlanCheck?.result ?? this.record.completedPlanCheck?.earlierResult;
+    if (!result) return undefined;
+    if (this.offeredPlanRead?.id !== result.candidateId) this.offeredPlanRead = { id: result.candidateId, plan: recordedPlan(readBaseline(this.stateDirectory, result.candidateId).active.plan) };
+    return this.offeredPlanRead.plan;
   }
 
   /** The plan the rows show: the recorded plan once Start saved it, before that the one Documents found shows. */
@@ -3288,10 +3304,9 @@ export class Engine {
   phasesAtOnce(): PhasesAtOnceEstimate {
     if (this.settingMoments.newPhases) {
       const result = this.record.completedPlanCheck?.result ?? this.record.completedPlanCheck?.earlierResult;
-      if (result) {
-        if (this.offeredPlanRead?.id !== result.candidateId) this.offeredPlanRead = { id: result.candidateId, plan: recordedPlan(readBaseline(this.stateDirectory, result.candidateId).active.plan) };
+      const plan = this.offeredPlan();
+      if (result && plan) {
         const offered = new Set(result.added.map(phase => phase.id));
-        const { plan } = this.offeredPlanRead;
         return phasesAtOnceEstimate(plan, new Set(recordedLeaves(plan).flatMap(leaf => offered.has(leaf.id) ? [] : [leaf.id])));
       }
     }
@@ -3352,7 +3367,9 @@ export class Engine {
   rowOf(key: string): DefaultsRow { return rowOfActivity(this.shownPlan, key, this.record, stageKey => this.stageInfo(stageKey)); }
 
   /** Where a launch's choice came from and where to change it (AC-PICK-06). */
-  launchSourceOf(key: string, launch: NonNullable<SessionRecord["launch"]>): string { return launchSource(key, launch, this.rowOf(key)); }
+  launchSourceOf(key: string, launch: NonNullable<SessionRecord["launch"]>): string {
+    return launchSource(key, launch, this.rowOf(key), { ownNow: this.settingsInForce.source === "prd", ...(isAfterDeliveryKey(key) ? { rowFixed: this.modelsTab.fixed().pull_request !== undefined } : {}) });
+  }
 
   /** A row's model (AC-PICK-02): what it will run on, runs on or ran on. */
   activityModel(key: string, state: { finished: boolean; liveSession?: SessionRecord | undefined; current?: boolean; auditKind?: AuditKind }): ModelView {
@@ -3639,7 +3656,7 @@ export class Engine {
   private unfinishedChoiceKeys(): string[] {
     const plan = this.shownPlan;
     const keys = plan.filter(phase => phase.splitInto === undefined && !phaseFinished(this.record, phase, phase.id)).map(phase => phase.id);
-    if (!this.record.completedAt) keys.push(PR_PHASE_KEY);
+    if (!this.runComplete) keys.push(PR_PHASE_KEY);
     return keys;
   }
 
@@ -4104,7 +4121,7 @@ export class Engine {
    */
   headsUp(): { key: string; forecast: NonNullable<ModelView["forecast"]> } | undefined { return this.headsUps()[0]; }
   headsUps(): { key: string; forecast: NonNullable<ModelView["forecast"]> }[] {
-    if (this.fallbackThresholds === undefined || this.record.completedAt) return [];
+    if (this.fallbackThresholds === undefined || this.runComplete && !this.planPushAhead) return [];
     const ahead = this.headsUpsIn(this.startsOver ? this.rowsAhead().map(row => row.key) : this.launchOrder(this.rowsAhead(), this.current?.phaseKey ?? this.waitingPhaseKey() ?? this.stoppedPhaseKey()));
     // While the final review is made, or its feedback worked in, the build's first rows say what they would start on, as at the review itself.
     if (this.plannedPhases?.ok) for (const one of this.headsUpsIn(this.launchOrder(this.buildActivityKeys(true), undefined))) if (!ahead.some(({ key }) => key === one.key)) ahead.push(one);
@@ -4143,15 +4160,23 @@ export class Engine {
       const rows = this.unfinishedActivityKeys();
       return rows.some(row => row.key === PLANNED_PREFLIGHT_KEY) || !this.preflightInstalled ? rows : [PLANNED_PREFLIGHT, ...rows];
     }
-    return [...this.unfinishedActivityKeys(), ...(this.buildFollowsFeedback ? this.buildActivityKeys(true) : [])];
+    return [...this.unfinishedActivityKeys(), ...(this.buildFollowsFeedback ? this.buildActivityKeys(true) : openPlanPush(this.record) ? this.offeredKeys() : [])];
   }
+
+  /** What Kiln goes on to by itself once the plan of offered new phases is pushed: their run (Kiln Follow Your Run UI AC-ACCOUNTS-02). */
+  private offeredKeys(): { key: string; row: string }[] { return this.wholeRunKeys((openPlanPush(this.record)?.offered ?? []).map(phase => phase.id)); }
 
   /** Everything a start over from the base branch runs, by the plan there as the Folder missing page read it (Kiln Follow Your Run UI AC-ACCOUNTS-02). */
   private startOverKeys(): { key: string; row: string }[] {
     const panel = this.folderPanel;
     const phases = panel && !("blocked" in panel) ? panel.preview.run : recordedLeaves(this.shownPlan);
+    return this.wholeRunKeys(phases.map(phase => phase.id));
+  }
+
+  /** A run of these phases from its preflight to its pull request. */
+  private wholeRunKeys(phases: readonly string[]): { key: string; row: string }[] {
     const limits = loopSettings(this.record.settings);
-    return [...(this.preflightInstalled ? [PLANNED_PREFLIGHT] : []), ...phases.map(({ id }) => ({ key: id, row: `Phase ${id}` })),
+    return [...(this.preflightInstalled ? [PLANNED_PREFLIGHT] : []), ...phases.map(id => ({ key: id, row: `Phase ${id}` })),
       ...(limits.deliveryLimit > 0 ? [{ key: PLANNED_AUDITS_KEY, row: "the delivery audit" }] : limits.testLimit > 0 ? [{ key: PLANNED_AUDITS_KEY, row: "the test audit" }] : []), { key: PR_PHASE_KEY, row: "the pull request session" }];
   }
 
@@ -4166,10 +4191,10 @@ export class Engine {
   /**
    * Those activities in the order Kiln launches them: `current` first, then what follows it in the
    * plan with any phase before it still to start, an audit's own added phases included, the one the schedule starts next ahead of the rest (Kiln Follow Your Run UI
-   * AC-PLAN-02, AC-ACCOUNTS-02). The merge is among them only when Kiln starts it by itself.
+   * AC-PLAN-02, AC-ACCOUNTS-02). The merge is among them only when Kiln starts it by itself, and a push of the plan while it is open.
    */
   private launchOrder(rows: { key: string }[], current: string | undefined, placed: ReadonlySet<string> = new Set(this.isUnderway ? this.phasesInProgress() : [])): string[] {
-    const keys = [...new Set(rows.map(row => row.key))].filter(key => this.choiceActivity(key) || key === MERGE_KEY && this.mergesNext);
+    const keys = [...new Set(rows.map(row => row.key))].filter(key => this.choiceActivity(key) || isPlanPushKey(key) || key === MERGE_KEY && this.mergesNext);
     const at = current === undefined ? -1 : keys.indexOf(current);
     const passed = at > 0 && ["phase", "audit"].includes(activityKeyKind(current!)) ? keys.slice(0, at).filter(key => activityKeyKind(key) === "phase" || key === PLANNED_PREFLIGHT_KEY) : [];
     const order = at === -1 ? keys : [current!, ...passed, ...keys.slice(at + 1)];
@@ -4185,7 +4210,9 @@ export class Engine {
   private get mergesNext(): boolean {
     const { record } = this;
     // One opened, but stopped or held before its agent ran, is still the next work.
-    return this.autoMergeAhead || openAfterDeliveryKey(record) === MERGE_KEY || !!record.settings.autoMerge && !record.autoMergeNextRun && !this.finished;
+    if (openAfterDeliveryKey(record) === MERGE_KEY) return true;
+    // One a critical finding will hold waits for the person, so Kiln doesn't start it.
+    return (this.autoMergeAhead || !!record.settings.autoMerge && !record.autoMergeNextRun && !this.finished) && !this.criticalHoldsMerge();
   }
 
   /** The agents chosen outside the Models tab's table: on the plan's rows, and for the skills of the work still to run (Kiln Follow Your Run UI AC-ACCOUNTS-01). */
@@ -4240,7 +4267,8 @@ export class Engine {
     const placedKeys = new Set(placed.map(one => one.key));
     // A stop of the whole run is no work of its own: a phase in progress beside it is (Kiln Follow Your Run UI AC-ACCOUNTS-01).
     // A phase plan that can't be read stops the whole run too, though it is recorded on the work that was next, which hasn't begun.
-    const wholeRun = (one: string) => { const facts = this.record.phases[one]; return one === RUN_KEY || !!facts && planReadStop(facts) && !this.activityRan(one); };
+    // Nor is a stop of the audit that comes next, which is recorded on the audit or the pull request before it was chosen.
+    const wholeRun = (one: string) => { const facts = this.record.phases[one]; return one === RUN_KEY || !!facts && planReadStop(facts) && !this.activityRan(one) || this.stoppedChoosingAudit(one); };
     const begun = (one: string | undefined) => one === undefined || wholeRun(one) ? undefined : one;
     const factsKey = several || currentKey === undefined ? undefined : wholeRun(this.factsKeyOf(currentKey)) ? placed[0]?.key ?? begun(this.aloneInProgress()) : this.factsKeyOf(currentKey);
     // With several phases in progress the subject is the next activity: the one Kiln would start first if a place were free now, else the earliest that hasn't started (AC-CARD-01).
@@ -4270,11 +4298,15 @@ export class Engine {
     const started = over ? undefined : this.startedSessionOf(key);
     const decided = started || over ? undefined : this.decisions.get(key);
     const recovering = started || decided || over ? undefined : this.recoveringAttempt(key);
+    // Stopped before any session began, it is on the account its launch had settled on.
+    const unlaunched = inUse && !started && !decided && !recovering ? this.unlaunchedChoice(key) : undefined;
+    const kind = (one: string) => this.rowAuditKind(one, rowName(one));
     const continuing = started ? { agentId: started.agentId ?? "claude_code" as AgentId, model: started.initModel ?? started.model, launch: started.launch }
       : decided ? { agentId: decided.choice.agentId, model: decided.choice.model, launch: decided.launch }
-      : recovering ? { agentId: recovering.agentId ?? "claude_code" as AgentId, model: recovering.model, launch: recovering.launch } : undefined;
+      : recovering ? { agentId: recovering.agentId ?? "claude_code" as AgentId, model: recovering.model, launch: recovering.launch }
+      : unlaunched ? { agentId: unlaunched.agentId, model: unlaunched.model ?? "", launch: unlaunched.launch } : undefined;
     const plan = this.routesFor(key);
-    const pick = continuing ?? (inUse ? { agentId: this.notStartedChoice(key).agentId, model: this.notStartedChoice(key).model ?? "" } : this.previewRoute(key, false, undefined, undefined, undefined, this.unplacedFigures(key)).choice);
+    const pick = continuing ?? (inUse ? { agentId: this.notStartedChoice(key).agentId, model: this.notStartedChoice(key).model ?? "" } : this.previewRoute(key, false, kind(key), undefined, undefined, this.unplacedFigures(key)).choice);
     const fallback = started?.launch?.fallback;
     context.subject = {
       name: phrase(key), inUse, agentId: pick.agentId, model: pick.model,
@@ -4294,14 +4326,30 @@ export class Engine {
       if (meets) context.nextMeets = meets;
       const route = this.routesFor(one, undefined, undefined, meets);
       const choices = [route.first, ...route.alternatives].map((choice, index) => {
-        const { usage, problem } = this.routeCandidate(one, choice, this.latestUsage(choice), endsWait);
+        const { usage, problem } = this.routeCandidate(one, choice, this.latestUsage(choice), endsWait, kind(one));
         const passedOver = route.policy === "threshold" && route.alternatives.length > 0 && (index === 0 || !problem) && readUsage(usage, route.thresholds[choice.agentId], index === 0 ? "first" : "fallback").over;
         return { agentId: choice.agentId, model: choice.model ?? "", ...(passedOver ? { usedUp: true as const } : {}), ...(problem ? { unusable: true as const } : {}) };
       });
-      context.next = { name, ...(held ? { pick: { agentId: held.agentId ?? "claude_code", model: held.model } } : {}), choices, preview: adjust => { const choice = this.previewRoute(one, endsWait, undefined, adjust, undefined, meets).choice; return { agentId: choice.agentId, model: choice.model }; } };
+      context.next = { name, ...(held ? { pick: { agentId: held.agentId ?? "claude_code", model: held.model } } : {}), choices, preview: adjust => { const choice = this.previewRoute(one, endsWait, kind(one), adjust, undefined, meets).choice; return { agentId: choice.agentId, model: choice.model }; } };
       break;
     }
     return context;
+  }
+
+  /** Whether this activity's stop is of the next audit, which couldn't be chosen or prepared: `nextActivity` records it on the finished audit before it, or on the pull request while there is none. */
+  private stoppedChoosingAudit(key: string): boolean {
+    const facts = this.record.phases[key];
+    if (facts?.stop?.kind !== "selection" || !facts.stop.checks.some(check => !check.passed && check.name === READINESS_CHECK)) return false;
+    return this.auditActivity(key) ? !!facts.doneAt : key === PR_PHASE_KEY && !this.record.completionAudits?.activities.length && this.expectedAuditKinds().length > 0;
+  }
+
+  /** The choice a launch had settled on when it stopped or was held before its session began, while that is saved (`keepUnlaunchedRoute`). */
+  private unlaunchedChoice(key: string): { agentId: AgentId; model?: string | undefined; launch: NonNullable<SessionRecord["launch"]> } | undefined {
+    const launch = this.record.phases[key]?.unlaunchedRoute;
+    if (!launch) return undefined;
+    const slot = launch.fallback?.used ? launch.fallback.slot ?? 1 : launch.substituteSlot ?? 0;
+    const choice = launch.candidates?.find(one => one.slot === slot);
+    return choice && { agentId: choice.agentId, model: choice.model, launch };
   }
 
   /**
@@ -4587,6 +4635,8 @@ export class Engine {
       // The running stage, or one stopped at Needs you or waiting before it started, which the next launch resumes (AC-MODEL-06).
       const last = state.stages.at(-1);
       const current = this.current && activityKeyKind(this.current.phaseKey) === "requirements" ? this.current.phaseKey : last && !this.record.phases[`req-${last.activityId}`]?.doneAt ? `req-${last.activityId}` : undefined;
+      // Feedback still waiting is worked in before the next stage and before either stop, as the driver does it (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+      const feedback = !current && state.feedback.some(message => message.state === "waiting") ? [{ key: `${PLANNED_STAGE_PREFIX}${nextStageKey(state, FEEDBACK_STAGE)}`, row: "Working in your feedback" }] : [];
       if (!plan) {
         // The row Kiln launches next is checked first. Once the person has changed it, the Requirements stages row no longer shows through it,
         // so that row is checked under its own key too: the stages after the first run on it (technical design, "Requirements start checks").
@@ -4595,19 +4645,38 @@ export class Engine {
         // The stage the latest report names resolves under its own key, as its row and its launch do.
         // A stop's review the driver runs next resolves under the key its row and launch take (AC-MODEL-06).
         const review = this.noPlanReview();
+        // One already made, with nothing changed since, isn't made again, as its row has it.
+        if (!current && review && !state.reviewAgain && state.stages.some(stage => stage.key === review.key && stage.pushedSha)) return feedback;
         const next = expectedStage(state);
-        return [current ? { key: current, row: this.titleOf(current) } : review ? { key: `${PLANNED_STAGE_PREFIX}${review.key}`, row: review.title } : next ? { key: `${PLANNED_STAGE_PREFIX}${nextStageKey(state, next.skill)}`, row: next.title } : { key: "req-next", row: "Requirements stages" }];
+        return [...feedback, current ? { key: current, row: this.titleOf(current) } : review ? { key: `${PLANNED_STAGE_PREFIX}${review.key}`, row: review.title } : next ? { key: `${PLANNED_STAGE_PREFIX}${nextStageKey(state, next.skill)}`, row: next.title } : { key: "req-next", row: "Requirements stages" }];
       }
       const currentKey = current && state.stages.find(stage => `req-${stage.activityId}` === current)?.key;
-      // Before Start, a PRD started by hand will stand unknown, as its plan shows.
-      const unknown = !!state.standing && "unknown" in state.standing || !!state.cursorLost || this.record.startedAt === undefined && !!this.record.prdDirectory;
       // A review Kiln makes again next comes before what the plan has after it, as its row does (Kiln Follow Your Run UI AC-PLAN-02).
       const again = !current && !this.reviewStop && state.reviewAgain;
-      return [...(current ? [{ key: current, row: this.titleOf(current) }] : unknown ? [{ key: "req-next", row: "Next stage" }] : []),
+      return [...feedback, ...(current ? [{ key: current, row: this.titleOf(current) }] : this.standingUnknown ? [{ key: "req-next", row: "Next stage" }] : []),
         ...(again ? [{ key: `${PLANNED_STAGE_PREFIX}${this.reviewRowKey(again)}`, row: again === "early" ? "Early stakeholder review" : "Final stakeholder review" }] : []),
-        ...plannedRowsOf(plan, state, { ...(currentKey ? { currentKey } : {}), next: false, designWritten: this.hasRequirementsDesign() }).map(row => ({ key: `${PLANNED_STAGE_PREFIX}${row.key}`, row: row.title }))];
+        ...this.stagesAhead(plan, { ...(currentKey ? { currentKey } : {}), next: false }).map(row => ({ key: `${PLANNED_STAGE_PREFIX}${row.key}`, row: row.title }))];
     }
     return this.buildActivityKeys(false);
+  }
+
+  /** Before Start, a PRD whose documents were begun by hand will stand unknown until its first report. */
+  private get willStandUnknown(): boolean { return !this.isUnderway && !!this.record.prdDirectory; }
+  /** Kiln can't tell which of the plan's stages comes next. */
+  get standingUnknown(): boolean {
+    const state = this.record.requirements!;
+    return !!state.standing && "unknown" in state.standing || !!state.cursorLost || this.willStandUnknown;
+  }
+  /**
+   * The plan's requirements entries still ahead, which the plan's rows and the work that comes next both read:
+   * without those the documents had passed before Kiln, or one already done while the PRD's place is unknown,
+   * since the next report hasn't said where it stands (Kiln Follow Your Run UI AC-PLAN-02, AC-ACCOUNTS-01).
+   */
+  stagesAhead(plan: Parameters<typeof plannedRowsOf>[0], from: { currentKey?: string; next: boolean }): ReturnType<typeof plannedRowsOf> {
+    const state = this.record.requirements!;
+    const behind = new Set((this.record.requirementsBefore ?? []).map(row => row.key));
+    const marked = new Set(this.standingUnknown ? state.stages.filter(stage => stage.task === "stage" && stage.pushedSha).map(stage => stage.key) : []);
+    return plannedRowsOf(plan, state, { ...from, designWritten: this.hasRequirementsDesign(), ...(this.willStandUnknown ? { fromStart: true } : {}) }).filter(row => !behind.has(row.key) && !marked.has(row.key));
   }
 
   /**
@@ -4626,7 +4695,7 @@ export class Engine {
     const finished = (key: string) => !!this.record.phases[key]?.doneAt;
     const preflight = latestPreflight(this.record);
     if (preflight && !finished(preflightKeyOf(preflight))) rows.push({ key: preflightKeyOf(preflight), row: "the preflight" });
-    else if (!this.record.completedAt && this.preflightInstalled && (!this.isUnderway || startingBuild || this.record.preflight?.due)) rows.push(PLANNED_PREFLIGHT);
+    else if (!this.runComplete && this.preflightInstalled && (!this.isUnderway || startingBuild || this.record.preflight?.due)) rows.push(PLANNED_PREFLIGHT);
     for (const phase of plan) {
       if (phase.splitInto !== undefined) continue;
       const key = this.factsKeyOf(phase.id);
@@ -4636,7 +4705,7 @@ export class Engine {
       const key = auditKey(activity);
       if (!finished(key)) rows.push({ key, row: `the ${auditLabel(activity.kind).toLowerCase()}` });
     }
-    if (!this.record.completedAt) {
+    if (!this.runComplete) {
       // Before Start, an audit whose limit is 0 never runs, so its agent isn't needed (Kiln Optional Implementation Steps, "A Limit of 0").
       const limits = loopSettings(this.record.settings);
       const expected = this.isUnderway && !startingBuild ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0 && !this.countedAtStart.some(one => one.kind === kind));
@@ -4811,11 +4880,11 @@ export class Engine {
    * What the Preflight row and the planned Preflight row offer for this PRD's Preflight choice, and
    * the planned or allocated pull request row for its Pull request choice (Kiln Preflight and Pull
    * Request Models AC-SPLIT-01): Change and Use the default, following the row's own state as a
-   * Delivery audit row's does. None once the run is complete, when only the merge and a plan push
-   * could still take the Pull request choice.
+   * Delivery audit row's does. None once the run is complete, when only the merge could still
+   * take the Pull request choice; a push of new phases' plan offers its own (`planPushAhead`).
    */
   preflightOrPullRequestControls(key: string, label: string, view: ModelView): Pick<ModelView, "change" | "useDefault"> {
-    return this.record.completedAt ? {} : this.modelControls(key, label, view);
+    return this.runComplete ? {} : this.modelControls(key, label, view);
   }
 
   /**
@@ -4826,12 +4895,12 @@ export class Engine {
    * choice, or the Audits, Preflight or Pull request row's. The Audits, Preflight and Pull request
    * entries are never refused for an activity's state: an activity launching or running keeps its
    * saved decision and takes the new choice only if it ends with no response. The Preflight and
-   * Pull request entries are refused once the run is complete, when only the merge and a plan push
-   * could still take the Pull request choice.
+   * Pull request entries are refused once the run is complete, but for a push of new phases' plan whose
+   * agent never ran, which takes the Pull request choice (Kiln Follow Your Run UI AC-PLAN-02).
    */
   checkModelChange(target: ModelTarget, choice: ModelChoice | "default"): { ok: true; key: string; choice: ModelChoice | "default" } | Extract<CommandResult, { ok: false }> {
     let key: string = target === "audits" ? PLANNED_AUDITS_KEY : target === "preflight" ? PLANNED_PREFLIGHT_KEY : PR_PHASE_KEY;
-    if ((target === "preflight" || target === "pull_request") && this.record.completedAt) return { ok: false, status: 409, reason: RUN_COMPLETE_REASON };
+    if (this.runComplete && (target === "preflight" || target === "pull_request" ? !(target === "pull_request" && this.planPushAhead) : this.planPushAhead)) return { ok: false, status: 409, reason: RUN_COMPLETE_REASON };
     if (typeof target !== "string") {
       const leaves = this.shownPlan.filter(phase => phase.splitInto === undefined);
       if (!leaves.some(phase => phase.id === target.phase)) return { ok: false, status: 422, reason: `${target.phase} isn't a phase Kiln builds in this plan. Phases: ${leaves.map(phase => phase.id).join(", ")}.` };
@@ -4923,7 +4992,8 @@ export class Engine {
   rowReturnRefusal(rows: readonly PlanEntryRow[]): string | undefined {
     const record = this.record; const named = planEntryRows(rows);
     if (this.settingUp || record.startedAt !== undefined && !this.isUnderway) return `Kiln is setting up the run. Change ${named} once it has started.`;
-    if (record.startedAt !== undefined && !record.completedAt) {
+    // The Folder missing page takes the direct write, as before Start: no instruction is accepted until its Start.
+    if (record.startedAt !== undefined && !this.runComplete && !this.folderMissing) {
       const control = this.controlView().controls.find(one => one.name === "model")!;
       return control.available ? undefined : control.reason ?? "Kiln can't change this PRD's models now.";
     }
@@ -4941,7 +5011,7 @@ export class Engine {
    *   await engine.returnToRows(["audits"])  // { ok: true }
    */
   async returnToRows(rows: readonly PlanEntryRow[]): Promise<{ ok: true } | { ok: false; unknown: boolean; reason: string; row: PlanEntryRow }> {
-    if (this.record.startedAt === undefined || this.record.completedAt) {
+    if (this.record.startedAt === undefined || this.runComplete || this.folderMissing) {
       const choices = this.record.settings.modelChoices;
       const before = rows.map(row => choices[PLAN_ENTRIES[row]]);
       try { for (const row of rows) choices[PLAN_ENTRIES[row]] = "default"; this.save(); }
@@ -4970,6 +5040,7 @@ export class Engine {
    * now resolve to, and the page is republished (Kiln Phase Model Tiers AC-PICK-01).
    */
   modelChoicesChanged(): void {
+    if (this.stopsNameOwnModels()) this.save();
     this.syncNeededAgents();
     this.retryHeldPlanRead();
     void this.refreshBilling().catch(() => this.changed());
@@ -4977,6 +5048,19 @@ export class Engine {
     const waiting = this.waitingPhaseKey();
     if (waiting !== undefined && this.waitsForOtherCursor(waiting)) this.askReading();
     this.changed();
+  }
+
+  /** Has the stops still open send the person to this PRD's Models tab once it has models of its own, as the choices beside them do (Kiln Follow Your Run UI AC-MODELS-06). Answers whether one changed. */
+  private stopsNameOwnModels(): boolean {
+    if (this.settingsInForce.source !== "prd") return false;
+    let changed = false;
+    const now = (text: string) => { const said = changePlaceOfOwn(text); changed ||= said !== text; return said; };
+    for (const { stop } of Object.values(this.record.phases)) for (const check of stop?.checks ?? []) {
+      if (check.passed) continue;
+      check.facts = check.facts.map(now);
+      if (check.items) check.items = check.items.map(item => ({ ...item, ...(item.subject === undefined ? {} : { subject: now(item.subject) }), text: now(item.text), ...(typeof item.against === "string" ? { against: now(item.against) } : {}) }));
+    }
+    return changed;
   }
 
   /**
@@ -7397,6 +7481,9 @@ export class Engine {
     this.save(); this.changed();
   }
 
+  /** The lowest value a loop limit can take now (`limitFloor`): a finished run that works again reads the limits afresh until its next pull request session. */
+  loopFloor(kind: "delivery" | "test"): number { return limitFloor(this.record, kind, this.workingAgain && !this.pullRequestRan); }
+
   /**
    * The field errors for the two limits (AC-CHOICE-02): a whole number of 0 or more, never below the
    * runs of that audit already made in this execution, the one under way included (the floor), so
@@ -7407,7 +7494,7 @@ export class Engine {
     for (const [field, kind] of [["deliveryLimit", "delivery"], ["testLimit", "test"]] as const) {
       const value = loops[field];
       if (value === undefined) continue;
-      const floor = limitFloor(this.record, kind);
+      const floor = this.loopFloor(kind);
       if (!validLimit(value)) fieldErrors[field] = "Enter a whole number of 0 or more.";
       else if (value < floor) fieldErrors[field] = `Enter ${floor} or more: this run has already made ${floor} ${kind} audit ${floor === 1 ? "loop" : "loops"}.`;
     }
@@ -7439,11 +7526,10 @@ export class Engine {
     const atReview = this.atReview();
     const newPhases = newPhasesStanding(this.record, key => this.processRan(key));
     return settingMoments(this.record, {
-      // While a finished run works again, only a pull request session it has had since counts.
-      pullRequestRan: this.workingAgain ? this.ranSince(PR_PHASE_KEY, this.record.completedAt!) : this.processRan(PR_PHASE_KEY), mergeRan: this.processRan(MERGE_KEY),
+      pullRequestRan: this.pullRequestRan, mergeRan: this.processRan(MERGE_KEY),
       ...(this.workingAgain ? { workingAgain: true as const } : {}),
       ...(launching(PR_PHASE_KEY) ? { launching: "pull_request" as const } : launching(MERGE_KEY) ? { launching: "merge" as const } : {}),
-      ...(atReview ? { atReview } : {}), ...(newPhases ? { newPhases } : {}), settingUp: this.settingUp, cloud: this.keepAwakeNotNeeded === true,
+      ...(atReview ? { atReview } : {}), ...(newPhases ? { newPhases } : {}), ...(this.exitHold || this.exiting ? { exiting: true as const } : {}), settingUp: this.settingUp, cloud: this.keepAwakeNotNeeded === true,
       requirementsByKiln: this.earlierRuns().requirements !== undefined, designWritten: this.requirementsOpen && this.hasRequirementsDesign(),
       ...(this.workspaceFixed && this.record.startedAt === undefined ? { branchFixed: this.plannedRepositories.every(repo => this.baseFixed(repo.name)) ? "bases" as const : "names" as const } : {}),
     });
@@ -7462,7 +7548,7 @@ export class Engine {
     const { record } = this;
     if (unfinishedPreflight(record)) return false;
     if (record.preflight?.due || !this.isUnderway) return true;
-    if (record.completedAt) return false;
+    if (this.runComplete) return false;
     // Start from the base branch runs everything again; from the existing branch it goes on as Resume Kiln does.
     if (startsOver) return true;
     if (this.folderMissing) return record.pause.activeSince !== undefined || !preflightSettled(record) && (this.stoppedPhaseKey() === undefined || this.phasesBesideStop);
@@ -7484,16 +7570,20 @@ export class Engine {
     return !this.record.phases[RUN_KEY]?.stop && [...this.phaseLanes.keys()].some(key => !this.record.phases[key]?.stop && !this.heldApart(key));
   }
 
-  /** Keeps what the rows a launch holds ran with, before a save changes the models in force (Kiln Follow Your Run UI AC-DEFAULTS-02). */
-  holdLaunchingRows(): void { if (this.modelsTab.holdLaunching(this.now().toISOString())) this.save(); }
+  /** Keeps what the rows a launch holds ran with, before a save changes the models in force; `followsNext`: and what every other row that can't change shows, before the PRD follows the defaults (Kiln Follow Your Run UI AC-DEFAULTS-02). */
+  holdLaunchingRows(followsNext = false): void { if (this.modelsTab.holdLaunching(this.now().toISOString(), followsNext)) this.save(); }
 
   /** Whether the agent's process of one of the activity's sessions has run; a launch that ended before that left nothing begun. */
   private ranSince(key: string, at: string): boolean {
     return (this.record.phases[key]?.sessionIds ?? []).some(id => { const started = this.sessionSummary(key, id)?.lastStartedAt; return started !== undefined && Date.parse(started) > Date.parse(at); });
   }
+  /** The pull request session's process has run. While a finished run works again, only one it has had since counts. */
+  private get pullRequestRan(): boolean { return this.workingAgain ? this.ranSince(PR_PHASE_KEY, this.record.completedAt!) : this.processRan(PR_PHASE_KEY); }
   private processRan(key: string): boolean { return this.presentSessionIds(key).some(id => this.sessionSummary(key, id)?.ran); }
 
   private async applySettings(change: SettingsChange, loops?: Partial<AuditLoopSettings>, steps?: Partial<Record<OptionalStep, boolean>>): Promise<CommandResult> {
+    // A first change keeps the whole tab as it is now, so the saved settings it still follows are read first (Kiln Follow Your Run UI AC-DEFAULTS-03).
+    this.settingsTab.follow();
     let pendingLoops: AuditLoopSettings | undefined;
     const named: SettingRowKey[] = rowsNamed(change, loops, steps);
     if (change.earlyMerges !== undefined) {
@@ -7501,14 +7591,15 @@ export class Engine {
       const { earlyMerges, earlyMergeTargets, ...others } = change;
       const early = this.record.startedAt === undefined ? this.chooseEarlyMerges(earlyMerges, earlyMergeTargets) : this.requestEarlyMerges(earlyMerges, earlyMergeTargets);
       change = others;
-      if (!early.ok || !Object.keys(change).length && !loops && !steps) return early;
+      if (!early.ok) return early;
+      if (!Object.keys(change).length && !loops && !steps) { this.settingsTab.note(named); this.save(); return early; }
     }
     if (change.steps !== undefined) { steps = change.steps; change = { ...change }; delete change.steps; }
     if (steps) {
       // The optional steps (Kiln Optional Implementation Steps AC-STEPS-05, AC-BOT-01): each saves by itself, refused only when a
       // loop limit's change would be. A phase under way keeps the steps it started with; the next phase Kiln starts reads these.
       const next = changedStepsOff(stepsOffOf(this.record.settings), steps);
-      if (!Object.keys(change).length && !loops) { this.saveStepsOff(next); return { ok: true }; }
+      if (!Object.keys(change).length && !loops) { this.saveStepsOff(next); this.settingsTab.note(named); this.save(); return { ok: true }; }
       const result = await this.applySettings(change, loops);
       if (result.ok) this.saveStepsOff(next);
       return result;
@@ -7519,6 +7610,8 @@ export class Engine {
       // A limit cannot be set below the runs of that audit already made, the one under way included.
       const fieldErrors = this.loopLimitErrors(loops);
       if (Object.keys(fieldErrors).length) return { ok: false, status: 422, reason: "The audit loop settings don't pass their checks.", fieldErrors };
+      // The limits a finished run held are given up once it works again, so the ones set now count (Kiln Follow Your Run UI AC-PLAN-02).
+      this.releaseLimits();
       const current = loopSettings(this.record.settings);
       const next: AuditLoopSettings = { ...current, ...(loops.deliveryLimit !== undefined ? { deliveryLimit: loops.deliveryLimit } : {}), ...(loops.testLimit !== undefined ? { testLimit: loops.testLimit } : {}) };
       if (!Object.keys(change).length) { this.setAuditLoops(next); this.settingsTab.note(named); this.save(); this.changed(); return { ok: true }; }
@@ -7697,9 +7790,19 @@ export class Engine {
     // While Start sets the run up, every repository it is adding is one, set up already or not.
     const own = record.setupCompletedAt === undefined ? record.repositories.filter(entry => entry.setupCompletedAt !== undefined || entry.baseCommit !== undefined) : this.setUpRepositories;
     if (started) {
-      const listed = own.map(repo => branch(this.labelOf(repo.name), repo.github, repo.baseBranch, repo.setupCompletedAt !== undefined));
+      // Each by its label among every repository the question names, so two with one short name are told apart and neither is left out.
+      const set: Labelled[] = this.labelSet();
+      for (const row of [...this.namedNotSetUp, ...offered]) if (row.shortName !== undefined && !set.some(one => sameAddressPath(one.addressPath, row.github))) set.push({ shortName: row.shortName, addressPath: row.github });
+      const among = (shortName: string, addressPath: string) => labelAmong({ shortName, addressPath }, set);
+      const listed = own.map(repo => branch(among(shortNameOf(repo), repo.github), repo.github, repo.baseBranch, repo.setupCompletedAt !== undefined));
+      const seen = own.map(repo => repo.github);
       const more = (rows: readonly NamedBase[], building: boolean) => {
-        for (const row of rows) if (!own.some(repo => sameAddressPath(repo.github, row.github)) && !listed.some(one => one.label === row.label)) listed.push({ ...branch(row.label, row.github, row.baseBranch, false), ...(building ? { automaticOnly: true as const } : {}) });
+        for (const row of rows) {
+          const label = row.shortName === undefined ? row.label : among(row.shortName, row.github);
+          if (seen.some(github => sameAddressPath(github, row.github)) || listed.some(one => one.label === label)) continue;
+          seen.push(row.github);
+          listed.push({ ...branch(label, row.github, row.baseBranch, false), ...(building ? { automaticOnly: true as const } : {}) });
+        }
       };
       more(this.namedNotSetUp, !this.requirementsOpen);
       more(offered, false);
@@ -7719,10 +7822,46 @@ export class Engine {
     const rest = rows.filter(row => !this.setUpRepositories.some(entry => sameAddressPath(entry.github, row.found?.github ?? row.addressPath)));
     const named = await Promise.all(rest.map(async row => {
       const origin = row.found ? await originBranches(this.git, row.found.mainCheckoutPath) : undefined;
-      return { label: labelAmong({ shortName: row.shortName, addressPath: row.addressPath }, this.labelSet()), github: row.found?.github ?? row.addressPath, baseBranch: origin?.ok ? defaultBaseBranch(origin.value) : "" };
+      return { label: row.shortName, shortName: row.found?.shortName ?? row.shortName, github: row.found?.github ?? row.addressPath, baseBranch: origin?.ok ? defaultBaseBranch(origin.value) : "", ...(row.found && !origin?.ok ? { unread: row.found.mainCheckoutPath } : {}) };
     }));
     // The plan changed again while this was read: the later read is the one that counts.
-    if (from === undefined || from === this.namedReadFrom) this.namedNotSetUp = [...named, ...unusable.map(name => ({ label: name, github: name, baseBranch: "" }))];
+    if (from !== undefined && from !== this.namedReadFrom) return;
+    this.namedNotSetUp = [...named, ...unusable.map(name => ({ label: name, github: name, baseBranch: "" }))];
+    this.readUnreadBasesLater();
+  }
+
+  /** While a named repository's origin didn't answer, it is asked again, so the questions come to name its base branch (Kiln Follow Your Run UI AC-SETTINGS-04). */
+  private namedBaseTimer: NodeJS.Timeout | undefined;
+  private readUnreadBasesLater(): void {
+    clearTimeout(this.namedBaseTimer);
+    this.namedBaseTimer = undefined;
+    if (this.closed || !this.namedNotSetUp.some(row => row.unread !== undefined)) return;
+    this.namedBaseTimer = setTimeout(() => void this.readUnreadBases(), NAMED_BASE_RETRY_MS);
+    this.namedBaseTimer.unref();
+  }
+  /** A lookup of the plan's names that failed altogether is made again too. */
+  private lookUpNamedLater(): void {
+    clearTimeout(this.namedBaseTimer);
+    if (this.closed) return;
+    this.namedBaseTimer = setTimeout(() => { this.namedReadFrom = "[]"; this.followNamedRepositories(); }, NAMED_BASE_RETRY_MS);
+    this.namedBaseTimer.unref();
+  }
+  private async readUnreadBases(): Promise<void> {
+    const rows = this.namedNotSetUp;
+    const read = await Promise.all(rows.map(async (row): Promise<NamedBase> => {
+      if (row.unread === undefined) return row;
+      const origin = await originBranches(this.git, row.unread);
+      if (!origin.ok) return row;
+      const known: NamedBase = { ...row, baseBranch: defaultBaseBranch(origin.value) };
+      delete known.unread;
+      return known;
+    }));
+    // A read of the plan meanwhile replaced the rows, and asks again by itself.
+    if (this.closed || rows !== this.namedNotSetUp) return;
+    const learned = read.some((row, index) => row !== rows[index]);
+    this.namedNotSetUp = read;
+    this.readUnreadBasesLater();
+    if (learned) this.changed();
   }
 
   /** The phases whose repositories a merge question names: those the requirements have planned, then those still to build. */
@@ -7732,7 +7871,7 @@ export class Engine {
       const read = this.requirementsBuildPlan ?? this.plannedPhases;
       return read && !read.ok ? "unreadable" : read?.plan.phases;
     }
-    if (record.startedAt === undefined || record.completedAt !== undefined) return undefined;
+    if (record.startedAt === undefined || this.runComplete) return undefined;
     // Until the run first reads its plan, it is the one the start was pressed on.
     if (!record.plan) return (this.startPreview?.from === "existing" ? this.startPreview.plan : this.options.startPlan)?.phases;
     const open = recordedLeaves(record.plan).filter(leaf => !leaf.closed);
@@ -7755,7 +7894,7 @@ export class Engine {
     void resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, say: line => this.repositoryLine(line) })
       .then(result => this.readNamedNotSetUp(result.named, result.unusable, from))
       // Where they can't be looked up, the questions still name them, without a base.
-      .catch(() => { if (from === this.namedReadFrom) this.namedNotSetUp = names.map(({ name }) => ({ label: name, github: name, baseBranch: "" })); })
+      .catch(() => { if (from === this.namedReadFrom) { this.namedNotSetUp = names.map(({ name }) => ({ label: name, github: name, baseBranch: "" })); this.lookUpNamedLater(); } })
       .then(() => this.changed());
   }
 
@@ -7764,7 +7903,7 @@ export class Engine {
     const check = this.record.completedPlanCheck;
     const proposal = (check?.status === "checking" ? check.result ?? check.earlierResult : check?.result)?.proposal;
     return (proposal?.repositories ?? []).filter(repo => !this.setUpRepositories.some(entry => sameAddressPath(entry.github, repo.identity)))
-      .map(repo => ({ label: labelAmong({ shortName: repo.shortName ?? repo.name, addressPath: repo.identity }, this.labelSet()), github: repo.identity, baseBranch: repo.baseBranch }))
+      .map((repo): NamedBase => ({ label: repo.shortName ?? repo.name, shortName: repo.shortName ?? repo.name, github: repo.identity, baseBranch: repo.baseBranch }))
       // One Kiln still asks about, or can't use, is named without a branch.
       .concat((proposal?.withoutBase ?? []).map(({ label, name }) => ({ label, github: name, baseBranch: "" })));
   }
@@ -7866,9 +8005,15 @@ export class Engine {
   }
 
   /** Complete, apart from an open after-delivery activity, which reopens the run while it is open (Kiln After Delivery, "While open"). */
-  get finished(): boolean { return this.record.completedAt !== undefined && (!deliveryEnabled(this.record) || this.record.developmentDelivery?.currentComplete === true); }
+  get finished(): boolean { return finishedRun(this.record); }
   /** A run that was finished and has work to do again: what its earlier finish decided about the merge says nothing of the one to come (Kiln Follow Your Run UI, "The Merge"). */
-  get workingAgain(): boolean { return this.record.completedAt !== undefined && !this.finished && !openAfterDeliveryKey(this.record); }
+  get workingAgain(): boolean { return worksAgain(this.record); }
+  /** Finished, and not working again: its work is behind it, though a merge or a push after delivery may be open. */
+  get runComplete(): boolean { return this.record.completedAt !== undefined && !this.workingAgain; }
+  /** A push of new phases' plan that stopped or was held before its agent ran: it launches afresh, on the Pull request choice as it is then (Kiln Follow Your Run UI AC-PLAN-02). */
+  get planPushAhead(): boolean { return !!openPlanPush(this.record) && this.newPhases === "offered"; }
+  /** Whether finished work offers new phases, or they were accepted. */
+  get newPhases(): ReturnType<typeof newPhasesStanding> { return newPhasesStanding(this.record, key => this.processRan(key)); }
   get currentlyComplete(): boolean { return this.finished && !openAfterDeliveryKey(this.record); }
 
   /** Audits have activity storage keys, never synthetic implementation phase IDs. */
@@ -8441,6 +8586,7 @@ export class Engine {
     if (this.sleepTimer) clearInterval(this.sleepTimer);
     this.sleepTimer = undefined;
     clearTimeout(this.heldReadingTimer);
+    clearTimeout(this.namedBaseTimer);
     this.inEachLane(() => this.unwatchWait());
     this.updateKeepAwake();
   }
@@ -11404,7 +11550,8 @@ export class Engine {
     // The build carries on in this worktree, so any uncommitted file in it holds Start the build (AC-DIRTY-04).
     const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree" });
     this.finalStartReport = report;
-    await this.readNamedNotSetUp(report.named, report.unusableRepositories ?? []);
+    // While the plan doesn't read, the checks name no repository, and what was read of it before stands.
+    if (report.plan && !report.plan.problems.length) await this.readNamedNotSetUp(report.named, report.unusableRepositories ?? []);
     const offBranch = (await Promise.all(this.setUpRepositories.map(entry => this.offFeatureBranch(entry)))).filter(one => one !== undefined);
     this.finalStartProblems = [...missingDocumentLines(report, dir), ...report.problems, ...offBranch, ...await this.branchesBehindOrigin()];
     this.finalPagesStale = await this.stalePages(dir);
@@ -12294,7 +12441,7 @@ export class Engine {
     const noPlanReview = task === "review" ? this.noPlanReview() : undefined;
     const expected = task === "stage" ? planned?.stage ?? (plan ? undefined : expectedStage(state)) : noPlanReview?.skill ? { skill: noPlanReview.skill, title: noPlanReview.title, reaches: [] } : undefined;
     const stage: RequirementsStage = pending ?? {
-      activityId: randomUUID(), task, key: task === "review" ? this.reviewRowKey(due!) : task === "feedback" ? nextStageKey(state, "kiln:feedback") : planned ? planned.key : expected ? nextStageKey(state, expected.skill) : "kiln:next",
+      activityId: randomUUID(), task, key: task === "review" ? this.reviewRowKey(due!) : task === "feedback" ? nextStageKey(state, FEEDBACK_STAGE) : planned ? planned.key : expected ? nextStageKey(state, expected.skill) : "kiln:next",
       ...(expected ? { expected: { skill: expected.skill, title: expected.title } } : {}), reaches: expected?.reaches ?? [], ran: [], startedAt: this.now().toISOString(),
       // Until its session's end is judged, what it was started for still stands: a stop before that leaves it so.
       ...(task === "feedback" ? { messageIds: waiting.map(message => message.id), noStanding: true as const } : {}), ...(reviewPage ? { reviewPage } : {}),
@@ -13096,7 +13243,7 @@ export class Engine {
    */
   private releaseLimits(): boolean {
     const ledger = this.record.auditLoops;
-    if (!ledger?.atPullRequest || this.record.completedAt || this.processRan(PR_PHASE_KEY)) return false;
+    if (!ledger?.atPullRequest || this.runComplete || this.pullRequestRan) return false;
     delete ledger.atPullRequest;
     return true;
   }
@@ -18772,7 +18919,7 @@ export class Engine {
   }
 
   isPhaseDone(phaseKey: string): boolean {
-    return phaseKey === PR_PHASE_KEY ? this.record.completedAt !== undefined : this.record.phases[phaseKey]?.doneAt !== undefined;
+    return phaseKey === PR_PHASE_KEY ? this.runComplete : this.record.phases[phaseKey]?.doneAt !== undefined;
   }
 
   /** The first leaf not closed in the recorded plan, or `pr` when every leaf there is closed. */
@@ -19087,8 +19234,19 @@ export class Engine {
 
   /** Keeps what the Models tab's rows that are over ran with (Kiln Follow Your Run UI AC-MODELS-04), judged for the run as a whole, whichever lane's work is being saved. */
   private keepRowsOver(): void {
-    const becameOver = this.asRun(() => { const kept = this.modelsTab.keepRowsOver(new Date().toISOString()); return this.rowOverBeforeStart() || kept; });
+    const becameOver = this.asRun(() => { const kept = this.modelsTab.keepRowsOver(new Date().toISOString()); return [this.rowOverBeforeStart(), this.offerGone(), kept].includes(true); });
     if (becameOver) queueMicrotask(() => { if (!this.closed && !this.stopping && this.modelsTab.followAgain()) this.modelChoicesChanged(); });
+  }
+
+  /** The finished run offered new phases when its record was last saved. */
+  private offeredNewPhases = false;
+  /** An offer of new phases that went away unaccepted closes the rows it had opened, so either tab may follow the defaults again (Kiln Follow Your Run UI AC-DEFAULTS-03). */
+  private offerGone(): boolean {
+    const standing = this.newPhases;
+    const gone = this.offeredNewPhases && standing === undefined;
+    this.offeredNewPhases = standing === "offered";
+    if (gone) this.settingsTab.followAgain();
+    return gone;
   }
 
   /**
@@ -19212,6 +19370,10 @@ const SETTING_UP = "Kiln is preparing the accepted workspace. Wait before changi
 interface SessionSummary { stamp: string; firstStartedAt?: string; lastStartedAt?: string; runs: number; ran: boolean; began: boolean; firstResponseAt?: string }
 
 /** Why a model command or Change is refused on a finished run. */
+/** How long a repository whose origin didn't answer waits before it is asked for its base branch again. */
+const NAMED_BASE_RETRY_MS = 30_000;
+/** The stem of a feedback session's stage key: `kiln:feedback#1`. */
+const FEEDBACK_STAGE = "kiln:feedback";
 const RUN_COMPLETE_REASON = "The run is complete; no activity is left to change.";
 
 /** What `POST /api/model` and `kiln model` change: one phase's choice, this PRD's Audits choice, its Preflight choice or its Pull request choice. */

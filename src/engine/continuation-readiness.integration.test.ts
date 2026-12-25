@@ -4,7 +4,7 @@ import { afterEach, expect, it } from "vitest";
 
 
 import { createCometContinuation, COMET_DIRECTORY, cometPhase } from "../test-support/comet-continuation-fixture.js";
-import { git } from "../test-support/git-repositories.js";
+import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import type { Harness } from "../test-support/engine-harness.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { formatDecisionLine } from "../underway-output.js";
@@ -129,6 +129,19 @@ it("leaves out of a continuation a later phase's address path that Kiln would as
   expect(check.result?.proposal?.repositories.map(repo => repo.name)).toEqual(["comet-library"]);
   // The questions that let Kiln merge still name it, without a branch (Kiln Follow Your Run UI AC-SETTINGS-04).
   expect(h.engine.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toContainEqual(["ledger", undefined]);
+});
+
+it("names in the questions that let Kiln merge a repository only the new phases use whose base branch can't be told (Kiln Follow Your Run UI AC-SETTINGS-04)", async () => {
+  const f = await createCometContinuation(); h = f.h; f.integrate();
+  const origin = createGithubOrigin(h.sandbox, "fictional", "lending-api"); const repository = createRepository(h.sandbox, "lending-api", origin.url);
+  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  // Its default branch isn't there, nor any branch Kiln would take for one.
+  git(h.sandbox, repository, "push", "-q", "origin", "develop:refs/heads/topic");
+  f.write("phase-10-catalog.md", naming(cometPhase(10), "lending-api") + "\n## Phase dependencies\n9.\n");
+  commitPlan(f, "test: phase 10 names the lending API");
+  const check = await h.engine.checkCompletedPlan();
+  expect(check.result?.proposal?.problems.join(" ")).toContain("Establish a configured delivery base for lending-api");
+  expect(h.engine.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toEqual([["comet-library", "develop"], ["lending-api", undefined]]);
 });
 it("keeps a continuation blocked on an address path Kiln would ask about when the first phase's preparation reads it (find repositories anywhere AC-ASK-07)", async () => {
   const f = await createCometContinuation(); h = f.h;

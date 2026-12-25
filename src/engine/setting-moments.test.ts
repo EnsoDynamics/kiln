@@ -63,6 +63,22 @@ describe("a merge that waits for the person under Merge automatically", () => {
     expect(held({ merge: { sessionIds: [], stop: { kind: "blocked", at: AT } } })).toBe(true);
     expect(held({}, { billing: { hold: { phaseKey: "merge" } } })).toBe(true);
   });
+  it("is held back while Kiln exits only when Kiln was going to start it itself (AC-SETTINGS-01)", () => {
+    const waits = (more: object, facts: Partial<MomentFacts> = {}) => settingMoments(recordOf({ completedAt: AT, settings: { autoMerge: true }, pullRequests: [{ repository: "acme/shop", number: 1, state: "open" }], afterDelivery: { pullRequests: [] }, ...more }), { ...FACTS, exiting: true, ...facts }).mergeWaitsForExit;
+    expect(waits({})).toBe(true);
+    expect(waits({}, { exiting: undefined } as never)).toBeUndefined();
+    expect(waits({ settings: {} })).toBeUndefined();
+    expect(waits({}, { mergeRan: true })).toBeUndefined();
+    expect(waits({ afterDelivery: { pullRequests: [], autoMerge: { outcome: "held", at: AT } } })).toBeUndefined();
+  });
+  it("lets the audit limits be judged by the loops run once a finished run works again, until its next pull request session (AC-PLAN-02)", () => {
+    const loop = (kind: string, number: number) => ({ kind, number, activityKey: `audit-${kind}-${number}`, at: AT });
+    const record = recordOf({ completedAt: AT, auditLoops: { epochs: [], loops: [loop("delivery", 1), loop("delivery", 2)], atPullRequest: { at: AT, deliveryLimit: 4, testLimit: 4 } } });
+    const floor = (facts: Partial<MomentFacts>) => settingMoments(record, { ...FACTS, ...facts }).loopFloor.delivery;
+    expect(floor({})).toBe(0);
+    expect(floor({ workingAgain: true, pullRequestRan: true })).toBe(0);
+    expect(floor({ workingAgain: true, pullRequestRan: false })).toBe(2);
+  });
   it("fixes nothing for the finish to come once the run is working again (Kiln Follow Your Run UI AC-MERGE-02)", () => {
     const record = recordOf({ ...merge, afterDelivery: { ...merge.afterDelivery, autoMerge: { outcome: "refused", at: AT } } });
     expect(settingMoments(record, { ...FACTS, mergeRan: true })).toMatchObject({ buildOver: true, pullRequestOpen: true, mergeStarted: true, mergeHeld: true });

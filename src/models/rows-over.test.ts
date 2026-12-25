@@ -18,8 +18,8 @@ it("are over one after another: the Requirements rows, Preflight, the phases wit
   expect(rowsOver(NONE)).toEqual([]);
   expect(rowsOver({ ...NONE, requirementsOver: true }).sort()).toEqual(["refining_design", "requirements"]);
   expect(rowsOver({ ...NONE, preflightOver: true })).toEqual(["preflight"]);
-  // The build's end ends Preflight too, one that never ran included.
-  expect(rowsOver({ ...NONE, buildOver: true }).sort()).toEqual(["audits", "demanding", "mechanical", "preflight", "standard"]);
+  // The build's end alone doesn't end Preflight: going on may run another.
+  expect(rowsOver({ ...NONE, buildOver: true }).sort()).toEqual(["audits", "demanding", "mechanical", "standard"]);
   expect(rowsOver({ requirementsOver: true, buildOver: true, preflightOver: true, mergeStarted: true }).sort()).toEqual([...DEFAULTS_ROWS].sort());
 });
 

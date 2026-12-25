@@ -49,7 +49,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", "settings_defaults", "resume_all", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", "settings_defaults", "resume_all", ...(saveModelDefaults ? ["model_defaults", "model_follow_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
@@ -129,17 +129,19 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       return send(c, result({ ...facts, data: continuationFacts(answer.check, startPath(engine.record)) }, answer.check.status === "failed" ? [errorFact("check_unavailable", answer.check.errors.join(" ") || "The check for new phases could not read the plan.")] : []));
     } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
-  // `kiln model-defaults … --prd` naming the first choice of Preflight, Audits or Final pull request while the PRD's record holds one made on the plan (Kiln Accounts and Usage AC-MODELS-03, "Command line"; Kiln Follow Your Run UI AC-PLAN-02): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record.
+  // `kiln model-defaults … --prd` naming the first choice of Preflight, Audits or Final pull request while the PRD's record holds one made on the plan (Kiln Accounts and Usage AC-MODELS-03, "Command line"; Kiln Follow Your Run UI AC-PLAN-02): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record; and `use-defaults` and `save-as-defaults`, which first keep what the rows that can't change ran with (AC-DEFAULTS-02).
   if (saveModelDefaults) app.post("/api/control/v1/model-defaults", async c => {
     const engine = current(); const facts = { prd_path: resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record)), execution_id: engine.record.executionId! };
     try {
       let body: unknown; try { body = strictJson(await c.req.text()); } catch { throw new ControlFailure("invalid_input", "A valid JSON save is required.", 2); }
-      const save = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).save : undefined;
-      if (!save || typeof save !== "object" || Object.keys(body as object).length !== 1 || (save as Record<string, unknown>).target !== "this_prd") throw new ControlFailure("invalid_input", "Send save with target this_prd.", 2);
-      const answer = await saveModelDefaults(body as Record<string, unknown>);
+      const sent = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+      const keys = Object.keys(sent).sort().join();
+      const ofThisPrd = keys === "save" && !!sent.save && typeof sent.save === "object" && (sent.save as Record<string, unknown>).target === "this_prd";
+      if (!ofThisPrd && keys !== "useDefaults" && keys !== "revision,saveAsDefaults") throw new ControlFailure("invalid_input", "Send save with target this_prd, useDefaults, or saveAsDefaults with its revision.", 2);
+      const answer = await saveModelDefaults(sent);
       if (answer.status === 200) return send(c, result({ ...facts, data: answer.body }));
       const { reason, code, source, path, canRestore } = answer.body;
-      if (code === "setting_fixed") return send(c, result(facts, [errorFact("setting_fixed", String(reason))]));
+      if (code === "setting_fixed" || code === "nothing_to_save") return send(c, result(facts, [errorFact(code, String(reason))]));
       // A refused record write is the control's refusal (exit 3); a file that can't be read, or a record write that didn't succeed after the file was written, is state (exit 4); anything else is the save's own check.
       const error = answer.status === 409 ? code === "control_unavailable" ? "control_unavailable" : "state_unavailable" : answer.status === 500 ? "state_unavailable" : "invalid_input";
       return send(c, result({ ...facts, ...(source === undefined ? {} : { source, path, can_restore: canRestore }) }, [errorFact(error, String(reason ?? "The save was refused."))]));

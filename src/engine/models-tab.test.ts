@@ -39,6 +39,13 @@ describe("the Preflight row", () => {
     expect(tabOf({ requirements: newRequirements() }, { requirements: { refined: false, early: "ahead", final: "ahead" } }, { noBuildPreflight: () => true }).row("preflight").canChange).toBe(true);
   });
 
+  it("stays open once the pull request's session has run while going on would run another, as after a pause (AC-MODELS-04)", () => {
+    const at = (ahead: boolean, more: Partial<PrdRecord> = preflightDone) => tabOf(more, { buildOver: true }, { preflightAhead: () => ahead }).row("preflight").canChange;
+    expect([at(true), at(false)]).toEqual([true, false]);
+    // One that never ran is over with the build, when none is ahead.
+    expect([at(true, {}), at(false, {})]).toEqual([true, false]);
+  });
+
   it("can always be changed when Start on the Folder missing page starts over from the base branch", () => {
     expect(tabOf(preflightDone, {}).row("preflight").canChange).toBe(false);
     // After the pull request's session ran, that start runs every row of the build again.
@@ -93,6 +100,21 @@ it("shows, once new phases are accepted, the choices the new run will use, and w
   expect(requirements).toMatchObject({ first: { family: "haiku" } });
 });
 
+it("says in the terminal, as on the page, that the Final pull request row is Running now while the merge runs and Done once it is over (AC-MODELS-04)", () => {
+  const said = (state: "open" | "merged") => {
+    const { record } = tabOf({ completedAt: AT, pullRequests: [{ repository: "shop", number: 1, url: "https://example.test/1", state: "open" }], afterDelivery: { pullRequests: [{ repository: "shop", number: 1, state }] } } as unknown as Partial<PrdRecord>);
+    record.modelRowsOver = { rows: { pull_request: { first: choice("claude_code", "opus"), fallbacks: [], at: AT } } } as unknown as NonNullable<PrdRecord["modelRowsOver"]>;
+    return recordedFixedRows(record, () => true, undefined).pull_request?.reason;
+  };
+  expect([said("open"), said("merged")]).toEqual(["Running now", "Done"]);
+});
+
+it("says nothing can change once new phases are accepted, and offers the buttons while they are offered (AC-DEFAULTS-01)", () => {
+  const at = (newPhases: "offered" | "accepted") => { const { tab, paths } = tabOf({ completedAt: AT }, { buildOver: true, pullRequestOpen: true, newPhases }); own(paths, { rows: { standard: { first: choice("codex", "sol"), fallbacks: [] } } }); return tab.view(); };
+  expect(at("offered")).toMatchObject({ standing: "own", canSave: true, canGoBack: true });
+  expect(at("accepted")).toMatchObject({ standing: "closed", mergeStarted: true, canSave: false, canGoBack: false });
+});
+
 it("shows a percentage only for a provider the table names, never for one now in force on a row that is over (AC-MODELS-01)", () => {
   const { tab, paths, record } = tabOf(preflightDone);
   own(paths, { rows: { preflight: { first: choice("antigravity", "gemini-neon") } } });
@@ -124,6 +146,19 @@ describe("Go back to my defaults while the pull request session is being launche
     expect(record.modelRowsOver?.rows.standard).toBeUndefined();
     expect(row("standard").canChange).toBe(true);
     expect(row("standard").first.family).not.toBe("haiku");
+  });
+
+  it("keeps what every row that can't change shows before the PRD follows the defaults, as requirements done by hand before Start (AC-DEFAULTS-02)", () => {
+    const { tab, paths, row, record } = tabOf({ startedAt: undefined } as never, { runStarted: false });
+    own(paths, { rows: { requirements: { first: choice("claude_code", "haiku"), fallbacks: [] } } });
+    expect(row("requirements")).toMatchObject({ canChange: false, first: { family: "haiku" } });
+    expect(tab.holdLaunching(AT)).toBe(false);
+    expect(tab.holdLaunching(AT, true)).toBe(true);
+    useDefaults(paths);
+    expect(row("requirements")).toMatchObject({ canChange: false, first: { family: "haiku" } });
+    expect(record.modelRowsOver?.rows.requirements).not.toHaveProperty("launching");
+    expect(record.modelRowsOver?.rows.standard).toBeUndefined();
+    expect(tab.holdLaunching(AT, true)).toBe(false);
   });
 
   it("holds nothing when no launch is under way", () => { expect(tabOf().tab.holdLaunching(AT)).toBe(false); });

@@ -316,8 +316,8 @@ describe("`POST /api/control/v1/model-defaults`, the controller's save for a com
     expect(((await get("/api/control/v1/capabilities")).body.features as string[])).toContain("model_defaults");
     expect(await h.engine.changeModel("audits", ownAudits)).toEqual({ ok: true });
     const control = (body: unknown) => post("/api/control/v1/model-defaults", body);
-    // Only a save for this PRD, and nothing else, is taken.
-    for (const body of [{ save: { target: "every_prd", changes: { restore: true } } }, { useDefaults: true }, { save: { target: "this_prd", changes: { restore: true } }, revision: "x" }]) {
+    // Only a save for this PRD, and going back to the defaults or saving them as such on their own, are taken.
+    for (const body of [{ save: { target: "every_prd", changes: { restore: true } } }, { useDefaults: false }, { useDefaults: true, saveAsDefaults: true }, { saveAsDefaults: true }, { save: { target: "this_prd", changes: { restore: true } }, revision: "x" }]) {
       expect(await control(body)).toMatchObject({ status: 400, exit: "2", body: { ok: false, errors: [{ code: "invalid_input" }] } });
     }
     const busy = vi.spyOn(h.engine.commands, "busy", "get").mockReturnValue(true);

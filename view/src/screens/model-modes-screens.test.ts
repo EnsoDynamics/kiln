@@ -128,11 +128,11 @@ describe("the audits' and the pull request's rows before Start, and what a tier 
     for (const key of ["planned-delivery-audit", "planned-test-audit"]) expect(runsOn(page, key)).toBe("GPT Sol · extra high Codex Fallback");
   });
 
-  it("say where a standard phase's model is set: Model defaults, this PRD's own settings, or the one model", () => {
+  it("say where a standard phase's model is set: Model defaults, this PRD's Models tab, or the one model", () => {
     expect(tierExplanation({ value: "standard" }, { mode: "recommended", source: "defaults" }).body).toBe("Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set in Model defaults.");
-    expect(tierExplanation({ value: "standard" }, { mode: "recommended", source: "prd" }).body).toBe("Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set in this PRD's own settings.");
+    expect(tierExplanation({ value: "standard" }, { mode: "recommended", source: "prd" }).body).toBe("Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set on this PRD’s Models tab.");
     expect(tierExplanation({ value: "standard" }, { mode: "one_model", source: "defaults" }).body).toBe("Each phase document rates how capable a model its build needs. Standard is the usual rating. One model runs everything for now, and it is set in Model defaults.");
-    expect(tierExplanation({ value: "standard" }, { mode: "one_model", source: "prd" }).body).toContain("it is set in this PRD's own settings.");
+    expect(tierExplanation({ value: "standard" }, { mode: "one_model", source: "prd" }).body).toContain("it is set on this PRD’s Models tab.");
   });
 });
 
@@ -144,9 +144,9 @@ describe("Change on the Preflight and pull request rows (Kiln Preflight and Pull
     expect(rowModelTarget({ id: "preflight-planned", kind: "preflight" })).toBe("preflight");
     expect(rowModelTarget({ id: "planned-test-audit", kind: "test_audit", plannedActivity: true })).toBe("audits");
     expect(rowModelTarget({ id: "3" })).toEqual({ phase: "3" });
-    // The merge and a plan push run once the run is complete: their rows offer no Change.
+    // The merge runs once the run is complete: its row offers no Change. A push of new phases' plan runs on the Pull request choice (Kiln Follow Your Run UI AC-PLAN-02).
     expect(rowModelTarget({ id: "merge", kind: "merge" })).toBeUndefined();
-    expect(rowModelTarget({ id: "plan-push-op-1", kind: "plan_push" })).toBeUndefined();
+    expect(rowModelTarget({ id: "plan-push-op-1", kind: "plan_push" })).toBe("pull_request");
   });
 
   it("offers it on the pull request row of a run underway, marked Changed by you once changed", () => {

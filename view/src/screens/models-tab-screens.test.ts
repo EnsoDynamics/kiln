@@ -10,7 +10,9 @@ import { describe, expect, it } from "vitest";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { completeSnapshot, documentsFoundSnapshot, folderMissingSnapshot, handBackSnapshot, needsYouCrashedSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { sampleModelsTab } from "../../../src/test-support/sample-tabs.js";
+import { ROW_HELP } from "../../../src/models/model-rows.js";
 import FolderSetupPanel from "../components/FolderSetupPanel.svelte";
+import ModelsTable from "../components/ModelsTable.svelte";
 import { tabOf, text } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
@@ -72,6 +74,15 @@ describe("one table of models on every page (AC-MODELS-01, AC-SAME-03)", () => {
     const panel = strip(render(FolderSetupPanel, { props: { snapshot: folderMissingSnapshot("merged"), now: RUNNING_NOW, config, connected: true } }).body);
     expect(table(panel).map(group => [group.group, group.rows.map(row => row.row)])).toEqual(GROUPS);
     expect(panel).toContain("data-open-defaults");
+  });
+
+  it("on Model defaults says nothing of the PRD the page was opened from (AC-MODELS-06)", () => {
+    const snapshot = runningSnapshot();
+    snapshot.preflight = { planned: { before: "3" } } as Snapshot["preflight"];
+    const { agents, starts, table: shown } = sampleModelsTab({});
+    const drawn = (planned?: true) => rowOf(strip(render(ModelsTable, { props: { table: shown!, agents, starts, snapshot, save: async () => ({ ok: true as const }), ...(planned ? { planned } : {}) } }).body), "preflight")!.name;
+    expect(drawn(true)).toBe("Preflight Access check before phase 3");
+    expect(drawn()).toBe(`Preflight ${ROW_HELP.preflight}`);
   });
 
   it("names each kind of work with what it is, and each choice by its place, provider and model with its effort", () => {

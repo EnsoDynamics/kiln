@@ -36,7 +36,7 @@ import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import type { CommandResult, Engine, ExitNotice, SettingsChange as RunSettingsChange } from "../engine/engine.js";
 import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
 import { startFromChoice } from "../engine/finished-start-from.js";
-import { modelsTable } from "../engine/models-tab.js";
+import { modelsTable, NEW_PHASES_ON_THESE } from "../engine/models-tab.js";
 import { buildSnapshot, labelledExecution, labelledPlanCheck, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { NewerSchemaError } from "../state/records.js";
@@ -706,9 +706,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       if (problem) return refused(422, problem);
     }
     // Once the build is over the Models tab has neither button, so a press from a page drawn before then changes nothing (Kiln Follow Your Run UI AC-DEFAULTS-02).
-    if ("saveAsDefaults" in request || "useDefaults" in request && revision !== undefined) {
+    if ("saveAsDefaults" in request || "useDefaults" in request) {
       const modelsTab = engine.modelsTab.view();
-      if (modelsTab.standing === "closed" && !modelsTab.unreadable) return { status: 409, body: { ok: false, code: "nothing_to_save", reason: "The build is over, so these models can no longer be saved as your defaults or go back to them.", modelsTab } };
+      // The command sends no revision, and is refused too while accepted new phases are about to start on these models.
+      const accepted = engine.newPhases === "accepted";
+      if (accepted && !modelsTab.unreadable) return { status: 409, body: { ok: false, code: "nothing_to_save", reason: NEW_PHASES_ON_THESE, modelsTab } };
+      if (("saveAsDefaults" in request || revision !== undefined) && modelsTab.standing === "closed" && !modelsTab.unreadable) return { status: 409, body: { ok: false, code: "nothing_to_save", reason: "The build is over, so these models can no longer be saved as your defaults or go back to them.", modelsTab } };
     }
     const fixed = engine.modelsTab.fixed();
     const returned = save?.target === "this_prd" ? engine.planEntriesGivenUp(save.changes) : [];
@@ -716,7 +719,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const reason = engine.rowReturnRefusal(returned);
       if (reason) return { status: 409, body: { ok: false, code: "control_unavailable", reason } };
     }
-    if (save || "useDefaults" in request || "saveAsDefaults" in request) engine.holdLaunchingRows();
+    if (save) engine.holdLaunchingRows();
+    if ("useDefaults" in request || "saveAsDefaults" in request) engine.holdLaunchingRows(true);
     const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists, revision, true, request.save.target === "this_prd" ? fixed : {})
       : "saveAsDefaults" in request ? saveAsDefaults(engine.settingsPaths, engine.modelContext.lists, fixed, revision)
       : "useDefaults" in request ? useDefaults(engine.settingsPaths, revision)

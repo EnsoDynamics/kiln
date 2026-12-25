@@ -63,33 +63,44 @@ export function rowsNamed(change: SettingsChange, loops?: Partial<AuditLoopSetti
   return [...named];
 }
 
+/** What a new PRD starts with: the saved settings, or Kiln's own while they can't be read. */
+const newPrdValues = (read: SettingsDefaultsRead): SavedSettings => read.ok ? read.values : structuredClone(SHIPPED_SETTINGS) as SavedSettings;
+
+const followsSaved = (record: PrdRecord): boolean => record.startedAt === undefined && !record.ownSettings;
+
+/**
+ * Brings the record of a PRD that follows the saved settings up to them; an audit it skips stays
+ * skipped, and any other record is left as it is. The tab does it to its own record, and `kiln
+ * settings` to a copy of the saved one, so both say what the PRD would start with (AC-DEFAULTS-03).
+ *
+ *   followSavedSettings(record, readSettingsDefaults(settingsDefaultsPath(process.env)))
+ */
+export function followSavedSettings(record: PrdRecord, read: SettingsDefaultsRead): void {
+  if (!followsSaved(record)) return;
+  const values = newPrdValues(read);
+  const settings: Settings = record.settings;
+  const limits = loopSettings(settings);
+  if (record.requirements) settings.waitAtEarlyReview = values.waitAtEarlyReview;
+  if (values.phasesRun.choice === "in_parallel") settings.phasesRun = { max: values.phasesRun.atMost }; else delete settings.phasesRun;
+  const next = { deliveryLimit: limits.deliveryLimit === 0 ? 0 : values.auditLoops.deliveryLimit, testLimit: limits.testLimit === 0 ? 0 : values.auditLoops.testLimit };
+  settings.auditLoops = { ...limits, ...next };
+  settings.resumeAfterUsageLimit = values.resumeAfterUsageLimit;
+  settings.keepAwake = values.keepAwake;
+}
+
 export class SettingsTab {
   constructor(private readonly host: SettingsTabHost) {}
 
   private get record(): PrdRecord { return this.host.record; }
   read(): SettingsDefaultsRead { return readSettingsDefaults(this.host.path); }
-  /** What a new PRD starts with: the saved settings, or Kiln's own while they can't be read. */
-  private static values(read: SettingsDefaultsRead): SavedSettings { return read.ok ? read.values : structuredClone(SHIPPED_SETTINGS) as SavedSettings; }
-
   /** Whether the saved settings reach this PRD: it hasn't started and has none of its own (AC-DEFAULTS-01). */
-  get follows(): boolean { return this.record.startedAt === undefined && !this.record.ownSettings; }
+  get follows(): boolean { return followsSaved(this.record); }
 
   /**
    * Brings a PRD that follows the saved settings up to them; an audit it skips stays skipped. The
    * tab reads them so at each draw, and Start once more, which fixes them in the record.
    */
-  follow(): void {
-    if (!this.follows) return;
-    const values = SettingsTab.values(this.read());
-    const settings: Settings = this.record.settings;
-    const limits = loopSettings(settings);
-    if (this.record.requirements) settings.waitAtEarlyReview = values.waitAtEarlyReview;
-    if (values.phasesRun.choice === "in_parallel") settings.phasesRun = { max: values.phasesRun.atMost }; else delete settings.phasesRun;
-    const next = { deliveryLimit: limits.deliveryLimit === 0 ? 0 : values.auditLoops.deliveryLimit, testLimit: limits.testLimit === 0 ? 0 : values.auditLoops.testLimit };
-    settings.auditLoops = { ...limits, ...next };
-    settings.resumeAfterUsageLimit = values.resumeAfterUsageLimit;
-    settings.keepAwake = values.keepAwake;
-  }
+  follow(): void { followSavedSettings(this.record, this.read()); }
 
   /** Why a PRD that follows the saved settings can't start: they can't be read, and a run must not start on settings the person didn't choose. */
   startHold(): string | undefined {
@@ -108,15 +119,16 @@ export class SettingsTab {
   }
 
   private different(read: SettingsDefaultsRead, values = settingValues(this.record), rows = this.rows()): SavableRowKey[] {
-    return differentSettings(values, SettingsTab.values(read), rows, this.record.settingsChangedHere ?? []);
+    return differentSettings(values, newPrdValues(read), rows, this.record.settingsChangedHere ?? []);
   }
 
   /** Notes the rows a change just set, before the caller saves: this PRD has settings of its own from the first one that can be saved. */
   note(named: readonly SettingRowKey[]): void {
     const keys = SAVABLE_ROWS.filter(key => named.includes(key));
-    if (!keys.length) return;
     const read = this.read();
-    const saved = SettingsTab.values(read);
+    // A change to a setting no default holds marks nothing, and is still a change made on this PRD (AC-DEFAULTS-03).
+    if (!keys.length) return this.followAgain(read);
+    const saved = newPrdValues(read);
     const values = settingValues(this.record);
     const kept = (key: SavableRowKey) => LOOP_ROWS.includes(key) && savableValue(values, key) === 0;
     const list = new Set(this.record.settingsChangedHere ?? []);
@@ -147,7 +159,7 @@ export class SettingsTab {
 
   view(): SettingsTabView {
     const read = this.read();
-    const saved = SettingsTab.values(read);
+    const saved = newPrdValues(read);
     const values = settingValues(this.record);
     const moments = this.host.moments();
     const rows = settingRows(values, moments);
@@ -176,13 +188,13 @@ export class SettingsTab {
       this.record.savingSettingsOver = read.revision;
       this.host.save();
       let saved: ReturnType<typeof saveSettingsDefaults>;
-      try { saved = saveSettingsDefaults(this.host.path, now => now.ok && now.revision === read.revision ? undefined : "stale", savedChange(values, SettingsTab.values(read), this.different(read, values, shown.rows))); }
+      try { saved = saveSettingsDefaults(this.host.path, now => now.ok && now.revision === read.revision ? undefined : "stale", savedChange(values, newPrdValues(read), this.different(read, values, shown.rows))); }
       // A write that failed left nothing half done, so the record must not say one was cut off.
       catch (error) { delete this.record.savingSettingsOver; this.host.save(); throw error; }
       delete this.record.savingSettingsOver;
       if (saved.refused !== undefined) { this.host.save(); return STALE; }
     } else {
-      const { auditLoops, phasesRun, ...rest } = goBackChange(values, SettingsTab.values(read), shown.rows);
+      const { auditLoops, phasesRun, ...rest } = goBackChange(values, newPrdValues(read), shown.rows);
       const back = await this.host.apply({ ...rest, ...(phasesRun ? { phasesRun: phasesRun.choice === "in_parallel" ? { choice: "in_parallel", atMost: phasesRun.atMost } : { choice: "one_at_a_time" } } : {}) }, shown.rows.some(row => LOOP_ROWS.includes(row.key as SavableRowKey) && row.canChange) ? auditLoops : undefined);
       if (!back.ok) return back;
     }

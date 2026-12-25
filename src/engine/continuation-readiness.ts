@@ -109,11 +109,13 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
   // A repository Kiln would ask about is left out: the stop before the phase that names it asks (find repositories anywhere AC-ASK-07), unless the first phase's preparation reads it.
   // So is it on a branch, unless a phase closed there names it: that phase's work must be found.
   const namedClosed = (written: string) => accounting.leaves.find(leaf => leaf.classification === "closed_on_branch" && candidate.plan.phases.some(phase => (phase.id === leaf.id || isAncestorOf(phase.id, leaf.id)) && phase.repositories.includes(written)))?.id;
+  /** Names a repository the offer has no base for, once, for the merge question. */
+  const leaveOut = (about: { name: string; label: string }) => { if (!withoutBase.some(one => one.name === about.name)) withoutBase.push(about); };
   const prepared = names.length ? preparationReads(candidate, writtenDirectory(record), first, record.repository.name) : new Set<string>();
   for (const written of names) {
     const reached = reachedName(written, record.repository.name, reach.get(written));
     const closedBy = "problem" in reached ? namedClosed(written) : undefined;
-    if ("problem" in reached) { const row = reach.get(written); const about = row?.kind === "repository" ? { name: row.row.addressPath, label: labelAmong({ shortName: row.row.shortName, addressPath: row.row.addressPath }, labels) } : { name: written, label: written }; if (!withoutBase.some(one => one.name === about.name)) withoutBase.push(about); }
+    if ("problem" in reached) { const row = reach.get(written); const about = row?.kind === "repository" ? { name: row.row.addressPath, label: labelAmong({ shortName: row.row.shortName, addressPath: row.row.addressPath }, labels) } : { name: written, label: written }; leaveOut(about); }
     if ("question" in reached && !prepared.has(written.toLowerCase()) && closedBy === undefined) continue;
     if ("problem" in reached) { if (reached.unavailable) throw new Error(`source_unavailable: ${reached.problem} Restore repository access, then check again.`); problems.push(closedBy === undefined ? reached.problem : `Phase ${closedBy}: ${reached.problem}`); continue; }
     const name = reached.name;
@@ -122,11 +124,11 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     let repo: { mainCheckoutPath: string; github: string; baseBranch: string; shortName?: string } | undefined = record.repositories.find(one => one.name === name);
     if (!repo) {
       const found = reached.row?.found ? { ok: true as const, repository: reached.row.found } : await findRepository(git, repositoriesParent(shared), name, first?.fileName ?? "current plan");
-      if (!found.ok) { if (found.unavailable) throw new Error(`source_unavailable: ${found.problem} Restore repository access, then check again.`); problems.push(found.problem); continue; }
+      if (!found.ok) { if (found.unavailable) throw new Error(`source_unavailable: ${found.problem} Restore repository access, then check again.`); problems.push(found.problem); leaveOut({ name, label: shown(name) }); continue; }
       const origin = await originBranches(git, found.repository.mainCheckoutPath);
       if (!origin.ok) throw new Error(`source_unavailable: Could not read ${shown(name)}'s delivery bases: ${origin.error}. Restore repository access, then check for new phases again.`);
       const baseBranch = record.settings.bases[name] ?? defaultBaseBranch(origin.value);
-      if (!baseBranch) { problems.push(`Establish a configured delivery base for ${shown(name)}, then check again.`); continue; }
+      if (!baseBranch) { leaveOut({ name: found.repository.github, label: shown(name) }); problems.push(`Establish a configured delivery base for ${shown(name)}, then check again.`); continue; }
       repo = { ...found.repository, baseBranch };
     }
     const path = name === record.repository.name ? shared : expandHome(repo.mainCheckoutPath);

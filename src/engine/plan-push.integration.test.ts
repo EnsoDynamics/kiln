@@ -649,6 +649,15 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("needs_you");
     expect(page.afterDelivery!.planPush!.state).toBe("stopped");
+    // Its row takes another model, since no agent has run on the one it has (Kiln Follow Your Run UI AC-PLAN-02).
+    expect(page.phases.find(row => row.id === key)!.model!.change).toMatchObject({ available: true });
+    expect(await h!.engine.changeModel("pull_request", { agentId: "claude_code", model: "sonnet", effort: "low" })).toEqual({ ok: true });
+    expect(buildSnapshot(h!.engine).phases.find(row => row.id === key)!.model).toMatchObject({ choice: { modelName: "Sonnet 5.5", effort: "low" } });
+    for (const other of ["audits", "preflight", { phase: "1" }] as const) expect(h!.engine.checkModelChange(other, "default"), JSON.stringify(other)).toMatchObject({ ok: false, status: 409 });
+    // The push is the next work, then the phases Kiln starts once the plan is pushed (AC-ACCOUNTS-02).
+    expect(h!.engine.accountsContext(key, false).next?.name).toBe("the push");
+    const { rowsAhead, launchOrder } = h!.engine as unknown as { rowsAhead(): { key: string }[]; launchOrder(rows: { key: string }[], current: string): string[] };
+    expect(launchOrder.call(h!.engine, rowsAhead.call(h!.engine), key).filter(one => one === key || /^\d/.test(one))).toEqual([key, "9"]);
     // Billing that refuses the launch refuses a terminal session too, with the reason (Kiln Follow Your Run UI AC-STOP-02).
     expect(terminalOffer(h!.engine, key, page)).toEqual({ kind: "withheld", line: expect.stringMatching(/API/) });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session stopped before pushing the plan; it needs you.");
@@ -663,7 +672,9 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await control("check-again");
     await waitFor(() => pushCalls().length === 1 && remoteHead() !== before, 30_000);
-    expect(h!.engine.sessionRecord(key, h!.engine.historicalExecution(finishedExecution)!.record.phases[key]!.sessionIds[0]!)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
+    const ran = h!.engine.sessionRecord(key, h!.engine.historicalExecution(finishedExecution)!.record.phases[key]!.sessionIds[0]!)!;
+    expect(ran.model).toContain("sonnet");
+    expect(ran.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
     expect(remoteHead()).toBe(localHead());
   });
 

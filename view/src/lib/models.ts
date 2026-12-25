@@ -105,22 +105,23 @@ export type ModelTarget = { phase: string } | "audits" | "preflight" | "pull_req
  * What a plan row's Change targets (Kiln Model Modes, "HTTP"; Kiln Preflight and Pull Request
  * Models AC-SPLIT-01): a Delivery audit or Test audit row the Audits choice; a Preflight row the
  * Preflight choice and a pull request row the Pull request choice, whatever phase id it also
- * carries; a phase its own. A merge or push row offers none.
+ * carries; a push of new phases' plan the Pull request choice it runs on; a phase its own. A merge
+ * row offers none.
  *
  *   rowModelTarget({ id: "pr", kind: "final_delivery" })  // "pull_request"
  */
 export function rowModelTarget(row: { id: string; kind?: string | undefined; plannedActivity?: boolean | undefined }): ModelTarget | undefined {
   if (row.kind === "delivery_audit" || row.kind === "test_audit") return "audits";
   if (row.kind === "preflight") return "preflight";
-  if (row.kind === "final_delivery") return "pull_request";
+  if (row.kind === "final_delivery" || row.kind === "plan_push") return "pull_request";
   return (row.kind === undefined || row.kind === "implementation") && !row.plannedActivity ? { phase: row.id } : undefined;
 }
 
 type ModelSettings = Snapshot["settings"]["models"];
 
-/** Where the settings in force are set, as an explanation names it. */
+/** Where the settings in force are set, as an explanation names it: this PRD's Models tab, or Model defaults (Kiln Follow Your Run UI AC-KEEP-01). */
 function settingsPlace(models: Pick<ModelSettings, "source"> | undefined): string {
-  return models?.source === "prd" ? "this PRD's own settings" : "Model defaults";
+  return models?.source === "prd" ? "on this PRD’s Models tab" : "in Model defaults";
 }
 
 /** What an information control shows (AC-TIER-02's table). */
@@ -135,7 +136,7 @@ const FROM_LINE = "From the phase document's Model tier line.";
  *   tierExplanation({ value: "mechanical", reason: "Repeats phase 1's label builder." })
  *   // { heading: "Why this phase is mechanical", body: "Repeats phase 1's label builder.", source: "From the phase document's Model tier line." }
  *
- * Standard says where the model is set: Model defaults, this PRD's own settings, or the one model
+ * Standard says where the model is set: Model defaults, this PRD's Models tab, or the one model
  * while it runs everything (Kiln Model Modes AC-MODE-02, AC-SAVE-04).
  */
 export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mode" | "source">): TierExplanation {
@@ -145,8 +146,8 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
       return { heading: `Why this phase is ${tier.value}`, body: tier.reason ?? "The phase document's Model tier line gives no reason.", source: FROM_LINE };
     case "standard":
       return { heading: "What standard means", body: models?.mode === "one_model"
-        ? `Each phase document rates how capable a model its build needs. Standard is the usual rating. One model runs everything for now, and it is set in ${settingsPlace(models)}.`
-        : `Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set in ${settingsPlace(models)}.` };
+        ? `Each phase document rates how capable a model its build needs. Standard is the usual rating. One model runs everything for now, and it is set ${settingsPlace(models)}.`
+        : `Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set ${settingsPlace(models)}.` };
     case "not_rated":
       return { heading: "What not rated means", body: "This phase document has no Model tier line, so Kiln treats the phase as standard." };
   }
@@ -404,8 +405,7 @@ export function preflightHelp(snapshot: Pick<Snapshot, "preflight">): string {
   return `Access check before the ${before.includes("delivery") ? "delivery audit" : before.includes("test") ? "test audit" : "final pull request"}`;
 }
 
-/** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */
-export function cursorCatalogKey(agents: Snapshot["agents"]): string {
-  const cursor = agents.find(agent => agent.agentId === "cursor");
-  return cursor ? JSON.stringify([cursor.installed, cursor.pending, cursor.modelListError, cursor.models?.map(model => model.value)]) : "";
+/** Model defaults' families are read separately from the live snapshot, again when any provider's list changes: read after the page opened, refused, or offering other models or efforts (Kiln Follow Your Run UI AC-MODELS-02). */
+export function modelCatalogKey(agents: Snapshot["agents"]): string {
+  return JSON.stringify(agents.map(agent => [agent.agentId, agent.installed, agent.pending, agent.modelListError, agent.models?.map(model => [model.value, model.displayName, model.efforts])]));
 }

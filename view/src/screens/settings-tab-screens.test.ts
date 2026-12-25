@@ -93,9 +93,9 @@ describe("a row before and after its moment (AC-SETTINGS-01)", () => {
 
   it("describes the pull request the new phases will open, not the finished run's merge that Kiln left to the person", () => {
     const at = (newPhases?: true, workingAgain?: true) => {
-      const snapshot = rowsAt(completeSnapshot(), { ...RUN, buildOver: true, pullRequestOpen: true, mergeStarted: true, merged: true, newPhases: "offered" }, { autoMerge: true }, newPhases ? { newPhases } : {});
+      const snapshot = rowsAt(completeSnapshot(), { ...RUN, buildOver: true, pullRequestOpen: true, ...(newPhases ? { mergeStarted: true, merged: true, newPhases: "offered" } : {}) }, { autoMerge: true }, newPhases ? { newPhases } : {});
       if (workingAgain) snapshot.feature.workingAgain = true;
-      snapshot.afterDelivery = { pullRequests: [], waiting: false, offer: { kind: "all_merged", available: false }, autoMerge: { outcome: "held", at: "2026-11-27T15:00:00Z" } } as unknown as Snapshot["afterDelivery"];
+      snapshot.afterDelivery = { pullRequests: [], waiting: !newPhases, offer: newPhases ? { kind: "all_merged", available: false } : { kind: "merge", available: true }, autoMerge: { outcome: "held", at: "2026-11-27T15:00:00Z" } } as unknown as Snapshot["afterDelivery"];
       return text(settingRow(draw(snapshot), "pull_request"));
     };
     expect(at()).toContain("the last audit reported a critical finding");
@@ -103,6 +103,18 @@ describe("a row before and after its moment (AC-SETTINGS-01)", () => {
     // Nor does it say what an earlier finish decided once the run is working again (AC-MERGE-02).
     expect(at(undefined, true)).not.toContain("critical finding");
     expect(at(true)).toContain("once its checks pass");
+  });
+
+  it("says where the merge is once the person has nothing left to press (AC-SETTINGS-01)", () => {
+    const at = (offer: string, moments: Partial<SettingMoments>, change: Partial<Snapshot> = {}) => {
+      const snapshot = Object.assign(rowsAt(completeSnapshot(), { ...RUN, buildOver: true, pullRequestOpen: true, ...moments }), change);
+      snapshot.afterDelivery = { pullRequests: offer === "all_merged" ? snapshot.pullRequests!.map(pull => ({ ...pull, state: "merged" })) : [], waiting: offer === "merge", offer: { kind: offer, available: true } } as unknown as Snapshot["afterDelivery"];
+      return text(settingRow(draw(snapshot), "pull_request"));
+    };
+    expect(at("merge", {})).toContain("when you press Merge");
+    expect(at("merge", { mergeStarted: true })).toContain("Kiln has started merging it into");
+    expect(at("all_merged", { mergeStarted: true, merged: true })).toContain("Merged into");
+    expect(at("nothing", { mergeStarted: true, merged: true }, { pullRequests: [] })).toContain("This run has no pull request to merge.");
   });
 
   it("names for early merges only the repositories set up by then, though Merge automatically reaches the others too (AC-SETTINGS-04)", () => {

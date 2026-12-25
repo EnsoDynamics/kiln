@@ -738,6 +738,12 @@ it("applies feedback sent while the stop's review is being made, and refreshes t
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   expect([h.engine.reviewStop, h.claudeCalls().length]).toEqual(["early", 7]);
+  // Once made, it isn't what comes next either, in the moment before Kiln waits at it (Kiln Follow Your Run UI AC-PLAN-02).
+  const passed = vi.spyOn(h.engine, "reviewStop", "get").mockReturnValue(undefined);
+  h.engine.record.requirements!.earlyReviewHeld = false;
+  expect(h.engine.noPlanReview()).toMatchObject({ key: "kiln:early" });
+  expect(h.engine.unfinishedActivityKeys()).toEqual([]);
+  passed.mockRestore();
 });
 
 it.skipIf(process.platform !== "darwin")("sends a delivered message the session never confirmed back to waiting for a fresh session, with no hold", async () => {
@@ -1387,6 +1393,21 @@ it("keeps the choice of what comes next for feedback sent while the final review
   git(h.sandbox, worktree, ...pullNamed(movedOn[0]!));
   expect((await post("start/check", {})).status).toBe(200);
   expect([holds().filter(one => one.includes("on origin has commits")), view().requirements!.build!.checksFailed]).toEqual([[], undefined]);
+
+  // Repositories the plan named that aren't set up yet stay named while a check finds the plan unreadable (AC-SETTINGS-04).
+  const inner = h.engine as unknown as { readNamedNotSetUp(rows: unknown[], unusable: string[]): Promise<void> };
+  await inner.readNamedNotSetUp([{ shortName: "billing", addressPath: "acme/billing", name: "acme/billing" }], []);
+  const branches = () => h.engine.mergeBranches().map(one => one.label);
+  const namedBefore = branches();
+  expect(namedBefore).toContain("billing");
+  const twin = join(worktree, dir, "phase-1-twin.md");
+  writeFileSync(twin, "# Phase 1: A second phase 1\n");
+  expect((await post("start/check", {})).status).toBe(200);
+  expect(holds()).not.toEqual([]);
+  expect(branches()).toEqual(namedBefore);
+  rmSync(twin);
+  await inner.readNamedNotSetUp([], []);
+  expect((await post("start/check", {})).status).toBe(200);
 
   // Paused between the feedback and the refresh, the review is what comes next: the plan's own entry, still one row.
   expect((await post("feedback", { text: "Count crates." })).status).toBe(202);

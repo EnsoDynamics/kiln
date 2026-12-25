@@ -19,6 +19,10 @@ describe("the lines under the settings (Kiln Follow Your Run UI AC-SETTINGS-01, 
   it("says why Kiln waits all the same when it held the merge back (Kiln After Delivery AC-MERGE-10)", () => {
     expect(pullRequestHelp({ auto: true, left: "held", branches: shop, audits: true })).toContain("the last audit reported a critical finding, so Kiln waits for you to press Merge.");
     expect(pullRequestHelp({ auto: true, left: "refused", branches: shop, audits: true })).toContain("Kiln couldn’t start the merge by itself, so Kiln waits for you to press Merge.");
+    // Once there is nothing left to press, it says where the merge is, whatever Kiln had left to the person (AC-SETTINGS-01).
+    expect(pullRequestHelp({ auto: true, left: "held", branches: shop, audits: true, merge: "merged" })).toBe("Merged into develop. Every new PRD starts with Wait for me");
+    expect(pullRequestHelp({ auto: false, branches: shop, audits: true, merge: "started" })).toBe("Kiln has started merging it into develop. Every new PRD starts with Wait for me");
+    expect(pullRequestHelp({ auto: false, branches: shop, audits: true, merge: "none" })).toBe("This run has no pull request to merge. Every new PRD starts with Wait for me");
   });
 
   it("names every base branch an early merge may reach, and that it is off on every new PRD", () => {

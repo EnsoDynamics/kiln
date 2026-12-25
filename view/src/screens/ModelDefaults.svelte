@@ -13,7 +13,7 @@
   import { modelDefaults, saveModelDefaults, type ModelDefaultsAnswer } from "../lib/api.js";
   import { choiceRoles } from "../lib/accounts.js";
   import { modelDefaultsSaves } from "../lib/model-defaults-saves.js";
-  import { cursorCatalogKey } from "../lib/models.js";
+  import { modelCatalogKey } from "../lib/models.js";
   import { tabPath } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
@@ -36,9 +36,9 @@
     else problem = answer.reason;
   }
   const reread = async () => read(await modelDefaults(config, "every_prd"));
-  // On opening, and whenever a models file is written, from this page, a terminal or another Kiln, or Cursor's catalog changes.
+  // On opening, and whenever a models file is written, from this page, a terminal or another Kiln, or a provider's models change.
   const changed = $derived(snapshot.settings.models.revision);
-  const catalog = $derived(cursorCatalogKey(snapshot.agents));
+  const catalog = $derived(modelCatalogKey(snapshot.agents));
   $effect(() => {
     void changed; void catalog;
     let current = true;

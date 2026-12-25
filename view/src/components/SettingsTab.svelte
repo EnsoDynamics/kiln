@@ -6,7 +6,7 @@
   // check inside a phase, asks first under its own row.
   import type { Snippet } from "svelte";
   import type { MergeBranch } from "../../../src/engine/engine.js";
-  import { delivered } from "../../../src/engine/run-state.js";
+  import { delivered, pullRequestsWait } from "../../../src/engine/run-state.js";
   import type { SettingRowKey } from "../../../src/engine/setting-rows.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { earlyMergeStops } from "../../../src/engine/start-card.js";
@@ -54,6 +54,8 @@
   const loops = $derived({ delivery: saves.value("delivery_audit_loops") as number, test: saves.value("test_audit_loops") as number });
   /** Kiln left the finished run's merge to the person; new phases offered, the row is about the run they start. */
   const outcome = $derived(tab.newPhases || snapshot.feature.workingAgain ? undefined : snapshot.afterDelivery?.autoMerge?.outcome);
+  /** Where the finished run's own merge is, once there is nothing left to press. */
+  const merge = $derived(tab.newPhases || !delivered(snapshot) ? undefined : !snapshot.pullRequests?.length ? "none" : !pullRequestsWait(snapshot) ? "merged" : tab.mergeStarted ? "started" : undefined);
   const underway = $derived(snapshot.feature.startedAt !== undefined);
 
   /** The question open under a row, before anything is saved. */
@@ -142,7 +144,7 @@
     <Segments label="At the early stakeholder review" options={[{ value: true, name: "Wait for me" }, { value: false, name: "Carry on without me" }]} value={saves.value("early_review") === true} disabled={!row("early_review").canChange} onpick={(wait) => void save("early_review", wait, { waitAtEarlyReview: wait === true })} />
   </SettingRow>
   <SettingRow row={row("final_review")} help="Once the phases are planned, before anything is built" />
-  <SettingRow row={row("pull_request")} keeps={showsChoice(row("pull_request"))} help={pullRequestHelp({ auto, left: outcome === "held" || outcome === "refused" ? outcome : undefined, branches, audits: canRun.delivery || canRun.test })} problem={saves.reason("pull_request")}>
+  <SettingRow row={row("pull_request")} keeps={showsChoice(row("pull_request"))} help={pullRequestHelp({ auto, left: outcome === "held" || outcome === "refused" ? outcome : undefined, branches, audits: !!(canRun.delivery || canRun.test), merge })} problem={saves.reason("pull_request")}>
     <Segments label="At the final pull request" options={[{ value: false, name: "Wait for me" }, { value: true, name: "Merge automatically" }]} value={auto} disabled={!row("pull_request").canChange} onpick={(on) => { if (on === true) asking = "automatic"; else void save("pull_request", false, { autoMerge: false }); }} />
   </SettingRow>
   {#if asking === "automatic" && row("pull_request").canChange}<AskFirst {...mergeQuestion("automatic", branches)} onyes={() => void save("pull_request", true, { autoMerge: true })} onno={() => (asking = undefined)} />{/if}

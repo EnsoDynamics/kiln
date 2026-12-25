@@ -23,6 +23,8 @@ export interface MomentFacts {
   newPhases?: "offered" | "accepted";
   /** A finished run that works again: the settings of the finish to come are open, and the earlier one's merge fixes nothing. */
   workingAgain?: true;
+  /** Kiln exits after the current step, so nothing new starts until it is opened again. */
+  exiting?: true;
   settingUp: boolean;
   cloud: boolean;
   /** A Start that failed partway fixed the branch and folders, or every base with them. */
@@ -83,6 +85,14 @@ export function requirementsStanding(record: PrdRecord, atReview: MomentFacts["a
   return { refined: refined || state.earlyReviewHeld || past, early, final };
 }
 
+/** What the latest check of a finished run's plan found, the one before while another check runs. */
+const offerRead = ({ completedPlanCheck: check }: PrdRecord) => check?.status === "checking" ? check.result ?? check.earlierResult : check?.result;
+
+/** The run finished, and nothing since has given it work to do again. */
+export const finishedRun = (record: PrdRecord): boolean => record.completedAt !== undefined && (!deliveryEnabled(record) || record.developmentDelivery?.currentComplete === true);
+/** The run finished earlier and has work to do again, apart from a merge or push after delivery. */
+export const worksAgain = (record: PrdRecord): boolean => record.completedAt !== undefined && !finishedRun(record) && !openAfterDeliveryKey(record);
+
 /**
  * Whether a finished run offers new phases, or was told to go on with them, for its settings and
  * models: an accepted offer fixes them until the new run starts or a new offer replaces it. A push
@@ -90,8 +100,7 @@ export function requirementsStanding(record: PrdRecord, atReview: MomentFacts["a
  */
 export function newPhasesStanding(record: PrdRecord, processRan: (key: string) => boolean): MomentFacts["newPhases"] {
   if (!record.completedAt) return undefined;
-  const check = record.completedPlanCheck;
-  const result = check?.status === "checking" ? check.result ?? check.earlierResult : check?.result;
+  const result = offerRead(record);
   const continuation = record.continuation;
   const accepted = continuation?.acceptances.find(row => row.id === continuation.currentAcceptanceId && row.completedExecutionId === record.executionId);
   if (accepted?.state === "preparing" || accepted?.state === "blocked" && !(result?.proposal && result.proposal.id !== accepted.proposalId && offersContinue(result))) return "accepted";
@@ -100,8 +109,7 @@ export function newPhasesStanding(record: PrdRecord, processRan: (key: string) =
     const key = planPushKey(push.operationId);
     return !processRan(key) && (record.phases[key]?.stop || record.billing?.hold?.phaseKey === key) ? "offered" : "accepted";
   }
-  const complete = (!deliveryEnabled(record) || record.developmentDelivery?.currentComplete === true) && !openAfterDeliveryKey(record);
-  return complete && offersContinue(result) ? "offered" : undefined;
+  return finishedRun(record) && !openAfterDeliveryKey(record) && offersContinue(result) ? "offered" : undefined;
 }
 
 /**
@@ -112,11 +120,15 @@ export function newPhasesStanding(record: PrdRecord, processRan: (key: string) =
  */
 export function settingMoments(record: PrdRecord, facts: MomentFacts): SettingMoments {
   const complete = record.completedAt !== undefined && !facts.workingAgain;
+  // A finished run that works again reads the limits afresh until its next pull request session.
+  const released = !!facts.workingAgain && !facts.pullRequestRan;
   const offer = complete ? mergeOffer(record).kind : undefined;
   const nothing = offer === "nothing"; const merged = offer === "all_merged" || nothing;
   const auto = complete ? record.afterDelivery?.autoMerge : undefined;
   // A merge Kiln opened that stopped before its agent ran, or a pull request closed meanwhile, waits for the person too, as `mergesByItself` has it.
   const mergeStopped = !!openMerge(record) && (!!record.phases[MERGE_KEY]?.stop || record.billing?.hold?.phaseKey === MERGE_KEY);
+  const mergeHeld = auto?.outcome === "held" || auto?.outcome === "refused" || mergeStopped || offer === "closed";
+  const mergeAhead = complete && !facts.mergeRan && !merged && !mergeHeld && (!!openMerge(record) || !!record.settings.autoMerge && !record.autoMergeNextRun);
   return {
     requirements: requirementsStanding(record, facts.atReview, { byKiln: !!facts.requirementsByKiln, designWritten: !!facts.designWritten }),
     runStarted: record.startedAt !== undefined,
@@ -124,12 +136,13 @@ export function settingMoments(record: PrdRecord, facts: MomentFacts): SettingMo
     pullRequestOpen: complete,
     mergeStarted: complete && (facts.mergeRan || merged),
     merged,
-    ...(auto?.outcome === "held" || auto?.outcome === "refused" || mergeStopped || offer === "closed" ? { mergeHeld: true as const } : {}),
+    ...(mergeHeld ? { mergeHeld: true as const } : {}),
+    ...(facts.exiting && mergeAhead ? { mergeWaitsForExit: true as const } : {}),
     ...(facts.launching ? { launching: facts.launching } : {}),
-    ...(facts.newPhases ? { newPhases: facts.newPhases } : {}),
+    ...(facts.newPhases ? { newPhases: facts.newPhases, ...(offerRead(record)?.startFrom ? { startFrom: true as const } : {}) } : {}),
     ...(facts.branchFixed ? { branchFixed: facts.branchFixed } : {}),
     ...(facts.settingUp ? { settingUp: true as const } : {}),
     ...(facts.cloud ? { cloud: true as const } : {}),
-    loopFloor: { delivery: limitFloor(record, "delivery"), test: limitFloor(record, "test") },
+    loopFloor: { delivery: limitFloor(record, "delivery", released), test: limitFloor(record, "test", released) },
   };
 }

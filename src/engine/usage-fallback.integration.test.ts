@@ -14,6 +14,7 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { reviewCodexFixtureWarning, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
+import { saveSettings } from "../models/model-defaults-edit.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { question, submit } from "../test-support/stopped-run.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
@@ -315,6 +316,12 @@ describe("a fallback whose launch check fails after the decision (AC-PICK-06, \"
     await h.engine.checkAgain(recoveryRequest(h.engine, "verify")).catch(() => undefined); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     expect(stopFacts(h.engine)).toContain("Codex isn't signed in. Run codex login. This launch was on Codex · GPT-6.1-Sol · high. Chosen from: The fallback, from the Standard row's Fallback column in Model defaults. Change it in Model defaults.");
+    // Once the PRD has models of its own, a change is made on its Models tab, wherever the stop says so (Kiln Follow Your Run UI AC-MODELS-06).
+    expect(saveSettings(h.engine.settingsPaths, "this_prd", { fallback: { use: "everything" } }, h.engine.modelContext.lists)).toMatchObject({ ok: true });
+    h.engine.modelChoicesChanged();
+    const now = "The fallback, from the Standard row's Fallback column in Model defaults. Change it on this PRD's Models tab.";
+    expect(stopFacts(h.engine)).toContain(`Codex isn't signed in. Run codex login. This launch was on Codex · GPT-6.1-Sol · high. Chosen from: ${now}`);
+    expect(h.engine.launchSourceOf("1", { from: "model_defaults", fallback: { used: true } } as never)).toBe(now);
   });
 
   it("names the first choice at a launch on it, and at a Check again that still fails, its next launch's choice", async () => {

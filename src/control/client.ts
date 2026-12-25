@@ -23,7 +23,7 @@ import { auditLoopsText, LIMITS_SET, loopSettingInputs, optionalStepsText, SETTI
 import { accountsText } from "./accounts-text.js";
 import { githubText, terminalText } from "./terminal-facts.js";
 import { afterDeliveryText, continuationText, deliveredText } from "./delivered-facts.js";
-import { modelDefaultsCommand } from "./model-defaults-command.js";
+import { modelDefaultsCommand, type ControllerSaveBody } from "./model-defaults-command.js";
 import { REMOVED_PREFLIGHT_PR } from "../models/model-defaults.js";
 import { resetClock, terminalColors } from "../terminal-output.js";
 
@@ -65,17 +65,23 @@ async function request(work: SavedWork, owner: Controller, route: string, timeou
  * while the PRD's record holds a choice made on the plan for it (Kiln Accounts and Usage
  * AC-MODELS-03, "Command line"; Kiln Follow Your Run UI AC-PLAN-02): the save goes to
  * the PRD's live controller, which runs the page's save and sets the record's entry. Like
- * `kiln check-for-new-phases` it sends no command ID or status token.
+ * `kiln check-for-new-phases` it sends no command ID or status token. `use-defaults` and
+ * `save-as-defaults` go the same way while Kiln is running for the PRD (Kiln Follow Your Run UI
+ * AC-DEFAULTS-02); with none running they answer undefined, and the command saves by itself.
  */
-async function saveThroughController(work: SavedWork, changes: unknown): Promise<Result> {
+async function saveThroughController(work: SavedWork, body: ControllerSaveBody): Promise<Result | undefined> {
   const facts = { prd_path: work.canonical, execution_id: work.record.executionId };
   const owner = await controller(work);
+  const following = !("save" in body);
+  if (following && owner.state === "stopped") return undefined;
+  if (following && owner.state !== "reachable") throw new ControlFailure(owner.state === "incompatible" ? "instance_incompatible" : "controller_unreachable", owner.error!);
   // Only a running Kiln changes a PRD's record, so the next step is to start it.
   if (owner.state !== "reachable") return result(facts, [errorFact("controller_unreachable", "This PRD has a choice of its own for this work, made on its plan, and giving it up changes the PRD's record, which only its running Kiln does. Start Kiln for it, then run the command again. Nothing changed.", ["kiln", "run", work.canonical])]);
   if (!owner.features?.includes("model_defaults")) throw new ControlFailure("instance_incompatible", "This controller does not support saving this row for one PRD. Restart it with updated Kiln.");
+  if (following && !owner.features.includes("model_follow_defaults")) throw new ControlFailure("instance_incompatible", "This controller does not support this change to one PRD's models. Restart it with updated Kiln.");
   let answer: Result;
   try {
-    const response = await fetch(`${owner.address}/api/control/v1/model-defaults`, { method: "POST", headers: { "X-Kiln-Token": work.record.token, Origin: owner.address, "Content-Type": "application/json" }, body: JSON.stringify({ save: { target: "this_prd", changes } }), redirect: "error", signal: AbortSignal.timeout(35000) });
+    const response = await fetch(`${owner.address}/api/control/v1/model-defaults`, { method: "POST", headers: { "X-Kiln-Token": work.record.token, Origin: owner.address, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(35000) });
     answer = await response.json() as Result;
     if (answer.schema_version !== "1" || answer.prd_path !== work.canonical || answer.execution_id !== work.record.executionId || !Array.isArray(answer.errors)) throw new Error("Invalid execution response");
   } catch { throw new ControlFailure("controller_unreachable", "Controller response was unavailable or did not match the selected execution."); }
@@ -386,7 +392,13 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       const history = readHistory(work);
       try { return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: accountFacts(work, undefined, false, history) }, history.errors)); } finally { history.dispose(); }
     }
-    if (name === "settings") { const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { phases_run: phasesRunFacts(work.record), keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(work.record.settings), ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
+    if (name === "settings") {
+      // One that hasn't started and follows the person's saved settings has them as they are now (Kiln Follow Your Run UI AC-DEFAULTS-03).
+      const { followSavedSettings } = await import("../engine/settings-tab.js");
+      const { readSettingsDefaults, settingsDefaultsPath } = await import("../state/settings-defaults.js");
+      work.record = structuredClone(work.record);
+      followSavedSettings(work.record, readSettingsDefaults(settingsDefaultsPath(context.env)));
+      const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { phases_run: phasesRunFacts(work.record), keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(work.record.settings), ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
     if (name === "handoff") return write(await handoffProjection(work, typeof flags["session-id"] === "string" ? flags["session-id"] : undefined, context.env));
     const history = readHistory(work); const selector = typeof flags["session-id"] === "string" ? flags["session-id"] : undefined;
     try {

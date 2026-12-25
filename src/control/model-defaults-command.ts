@@ -3,9 +3,10 @@
 // computer, or with `--prd` prints the settings in force for one PRD and saves for that PRD only,
 // through the same module as the page and with the same refusals, so a PRD whose settings come to
 // match the defaults follows them again. It changes a settings file, not a run, so it needs no
-// controller and neither safety flag. The one exception is a `--prd` save that returns the PRD's
-// audits to the Audits row: that changes the PRD's record, which only its running Kiln does, so
-// the save goes to its live controller. Each installed agent's model list and readiness are read
+// controller and neither safety flag. What changes the PRD's record goes to its live controller,
+// since only its running Kiln does that: a `--prd` save that returns the PRD's preflight, audits or
+// final pull request to its row, and `use-defaults` or `save-as-defaults` while Kiln is running for
+// the PRD, which first keep what the rows that can't change ran with. Each installed agent's model list and readiness are read
 // on demand, as the page reads them.
 
 import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/cursor-choice.js";
@@ -13,8 +14,9 @@ import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
 import { entriesGivenUp } from "../models/plan-entries.js";
 import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveAsDefaults, saveSettings, settingsView, useDefaults, type DefaultsSideView, type Followed, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
-import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, readModelDefaults, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
+import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, readModelDefaults, settingsInForce, modelDefaultsPath, prdSettingsPath, settingsRevision, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
+import { rowsChangedByFollowing } from "../models/model-differences.js";
 import { type SettingsChange } from "../models/settings-change.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { featureNameFor } from "../prd-location.js";
@@ -22,9 +24,9 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { ensurePrivateDirectory, stateRoot } from "../state/state-files.js";
 import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
-import { recordedFixedRows } from "../engine/models-tab.js";
+import { NEW_PHASES_ON_THESE, recordedFixedRows } from "../engine/models-tab.js";
 import { readExecution } from "../engine/continuation-state.js";
-import { earlierRequirements, newPhasesStanding } from "../engine/setting-moments.js";
+import { earlierRequirements, newPhasesStanding, worksAgain } from "../engine/setting-moments.js";
 import { readSessionRecord } from "../state/records.js";
 import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
@@ -219,8 +221,10 @@ const FOLLOWS_TEXT: Record<Followed, string> = {
   still: "Saved. This PRD's settings match Model defaults, so it still follows the defaults.",
 };
 
-/** Sends a save for one PRD to that PRD's live controller, which runs the page's save, and returns its result. */
-export type ControllerSave = (work: SavedWork, changes: SettingsChange) => Promise<Result>;
+/** What one PRD's live controller saves for a command, as the page sends it. */
+export type ControllerSaveBody = { save: { target: "this_prd"; changes: SettingsChange } } | { useDefaults: true } | { saveAsDefaults: true; revision: string };
+/** Sends a save for one PRD to that PRD's live controller, which runs the page's save, and returns its result; undefined when no Kiln is running for the PRD and the save may be made without one. */
+export type ControllerSave = (work: SavedWork, body: ControllerSaveBody) => Promise<Result | undefined>;
 
 /**
  * Runs a `kiln model-defaults` command and returns its result with the text that leads it.
@@ -231,7 +235,9 @@ export type ControllerSave = (work: SavedWork, changes: SettingsChange) => Promi
  * A `--prd` save that names the first choice of Preflight, Audits or Final pull request (`set
  * --row audits` with a first choice, or `restore`) while the PRD's saved record holds a choice made
  * on the plan for it goes to `controllerSave`, since only a running Kiln changes a PRD's record
- * (AC-MODELS-03; Kiln Follow Your Run UI AC-PLAN-02). A row whose work is over is refused, as the
+ * (AC-MODELS-03; Kiln Follow Your Run UI AC-PLAN-02). `use-defaults` and `save-as-defaults` go there
+ * too while Kiln is running for the PRD, so the rows that can't change keep what they ran with
+ * (AC-DEFAULTS-02). A row whose work is over is refused, as the
  * PRD's Models tab refuses it.
  *
  *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--for-everything", "--prd", "docs/prds/returns"]), env, cwd, controllerSave)
@@ -269,20 +275,44 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   let follows: Followed | undefined;
   const processRan = (key: string) => (work?.record.phases[key]?.sessionIds ?? []).some(id => readSessionRecord(work!.directory, key, id)?.runs.some(run => run.pid !== undefined));
   const fixed = work ? recordedFixedRows(work.record, processRan, earlierRequirements(work.record, summary => readExecution(work.directory, summary).record)) : {};
+  /** Why the PRD can't follow the defaults with no Kiln running: a row that can't change would show another choice than its work's, which only the PRD's record can keep. */
+  const rowsNeedKiln = (saving: boolean): { answer: Result } | undefined => {
+    const own = settingsInForce(paths);
+    if (own.source !== "prd" || !own.read.ok || !remembered.ok) return undefined;
+    const rows = rowsChangedByFollowing(own.read.defaults, remembered.defaults, lists, fixed, saving);
+    if (!rows.length) return undefined;
+    return { answer: result(facts(paths.settingsPath!), [errorFact("controller_unreachable", `${rows.map(row => ROW_NAMES[row]).join(" and ")} can't be changed now, and only this PRD's running Kiln can keep what ${rows.length === 1 ? "it shows" : "they show"} when the PRD follows the defaults. Start Kiln for it, then run the command again. Nothing changed.`, ["kiln", "run", work!.canonical])]) };
+  };
+  const newPhases = work && newPhasesStanding(work.record, processRan);
+  if (work && newPhases === "accepted" && settingsInForce(paths).read.ok && (sub === "save-as-defaults" || sub === "use-defaults")) return refused({ ok: false, status: 409, code: "nothing_to_save", reason: NEW_PHASES_ON_THESE });
   if (work && settingsAsked && entriesGivenUp(settingsAsked, work.record.settings?.modelChoices, fixed).length) {
-    const sent = await controllerSave(work, settingsAsked);
+    const sent = (await controllerSave(work, { save: { target: "this_prd", changes: settingsAsked } }))!;
     if (!sent.ok) return { answer: sent };
     const saved = (sent.data as { saved?: { followsAgain?: true }; follows?: boolean } | undefined);
     follows = saved?.saved?.followsAgain ? "again" : saved?.follows ? "still" : undefined;
   } else if (work && sub === "save-as-defaults") {
-    // The page's Save as my defaults, which it no longer has once the build is over (Kiln Follow Your Run UI AC-DEFAULTS-02).
-    if (work.record.completedAt && newPhasesStanding(work.record, processRan) !== "offered") return refused({ ok: false, status: 409, code: "nothing_to_save", reason: "The build is over, so these models can no longer be saved as your defaults." });
-    const saved = saveAsDefaults(paths, lists, fixed);
-    if (!saved.ok) return refused(saved);
-    follows = saved.follows;
-  } else if (sub === "use-defaults") {
-    const used = useDefaults(paths);
-    if (!used.ok) return refused(used);
+    // The page's Save as my defaults, which it no longer has once the build is over (Kiln Follow Your Run UI AC-DEFAULTS-02). A finished run that is working again has it again.
+    if (work.record.completedAt && !newPhases && !worksAgain(work.record)) return refused({ ok: false, status: 409, code: "nothing_to_save", reason: "The build is over, so these models can no longer be saved as your defaults." });
+    const sent = await controllerSave(work, { saveAsDefaults: true, revision: settingsRevision(paths) });
+    if (sent && !sent.ok) return sent.source === undefined ? { answer: sent } : refused({ ok: false, status: 409, source: sent.source as "prd" | "defaults", path: sent.path as string, canRestore: sent.can_restore === true, reason: sent.errors[0]!.message });
+    if (sent) follows = "again";
+    else {
+      const needsKiln = rowsNeedKiln(true);
+      if (needsKiln) return needsKiln;
+      const saved = saveAsDefaults(paths, lists, fixed);
+      if (!saved.ok) return refused(saved);
+      follows = saved.follows;
+    }
+  } else if (work && sub === "use-defaults") {
+    // A file that can't be read is reported below as this command found it, whichever Kiln tried.
+    const sent = await controllerSave(work, { useDefaults: true });
+    if (sent && !sent.ok && sent.source === undefined) return { answer: sent };
+    if (!sent) {
+      const needsKiln = rowsNeedKiln(false);
+      if (needsKiln) return needsKiln;
+      const used = useDefaults(paths);
+      if (!used.ok) return refused(used);
+    }
   } else if (asked && ("remember" in asked || "forget" in asked)) {
     const saved = editSkillChoice(paths.defaultsPath, asked, lists);
     if (!saved.ok) return refused(saved);

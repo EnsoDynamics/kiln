@@ -58,7 +58,7 @@ it("says one model runs everything, on the plan's rows, the Models tab and Model
     expect(await editor(shown, `${ONE} [data-model-editor]`), path).toMatchObject({ title: "One model for everything", providers: [{ name: "Claude Code", on: true }], model: "opus", effort: "high" });
     // The rows a person could still change give way to it, and so does when to use a fallback.
     expect(await shown.evaluate<number>(`document.querySelectorAll('[data-row] button:not(:disabled), ${FALLBACK}').length`), path).toBe(0);
-    expect(await words(shown, `${ONE} .note`), path).toContain("At a usage limit Kiln waits for the reset, then carries on.");
+    expect(await words(shown, `${ONE} .note`), path).toContain(path === "/model-defaults" ? "At a usage limit each PRD does what its Settings tab says." : "At a usage limit Kiln waits for the reset, then carries on.");
     expect(shown.problems).toEqual([]);
   }
   expect(page.problems).toEqual([]);

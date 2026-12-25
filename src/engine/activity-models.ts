@@ -223,12 +223,28 @@ function settingsPage(ownSettings: boolean): string { return ownSettings ? "on t
 /** What the settings in force are called where a choice came from them. */
 function settingsName(ownSettings: boolean): string { return ownSettings ? "this PRD's own settings" : "Model defaults"; }
 
+/**
+ * What a stop saved about its choice, once this PRD has models of its own: a change that was made in
+ * Model defaults when the work stopped is made on its Models tab now (Kiln Follow Your Run UI AC-MODELS-06).
+ *
+ *   changePlaceOfOwn("… Chosen from: Model defaults. Change it in Model defaults, or on its row in the plan.")
+ *   // "… Chosen from: Model defaults. Change it on this PRD's Models tab, or on its row in the plan."
+ */
+export function changePlaceOfOwn(fact: string): string {
+  return fact.replaceAll(auditsChangePlace("model_defaults"), auditsChangePlace("model_defaults", true))
+    .replace(/\bChange (it|that row's fallback, or the fallback setting,|the one model|the [^.]{1,60}? row) in Model defaults(?=[.,])/g, `Change $1 ${settingsPage(true)}`);
+}
+
 /** What a stop or a status line needs to say where a choice came from (AC-PICK-06). */
 export interface ChoiceOrigin {
   key: string;
   from: ChoiceSource;
   row: DefaultsRow;
   ownSettings?: boolean | undefined;
+  /** Whether this PRD has settings of its own now, which is where a change goes; a launch made before it got or lost them keeps where its choice came from (Kiln Follow Your Run UI AC-MODELS-06). As `ownSettings` when absent. */
+  ownNow?: boolean | undefined;
+  /** The Final pull request row can't change any more, so neither can the merge's or a plan push's choice. */
+  rowFixed?: boolean | undefined;
   /** The choice is the activity's fallback: launched on a limit at the threshold, or used for everything. */
   fallback?: "threshold" | "everything" | undefined;
 }
@@ -237,7 +253,7 @@ export interface ChoiceOrigin {
  * Where an activity's choice came from, and where to change it, as a stop says them (AC-PICK-06;
  * Kiln Model Modes, "Resolving a Choice", the source table): a change for this PRD, the one model,
  * a row of the settings in force, or that row's Fallback column. The settings in force are Model
- * defaults or this PRD's own settings, which its Models tab shows. The merge and a plan push run once the run is complete, when no row offers Change.
+ * defaults or this PRD's own settings, which its Models tab shows. The merge and a plan push run on the Final pull request row, which stays open until the work's agent has run (Kiln Follow Your Run UI AC-MODELS-04).
  *
  *   choiceOrigin({ key: "2", from: "model_defaults", row: "demanding" })
  *   // { from: "Model defaults (Demanding row)", where: "Change the Demanding row in Model defaults." }
@@ -246,23 +262,24 @@ export interface ChoiceOrigin {
  */
 export function choiceOrigin(origin: ChoiceOrigin): { from: string; where: string } {
   const own = origin.ownSettings === true;
+  const page = settingsPage(origin.ownNow ?? own);
   const row = ROW_NAMES[origin.row];
   const group = activityGroup(origin.key);
-  if (origin.fallback === "everything") return { from: `the ${row} row's Fallback column in ${settingsName(own)}, used for everything`, where: `Change that row's fallback, or the fallback setting, ${settingsPage(own)}.` };
-  if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it ${settingsPage(own)}.` };
+  if (origin.fallback === "everything") return { from: `the ${row} row's Fallback column in ${settingsName(own)}, used for everything`, where: `Change that row's fallback, or the fallback setting, ${page}.` };
+  if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it ${page}.` };
   if (activityKeyKind(origin.key) === "requirements" && origin.from === "saved") return { from: "a choice saved for every PRD for this stage's skill", where: "Change it on its row in the plan." };
   if (origin.from === "changed") {
-    const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the plan." : group === "phase" ? "Change it on its row in the plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight" || group === "pull_request" ? `Change it on ${PLAN_ROW[group]}.` : "It can't be changed once the run is complete.";
+    const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the plan." : group === "phase" ? "Change it on its row in the plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight" || group === "pull_request" ? `Change it on ${PLAN_ROW[group]}.` : origin.rowFixed ? "It can't be changed any more." : `Change the ${ROW_NAMES.pull_request} row on this PRD's Models tab.`;
     return { from: "a change for this PRD", where };
   }
   if (origin.from === "one_model") {
     const onRow = activityKeyKind(origin.key) === "requirements" ? ", or on its row in the plan" : group === "phase" ? ", or on its row in the plan" : group === "preflight" || group === "pull_request" ? `, or on ${PLAN_ROW[group]}` : "";
-    return { from: `the one model in ${settingsName(own)}`, where: `Change the one model ${settingsPage(own)}${onRow}.` };
+    return { from: `the one model in ${settingsName(own)}`, where: `Change the one model ${page}${onRow}.` };
   }
   const from = own ? `this PRD's own settings (${row} row)` : `Model defaults (${row} row)`;
-  if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row ${settingsPage(own)}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the plan"}.` };
-  if (group === "audits") return { from, where: auditsChangePlace("model_defaults", own) };
-  return { from, where: `Change the ${row} row ${settingsPage(own)}${group === "preflight" || group === "pull_request" ? `, or change it for this PRD on ${PLAN_ROW[group]}` : ""}.` };
+  if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row ${page}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the plan"}.` };
+  if (group === "audits") return { from, where: auditsChangePlace("model_defaults", origin.ownNow ?? own) };
+  return { from, where: `Change the ${row} row ${page}${group === "preflight" || group === "pull_request" ? `, or change it for this PRD on ${PLAN_ROW[group]}` : ""}.` };
 }
 
 /** The plan row whose Change sets this PRD's Preflight choice or its Pull request choice (AC-SPLIT-01). */
@@ -271,19 +288,19 @@ const PLAN_ROW = { preflight: "the Preflight row in the plan", pull_request: "th
 /**
  * Where a launch's choice came from and where to change it, as a stopped session and the
  * terminal say them (AC-PICK-06), from the decision saved for the launch and the row the
- * activity uses.
+ * activity uses. `now`: whether this PRD has settings of its own now, and whether the row can still change.
  *
  *   launchSource("2", { from: "changed" }, "standard")  // "A change for this PRD. Change it on its row in the plan."
  *   launchSource("2", { from: "model_defaults", fallback: { used: true, … } }, "demanding")
  *   // "The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults."
  */
-export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary">, row: DefaultsRow): string {
+export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary">, row: DefaultsRow, now: Pick<ChoiceOrigin, "ownNow" | "rowFixed"> = {}): string {
   // A launch that moved on to a fallback is explained by it, though Codex stood in for the first choice.
   if (launch.claudeCodeMissing && launch.substituteSlot && !launch.fallback?.used) return `Claude Code${launch.savedPrimary?.agentId === "claude_code" ? " (" + launch.savedPrimary.family + ")" : ""} isn't installed. The Codex choice in Fallback ${launch.substituteSlot} became the first choice for this activity.`;
   const fallback = launch.fallback?.used ? launch.fallback.forEverything ? "everything" as const : "threshold" as const : undefined;
-  const origin = choiceOrigin({ key, from: launch.from, row, ownSettings: launch.ownSettings, fallback });
+  const origin = choiceOrigin({ key, from: launch.from, row, ownSettings: launch.ownSettings, fallback, ...now });
   // A Model defaults choice keeps the words it had before a PRD could hold its own settings.
-  if (launch.from === "model_defaults" && !launch.ownSettings && !fallback) return `Model defaults. ${activityGroup(key) === "phase" ? "Change it in Model defaults, or on its row in the plan." : origin.where}`;
+  if (launch.from === "model_defaults" && !launch.ownSettings && !fallback) return `Model defaults. ${activityGroup(key) === "phase" ? `Change it ${settingsPage(now.ownNow === true)}, or on its row in the plan.` : origin.where}`;
   return `${origin.from.charAt(0).toUpperCase()}${origin.from.slice(1)}. ${origin.where}`;
 }
 

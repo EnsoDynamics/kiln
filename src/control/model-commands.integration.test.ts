@@ -9,7 +9,8 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { NEW_PHASES_ON_THESE } from "../engine/models-tab.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { FOLDER } from "../test-support/fixture-documents.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
@@ -66,6 +67,10 @@ async function stopped() {
   h = await createHarness({ sessions: [{ actions: [{ result: "I think this is done." }] }] });
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   expect(h.engine.stoppedPhaseKey()).toBe("1");
+  await serve();
+}
+/** Kiln running for the PRD, as a command finds it. */
+async function serve() {
   useFixtureAgents();
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: FOLDER, featureName: "Returns", token: h.engine.record.token });
   writeJsonAtomically(join(h.stateDirectory, "instance.lock"), { modelSettingsSchema: 3, pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server.address) });
@@ -644,4 +649,81 @@ it("sends a --prd save of the Audits row's first choice to the PRD's running Kil
   const direct = await setAudits("high");
   expect(direct.code, direct.stdout).toBe(0);
   expect(direct.json()).toMatchObject({ source: "prd", data: { rows: { audits: { first: { effort: "high" } } } } });
+});
+
+// Kiln Follow Your Run UI AC-DEFAULTS-02: the rows that can't change keep what they ran with, which only a running Kiln can write.
+it("sends use-defaults and save-as-defaults to the PRD's running Kiln, which keeps the rows that can't change, and with none running refuses only when such a row would change", async () => {
+  // Not started yet, so no choice is kept for the requirements, which were done before Kiln.
+  h = await createHarness({ sessions: [] });
+  (h.engine as unknown as { save(): void }).save();
+  await serve();
+  const own = prdSettingsPath(h.stateDirectory); const lock = join(h.stateDirectory, "instance.lock");
+  const requirements = () => { const { first } = h.engine.modelsTab.view().table!.rows.requirements; return [first.agentId, first.family, first.effort]; };
+  const setDefault = async (...choice: string[]) => expect((await cli(["model-defaults", "set", "--row", choice[0]!, "--first-agent", "claude_code", "--first-model", choice[1]!, "--first-effort", choice[2]!, "--json"])).code).toBe(0);
+  const ownSettings = async () => { expect((await cli(["model-defaults", "fallback", "--for-everything", "--prd", target(), "--json"])).code).toBe(0); expect(existsSync(own)).toBe(true); };
+  await ownSettings();
+  const before = requirements();
+  // The person's defaults for them change afterwards.
+  await setDefault("requirements", "haiku", "low");
+  const running = readFileSync(lock, "utf8"); rmSync(lock);
+  const stored = readFileSync(own, "utf8");
+  for (const command of ["use-defaults", "save-as-defaults"]) {
+    const refused = await cli(["model-defaults", command, "--prd", target(), "--json"]);
+    expect(refused.code, refused.stdout).toBe(4);
+    expect(refused.json()).toMatchObject({ ok: false, errors: [{ code: "controller_unreachable", next_argv: ["kiln", "run", target()], message: "Requirements stages can't be changed now, and only this PRD's running Kiln can keep what it shows when the PRD follows the defaults. Start Kiln for it, then run the command again. Nothing changed." }] });
+  }
+  expect(readFileSync(own, "utf8")).toBe(stored);
+  // Running, it keeps the row, and the PRD follows the defaults.
+  writeFileSync(lock, running);
+  const followed = await cli(["model-defaults", "use-defaults", "--prd", target(), "--json"]);
+  expect(followed.code, followed.stdout).toBe(0);
+  expect(existsSync(own)).toBe(false);
+  expect(requirements()).toEqual(before);
+  await ownSettings();
+  const saved = await cli(["model-defaults", "save-as-defaults", "--prd", target()]);
+  expect(saved.code, saved.stdout).toBe(0);
+  expect(existsSync(own)).toBe(false);
+  expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8"))).toMatchObject({ rows: { requirements: { first: { family: "haiku" } } }, fallback: { use: "everything" } });
+  expect(requirements()).toEqual(before);
+  // Saved defaults that can't be read refuse the save as they do with none running, and never say it was made.
+  expect((await cli(["model-defaults", "fallback", "--never", "--prd", target(), "--json"])).code).toBe(0);
+  const defaultsFile = readFileSync(modelDefaultsPath(h.env), "utf8");
+  writeFileSync(modelDefaultsPath(h.env), "{");
+  const unread = await cli(["model-defaults", "save-as-defaults", "--prd", target(), "--json"]);
+  expect([unread.code, unread.json().errors]).toEqual([4, [expect.objectContaining({ code: "state_unavailable", next_argv: ["kiln", "model-defaults", "restore"] })]]);
+  writeFileSync(modelDefaultsPath(h.env), defaultsFile);
+  // Accepted new phases start on what the tab shows, so neither changes it until their run has started.
+  const accepted = vi.spyOn(h.engine, "newPhases", "get").mockReturnValue("accepted");
+  for (const command of ["use-defaults", "save-as-defaults"]) expect((await cli(["model-defaults", command, "--prd", target(), "--json"])).json().errors, command).toEqual([expect.objectContaining({ code: "nothing_to_save", message: NEW_PHASES_ON_THESE })]);
+  accepted.mockRestore();
+  expect(existsSync(own)).toBe(true);
+  // Its record keeps the row now, so with none running nothing would change and the file is simply removed.
+  expect((await cli(["model-defaults", "fallback", "--never", "--prd", target(), "--json"])).code).toBe(0);
+  rmSync(lock);
+  const direct = await cli(["model-defaults", "use-defaults", "--prd", target(), "--json"]);
+  expect(direct.code, direct.stdout).toBe(0);
+  expect(existsSync(own)).toBe(false);
+});
+
+it("saves a finished run's models as the defaults once it is working again, and neither way once its new phases were accepted, with no Kiln running", async () => {
+  h = await createHarness({ sessions: [] });
+  const { record } = h.engine; const save = () => (h.engine as unknown as { save(): void }).save();
+  const own = prdSettingsPath(h.stateDirectory);
+  Object.assign(record, { startedAt: new Date().toISOString() });
+  save();
+  expect((await cli(["model-defaults", "fallback", "--for-everything", "--prd", target(), "--json"])).code).toBe(0);
+  record.completedAt = new Date().toISOString();
+  save();
+  const saveIt = () => cli(["model-defaults", "save-as-defaults", "--prd", target(), "--json"]);
+  expect((await saveIt()).json().errors).toEqual([expect.objectContaining({ code: "nothing_to_save", message: "The build is over, so these models can no longer be saved as your defaults." })]);
+  record.continuation = { formatVersion: 1, journalIndexed: true, executions: [], currentAcceptanceId: "one", acceptances: [{ id: "one", commandId: "press", completedExecutionId: record.executionId!, newExecutionId: "next", proposalId: "a".repeat(64), state: "preparing", acceptedAt: new Date().toISOString() }] } as unknown as NonNullable<typeof record.continuation>;
+  save();
+  for (const command of ["use-defaults", "save-as-defaults"]) expect((await cli(["model-defaults", command, "--prd", target(), "--json"])).json().errors, command).toEqual([expect.objectContaining({ code: "nothing_to_save", message: NEW_PHASES_ON_THESE })]);
+  delete record.continuation;
+  Object.assign(record, { developmentAuthorization: { revision: 1, enabled: true, grants: [] } });
+  save();
+  expect(h.engine.workingAgain).toBe(true);
+  const saved = await saveIt();
+  expect(saved.code, saved.stdout).toBe(0);
+  expect(existsSync(own)).toBe(false);
 });

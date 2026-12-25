@@ -194,6 +194,15 @@ describe("the page's models table (Kiln Follow Your Run UI AC-KEEP-01)", () => {
       const pick = { save: { target: "this_prd", changes: { rows: { audits: { first: { agentId: "claude_code", family: "haiku", effort: "low" }, fallbacks: [] } } } } };
       expect(await post("/api/model-defaults", pick)).toBe(200);
       expect(h.engine.modelsTab.view().table!.rows.audits).toMatchObject({ first: { family: "haiku" } });
+      // A start from the base branch runs its own preflight, so that row is open too.
+      expect((await h.engine.changeFolderPanel({ start: "base", fields: {} })).ok).toBe(true);
+      // Also for a row whose plan row had a choice of its own, which it takes the place of (AC-MODELS-04).
+      for (const [row, entry] of [["preflight", "preflight"], ["audits", "audits"], ["pull_request", "pullRequest"]] as const) {
+        h.engine.record.settings.modelChoices[entry] = { agentId: "claude_code", model: "opus", effort: "high" };
+        expect(await post("/api/model-defaults", { save: { target: "this_prd", changes: { rows: { [row]: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } } } }), row).toBe(200);
+        expect(readPrdRecord(h.stateDirectory)!.settings.modelChoices[entry], row).toBe("default");
+        expect(h.engine.modelsTab.view().table!.rows[row], row).toMatchObject({ first: { family: "sonnet" } });
+      }
       expect(await post("/api/pause", {})).toBe(409);
       // Finished work's session page reads its steps and commits here (AC-SESSION-01).
       const record = (key: string) => fetch(new URL(`/api/work/${key}/record`, server.address), { headers: { "X-Kiln-Token": h.engine.record.token } });

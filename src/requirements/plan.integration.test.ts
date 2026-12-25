@@ -123,6 +123,23 @@ it("reads the plan once, shows every stage with its model before Start and while
   const model = (key: string) => view().rows.find(row => row.key === key)!.model!;
   expect(model("prd-writing-standards#1")).toMatchObject({ state: "will_run_on", from: "model_defaults", choice: { agent: "Claude Code", model: "fable", effort: "high" }, change: { available: true } });
   expect(model("autonomous-design-refinement#1")).toMatchObject({ choice: { model: "opus", effort: "high" } });
+  // Begun by hand, with its place not known yet, what is behind it is neither a row to change nor the work that comes next (Kiln Follow Your Run UI AC-PLAN-02, AC-ACCOUNTS-01).
+  const requirements = h.engine.record.requirements!;
+  const asFound = structuredClone({ requirements, before: h.engine.record.requirementsBefore });
+  h.engine.record.requirementsBefore = [{ key: "prd-writing-standards#1", title: "Write the PRD", skill: "prd-writing-standards" }];
+  requirements.standing = { unknown: true, at: new Date().toISOString() };
+  requirements.stages.push({ activityId: "by-hand", key: "autonomous-prd-refinement#1", task: "stage", ran: [], reaches: [], pushedSha: "1".repeat(40), startedAt: new Date().toISOString() });
+  h.engine.record.phases["req-by-hand"] = { doneAt: new Date().toISOString(), sessionIds: [], finishedByPerson: false, repositories: {} };
+  const nextUp = () => h.engine.unfinishedActivityKeys().map(one => one.row);
+  expect(nextUp()).toEqual(["Next stage", "Early stakeholder review", "Technical design", "Design review", "Refine the design", "Phase plan", "Final stakeholder review"]);
+  expect(view().rows.filter(row => row.state !== "done" && row.key !== "build").map(row => row.title)).toEqual(nextUp());
+  // Feedback still waiting is worked in first.
+  requirements.feedback.push({ id: "m-1", operationId: "op-m-1", text: "Count crates too.", at: new Date().toISOString(), state: "waiting" } as never);
+  expect(nextUp().slice(0, 2)).toEqual(["Working in your feedback", "Next stage"]);
+  expect(h.engine.accountsContext(undefined, false).next?.name).toBe("working in your feedback");
+  h.engine.record.requirements = asFound.requirements;
+  if (asFound.before) h.engine.record.requirementsBefore = asFound.before; else delete h.engine.record.requirementsBefore;
+  delete h.engine.record.phases["req-by-hand"];
   // AC-MODEL-01, AC-MODEL-03: change one stage for this PRD, and remember another for every PRD.
   const post = await serve();
   expect(await post("model", { target: { stage: "technical-design-writing-standards#1" }, choice: { agentId: "claude_code", model: "sonnet", effort: "high" } })).toMatchObject({ status: 200 });

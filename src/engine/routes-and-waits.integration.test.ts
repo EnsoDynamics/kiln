@@ -256,6 +256,12 @@ it("keeps the decision of a launch its own checks stopped, across a restart, unt
   expect(told(engine)).toMatchObject({ fallback: { used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 } } });
   const reopened = h!.reopenFromDisk();
   expect(told(reopened)).toEqual(told(engine));
+  // Stopped before any session began, the accounts show the one its launch settled on, not today's first choice (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+  const { unlaunchedRoute } = reopened.record.phases["1"]!;
+  reopened.record.phases["1"]!.unlaunchedRoute = { ...unlaunchedRoute!, fallback: { ...unlaunchedRoute!.fallback!, used: true, slot: 1 } } as typeof unlaunchedRoute & object;
+  expect(reopened.accountsContext("1", false).subject).toMatchObject({ name: "phase 1", inUse: true, agentId: "codex" });
+  reopened.record.phases["1"]!.unlaunchedRoute = unlaunchedRoute!;
+  expect(reopened.accountsContext("1", false).subject).toMatchObject({ inUse: true, agentId: "claude_code" });
   renameSync(aside, method);
   // A later launch that stops in the decision itself leaves nothing of the earlier one's to tell.
   await reopened.refreshAgents();

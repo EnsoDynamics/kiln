@@ -42,7 +42,7 @@ it("names the running stage, not a phase, in the terminal note and the settings 
   const shown = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
   expect(shown).toContain("Ctrl+C there interrupts the current stage");
   expect(shown).toContain("Now · requirements stage 2 of 3");
-  expect(shown).toContain("Branch Work on Set when the run started Feature branch");
+  expect(shown).toContain("Branch Work on Set when the run started Kiln’s work lands on this branch, and is merged into the base branch. Feature branch");
   expect(shown).not.toMatch(AS_A_PHASE);
   // With the connection lost, the header still names the stage.
   expect(headerOf(renderPage({ snapshot, connected: false, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body)).toMatch(/^Last known: Running stage 2 /);

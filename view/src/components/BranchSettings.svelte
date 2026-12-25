@@ -100,6 +100,7 @@
       {:else}<span class="fixed" data-fixed>{row.reason}</span>{/if}
     </div>
   {/if}
+  {#if !branchOpen}<span class="help" data-branch-does>{several ? "Kiln’s work lands on this branch in every repository, and is merged into each one’s base branch." : "Kiln’s work lands on this branch, and is merged into the base branch."}</span>{/if}
   {#if saves.reason("branch")}{@render message(saves.reason("branch"))}{/if}
 
   <div class="fields">

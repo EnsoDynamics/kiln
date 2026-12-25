@@ -13,7 +13,6 @@ import type { TerminalAnswer } from "./terminal-answer.js";
 import { runStopFound } from "./stop-words.js";
 import { freshBillingRefusal, resumeBillingPermits, reviewTerminal, stopTerminal, workInstructions } from "./terminal-view.js";
 import { earlyReviewAgain, earlyReviewComing, expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
-import { plannedRows as planRows } from "../requirements/rows.js";
 import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
@@ -1080,9 +1079,8 @@ export function requirementsView(engine: Engine): RequirementsView {
   const onStartPage = !engine.isUnderway;
   // The review Kiln makes again next. Feedback still waiting is worked in on the way to it.
   const remake = !active && !engine.reviewStop ? state.reviewAgain : undefined;
-  const willBeUnknown = onStartPage && !!engine.record.prdDirectory;
   if (engine.reviewStop !== "final") {
-    const unknown = !!state.standing && "unknown" in state.standing || !!state.cursorLost || willBeUnknown;
+    const unknown = engine.standingUnknown;
     const nextRow = (key: string, title: string, skill: string | undefined, modelKey: string): RequirementsRow => {
       const model = engine.activityModel(modelKey, { finished: false });
       return { key, title, ...(skill ? { skill } : {}), state: "next", model: { ...model, ...engine.modelControls(modelKey, title, model) } };
@@ -1104,10 +1102,7 @@ export function requirementsView(engine: Engine): RequirementsView {
         if (first >= 0 && entryKeys[first] === currentKey && !(kind === "early" && state.earlyReviewHeld)) active.stop = kind;
       }
       // A stage marked done or settled by hand keeps its one row until the next session says where the PRD stands: the cursor didn't move past it.
-      const marked = new Set(state.stages.filter(stage => stage.task === "stage" && stage.pushedSha).map(stage => stage.key));
-      const behind = new Set((engine.record.requirementsBefore ?? []).map(row => row.key));
-      for (const row of planRows(plan, state, { ...(currentKey ? { currentKey } : {}), next: !active && !unknown && !remake, designWritten: engine.hasRequirementsDesign(), ...(willBeUnknown ? { fromStart: true } : {}) })) {
-        if (behind.has(row.key) || unknown && marked.has(row.key)) continue;
+      for (const row of engine.stagesAhead(plan, { ...(currentKey ? { currentKey } : {}), next: !active && !unknown && !remake })) {
         const modelKey = `req-row:${row.key}`;
         const model = engine.activityModel(modelKey, { finished: false });
         rows.push({ key: row.key, title: row.title, skill: row.skill, reaches: row.reaches, state: row.state, ...(row.addedByKiln ? { addedByKiln: row.addedByKiln } : {}), ...(row.stop ? { stop: row.stop } : {}),
@@ -1272,7 +1267,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...(record.completedAt ? optional("paused", engine.continuationPause) : {}),
       ...(record.planReconciliation?.handback ? { handback: record.planReconciliation.handback } : {}),
       // An in-progress plan's "Plan needs reconciliation" notice is never rendered on a finished run (Kiln After Delivery AC-BACK-01).
-      ...(record.planReconciliation?.check?.status === "failed" && !record.completedAt ? { planCheck: { status: "failed" as const, attemptedAt: record.planReconciliation.check.attemptedAt, problem: record.planReconciliation.check.problem! } } : {}),
+      ...(record.planReconciliation?.check?.status === "failed" && !engine.runComplete ? { planCheck: { status: "failed" as const, attemptedAt: record.planReconciliation.check.attemptedAt, problem: record.planReconciliation.check.problem! } } : {}),
     } } : {}),
     ...(record.completedAt && record.afterDelivery ? { afterDelivery: afterDeliveryView(engine) } : {}),
     mergeAgent: AGENT_NAMES[engine.forecastAgent(MERGE_KEY)],
@@ -2493,7 +2488,11 @@ function pushRowFor(engine: Engine, record: Pick<PrdRecord, "phases" | "reposito
   const first = ids[0] ? read(ids[0]) : undefined;
   // A push from an archived execution tells its decision from that execution's sessions.
   const started = archivedIn ? ids.map(read).find(one => one?.sessionId === facts?.startedSessionId || one?.firstResponseAt) : undefined;
-  if (!archivedIn) row.model = rowModel(engine, key, state === "done" || state === "accepting");
+  if (!archivedIn) {
+    row.model = rowModel(engine, key, state === "done" || state === "accepting");
+    // Stopped or held before its agent ran, it launches afresh on the Pull request choice, which its row changes (Kiln Follow Your Run UI AC-PLAN-02).
+    if (engine.planPushAhead) Object.assign(row.model, engine.modelControls(key, PLAN_PUSH_TITLE, row.model));
+  }
   else if (session) row.model = ranOnView(session, started);
   const from = first?.runs[0]?.startedAt;
   if (session) {
@@ -3274,7 +3273,7 @@ export interface AuditsChoiceView extends Pick<ModelView, "choice" | "choices" |
 
 function auditsChoice(engine: Engine): AuditsChoiceView {
   const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false });
-  const complete = !!engine.record.completedAt;
+  const complete = engine.runComplete;
   return {
     ...optional("choice", model.choice), changedByYou: model.from === "changed",
     ...optional("claudeCodeMissing", model.claudeCodeMissing), ...optional("substituteSlot", model.substituteSlot),

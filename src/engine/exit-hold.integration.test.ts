@@ -15,6 +15,7 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { MERGE_AFTER_EXIT } from "./setting-rows.js";
 import { afterDeliveryView, buildSnapshot, type Snapshot } from "./snapshot.js";
 import { HomeLink } from "../home/home-link.js";
 import { processStartTime } from "../platform/process-start-time.js";
@@ -625,6 +626,8 @@ describe("the hold before an after-delivery launch (AC-EXIT-04, AC-EXIT-05)", ()
     heldAndQuiet();
     // The page reads the merge as held, not running (Kiln Follow Your Run UI AC-MERGE-01).
     expect(buildSnapshot(h.engine).work!.find(card => card.key === MERGE_KEY)).toMatchObject({ state: "next", next: "exiting" });
+    // So does its row on the Settings tab (AC-SETTINGS-01).
+    expect(h.engine.settingsTab.rows().find(row => row.key === "pull_request")).toMatchObject({ canChange: false, reason: MERGE_AFTER_EXIT });
     h.engine.liftExitHold("home");
     await waitFor(() => mergeCalls().length === 1, 60_000);
     await h.engine.settled();

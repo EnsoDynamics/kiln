@@ -16,6 +16,7 @@ import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { writePrdRecord } from "../state/records.js";
 import { observePlan, readBaseline, retainBaseline } from "./plan-reconciliation.js";
 import { recordedPlan } from "./plan-reading.js";
+import { BRANCH_BY_START_FROM } from "./setting-rows.js";
 import { buildSnapshot } from "./snapshot.js";
 
 let h: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined; let browser: HeadlessChrome | undefined;
@@ -174,6 +175,8 @@ it("builds the phases the branch leaves open, in a worktree of its own", { timeo
 
   const check = await current.engine.checkCompletedPlan();
   expect(check).toMatchObject({ status: "available", result: { added: [{ id: "3" }], addedSinceRun: [{ id: "2", closedOn: LATER }, { id: "3" }], continueLabel: { kind: "phases", count: 1 } } });
+  // The offer has Start from, so the Settings tab sends the person there for the branch (Kiln Follow Your Run UI AC-SETTINGS-01).
+  expect(current.engine.settingsTab.rows().find(row => row.key === "branch")).toMatchObject({ canChange: false, reason: BRANCH_BY_START_FROM });
   expect(await press(current)).toMatchObject({ ok: true });
   await current.engine.settled();
   const { record } = current.engine;

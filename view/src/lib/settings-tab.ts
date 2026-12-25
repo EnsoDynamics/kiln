@@ -29,7 +29,9 @@ function anyBase(branches: readonly MergeBranch[]): string {
 const EVERY_PRD_WAITS = "Every new PRD starts with Wait for me";
 
 /** Under Final pull request: when it opens, into what, and who merges it. */
-export function pullRequestHelp(facts: { auto: boolean; /** Kiln left the merge to the person all the same, and why. */ left?: "held" | "refused" | undefined; branches: readonly MergeBranch[]; audits: boolean }): string {
+export function pullRequestHelp(facts: { auto: boolean; /** Kiln left the merge to the person all the same, and why. */ left?: "held" | "refused" | undefined; branches: readonly MergeBranch[]; audits: boolean; /** Where the merge is once the person has nothing left to press; `none`: the work was merged without a pull request. */ merge?: "started" | "merged" | "none" | undefined }): string {
+  if (facts.merge === "none") return `This run has no pull request to merge. ${EVERY_PRD_WAITS}`;
+  if (facts.merge) return `${facts.merge === "merged" ? "Merged into" : "Kiln has started merging it into"} ${mergeInto(facts.branches)}. ${EVERY_PRD_WAITS}`;
   if (facts.auto && facts.left) return `Merge automatically is on, but ${facts.left === "held" ? "the last audit reported a critical finding" : "Kiln couldn’t start the merge by itself"}, so Kiln waits for you to press Merge. ${EVERY_PRD_WAITS}`;
   const several = facts.branches.length > 1;
   const it = several ? "them" : "it"; const into = mergeInto(facts.branches);

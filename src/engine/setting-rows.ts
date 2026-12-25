@@ -56,8 +56,12 @@ export interface SettingMoments {
   mergeHeld?: true;
   /** Kiln is launching the session a moment waits for: its rows are closed until the launch ends. */
   launching?: "pull_request" | "merge";
+  /** The merge Kiln goes on to waits because Kiln exits first. */
+  mergeWaitsForExit?: true;
   /** A finished run's offer of new phases: open to the person, or accepted and being started. */
   newPhases?: "offered" | "accepted";
+  /** Those new phases have branches to start from, so the offer has the **Start from** control. */
+  startFrom?: true;
   /** A Start that failed partway had already set a repository up: the branch and its folders are fixed, and with `bases` every base too. */
   branchFixed?: "names" | "bases";
   /** Kiln is setting the run up: nothing changes until it is done. */
@@ -87,6 +91,11 @@ export const NEW_PHASES_ACCEPTED = "Set until the new phases start";
 export const SETTING_RUN_UP = "Kiln is setting the run up";
 /** What the Branch row says of the branch and folders a Start that failed partway had already made. */
 export const BRANCH_MADE = "Set when Kiln made the branch";
+/** What the Final pull request row says while the merge waits for Kiln to exit first. */
+export const MERGE_AFTER_EXIT = "The merge waits until Kiln is opened again";
+/** What decides the branch of the new phases: the offer's own control, or without one nothing but the base. */
+export const BRANCH_BY_START_FROM = "Start from, beside the new phases, decides it";
+export const BRANCH_CUT_FROM_BASE = "The new phases start on a new branch from the base";
 /** What the rows a launch closes say until it ends, on both tabs. */
 export const LAUNCHING: Record<NonNullable<SettingMoments["launching"]>, string> = { pull_request: "The final pull request is starting", merge: "The merge is starting" };
 const STEPS: readonly OptionalStep[] = ["deliverable_review", "test_hardening", "refactor_pass"];
@@ -127,6 +136,7 @@ export function settingRows(values: SettingValues, moments: SettingMoments): Set
     : { ahead: () => person("Always waits for you"), here: () => person("Waiting for you now"), working: () => person("Working your feedback in"), refreshing: () => person("Refreshing the review"), done: () => done("Done") }[requirements.final]();
   // Under Merge automatically Kiln goes straight on to the merge, unless it left it to the person.
   const pull = () => open(() => moments.mergeStarted || moments.launching === "merge" ? done("Done")
+    : moments.mergeWaitsForExit ? fixed(MERGE_AFTER_EXIT)
     : moments.pullRequestOpen ? autoMerge && !moments.mergeHeld ? fixed(LAUNCHING.merge) : person("Waiting for you now") : undefined);
   const loop = (key: "delivery_audit_loops" | "test_audit_loops", value: number, floor: number): SettingRowView => ({ key, value, minimum: offer === "offered" ? 0 : floor, ...build() });
 
@@ -142,7 +152,7 @@ export function settingRows(values: SettingValues, moments: SettingMoments): Set
     loop("test_audit_loops", values.auditLoops.testLimit, moments.loopFloor.test),
     { key: "resume_after_usage_limit", value: values.resumeAfterUsageLimit, choices: [true, false], ...running() },
     ...(moments.cloud ? [] : [{ key: "keep_awake" as const, value: values.keepAwake, choices: [true, false] as const, ...running() }]),
-    { key: "branch", ...(offer ? fixed("Start from, beside the new phases, decides it") : moments.runStarted ? fixed("Set when the run started") : moments.branchFixed === "bases" ? fixed(BRANCH_MADE) : { canChange: true, ...(moments.branchFixed ? { reason: BRANCH_MADE } : {}) }) },
+    { key: "branch", ...(offer ? fixed(moments.startFrom ? BRANCH_BY_START_FROM : BRANCH_CUT_FROM_BASE) : moments.runStarted ? fixed("Set when the run started") : moments.branchFixed === "bases" ? fixed(BRANCH_MADE) : { canChange: true, ...(moments.branchFixed ? { reason: BRANCH_MADE } : {}) }) },
   ];
   return moments.settingUp ? rows.map(row => row.canChange ? { ...row, ...fixed(SETTING_RUN_UP) } : row) : rows;
 }
@@ -191,16 +201,19 @@ export interface TabStanding {
   canGoBack: boolean;
 }
 
+/** Whether nothing the merge uses can change any more, as the line says it: it has started or is being launched, or the new phases that follow it were accepted. */
+export const mergeFixed = (moments: Pick<SettingMoments, "mergeStarted" | "launching" | "newPhases">): boolean => moments.mergeStarted || moments.launching === "merge" || moments.newPhases === "accepted";
+
 /**
  * How the Settings tab stands. `own` also covers the settings no default holds, when one isn't as
  * every new PRD starts; the two buttons follow only what can be saved. Branch never counts.
  */
 export function settingsStanding(values: SettingValues, moments: SettingMoments, different: readonly SavableRowKey[]): TabStanding {
-  const offered = moments.newPhases !== undefined;
+  const offered = moments.newPhases === "offered";
   const closed = moments.pullRequestOpen && !offered;
   const own = different.length > 0 || mergesAutomatically(values, moments) || values.stepsOff.length > 0 || !offered && values.earlyMerges || values.auditLoops.deliveryLimit === 0 || values.auditLoops.testLimit === 0;
-  const buttons = !closed && moments.newPhases !== "accepted" && different.length > 0;
-  return { standing: closed ? "closed" : own ? "own" : "defaults", mergeStarted: moments.mergeStarted || moments.launching === "merge", canSave: buttons, canGoBack: buttons };
+  const buttons = !closed && different.length > 0;
+  return { standing: closed ? "closed" : own ? "own" : "defaults", mergeStarted: mergeFixed(moments), canSave: buttons, canGoBack: buttons };
 }
 
 /**

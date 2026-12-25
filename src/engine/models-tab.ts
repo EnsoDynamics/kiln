@@ -13,8 +13,9 @@ import { startChoice, type ModelList } from "../models/resolver.js";
 import { carriedRowsOver, rowsOver, savedRowsOver, type ChoicesInForce, type ModelRowsOver } from "../models/rows-over.js";
 import { everyThreshold, THRESHOLD_AGENTS } from "../models/thresholds.js";
 import { keyOf as preflightKeyOf, latestPreflight, unfinishedPreflight } from "./preflight.js";
+import { mergeOffer } from "./delivery-reading.js";
 import { designBefore, newPhasesStanding, requirementsStanding } from "./setting-moments.js";
-import { LAUNCHING, NEW_PHASES_ACCEPTED, type SettingMoments, type TabStanding } from "./setting-rows.js";
+import { LAUNCHING, mergeFixed, NEW_PHASES_ACCEPTED, type SettingMoments, type TabStanding } from "./setting-rows.js";
 
 type Lists = Partial<Record<AgentId, ModelList>>;
 
@@ -111,7 +112,7 @@ function offerReasons(newPhases: NonNullable<RowMoments["newPhases"]>, facts: Re
 
 /** The rows a launch under way would close, held meanwhile: a change made now wouldn't reach the session being started. */
 function launchReasons(launching: RowMoments["launching"]): Partial<Record<DefaultsRow, string>> {
-  const closing = !launching ? [] : rowsOver({ requirementsOver: false, preflightOver: false, buildOver: launching === "pull_request", mergeStarted: launching === "merge" });
+  const closing = !launching ? [] : rowsOver({ requirementsOver: false, preflightOver: launching === "pull_request", buildOver: launching === "pull_request", mergeStarted: launching === "merge" });
   return Object.fromEntries(closing.map(row => [row, LAUNCHING[launching!]]));
 }
 
@@ -131,12 +132,16 @@ function fixedRows(reasons: Partial<Record<DefaultsRow, string>>, kept: ModelRow
  */
 export function recordedFixedRows(record: PrdRecord, processRan: (key: string) => boolean, earlier: EarlierRequirements): FixedRows {
   const requirements = requirementsStanding(record, undefined, { byKiln: !!earlier });
-  const facts = { requirements, merged: false, designBefore: earlier?.designBefore ?? designBefore(record) };
+  const merged = record.completedAt !== undefined && ["all_merged", "nothing"].includes(mergeOffer(record).kind);
+  const facts = { requirements, merged, designBefore: earlier?.designBefore ?? designBefore(record) };
   const newPhases = newPhasesStanding(record, processRan);
   if (newPhases) return fixedRows(offerReasons(newPhases, facts), record.modelRowsOver, newPhases);
   const over = record.startedAt === undefined ? record.requirements ? [] : ["requirements" as const, "refining_design" as const] : DEFAULTS_ROWS.filter(row => record.modelRowsOver?.rows[row]);
   return fixedRows(overReasons(over, facts), record.modelRowsOver, undefined);
 }
+
+/** Why the PRD can't go back to the defaults, or make its models the defaults, once new phases were accepted: they run on what the tab shows (AC-DEFAULTS-02). */
+export const NEW_PHASES_ON_THESE = "The new phases start on these models, so they can't be saved as your defaults or go back to them until the new phases have started.";
 
 export class ModelsTab {
   constructor(private readonly host: ModelsTabHost) {}
@@ -146,9 +151,9 @@ export class ModelsTab {
     const { record } = this.host;
     const latest = latestPreflight(record);
     const requirementsOver = !record.requirements || record.requirements.phase === "closed";
-    const done = !!latest && !!record.phases[preflightKeyOf(latest)]?.doneAt && !moments.buildOver && !this.host.preflightAhead();
+    const done = !!latest && !!record.phases[preflightKeyOf(latest)]?.doneAt;
     const never = moments.runStarted && requirementsOver && this.host.noBuildPreflight();
-    return rowsOver({ requirementsOver, buildOver: moments.buildOver, preflightOver: !unfinishedPreflight(record) && (done || never), mergeStarted: moments.mergeStarted });
+    return rowsOver({ requirementsOver, buildOver: moments.buildOver, preflightOver: !unfinishedPreflight(record) && (never || (done || moments.buildOver) && !this.host.preflightAhead()), mergeStarted: moments.mergeStarted });
   }
 
   /** The rows that are over as the page shows them: Start from the base branch on the Folder missing page is a new run, which only the requirements are behind. */
@@ -204,15 +209,19 @@ export class ModelsTab {
    * Keeps the choices of the rows a launch under way holds, before the models in force change under
    * them, so each goes on showing what its work ran with (AC-DEFAULTS-02). Answers whether it kept
    * any, for the caller to save. A launch that ends before its session runs opens them again.
+   * `followsNext`: the PRD is about to follow the defaults, so every other row that can't change and
+   * has no kept choice is kept too, as requirements done by hand have none before Start.
    */
-  holdLaunching(now: string): boolean {
+  holdLaunching(now: string, followsNext = false): boolean {
     const { record } = this.host;
-    const held = Object.keys(launchReasons(this.host.moments().launching)) as DefaultsRow[];
+    const moments = this.host.moments();
+    const launched = Object.keys(launchReasons(moments.launching)) as DefaultsRow[];
+    const held = followsNext ? DEFAULTS_ROWS.filter(row => launched.includes(row) || this.fixed(moments)[row]) : launched;
     const kept = record.modelRowsOver?.rows ?? {};
     const inForce = held.some(row => !kept[row]) ? this.choicesInForce() : undefined;
     if (!inForce) return false;
     record.modelRowsOver = savedRowsOver(record.modelRowsOver, DEFAULTS_ROWS.filter(row => kept[row] || held.includes(row)), inForce, now)!;
-    for (const row of held) if (!kept[row]) record.modelRowsOver.rows[row]!.launching = true;
+    for (const row of launched) if (!kept[row]) record.modelRowsOver.rows[row]!.launching = true;
     return true;
   }
 
@@ -223,11 +232,11 @@ export class ModelsTab {
     const { record, paths } = this.host;
     const lists = this.host.lists();
     const moments = this.host.moments();
-    const closed = moments.pullRequestOpen && !moments.newPhases;
+    const closed = moments.pullRequestOpen && moments.newPhases !== "offered";
     const common = { revision: settingsRevision(paths), agents: tabAgents(this.host.agents(), lists), starts: rowStarts(lists) };
     const standing = (own: boolean, different: boolean): TabStanding => {
-      const buttons = different && !closed && moments.newPhases !== "accepted";
-      return { standing: closed ? "closed" : own ? "own" : "defaults", mergeStarted: moments.mergeStarted || moments.launching === "merge", canSave: buttons, canGoBack: buttons };
+      const buttons = different && !closed;
+      return { standing: closed ? "closed" : own ? "own" : "defaults", mergeStarted: mergeFixed(moments), canSave: buttons, canGoBack: buttons };
     };
     const inForce = this.host.inForce();
     if (!inForce.read.ok) return { ...standing(inForce.source === "prd", false), ...common, unreadable: { source: inForce.source, path: inForce.read.path, reason: inForce.read.reason, canReplace: inForce.read.canRestore } };

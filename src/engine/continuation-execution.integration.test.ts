@@ -1,5 +1,6 @@
 // Real Git/worktrees and durable engine commands; provider fixtures supplement actual-provider proof.
 // A moved base, restart, controller death and uncertain writes are in continuation-recovery.integration.test.ts.
+import { existsSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -11,6 +12,7 @@ import { effectiveAudit } from "../audit/workflow.js";
 import { saveSettings } from "../models/model-defaults-edit.js";
 import type { Harness } from "../test-support/engine-harness.js";
 import { landingSession, pullRequestSession, waitFor } from "../test-support/engine-harness.js";
+import { writeSettings } from "../test-support/model-choices.js";
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { formatSummaryLine } from "../underway-output.js";
@@ -112,7 +114,7 @@ it("opens the rows the new phases use while they are offered, starts them on wha
 
   const check = await engine.checkCompletedPlan();
   const { id } = check.result!.proposal!;
-  expect(reasons()).toMatchObject({ early_review: "Done before Kiln", phases_at_once: "open", extra_steps: "open", delivery_audit_loops: "open", test_audit_loops: "open", pull_request: "open", resume_after_usage_limit: "open", early_merges: "Off until the new phases have started", branch: "Start from, beside the new phases, decides it" });
+  expect(reasons()).toMatchObject({ early_review: "Done before Kiln", phases_at_once: "open", extra_steps: "open", delivery_audit_loops: "open", test_audit_loops: "open", pull_request: "open", resume_after_usage_limit: "open", early_merges: "Off until the new phases have started", branch: "The new phases start on a new branch from the base" });
   expect(models()).toEqual({ requirements: "Done before Kiln", refining_design: "Done before Kiln", demanding: "open", standard: "open", mechanical: "open", preflight: "open", audits: "open", pull_request: "open" });
   expect(engine.modelsTab.view().standing).toBe("defaults");
   // The figures are for the offered phases, which are the ones left to start.
@@ -147,6 +149,24 @@ it("opens the rows the new phases use while they are offered, starts them on wha
   expect(args.slice(args.indexOf("--model"), args.indexOf("--model") + 2)[1]).toContain("sonnet");
   expect(reasons()).toMatchObject({ phases_at_once: "open", early_merges: "open", branch: "Set when the run started" });
   expect(models()).toMatchObject({ requirements: "Done before Kiln", standard: "open", audits: "open" });
+});
+
+it("follows the person's defaults again when the offer that had opened its rows goes away (Kiln Follow Your Run UI AC-DEFAULTS-03)", async () => {
+  await fixture();
+  const { engine } = h;
+  await engine.checkCompletedPlan();
+  // It has models of its own: the one row changed here comes back to the defaults, and another, never touched here, no longer matches them.
+  const choice = (family: string) => ({ first: { agentId: "claude_code" as const, family, effort: "low" as const } });
+  const mine = (family: string) => { expect(saveSettings(engine.settingsPaths, "this_prd", { rows: { mechanical: choice(family) } }, engine.modelContext.lists)).toMatchObject({ ok: true }); engine.modelChoicesChanged(); };
+  mine("opus");
+  writeSettings(h.env, { rows: { mechanical: choice("sonnet"), standard: choice("haiku") } });
+  mine("sonnet");
+  const own = engine.settingsPaths.settingsPath;
+  expect([existsSync(own), engine.modelsTab.view().standing]).toEqual([true, "own"]);
+  // The next check finds nothing new, so the row that differs can't change any more.
+  delete engine.record.completedPlanCheck!.result;
+  (engine as unknown as { save(): void }).save();
+  await vi.waitFor(() => expect(existsSync(own)).toBe(false));
 });
 
 it("while Continue sets up its build, offers only the two exits of a working run and refuses the one Exit Kiln pressed anyway (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01)", async () => {

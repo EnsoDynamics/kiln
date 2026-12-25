@@ -58,6 +58,19 @@ export function keyDiffers(key: ModelsKey, own: ModelDefaults, saved: ModelDefau
   return namedProviders(own, fixed).some(agentId => agentThreshold(own.fallback, agentId) !== agentThreshold(saved.fallback, agentId));
 }
 
+/**
+ * The rows that can't change now, have no choice kept for their work, and would show another one
+ * once the PRD follows the defaults (AC-DEFAULTS-02): only its running Kiln can keep theirs first.
+ * `saving`: the PRD's own choices that count as different are saved as the defaults on the way.
+ */
+export function rowsChangedByFollowing(own: ModelDefaults, saved: ModelDefaults, lists: Lists, fixed: FixedRows, saving: boolean): DefaultsRow[] {
+  const mode = modelModeOf(own, startChoice(lists));
+  const sameMode = saving || mode === modelModeOf(saved, startChoice(lists));
+  const kept: readonly ModelsKey[] = saving ? differentModels(own, saved, lists, fixed) : [];
+  const changes = (row: DefaultsRow) => !sameMode || (mode === "one_model" ? !saving && keyDiffers("one_model", own, saved, lists) : keyDiffers(row, own, saved, lists) && !kept.includes(row));
+  return DEFAULTS_ROWS.filter(row => fixed[row] && !fixed[row]!.first && changes(row));
+}
+
 /** What the tab shows under the way its models are picked; what it hides never counts. */
 function shownKeys(own: ModelDefaults, lists: Lists): readonly ModelsKey[] {
   if (modelModeOf(own, startChoice(lists)) === "one_model") return ["mode", "one_model"];
