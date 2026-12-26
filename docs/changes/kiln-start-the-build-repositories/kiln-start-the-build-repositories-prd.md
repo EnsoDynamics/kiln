@@ -2,7 +2,7 @@
 
 **Source:** The product owner's requests of 2026-12-20 and 2026-12-22, and the design the owner approved on 2026-12-22.
 
-**Changes:** what the final review offers and what Start the build does for a PRD across several repositories, and what ends a permission to merge ([Kiln Follow Your Run UI](../kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md), [Kiln Multi-Repo Delivery](../kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md), [Kiln Find Repositories Anywhere](../kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md), [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md), [Kiln Bot Control](../../prds/kiln-bot-control/kiln-bot-control-prd.md)). Each criterion names the earlier ones it is known to change.
+**Changes:** what the final review offers and what Start the build does for a PRD across several repositories, and what ends a permission to merge ([Kiln Follow Your Run UI](../kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md), [Kiln Multi-Repo Delivery](../kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md), [Kiln Find Repositories Anywhere](../kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md), [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md), [Kiln Development Deployments](../kiln-development-deployments/kiln-development-deployments-prd.md), [Kiln Run Restart](../kiln-run-restart/kiln-run-restart-prd.md), [Kiln Bot Control](../../prds/kiln-bot-control/kiln-bot-control-prd.md)). Each criterion names the earlier ones it is known to change.
 
 **Assumptions:** [Kiln Start the Build Repositories assumptions](kiln-start-the-build-repositories-assumptions.md)
 
@@ -45,11 +45,13 @@ Terms used below:
 The final review lists the plan's repositories where and how a start from finished documents does, so a person learns it once.
 
 - [ ] **AC-LIST-01 — The final review lists every repository the plan names.** The list stands in the Settings tab's **Branch** section, where a start from finished documents has it. Each row gives the repository's name, the phases that name it, its address, the folder of its checkout and its base branch. The PRD's repository is in the list too (mockup 1.2).
-  - Replaces in part: AC-SETTINGS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (at the final review, the **Branch** row's list holds every repository the plan names, and a base branch not yet fixed can still be changed; the rest remains).
+  - Replaces in part: AC-SETTINGS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (at the final review and while its feedback is worked in, the **Branch** row's list holds every repository the plan names, and a base branch not yet fixed can still be changed; the rest remains).
 - [ ] **AC-LIST-02 — The person can choose each repository's base branch.** Kiln fills in `develop`, or origin's default branch when there is no `develop`, as it does today. Until it is fixed (AC-LIST-03), the person can choose any branch a start from finished documents would offer, even while feedback is worked in. A choice is saved as it is made, for this PRD only. The feature branch's name and the workspace folder stay as they were set when the run started (mockups 1.2 and 1.3).
+  - Replaces in part: AC-PRS-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (at the final review and while its feedback is worked in, the settings mark a base branch as fixed only once Kiln has made the feature branch there; the rest remains).
 - [ ] **AC-LIST-03 — A repository's base branch is fixed once Kiln has made the feature branch there.** Its row then shows the base branch as text and says when it was set. For the PRD's repository, that was when the run started (mockups 1.2 and 4.1). A repository already set up stays in the list even if the plan stops naming it.
 - [ ] **AC-LIST-04 — The person can change which checkout Kiln uses.** Until Kiln sets the repository up, a row whose checkout came from an answer the person gave says so and offers **Change**, as before a start from finished documents.
-  - Replaces in part: AC-ASK-05 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (**Change** is also offered at the final review; the rest remains).
+  - Replaces in part: AC-ASK-05 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (**Change** is also offered at the final review and while its feedback is worked in; the rest remains).
+  - Replaces in part: AC-SEE-04 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (at the final review and while its feedback is worked in, a repository's row can change its base branch and offers **Change**; the rest remains).
 
 ### Ask Nothing When Nothing Is in the Way
 
@@ -83,7 +85,7 @@ A problem with any repository shows at the final review, while the person is the
   | Anything else that would hold a start from finished documents over a repository, such as a folder already standing where its worktree would go | Fix what that start says is wrong | The reason, and what to do before checking again |
 
 - [ ] **AC-HOLD-02 — The questions and answers are the ones people already know.** Wherever a start from finished documents already asks or explains one of these, the final review uses its words, accepts and checks the same answers, and remembers an answer on this computer in the same way (mockups 2.2 and 2.3).
-  - Replaces in part: AC-ASK-07 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (after a start from source material, Kiln also asks where a repository is at the final review; the stops it names stay for a repository the plan gains, or a session asks for, after the build starts).
+  - Replaces in part: AC-ASK-07 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (after a start from source material, Kiln also asks where a repository is at the final review; the rest remains).
 - [ ] **AC-HOLD-03 — A repository that isn't on this computer can be cloned.** The question where a repository is also says that, if it isn't cloned yet, the person can clone it next to the PRD's repository and check again, there or on the start card. Kiln then finds it without an answer (mockup 2.2).
 - [ ] **AC-HOLD-04 — Kiln checks before it says the build can start.** It checks every repository when the final review opens or comes back, after each answer or choice, on **Check again**, and once more when **Start the build** is pressed. While the first check runs, the card says so and the button waits (mockup 1.4). When the check at the press finds a need, the run stays at the final review, says what is needed, and sets nothing up.
 
@@ -103,8 +105,9 @@ What the person chose at the final review is what every later part of the run us
   - Replaces in part: AC-ADD-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (a repository the plan names at the final review is set up when the build starts, not before its phase; one the plan gains after that is still added before its phase).
 - [ ] **AC-SETUP-02 — The chosen base branch is used from then on.** Each repository's pull request opens into it, and the preflight and every session are told it. It can't be changed once the build has started.
 - [ ] **AC-SETUP-03 — A setup that stops partway can be finished.** When a repository can't be set up, the build doesn't start. The run stays at the final review, which names the repository and says why. Kiln keeps what it already made, and the next press makes only what is missing (mockup 4.1).
-- [ ] **AC-SETUP-04 — A run on an existing branch uses it in every repository.** When the person chose **A branch that exists** at the start, each repository is checked and set up as a start from finished documents does it: Kiln works on the branch where it exists, in the worktree that already holds it if any, and cuts it from the chosen base branch where it doesn't.
+- [ ] **AC-SETUP-04 — A run on an existing branch uses it in every repository.** When the person chose **A branch that exists** at the start, each repository is checked and set up as a start from finished documents does it: Kiln works on the branch where it exists, in the worktree that already holds it if there is one, wherever that worktree is, and cuts it from the chosen base branch where it doesn't.
   - Added in refinement.
+  - Replaces in part: AC-FROM-05 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (at the final review, where the workspace folder is already fixed, a worktree that already holds the branch is used where it is, even outside that folder; the rest remains).
 
 ### Ask Again Before Merging When a Base Branch Changes
 
@@ -114,6 +117,8 @@ A person can let Kiln merge without waiting for them. They agreed to the branche
 - [ ] **AC-MERGE-02 — Changing a base branch ends Merge automatically.** When the person had chosen it and then changes any base branch, whatever the kind of start and in a PRD of one repository too, **Final pull request** goes back to **Wait for me** and says which change did it (MERGE-001). Choosing **Merge automatically** again asks again, with the new branch named (mockup 4.2). A repository the plan names later doesn't end it: the setting covers every pull request of the delivery, as today.
   - Replaces in part: AC-MERGE-10 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (changing a base branch turns the setting off; the rest remains).
 - [ ] **AC-MERGE-03 — Changing a base branch ends early merges for that repository only.** **Allow early merges** stays on for the others, and goes off when none is left. Its row says which repository and branch it no longer covers, and offers to allow early merges there too, which asks first (mockup 4.2).
+  - Replaces in part: AC-PERMIT-02 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` (before a start, changing a repository's base branch ends the permission for that repository at once, until the person allows it again; the rest remains).
+  - Replaces in part: AC-PERMIT-04 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` (at the final review and while its feedback is worked in, changing a repository's base branch ends the permission for that repository at once, until the person allows it again; the rest remains).
 
 ### Keep the List in Step With the Plan
 
@@ -134,7 +139,7 @@ Someone working from a terminal, or a bot acting for them, can see what each rep
 
 - [ ] **AC-CLI-01 — The run's status shows the repositories.** At the final review, `kiln status` gives each repository as its row does: the phases that name it, its checkout, its base branch and whether that can still be changed, and anything it needs with the command that settles it.
 - [ ] **AC-CLI-02 — Each answer has a command.** At the final review, commands choose a repository's base branch, say where a repository is or which checkout to use, change such an answer, and have Kiln check again. Each has the page's effect and refusals and follows the rules other commands that change a run follow. Changing a base branch also says which permission to merge that ended, to be given again in the browser. `kiln start-build` is refused while a repository needs something, and says what the start card says.
-  - Replaces in part: AC-ASK-06 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the question can also be answered from a terminal at the final review; the rest remains).
+  - Replaces in part: AC-ASK-06 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (at the final review, the question can be answered, and an earlier answer changed, from a terminal; the rest remains).
   - Replaces in part: AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (these join the controls for a run at its final review, and help and run detail list them; the rest remains).
 - [ ] **AC-GUIDE-01 — The guides describe it.** The README says that a run from source material offers its repositories and their base branches at the final review. `docs/kiln-command-line-and-bot-control.md` covers AC-CLI-01 and AC-CLI-02.
 
@@ -163,7 +168,7 @@ The mockups depart from the approved design in these places:
 - What a repository needs is said in the card's existing box, **To settle first**, above the button. The approved design had one line under the button, which couldn't hold two needs.
 - The question where a repository is keeps its present words, with where Kiln searched and that it remembers the answer.
 
-They also draw states the approved design left out: the first check (1.4), two repositories that need something at once (2.3), a branch name in use on origin too (3.2), a setup that stopped partway (4.1), a base branch changed after agreeing to merges (4.2), feedback that couldn't go on to the build (4.3), and a start from finished documents (5.1 and 5.2). A base branch that is no longer on origin isn't drawn: its row says so where 2.3 says why origin can't be reached, with the branches to choose from. Nor is a run on an existing branch: its card differs only in AC-CARD-01's words, and its list is the one a start from finished documents already has.
+They also draw states the approved design left out: the first check (1.4), two repositories that need something at once (2.3), a branch name in use on origin too (3.2), a setup that stopped partway (4.1), a base branch changed after agreeing to merges (4.2), feedback that couldn't go on to the build (4.3), and a start from finished documents (5.1 and 5.2). A base branch that is no longer on origin isn't drawn: its row says so where 2.3 says why origin can't be reached, with the branches to choose from. Nor is a run on an existing branch: its card differs only in AC-CARD-01's words and, when that branch has changed since Kiln last checked, in the pause with **Start anyway**. That pause and its list are the ones a start from finished documents already has.
 
 ## Out of Scope
 
