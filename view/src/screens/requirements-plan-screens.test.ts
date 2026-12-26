@@ -125,6 +125,19 @@ it("says the plan was read on a fallback, which one and why (AC-MODEL-06)", () =
   expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
 });
 
+it.each(["done", "next"] as const)("links a stage that is %s to the session that lists its earlier launches", state => {
+  const snapshot = runningSnapshot();
+  const at = new Date(RUNNING_NOW - 1_000).toISOString();
+  snapshot.requirements = view({ rows: [row("draft", "Write the PRD", { activityId: "draft", state, ...(state === "done" ? { pushedSha: "abcdef012345" } : {}), details: {
+    sessionId: "session-draft", model: "Fable", worktree: "/work", branch: "feature/draft", from: at, to: at, earlierLaunches: [{ at, found: "The server disconnected." }],
+  } })] });
+  const props = { snapshot, connected: true, now: RUNNING_NOW };
+  expect(renderPage(props).body).toMatch(/href="[^"]*req-draft"/);
+  const detail = text(renderSession({ ...props, phaseId: "req-draft", lastSeenAt: RUNNING_NOW }).body);
+  expect(detail).toContain("Earlier launch");
+  expect(detail).toContain("The server disconnected.");
+});
+
 it("tells a stopped requirements stage's fallback story in its details: the position, the limit, the first choice and what finishes it (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
   const snapshot = needsYouMessageSnapshot();
   const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };

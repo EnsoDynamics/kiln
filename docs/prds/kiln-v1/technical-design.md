@@ -254,6 +254,8 @@ Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.m
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §The launch decision (each session's model and effort come from its activity's choice, not the settings).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a launch that ended before it began is launched again, up to three in all, before any stop).
+
 ```
 claude -p --input-format stream-json
   --session-id <UUID Kiln generates and records first>
@@ -410,6 +412,10 @@ Kiln never touches the worktree on the way out (AC-KEEP-03). If Kiln itself is k
 **Never two processes on one session.** The record keeps the `claude` process's PID and start time. Before resuming, and on every `kiln run`, Kiln checks whether that process is still alive (same PID and [process start time](#ports-and-one-kiln-per-prd), so a reused PID isn't mistaken for it). If it is, Kiln stops it as in steps 3 and 4 before going on; a run with no PID never started, so there is nothing to check. Step 2's interrupt request can't reach it, since its stdin closed with the Kiln that started it, so on macOS and Linux Kiln first sends SIGINT to its group, the stop proof gate 1 showed leaves a session resumable; on Windows it waits, then ends the tree. Nothing starts after a stop until Check again or `kiln run` (AC-STOP-08).
 
 ### Interruptions, sleep and resume
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Stop waiting and check the run (a saved `restartReviewBarrier` has a Kiln started again read the run again and hold its next step for **Resume Kiln**, even with `--resume`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §A Kiln that is started again (a Kiln started again checks each saved session's process before it serves a page, records the ones with no process as ended, settles the instructions that launched them, and carries on a launch series cut off between tries once the restart review is released, or at once with `--resume`; while it runs, a check every five seconds finds a session that ended without Kiln seeing it).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a parallel phase is resumed in its own workspace, made again from its branch when it has gone).
 
@@ -600,6 +606,8 @@ Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-sta
 
 ### HTTP API
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §HTTP (`POST /api/stop-waiting`; `POST /api/check-again` with an empty body reads the run again after that read failed; a refusal caused by a held instruction carries `held_by`).
+
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, HTTP (a route that acts on one phase takes the phase, and needs it while more than one phase holds a place).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces (the settings route also accepts the Phases run choice and maximum).
@@ -622,6 +630,8 @@ Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limi
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Interfaces (`POST /api/merge`, `POST /api/exit` and the `exited` event).
 Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §When the Connection Is Lost (while disconnected, a stop keeps its card and the page its arrangement, and controls are disabled, not hidden).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §HTTP (`POST /api/run-audit-again` and its read-only `/preview`).
 
 All under the view's origin; JSON bodies; times in UTC ISO 8601, shown in local time by the view, with a day when not today (UI-010). A control not allowed in the current state returns 409 with the reason.
 
@@ -657,6 +667,10 @@ While disconnected, every screen renders from that last snapshot by the rules th
 
 ### Snapshot
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (adds `heldInstruction`, `feature.underlyingState` and `restartReviewCheckFailed`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`current` and the rows of the steps add `unconfirmed`, since when and why Kiln can't tell whether a session is still running; its clock stops at the last time Kiln confirmed the process).
+
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Snapshot (`inProgress` lists each phase in progress while more than one holds a place).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces (the snapshot includes Phases run and estimates for two and three at once).
@@ -681,6 +695,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (The Home Screen: the home screen's header names its scope).
 Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Snapshot (the fields the per-state screens were drawn from).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`needsYou.audit`: a stopped audit's work, whether its conversation can be reopened, its main card and what running it again starts on).
 
 **Running and waiting time (AC-WATCH-01, 02, 06).** Derive timing from saved runs across all sessions belonging to a phase; no schema migration. Count the union of run intervals, capped at interruption or exit, as running. For an unended run not currently executing, use its last recorded output as the known boundary. Everything else from the original start through Done (or now while unfinished) is waiting, including Needs you and usage limits. Feature totals use all runs, from feature start to completion, including pauses between phases. Snapshots carry running/waiting milliseconds, the calculation time and which clock advances; the view ticks only that clock and freezes on disconnect. A running process includes tests and tool waits; this does not claim model compute time.
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Snapshot, PRD totals: the totals count requirements sessions from Start and both review stops as waiting; a plan read counts toward no PRD).

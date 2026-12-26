@@ -99,6 +99,61 @@ Two commands start a new session for a stopped phase, where the browser offers t
 
 Neither reopens the earlier conversation. Each receipt's `operation.effects.session` reads `started` once the new session's prompt is submitted and it reports its start. Both take the command ID and status-token flags above.
 
+## When an audit stops without finishing
+
+`kiln run-audit-again <PRD-path>` is the page's **Run the delivery audit again** or **Run the test audit again**. It starts a new session of the stopped audit, told what the earlier one left: its last message, its commits, the phases it added to the plan, and whether it wrote its report. The new session carries the same audit on, in the same loop, and Kiln judges its report against the plan as it stood when the audit began. The earlier conversation isn't reopened.
+
+It is available when that conversation can't be reopened, or none began. While it can be, use `kiln resume` or `kiln reply`; `kiln status <PRD-path> --json` lists all three among the controls, each with whether it is available and why not. It is also unavailable while a session runs, while billing would stop a launch, and while Kiln can't tell what the earlier session left; `kiln check-again` reads that again.
+
+- A note for the new session comes from at most one of `--message-file <path>` or `--message-from-stdin`.
+- `--agent <id> --model <value>`, with `--effort <value>` where the model has one, runs this audit on another choice, as `kiln model` takes them. It holds for this audit alone, and is kept only once a session on it has its instructions. Without them the audit runs on what its card shows.
+- The command ID and status-token flags above are required. Sending the same command ID again returns its receipt and starts nothing more.
+
+Kiln checks completion first. An audit whose report is already complete goes on from it: the receipt completes with `audit_already_complete`, no session starts, and the note stays unsent, listed in `unsent_replies`. Otherwise it completes with `session_started`, with `operation.effects.session` `started`. It fails with `check_unavailable` when the audit couldn't be checked, `choice_unavailable` when the choice can't run now, and `dispatch_not_started` or `dispatch_unconfirmed` as [below](#when-a-session-ends-before-it-begins). The audit is then still stopped, on the choice it had.
+
+## When a session ends before it begins
+
+When a session's process fails to start, or ends before the agent has its instructions, Kiln starts it again by itself, up to three launches in all, waiting 5 and then 15 seconds between them. A usage limit, a billing hold, an agent that isn't installed or signed in, and an agent's own refusal keep their usual handling and are not tried again this way. Meanwhile `kiln status` reports the run as `implementing`, as for any start, with `working_sessions` not counting the step while Kiln waits for its next launch. The command that launched it stays `in_progress`: its receipt settles once, on the last launch's outcome. Commands that don't act on that step, such as settings, a pause request and exit, are taken between launches as usual.
+
+- When a launch gets through, `kiln status <PRD-path> --detail full` lists the ones before it under that session's `earlier_launches`, each with `at`, when it ended, and `found`, what Kiln found.
+- When the third launch ends this way too, the receipt fails with `dispatch_not_started` and the step stops at Needs you, saying what Kiln found on the last launch and that it tried again by itself. A preflight finishes as No report instead, and the run goes on.
+- When Claude Code ends without saying whether it had its instructions, Kiln never sends them again by itself. The receipt fails with `dispatch_unconfirmed`. If Kiln couldn't settle it from the session's processes and its saved conversation, the step's checks say so and it starts nothing else until `kiln check-again` can.
+- A Kiln started again settles these receipts from what it finds: the launch it was making when it ended counts as one of the three. A launch Kiln made by itself goes on with its next try once the restart review is continued, or at once with `--resume`. A launch you asked for isn't made again: the receipt fails with `dispatch_not_started`, and the step is back at the stop or wait you answered, checked again.
+
+## When Kiln can't tell whether a session is running
+
+Every five seconds Kiln checks that each session it is running still has its process. One that has ended is recorded as ended within a few seconds, even when Kiln never saw it end, and the run goes on from there. A Kiln started again checks every saved session the same way before it answers anything.
+
+Sometimes the computer can't answer the check, usually because it is too busy. Kiln then calls the session unconfirmed, neither working nor ended, and checks again every five seconds. `kiln status <PRD-path> --json` shows it:
+
+- `working_sessions` counts only sessions Kiln has confirmed.
+- `unconfirmed_sessions` lists the others, each with `activity_key`, `phase_id` (`null` for work that isn't a phase), `session_id`, `since` and `reason`. It is `[]` when there are none.
+- `activity`, its row in `progress[]` and its entry in `phases_in_progress[]` have `state` `unconfirmed`, with `unconfirmed` holding `since` and `reason`, and its running time stops at the last check that got an answer. The text output says `checking session`.
+
+The run's own `state` doesn't change. Until the check gets an answer, Kiln starts nothing in that session's place, and it takes no `reset`, no `take-over` and no message for that session. `kiln exit --now` still works, and `kiln exit --after-current-step` waits for the answer.
+
+A Kiln started again picks up watching only a Claude Code session, and not a pull request's. When it can't check any other session's process, it holds that step at Needs you instead, naming the process and why. Meanwhile `reset` and `handoff` are refused. Once a check gets an answer, the stop clears by itself, and a usage wait it had taken the place of is back. The step then waits in the restart review, or goes straight on after `--resume` or once **Resume Kiln** has been pressed.
+
+With no Kiln running for the PRD, `working_sessions` is 0, the times are the last ones known, and work the last Kiln was in the middle of when it ended reads as interrupted: `activity` and its row in `progress[]` have `state` `next` with `interrupted` true, as in a Kiln started again before it picks the work up, and its entry in `phases_in_progress[]` has `state` `interrupted`. That doesn't say whether the session's process is still running.
+
+## When Kiln can't tell whether an instruction finished
+
+Kiln takes one instruction at a time. Sometimes it can't tell whether one finished, for example when Kiln was killed while it was saving a model choice for every PRD on this computer. It then holds every other instruction that changes the run, and the run's page shows a card naming the one it is waiting for. `kiln status <PRD-path> --json` shows it:
+
+- `state` is `needs_you`, and `held_instruction` holds `receipt_id`, `command`, `origin` (`browser`, `command_line`, `kiln`, or `unknown` for one an older Kiln saved), `by` where a Mark complete was given with a name, and `accepted_at`. It is `null` when nothing is held. The text output opens with the same facts.
+- A command refused because of it fails with `busy` (exit 3), and the result carries the same facts as `held_by`. Sending the same command ID again returns that refusal; use a new ID once the held one is settled.
+- `kiln exit` and `kiln cancel-exit` work as usual. An exit leaves the held instruction for the next start, which settles it if it can.
+
+`kiln stop-waiting <PRD-path>`, with the command ID and status-token flags above, is the page's **Stop waiting and check the run**. Kiln records the held instruction as not finished (`not_finished` on its receipt), then reads the run again from its documents, git and processes. It starts no session, undoes nothing and doesn't carry the instruction out again; a session already working is left alone. The receipt completes with `stopped_waiting`, and `released` lists the receipt it let go. Read `kiln status` to see where the run stands. Work that is ready to start waits for `kiln continue`, also after a restart with `--resume`. On a finished run that includes a merge **Merge automatically** would open and new phases already accepted.
+
+A step that was running when Kiln lost track goes on meanwhile. The status `line` then has `going_on`, with its words and when it started, though `working` is false, and an exit after the current step waits for it. With the run's folder missing, `held_instruction` and `stop-waiting` are there as usual.
+
+`stop-waiting` is unavailable while a process may still be carrying the instruction out; its reason in `controls` says which. Kiln settles that instruction by itself once the process has ended. A live message Kiln isn't sure was delivered isn't held this way: see [Live messages and takeover](#live-messages-and-takeover).
+
+If the run can't be read, `stop-waiting` fails with `check_unavailable` (exit 4), and the instruction stays released. `kiln status` then has `check_failed`, with `reason` and `released_receipt_id`, and reads `paused` unless a phase running in parallel is still working. Nothing starts and nothing else is taken until `kiln check-again <PRD-path>`, without `--phase`, has read the run; `exit` and `reset` still work.
+
+When Kiln can't save an instruction or its result, for example on a full disk, it takes no other until it is started again. Once no step is running, `state` is `needs_you` and `storage_fault` holds the `reason`; it is `null` otherwise, and the text output opens with it. Stop Kiln where it runs and start it again: it reads what was saved and shows where the run stands.
+
 ## Resuming everything a pause stopped
 
 `kiln resume <PRD-path> --all` is the page's **Resume them all**: one instruction that goes on with every phase the run's **Pause now** stopped, one after the other. A phase that can't go on stays stopped with its reason and doesn't keep the others. It takes the command ID and status-token flags above, and neither `--phase` nor a reviewed message. It is refused as `control_unavailable` when no pause of the run holds a stopped phase, or while the run is still pausing. `kiln resume --phase <id>` resumes one of them alone.
@@ -171,7 +226,8 @@ the page shows on the button over the phases' cards),
 with agent, model and latest activity, steps, `live_control`, `pause_status`, `unsent_replies`, its
 stop with each check, the resume command, fresh-session instructions, recovery, whether it can go on without a fix, and
 locate facts, or its usage wait, `launch_held_by` while its launch waits on the run's billing
-approval, with the phase that approval is pending on, its own `controls`, each with an
+approval, with the phase that approval is pending on (its `state` is then `interrupted`, since
+nothing runs for it), its own `controls`, each with an
 `invocation` that names the phase only where the command takes `--phase`, and its own
 `status_token`; a phase that split
 itself is named by the part it is on, as `--phase` takes it), `preflight_in_progress` (the key,
@@ -226,7 +282,7 @@ kiln home keep-open
 
 A line is named by the path `kiln run` takes for it, resolved from the folder the command is run in; its PRD file, or the same path in a linked worktree, names it too. `set-aside` is refused, exit 3, where the line doesn't offer it, such as a finished or working line; setting aside a line already set aside, or putting back one that isn't, succeeds. `fetch` answers once the fetch has finished, with `data.fetch`: `state`, `last_fetched_at` and `unreachable`, the repositories whose origin couldn't be reached, which is not a failure. A running home that stops answering while the command waits for its fetch is `controller_unreachable`.
 
-`exit` stops what the home screen's exit page stops: the runs it started that are working, or whose state Kiln can't read. `--after-current-step` lets each finish its current step and then exits, `--now` interrupts them as Ctrl+C does, and with neither flag it is the one Exit Kiln, for when it would interrupt no run. A mode that doesn't fit now is refused as `exit_unavailable`, and a token that no longer matches the runs it would stop as `stale_status_token`, both exit 3; the stale refusal carries the current list in `data.list`. `keep-open` cancels a waiting `--after-current-step`. With no home screen running, `exit` and `keep-open` succeed with `outcome` `not_running` and stop nothing, and `exit` needs no token; with one running, `exit` without the token is refused as `invalid_input`. `keep-open` against a home screen already exiting is refused as `exit_unavailable`, exit 3. Opening a line has no command: it only changes what the browser tab shows.
+`exit` stops what the home screen's exit page stops: the runs it started that are working, whose session Kiln can't check, or whose state Kiln can't read. `--after-current-step` lets each finish its current step and then exits, `--now` interrupts them as Ctrl+C does, and with neither flag it is the one Exit Kiln, for when it would interrupt no run. A mode that doesn't fit now is refused as `exit_unavailable`, and a token that no longer matches the runs it would stop as `stale_status_token`, both exit 3; the stale refusal carries the current list in `data.list`. `keep-open` cancels a waiting `--after-current-step`. With no home screen running, `exit` and `keep-open` succeed with `outcome` `not_running` and stop nothing, and `exit` needs no token; with one running, `exit` without the token is refused as `invalid_input`. `keep-open` against a home screen already exiting is refused as `exit_unavailable`, exit 3. Opening a line has no command: it only changes what the browser tab shows.
 
 `kiln status` with no PRD named, from any folder, also lists every home screen you have running, under `home_screens` in `--json` and in a lead before the text it prints: the path of the repository or folder it is for (`path`, and in the lead with your home folder as `~`), its `address`, `pid` and `started_at`, and `interrupts`, each run a Ctrl+C in its terminal would interrupt, as its exit page lists them, with `title`, what it is in the middle of (`doing` and `since`) and `unreadable` when Kiln can't read its state. The lead gives each home screen's path, when it started and its address, then each run's title and what it is in the middle of; `pid` and `since` are in the full answer printed after the lead and in `--json`. A home screen gives `interrupts: []` when none of the runs it started is working or has an unreadable state. The lead then says nothing it started is working. `null` means unknown, with `unknown_reason` saying why. An older home screen gives its name and address, its process start time where available on macOS and Linux, and its interrupt list if that version provides one. Its path is unknown. A home screen is asked even where Kiln can't check whether its process is running, as in a sandboxed shell that can't run `ps`. A home screen that doesn't answer, gives an unreadable reply, or has a token Kiln can't read, is listed with its address, process ID and the reason, adds a `controller_unreachable` or `state_unavailable` error, and makes the inventory incomplete, as a run that doesn't answer does: `inventory_complete` false, `ok` false, exit 4. `counts` counts saved runs only and doesn't change.
 

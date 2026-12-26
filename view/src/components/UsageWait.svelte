@@ -9,7 +9,7 @@
   import { resumeNow } from "../lib/api.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { atLimitLine, waitWords } from "../lib/usage-limit.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import BusyStatus from "./BusyStatus.svelte";
   import Icon from "./Icon.svelte";
   import TerminalWays from "./TerminalWays.svelte";
@@ -17,6 +17,7 @@
   // `part`: what it says stands above what the agent is doing; the ways on below.
   let { snapshot, card, wait, connected, now, reading = false, part }: { snapshot: Snapshot; card: WorkCardView; wait: UsageWaitView; connected: boolean; now: number; reading?: boolean; part: "says" | "ways" } = $props();
   const { config, router } = viewContext();
+  const lock = instructionLock();
   const waiting = $derived(snapshot.waiting);
   const nowDate = $derived(new Date(now));
   const words = $derived(waitWords(wait, { now: nowDate, automatic: snapshot.settings.resumeAfterUsageLimit, checking: waiting?.checking === true }));
@@ -40,7 +41,7 @@
   <div class="ways">
     <div class="row">
       <!-- The amber line never holds Resume now; a resume or check under way does (Kiln Usage Limit Recovery AC-LIMIT-03). -->
-      {#if wait.resumeNow}<button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || waiting?.checking === true || billingHolds(snapshot, next.agentId, card.key)} data-resume-now onclick={press}>Resume now</button>{/if}
+      {#if wait.resumeNow}<button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || lock.on || pressing || waiting?.checking === true || billingHolds(snapshot, next.agentId, card.key)} data-resume-now onclick={press}>Resume now</button>{/if}
       {#if card.session && !reading}<a class="button read" href={path} onclick={(event) => routedClick(event, router, path)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
     </div>
     {#if atLimit}<p class="problem">{atLimit}</p>{/if}

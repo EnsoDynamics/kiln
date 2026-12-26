@@ -9,17 +9,19 @@
   import { sendFeedback } from "../lib/api.js";
   import { feedbackDraft } from "../lib/live-drafts.svelte.js";
   import { feedbackLine } from "../lib/requirements.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import SentText from "./SentText.svelte";
 
   // `carried`: the card above has the field.
   let { snapshot, connected, carried = false }: { snapshot: Snapshot; connected: boolean; carried?: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const requirements = $derived(snapshot.requirements!);
   // One draft wherever the field stands, so what is typed stays as the stage's card changes under it.
   const draft = $derived(feedbackDraft(config.base));
   const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const help = $derived(requirements.feedbackTo === "running_session" ? "The session running now reads it at its next opportunity. Nothing stops while you write." : "No session can take it now, so Kiln applies it in a fresh session before the next stage. Nothing stops.");
+  // A page that has lost its Kiln can't say what is running to read it (Kiln Run It Again AC-LIVE-01).
+  const help = $derived(!connected ? "Reconnect to Kiln before sending feedback." : requirements.feedbackTo === "running_session" ? "The session running now reads it at its next opportunity. Nothing stops while you write." : "No session can take it now, so Kiln applies it in a fresh session before the next stage. Nothing stops.");
   async function send() {
     if (draft.busy || !draft.text.trim()) return;
     draft.busy = true;
@@ -44,7 +46,7 @@
 {#snippet box(label: string)}
   <label class="lab" for="feedback-box">{label}</label>
   <textarea id="feedback-box" bind:value={draft.text} rows="2" aria-label="Your feedback" disabled={!connected || draft.busy}></textarea>
-  <div class="send"><span class="help">{help}</span><button type="button" class="button solid" disabled={!connected || draft.busy || !draft.text.trim()} onclick={send}>Send feedback</button></div>
+  <div class="send"><span class="help">{help}</span><button type="button" class="button solid" disabled={lock.on || !connected || draft.busy || !draft.text.trim()} onclick={send}>Send feedback</button></div>
   {#if draft.reason}<p class="problem" role="alert">{draft.reason}</p>{/if}
 {/snippet}
 

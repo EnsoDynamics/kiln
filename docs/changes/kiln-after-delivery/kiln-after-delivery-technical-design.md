@@ -44,7 +44,13 @@ No new service, store, timer or background watcher. The foreground engine and it
 
 ## After-Delivery Activities (AC-MERGE-05, AC-MERGE-06)
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Stop waiting and check the run (once Kiln has stopped waiting for an instruction, a merge or a push of the plan still to start waits in the restart review as `start_merge` or `start_plan_push`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`MergeView` and `PlanPushView` add the state `unconfirmed`, with since when and why).
+
 Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a merge or push launch that ended before it began is launched again, up to three launches in all; one that began is still never replaced).
 
 Both sessions are activities of the finished execution, keyed and typed so nothing takes them for a plan phase, an audit or the pull request session.
 

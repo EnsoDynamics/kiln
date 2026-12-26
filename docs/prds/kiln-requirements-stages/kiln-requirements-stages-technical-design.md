@@ -224,6 +224,7 @@ A stage session's expected stage, for its row and its model, is the plan's entry
 
 ### How a stage ends (AC-STAGE-02, AC-PLAN-06)
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a requirements stage launch that ended before it began is launched again, up to three launches in all, before it goes to Needs you).
 Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Answer for Every Stop (a stop for a step before the PRD has a terminal command).
 
 When a requirements session ends, Kiln reads the report from its final message and runs Everything committed. The first row that fits:
@@ -434,6 +435,10 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home server (`GET /home/exit`, `POST /api/home/exit`, `POST /api/home/keep-open` and the `exited` event).
 
 ### Snapshot
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`restartReviewCheckFailed` is shown ahead of `requirements.beforePrd`, so the page offers **Check again**).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`RequirementsRow` adds `unconfirmed`).
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home list (the list's groups and each line's fields, in place of `underWay`, `folded`, `line` and `startedByHand`).
 

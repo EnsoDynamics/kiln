@@ -852,7 +852,7 @@ Every setting is optional, and an absent one is the value Kiln ships. Audit limi
 |---|---|
 | The four agent CLIs | Each announces a tool call and its result with an id, which the readers already pair. Each takes an opening prompt as an argument: Claude Code, Codex and Cursor CLI as the first argument, Antigravity CLI with `-i`. |
 | GitHub, through `gh` as signed in today | `gh pr view` for state, conflicts and checks, where check runs and commit statuses come in two shapes. The comparison for commits behind. No new scope. |
-| Kiln Run It Again | Unmerged. Whichever is built second takes the next schema number and puts the other's additions in place, as the PRD's Out of Scope says. Its held-instruction card goes directly under the bar, above the cards of `runStops` and `restart`. |
+| Kiln Run It Again | Merged second, on schema 37. Its held-instruction card goes directly under the bar, above the cards of `runStops` and `restart` (`RunHeld.svelte`), and having Kiln run a stopped audit again stands in the reply's place on that audit's card. |
 
 ## Changes to Earlier Designs
 

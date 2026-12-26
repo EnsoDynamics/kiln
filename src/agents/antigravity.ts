@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { endProcessTree, runHelper, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, runHelper, spawnPiped, type PipedChild } from "../platform/helper-process.js";
 import { compareVersionOutput } from "./tooling-minimums.js";
 import { accountKindOf, ANTIGRAVITY_MINIMUM, commandReply, ANTIGRAVITY_NOT_SIGNED_IN, antigravityLimits, antigravityModels, parseConfig, parseModelList, parseSignIn, parseSkills, parseUsage, signInOf, tooOldProblem, type AccountKind, type AgyConfig, type AntigravityLimit } from "./antigravity-models.js";
 import type { ModelEntry } from "../account/model-list.js";
@@ -129,12 +129,14 @@ const compareToMinimumVersion = (output: string | undefined) => compareVersionOu
 export async function readPlan(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<PlanRead | undefined> {
   if (signal.aborted) return undefined;
   const folder = mkdtempSync(join(tmpdir(), "kiln-agy-plan-"));
-  const child = spawnDetached(executable, ["acp", "--gemini-dir", folder], { cwd, env, stdin: "pipe" });
+  let child: PipedChild;
+  try { child = spawnPiped(executable, ["acp", "--gemini-dir", folder], { cwd, env, stdin: "pipe" }); }
+  catch { rmSync(folder, { recursive: true, force: true }); return undefined; }
   const pending = new Map<number, (reply: { result?: unknown; error?: unknown }) => void>();
   let next = 0;
   const send = (message: object) => child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
   const call = (method: string, params: object) => new Promise<{ result?: unknown; error?: unknown }>(resolve => { const id = ++next; pending.set(id, resolve); send({ id, method, params }); });
-  const lines = createInterface({ input: child.stdout! });
+  const lines = createInterface({ input: child.stdout });
   lines.on("line", line => {
     let message: { id?: number; method?: string; result?: unknown; error?: unknown };
     try { message = JSON.parse(line); } catch { return; }
@@ -142,7 +144,7 @@ export async function readPlan(executable: string, cwd: string, env: NodeJS.Proc
     // Any request from the program is answered as unsupported, so nothing holds the session open.
     else if (message.id !== undefined) send({ id: message.id, error: { code: -32601, message: "unsupported" } });
   });
-  child.stderr!.resume();
+  child.stderr.resume();
   const stop = () => { child.stdin!.end(); void endProcessTree(child.pid, "SIGTERM"); };
   const timeout = new Promise<undefined>(resolve => { const timer = setTimeout(() => resolve(undefined), STEP_TIMEOUT_MS); timer.unref(); signal.addEventListener("abort", () => { clearTimeout(timer); resolve(undefined); }, { once: true }); });
   const exited = new Promise<undefined>(resolve => child.on("close", () => resolve(undefined)));

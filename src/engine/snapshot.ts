@@ -4,7 +4,8 @@ import type { SettingsTabView } from "./settings-tab.js";
 import type { ModelsTabView } from "./models-tab.js";
 import type { MergeBranch } from "./engine.js";
 import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
-import { atMergeBack, BEHIND_PREFLIGHT, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { journalHoldsRun } from "./run-state.js";
+import { atMergeBack, BEHIND_PREFLIGHT, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView, type UnconfirmedView } from "./parallel-view.js";
 import { ACCOUNT_UNREAD, pressedWork, reviewOf } from "./run-state.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
@@ -17,7 +18,9 @@ import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { agentResult, conversationBegan, failedBesidePlan, lastRecordedRun, launchFailure, planOrBranchRow, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import type { StoppedAuditView } from "./stopped-audit.js";
+import { conversationBegan, failedBesidePlan, interruptedReopening, reopeningCutOff, lastRecordedRun, lastRunIndexThatRan, launchFailure, planOrBranchRow, planReadStop, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { earlierLaunches, failedUnsent, type EarlierLaunch } from "./launch-again.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
@@ -73,7 +76,8 @@ import { activityLoops, auditLoopsView } from "./loop-view.js";
 import { closedKinds, closingAudits, limitOf, limitsInForce, LOOP_STOP_LINE } from "../state/audit-loops.js";
 import type { OptionalStep } from "../state/optional-steps.js";
 import { PR_PHASE_KEY, type CheckRun, type CheckResult, type PrdRecord, type Effort, type PullRequestFacts, type MergedBranchFacts, type DeliveryHistory, type RecordedPlanPhase, type RepositoryKind, type SessionRecord, type StopKind, type StopLimit } from "../state/records.js";
-import type { Engine, RepositoryCommits, ResumeHeldBy } from "./engine.js";
+import type { Engine, HeldInstruction, RepositoryCommits, ResumeHeldBy } from "./engine.js";
+import { processConfirmed } from "./lane.js";
 import type { ExecutionSummary } from "./continuation-state.js";
 import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
@@ -91,6 +95,7 @@ import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNE
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
 
 import { DELIVERY_TITLE, MERGE_TITLE, PLAN_PUSH_TITLE, PR_TITLE } from "./run-words.js";
+import { agentMessage } from "../session/run-verdict.js";
 export { PR_TITLE };
 
 export type FeatureState = "early_review" | "final_review" | "not_started" | "implementing" | "paused" | "needs_you" | "waiting" | "complete" | "folder_missing";
@@ -152,6 +157,14 @@ export interface SessionIdentityView {
   failure?: string;
   humanRequests?: import("../state/records.js").CodexRunFacts["humanRequests"];
   resumeError?: string;
+  /** The launches that ended before the session began, which Kiln made again by itself (Kiln Run It Again AC-RETRY-02). */
+  earlierLaunches?: EarlierLaunch[];
+}
+
+/** A session's identity with the launches Kiln made before the one that began it, once it has begun. `read` finds the activity's other sessions. */
+function sessionDetails(engine: Engine, key: string, session: SessionRecord, read = (id: string) => engine.sessionRecord(key, id)): SessionIdentityView {
+  const earlier = earlierLaunches(session, read);
+  return { ...sessionIdentity(session), ...(earlier.length ? { earlierLaunches: earlier } : {}) };
 }
 
 export function sessionIdentity(session: SessionRecord): SessionIdentityView {
@@ -292,6 +305,8 @@ export interface PhaseView {
   title: string;
   file: string;
   state: "planned" | "next" | "implementing" | "needs_you" | "waiting" | "done" | "split";
+  /** Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01): the row reads Checking session and its clock stands still. */
+  unconfirmed?: UnconfirmedView;
   /** A row for an audit or the pull request session Kiln hasn't allocated yet (AC-PICK-02): no steps, timing or details. */
   plannedActivity?: true;
   splitInto?: string[];
@@ -455,12 +470,18 @@ export interface AfterDeliveryView {
 }
 export interface PlanPushView {
   key: string;
-  state: "running" | "stopped" | "waiting" | "interrupted" | "accepting" | "done";
+  state: "running" | "unconfirmed" | "stopped" | "waiting" | "interrupted" | "accepting" | "done";
+  /** Set with `unconfirmed` (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: UnconfirmedView;
   sessionId?: string;
   proposalId: string;
+  /** Set with `interrupted` once the plan is pushed: what waits for Resume Kiln is the check for new phases after it (Kiln Run It Again AC-HOLD-03). */
+  pushed?: true;
 }
 export interface MergeView {
-  state: "running" | "stopped" | "waiting" | "interrupted" | "done";
+  state: "running" | "unconfirmed" | "stopped" | "waiting" | "interrupted" | "done";
+  /** Set with `unconfirmed` (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: UnconfirmedView;
   /** `auto`: Kiln started it, with Auto merge when done on (AC-MERGE-11). */
   via?: "browser" | "command_line" | "auto";
   sessionId?: string; startedAt?: string; doneAt?: string; summary?: string;
@@ -471,7 +492,12 @@ export interface MergeView {
 }
 
 export interface RequirementsRow {
+  outputLineCount?: number;
   key: string; title: string; skill?: string; otherSkills?: string[]; activityId?: string; state: "done" | "running" | "needs_you" | "waiting" | "next" | "planned";
+  /** Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: UnconfirmedView;
+  /** On a `next` row whose last session was cut off, or was running when Kiln stopped. */
+  interrupted?: true;
   startedAt?: string; pushedSha?: string; model?: ModelView;
   /** Why the stage last launched, or tried to launch, where it did (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
   launchDecision?: LaunchDecisionView;
@@ -606,6 +632,12 @@ export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
   home?: HomeView;
   requirements?: RequirementsView;
+  /** The instruction Kiln can't tell the result of, while its card shows (Kiln Run It Again AC-HOLD-03). */
+  heldInstruction?: HeldInstruction;
+  /** Why Kiln takes no instruction until it is started again: a write of its journal, or of the record for an instruction, failed, and nothing is under way (Kiln Run It Again, "What is held"). */
+  storageFault?: { reason: string };
+  /** Set while the run couldn't be read again after Kiln stopped waiting for an instruction, in place of the restart review. */
+  restartReviewCheckFailed?: { error: string; releasedReceiptId: string };
   /** Set exactly when `feature.state` is `folder_missing` (AC-GONE-02). */
   folderMissing?: FolderMissingSnapshot;
   /** The record's compatibility notices, one line each, shown on every screen (AC-AGENT-04). */
@@ -717,6 +749,8 @@ export interface Snapshot {
     /** Once Start has run: the feature branch every stage and phase lands on, named in the header (AC-BEGIN-07). */
     branch?: string;
     state: FeatureState;
+    /** What the run itself is at while a held instruction or a storage fault has `state` read Needs you: the screen shown beneath its card (Kiln Run It Again, "Snapshot"). */
+    underlyingState?: Exclude<FeatureState, "needs_you" | "folder_missing">;
     currentPhaseId?: string;
     phasesDone: number;
     phasesTotal: number;
@@ -836,6 +870,8 @@ export interface Snapshot {
     repositories: RepositoryCommits[];
     reviewerWorking?: boolean;
     followUp?: boolean;
+    /** Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01): its card reads Checking session, with why, and nothing on it moves. */
+    unconfirmed?: UnconfirmedView;
   };
   needsYou?: SessionIdentityView & {
     phaseId: string;
@@ -853,6 +889,8 @@ export interface Snapshot {
     stoppedAtIsLastOutput?: true;
     /** A `not_resumable` stop left by the person's Resume, not by Kiln resuming an interruption (usage-limit recovery AC-RESUME-04). */
     pressedResume?: true;
+    /** At a `not_resumable` stop, the session had ended by itself, at a usage limit for example: nothing interrupted it. */
+    endedOnItsOwn?: true;
     finalMessage?: string;
     /** What the session asked before it stopped, in its own words (Kiln Follow Your Run UI AC-STOP-01); never at a billing hold. */
     question?: string;
@@ -942,6 +980,8 @@ export interface Snapshot {
     carryOn?: { available: boolean; reason?: string; endsHold?: "takeover" | "message" };
     /** Start Phase N again (AC-CASE-02). */
     startAgain?: { available: boolean; reason?: string };
+    /** A delivery audit or test audit that ended before its work was resolved, or never began: its page's own facts (Kiln Run It Again AC-PAGE-01 to 06). */
+    audit?: StoppedAuditView;
     /** Bring the branch up to date first (run restart AC-CURRENT-01): read with work; absent until the first read finishes, when it fails, or when nothing qualifies. */
     catchUp?: CatchUpOffer;
     /** The stopped session hit a usage limit (usage-limit recovery AC-LIMIT-01 to 03); `refusedAgainAt` when Kiln's own resume was refused again (AC-AUTO-05). */
@@ -1050,15 +1090,16 @@ export function ranStageRows(engine: Engine, marks: (stageKey: string, model: Mo
     const skill = ran ?? (stage.task === "review" && plan ? plan.reviewSkill : undefined);
     const current = engine.current?.phaseKey === key;
     const model = engine.activityModel(key, { finished: !!stage.pushedSha, liveSession: current ? engine.current!.session : undefined, current });
+    const standing: Pick<RequirementsRow, "state"> = stage.pushedSha ? { state: "done" } : begunState(engine, key, "running");
     const session = engine.latestSession(key);
     return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(stage.task === "feedback" ? { task: "feedback" as const } : {}), ...(unnumberedRow(engine.record, stage) ? { unnumbered: true as const } : {}), ...(stage.ran.length > 1 ? { otherSkills: stage.ran.slice(1).map(skill => skill.title) } : {}), ...(skill ? { skill: skill.skill } : {}),
       reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
-      state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
+      ...standing,
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
       ...(stage.pushedSha && facts?.waiverId ? optional("waivedChecks", waivedFacts(engine, key, true).waivedChecks) : {}),
       ...(stage.pushedSha ? {} : marks(stage.key, model)), model,
-      ...(session ? { details: stageSession(session, stage.startedAt, facts?.doneAt, engine.record.settings.featureBranch, engine.workingDirectoryOf(session)) } : {}),
+      ...(session ? { details: { ...stageSession(session, stage.startedAt, facts?.doneAt, engine.record.settings.featureBranch, engine.workingDirectoryOf(session)), ...sessionDetails(engine, key, session) } } : {}),
       // Finished, stopped, waiting, held or interrupted, a stage tells the decision it launched or tried to launch on (AC-ROUTE-04).
       ...optional("launchDecision", engine.detailsLaunchRoute(key)) };
   });
@@ -1073,7 +1114,8 @@ export function requirementsView(engine: Engine): RequirementsView {
   const unmatchedOn = (stageKey: string, model: ModelView) => unmatched.length && (state.notice?.added ?? state.firstPlanAdded)?.includes(stageKey) && model.from === "model_defaults" ? { savedChoiceUnmatched: { skill: unmatched.join(", ") } } : {};
   const rows = ranStageRows(engine, unmatchedOn);
   for (const row of rows) if (row.activityId && row.state !== "done" && row.model) Object.assign(row.model, engine.modelControls(`req-${row.activityId}`, row.title, row.model));
-  const active = rows.find(row => row.state === "running" || row.state === "waiting" || row.state === "needs_you");
+  // The stage that has begun and isn't finished, whether or not anything runs for it now.
+  const active = rows.find(row => row.state !== "done");
   // Before Start, a record naming a PRD directory will stand unknown: the plan is headed by where it stands, every entry from the first (technical design, "Rows").
   // The start page keeps all of it while Kiln sets the run up (Kiln Follow Your Run UI AC-SAME-01).
   const onStartPage = !engine.isUnderway;
@@ -1226,14 +1268,18 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   const { record } = engine;
   const plan = engine.reviewStop === "final" ? engine.shownPlan : record.plan ?? [];
   const leaves = recordedLeaves(plan);
-  const stoppedKey = engine.stoppedPhaseKey();
-  // While a preflight runs ahead of work that waits for usage, the run is at the preflight.
-  const waitingKey = isPreflightKey(engine.current?.phaseKey) ? undefined : engine.waitingPhaseKey();
   const folderMissing = engine.isUnderway && !engine.currentlyComplete ? engine.folderMissing : undefined;
+  // While the run couldn't be read again, what it was stopped on is as old as the failed reading: only a live session is shown (Kiln Run It Again, "Stop waiting and check the run").
+  const checkFailed = engine.isUnderway && !folderMissing ? engine.reviewCheckFailed : undefined;
+  const stoppedKey = checkFailed ? undefined : engine.stoppedPhaseKey();
+  // While a preflight runs ahead of work that waits for usage, the run is at the preflight.
+  const waitingKey = checkFailed || isPreflightKey(engine.current?.phaseKey) ? undefined : engine.waitingPhaseKey();
   const state: FeatureState = !engine.isUnderway
     ? "not_started"
     : folderMissing
       ? "folder_missing"
+      : checkFailed
+      ? engine.workingSessions ? "implementing" : "paused"
       // A merge activity held at the restart review shows the finished page, waiting or not (Kiln After Delivery, "Ctrl+C and restart").
       : engine.currentlyComplete || engine.finished && openAfterDeliveryKey(record) !== undefined && stoppedKey === undefined && (waitingKey === undefined || engine.restartReview?.activityKey === openAfterDeliveryKey(record)) && !record.billing?.hold
       ? "complete"
@@ -1250,7 +1296,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   // While a folder is missing no phase state is current: earlier results are history only (AC-GONE-02).
   const needsYou = stoppedKey === undefined || folderMissing ? undefined : needsYouView(engine, stoppedKey);
   const waiting = state === "waiting" ? waitingView(engine, waitingKey!) : undefined;
-  const current = state === "implementing" ? withBringingIn(engine, currentView(engine, reads)) : undefined;
+  const current = state === "implementing" && engine.current && engine.underWay(engine.current.phaseKey) ? withBringingIn(engine, currentView(engine, reads)) : undefined;
   const settings = record.settings;
 
   const views = state === "final_review" && !plan.length ? [] : phaseViews(engine, state, includeTiming);
@@ -1336,6 +1382,9 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     phases: views,
     ...(record.waivers?.length ? { waivers: record.waivers.map(waiver => waiverView(engine, waiver)) } : {}),
     ...optional("restartReview", restartReviewView(engine)),
+    ...optional("restartReviewCheckFailed", checkFailed),
+    ...optional("heldInstruction", engine.heldInstruction),
+    ...optional("storageFault", engine.storageFault),
     ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, ...(engine.restartReview?.phases ?? []).map(one => one.activityKey), ...Object.keys(record.liveControl?.holds ?? {})])),
     pause: pauseView(engine),
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
@@ -1382,6 +1431,11 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   if (includeTiming) for (const row of snapshot.requirements?.rows ?? []) if (row.activityId) row.timing = timingFor(engine, [`req-${row.activityId}`], row.startedAt, row.finishedAt)!;
   withRunView(snapshot, runFacts(engine, snapshot, { includeTiming, ...(reads.auditStore ? { auditStore: reads.auditStore } : {}) }));
   engine.noteJourney(snapshot.journey!.fill);
+  // Last, so everything above is the run's own whatever holds its instructions (Kiln Run It Again, "What is held").
+  if (journalHoldsRun(snapshot) && state !== "folder_missing") {
+    snapshot.feature.state = "needs_you";
+    if (state !== "needs_you") snapshot.feature.underlyingState = state;
+  }
   return snapshot;
 }
 
@@ -1723,7 +1777,8 @@ function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedul
   if (inTurn && inProgress.length < 2) return;
   const plan = engine.record.plan ?? [];
   const leaves = new Map(recordedLeaves(plan).map(leaf => [leaf.id, leaf]));
-  const states = new Map((inTurn ? inProgress : engine.phasesInProgress()).map(key => [engine.judgedId(key), engine.headerPhaseState(key)]));
+  // One whose launch waits for the billing decision hasn't been interrupted: the rows after it say only that they follow it.
+  const states = new Map((inTurn ? inProgress : engine.phasesInProgress()).map(key => [engine.judgedId(key), engine.launchHeldByBilling(key) && engine.phaseState(key) === "interrupted" ? "running" : engine.headerPhaseState(key)] as const));
   if (inTurn) {
     for (const row of views) {
       const wait = row.state === "done" || row.state === "split" ? undefined : schedule.waits.get(row.id);
@@ -1757,8 +1812,9 @@ function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[
 /**
  * The header while phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row while
  * more than one phase holds a place, a preflight stands beside one (Kiln Follow Your Run UI
- * AC-JOURNEY-04) or the whole run is stopped, and with In parallel chosen the maximum and the
- * line's addition while any phase holds a place.
+ * AC-JOURNEY-04), the whole run is stopped, or the one phase in progress has its next launch held
+ * back (Kiln Run It Again AC-LIVE-01), and with In parallel chosen the maximum and the line's
+ * addition while any phase holds a place.
  */
 function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedule & { alone?: string }) | undefined): HeaderView | undefined {
   const { chosenMaximum: maximum, wholeRunStops: stops, preflightBeside: preflight, stoppedBeside } = engine;
@@ -1780,6 +1836,10 @@ function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedu
     const stoppedAt = kind === "needs_you" ? engine.forPhase(named[0]!.key, () => needsYouView(engine, named[0]!.key))?.stoppedAt : undefined;
     const title = named.length === 1 ? plan.find(phase => phase.id === ids[0])?.title : undefined;
     state = { kind: review ? "interrupted" : kind, phases: ids, ...(ids.length < named.length ? { preflight: true as const } : {}), inProgress: keys.length, ...optional("stoppedAt", stoppedAt), ...optional("title", title) };
+  } else if (engine.launchHeldBack(keys[0]!)) {
+    // Today's words would say the one phase is being implemented; nothing runs for it until its launch is let go (Kiln Run It Again AC-LIVE-01).
+    const [{ id, state: kind }] = phases as [typeof phases[number]];
+    state = { kind, phases: [id], inProgress: 1, ...optional("title", plan.find(phase => phase.id === id)?.title) };
   }
   return { ...optional("state", state), ...optional("maximum", maximum), ...optional("addition", maximum === undefined ? undefined : headerAddition(engine, phases, schedule, stops.length > 0)) };
 }
@@ -1814,8 +1874,25 @@ function headerAddition(engine: Engine, phases: { id: string; state: HeaderPhase
 function underWay(engine: Engine, state: FeatureState, key: string | undefined, rowId: string): boolean {
   const beside = engine.phasesInProgress().length > 1 || engine.stoppedBeside !== undefined || engine.wholeRunStops.length > 0;
   const current = beside && key !== undefined ? engine.forPhase(key, () => engine.current) : engine.current;
-  return current !== undefined && judgedKeyFor(engine.record.plan ?? [], current.phaseKey) === rowId && (state === "implementing" || beside);
+  return current !== undefined && judgedKeyFor(engine.record.plan ?? [], current.phaseKey) === rowId && (state === "implementing" || beside) && engine.underWay(current.phaseKey);
 }
+
+/**
+ * How the row of a step that has begun and isn't done reads (Kiln Run It Again, "One predicate"):
+ * `working` only while it is under way, and otherwise what stopped it, or the step to run next.
+ *
+ *   begunState(engine, "req-draft-prd-1", "running")  // { state: "next", interrupted: true } after a restart cut its session off
+ */
+function begunState<Working extends string>(engine: Engine, key: string, working: Working): { state: Working | "needs_you" | "waiting" | "next"; interrupted?: true; unconfirmed?: UnconfirmedView } {
+  const facts = engine.record.phases[key];
+  if (facts?.stop || engine.record.billing?.hold?.phaseKey === key) return { state: "needs_you" };
+  if (facts?.wait) return { state: "waiting" };
+  if (engine.underWay(key)) return { state: working, ...unconfirmedField(engine, key) };
+  return { state: "next", ...(engine.cutOff(key) || engine.launchHeldBack(key) === "exit" ? { interrupted: true as const } : {}) };
+}
+
+/** Whether a phase has begun: it holds a place in the run, or a session was launched for it. */
+function begun(engine: Engine, key: string): boolean { return engine.phasesInProgress().includes(key) || !!engine.record.phases[key]?.sessionIds.length; }
 
 /** The current activity with the phases it brings in while it is at Merge back (AC-PAGE-02), with one phase in progress or several. */
 function withBringingIn(engine: Engine, current: Snapshot["current"]): Snapshot["current"] {
@@ -1843,12 +1920,12 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
   if (latestStep) seen = { text: stepLine(latestStep.name, place.own), at: latestStep.startedAt };
   if (session.lastSkill && (!seen || session.lastSkill.at > seen.at)) seen = { text: `${session.lastSkill.name} skill started`, at: session.lastSkill.at };
   return {
-    ...(deliveryEnabled(engine.record) ? { deliveryActivity: observedDeliveryActivity(engine, session, reads.output) } : {}),
+    ...(deliveryEnabled(engine.record) && processConfirmed(current) ? { deliveryActivity: observedDeliveryActivity(engine, session, reads.output) } : {}),
     phaseId: judgedKeyFor(plan, current.phaseKey),
     ...tier,
     choice: sessionChoice(session),
     ...optional("fallback", cardFallback(engine, current.phaseKey, session)),
-    ...sessionIdentity(session),
+    ...sessionDetails(engine, current.phaseKey, session),
     sessionId: session.sessionId,
     ...(place.own ? { worktreePath: displayPath(place.prdWorktree), branch: place.branch } : {}),
     model: session.modelDisplayName,
@@ -1859,8 +1936,20 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
     ...optional("seenInSession", seen),
     ...optional("latestLine", current.latestLine),
     repositories: labelled(engine, current.commits),
-    ...(current.processRunning && current.reader?.reviewerWorking ? { reviewerWorking: true } : {}),
+    ...(processConfirmed(current) && current.reader?.reviewerWorking ? { reviewerWorking: true } : {}),
+    ...unconfirmedField(engine, current.phaseKey),
   };
+}
+
+/** Why, and since when, Kiln can't tell whether an activity's session still runs; nothing while it can. */
+function unconfirmedField(engine: Engine, key: string): { unconfirmed?: UnconfirmedView } {
+  const found = engine.unconfirmed(key);
+  return found ? { unconfirmed: { since: found.since, reason: found.reason } } : {};
+}
+
+/** The rows with each one under way whose session Kiln can't check saying so. */
+function checkedRows(engine: Engine, rows: PhaseView[]): PhaseView[] {
+  return rows.map(row => row.state === "implementing" && !row.unconfirmed ? { ...row, ...unconfirmedField(engine, row.id) } : row);
 }
 
 /**
@@ -1973,7 +2062,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
 
   const run = session.runs.at(-1);
   const sessionFacts = {
-    ...sessionIdentity(session),
+    ...sessionDetails(engine, phaseKey, session),
     sessionId: session.sessionId,
     model: session.modelDisplayName,
     ...optional("effort", session.effort),
@@ -1986,29 +2075,54 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const everStarted = session.runs.some((candidate) => candidate.pid !== undefined);
   const lines = engine.outputLines(session);
   const endedAt = run?.endedAt ?? stop.at;
+  // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
+  // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
+  // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
+  const permitted = resumeBillingPermits(engine, recovery!);
+  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available"
+    // A stopped audit's terminal steps go by its main card, so they never open a conversation it says never began (Kiln Run It Again AC-PAGE-06).
+    && (!engine.stoppedAudit(phaseKey) || engine.auditCard(phaseKey) === "reply") && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
+  // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
+  const resumeFolder = engine.workingDirectoryOf(recovery!);
+  const resumeInTerminal = (endedOnItsOwn: boolean, time: string) => ({
+    resumeCommand: reopenCommand(resumeFolder, recovery!),
+    ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
+      deliveryAuthority: engine.deliveryAuthority(phaseKey),
+      agentId: session.agentId ?? "claude_code",
+      endedOnItsOwn,
+      time,
+      ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`, place.prdWorktree), skipSteps: engine.skipStepsOf(phaseKey), ...engine.parallelResume(phaseKey) }),
+      multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== place.prdWorktree,
+    }) } : {}),
+  });
   if (stop.kind === "not_resumable") {
     // In place of AC-STOP-02's list: when the session was interrupted, its last lines, and the
-    // fresh session with no resume command (AC-KEEP-05). The interrupted run is the one before the failed resume.
+    // fresh session with no resume command (AC-KEEP-05). The interrupted run is the one before the failed
+    // resume, or the latest when Kiln found the conversation gone before it launched anything (Kiln Run It Again AC-PAGE-01).
     // After the person's Resume (usage-limit recovery AC-RESUME-04) that run may have ended on its own: then it stopped at its end.
-    const interruptedIndex = session.runs.length - 2;
-    const interrupted = session.runs[interruptedIndex];
-    const pressedResume = run?.cause === "person_resume";
-    const ended = pressedResume && interrupted?.interruptedAt === undefined ? interrupted?.endedAt : undefined;
-    const lastOutput = interrupted?.interruptedAt === undefined && ended === undefined;
-    const stoppedAt = interrupted?.interruptedAt ?? ended ?? (interrupted ? engine.runLastOutputAt(session, interruptedIndex) : undefined) ?? endedAt;
-    // The run before the failed resume ended on its own unless Kiln was resuming an interruption, or one was recorded.
-    const endedOnItsOwn = run?.cause !== "resume" && interrupted?.interruptedAt === undefined;
-    const messageRun = endedOnItsOwn && engine.stoppedPhase() === phaseKey ? lastRecordedRun(session) : undefined;
-    const finalMessage = messageRun?.result?.text;
+    const ranIndex = lastRunIndexThatRan(engine.stateDirectory, session);
+    const ran = session.runs[ranIndex];
+    const failedResume = session.runs[ranIndex + 1];
+    const pressedResume = failedResume !== undefined && run?.cause === "person_resume";
+    // It ended on its own unless an interruption was recorded, no end was, or Kiln was resuming an interruption it hadn't recorded.
+    const endedOnItsOwn = ran?.endedAt !== undefined && ran.interruptedAt === undefined && ran.interruptedBy === undefined && failedResume?.cause !== "resume";
+    const ended = endedOnItsOwn ? ran.endedAt : undefined;
+    const lastOutput = ran?.interruptedAt === undefined && ended === undefined;
+    const stoppedAt = ran?.interruptedAt ?? ended ?? (ran ? engine.runLastOutputAt(session, ranIndex) : undefined) ?? endedAt;
+    const messageRun = endedOnItsOwn && (engine.stoppedPhase() === phaseKey || engine.stoppedAudit(phaseKey)) ? lastRecordedRun(session) : undefined;
+    const finalMessage = agentMessage(messageRun);
     return {
       ...base,
       ...sessionFacts,
       stoppedAt,
       ...(lastOutput ? { stoppedAtIsLastOutput: true as const } : {}),
       ...(pressedResume ? { pressedResume: true as const } : {}),
+      ...(endedOnItsOwn ? { endedOnItsOwn: true as const } : {}),
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
       ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : { finalMessage }),
+      // A stopped audit whose conversation can be reopened after all leads with Resume, and its terminal steps with it (Kiln Run It Again AC-PAGE-06).
+      ...(resumable && engine.stoppedAudit(phaseKey) ? resumeInTerminal(endedOnItsOwn, stoppedAt) : {}),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
@@ -2018,19 +2132,14 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     };
   }
   // An interrupted session Kiln stopped instead of resuming shows when it was interrupted and its last lines (AC-OUTSIDE-04).
-  const interrupted = stop.interrupted;
+  // So does a stopped audit whose Resume was interrupted before it had its prompt (Kiln Run It Again AC-PAGE-01).
+  const cutOff = engine.stoppedAudit(phaseKey) ? interruptedReopening(engine.stateDirectory, session) : undefined;
+  const interrupted = cutOff ? { at: cutOff.interruptedAt ?? endedAt, atIsLastOutput: cutOff.interruptedAt === undefined } : stop.interrupted;
   // A stopped phase's first card gives the latest launch's last recorded final message, the one the
   // carry-on prompt carries, so a resume that couldn't spawn still shows it (AC-CASE-04).
   // So does any other work whose card has the message; a preflight's is its report, and a held conversation's run is its last.
   const messageRun = engine.stoppedPhase() === phaseKey || !preflight && !holdOn(record, phaseKey) ? lastRecordedRun(session) : run;
-  const finalMessage = interrupted === undefined ? agentResult(messageRun) : undefined;
-  // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
-  // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
-  // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
-  const permitted = resumeBillingPermits(engine, recovery!);
-  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
-  // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
-  const resumeFolder = engine.workingDirectoryOf(recovery!);
+  const finalMessage = interrupted === undefined ? agentMessage(messageRun) : undefined;
   return {
     ...base,
     ...sessionFacts,
@@ -2045,17 +2154,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     // At a usage limit the result is the refusal, which the card's own line gives, so the last lines stand in for a message.
     ...(finalMessage === undefined || stop.limit ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
-    ...(resumable ? {
-      resumeCommand: reopenCommand(resumeFolder, recovery!),
-      ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
-        deliveryAuthority: engine.deliveryAuthority(phaseKey),
-        agentId: session.agentId ?? "claude_code",
-        endedOnItsOwn: interrupted === undefined,
-        time: interrupted?.at ?? endedAt,
-        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`, place.prdWorktree), skipSteps: engine.skipStepsOf(phaseKey), ...engine.parallelResume(phaseKey) }),
-        multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== place.prdWorktree,
-      }) } : {}),
-    } : {}),
+    ...(resumable ? resumeInTerminal(stop.interrupted === undefined, stop.interrupted?.at ?? endedAt) : {}),
     ...optional("terminalSpendingReason", terminalSpendingReason),
     freshSessionPrompt: prompts(everStarted),
     freshSessionCommand,
@@ -2108,20 +2207,65 @@ function preflightStopFacts(engine: Engine, phaseKey: string): Partial<NonNullab
   } };
 }
 
-/** What the agent last said in the conversation before a new session that never began one (Kiln Run Restart AC-CASE-04). */
+/** What the agent last said in the conversation before a session that never began one (Kiln Run Restart AC-CASE-04). */
 function earlierMessage(engine: Engine, phaseKey: string): Pick<NonNullable<Snapshot["needsYou"]>, "conversationMessage"> {
   if (phaseKey === RUN_KEY || isPreflightKey(phaseKey)) return {};
   const latest = engine.latestSession(phaseKey);
   if (!latest?.runs.length || conversationBegan(engine.stateDirectory, latest)) return {};
   const earlier = engine.recoverySession(phaseKey);
-  if (!earlier || earlier.sessionId === latest.sessionId) return {};
-  const spoken = engine.agentActivity(earlier).lastMessage;
-  const said = lastRecordedRun(earlier)?.result?.text ?? spoken?.text;
-  const run = earlier.runs.at(-1)!;
-  const lines = engine.outputLines(earlier);
-  return { conversationMessage: { ...(said ? { finalMessage: said } : { lastLines: stopExcerpt(lines) }), endedAt: run.endedAt ?? run.startedAt, sessionId: earlier.sessionId,
+  return !earlier || earlier.sessionId === latest.sessionId ? {} : { conversationMessage: conversationMessageOf(engine, earlier) };
+}
+
+/** A conversation's last message, or its last lines without one, with the session page's place for it. */
+function conversationMessageOf(engine: Engine, session: SessionRecord): NonNullable<NonNullable<Snapshot["needsYou"]>["conversationMessage"]> {
+  const spoken = engine.agentActivity(session).lastMessage;
+  const said = agentMessage(lastRecordedRun(session)) ?? spoken?.text;
+  const run = session.runs.findLast((_, index) => runBegan(engine.stateDirectory, session, index)) ?? session.runs.at(-1)!;
+  const lines = engine.outputLines(session);
+  return { ...(said ? { finalMessage: said } : { lastLines: stopExcerpt(lines) }), endedAt: run.endedAt ?? run.startedAt, sessionId: session.sessionId,
     // The line the message is saved on, which its page opens at; a message that is only the run's result is on none.
-    line: (said === undefined ? undefined : lines.findLast(line => line.text === said)?.line ?? spoken?.line) ?? Math.max(1, lines.length) } };
+    line: (said === undefined ? undefined : lines.findLast(line => line.text === said)?.line ?? spoken?.line) ?? Math.max(1, lines.length) };
+}
+
+/**
+ * What Kiln found when a step's latest launch never began a conversation, and the last message of
+ * the conversation before it (Kiln Run It Again AC-RETRY-03), on any step's stop. A step other than
+ * a phase leaves them out where its page already says why: a choice or plan to change, a usage limit.
+ * A held step keeps its hold and its page when what it was resumed with never began, so it says so there.
+ */
+function launchFacts(engine: Engine, phaseKey: string): Partial<NonNullable<Snapshot["needsYou"]>> {
+  const stop = engine.record.phases[phaseKey]?.stop;
+  const latest = engine.latestSession(phaseKey);
+  if (!latest?.runs.length) return {};
+  if (holdOn(engine.record, phaseKey)) { if (!failedUnsent(latest.runs.at(-1)!)) return {}; }
+  else if (!stop || engine.stoppedPhase() !== phaseKey && (stop.kind === "selection" || stop.kind === "plan" || stop.limit)) return {};
+  const audit = engine.stoppedAudit(phaseKey);
+  // Its page says such a launch ended before it began, which isn't known of one whose prompt may have been taken.
+  if (audit && latest.runs.at(-1)!.handoff === "send_intent") return {};
+  if (audit && reopeningCutOff(engine.stateDirectory, latest, stop?.interrupted?.at)) return {};
+  const refusedReopen = audit && engine.reopenCheck(phaseKey).reason === "reopen_failed";
+  const failure = launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one), refusedReopen);
+  if (!failure) return {};
+  const earlier = engine.recoverySession(phaseKey);
+  if (!earlier || !conversationBegan(engine.stateDirectory, earlier)) return { launchFailure: failure };
+  return { launchFailure: failure, conversationMessage: conversationMessageOf(engine, earlier) };
+}
+
+/** What a stopped audit's card shows beyond its stop: its work, whether it takes a reply or a new run, and what running it again starts (Kiln Run It Again, "Snapshot"). */
+function stoppedAuditView(engine: Engine, phaseKey: string): StoppedAuditView {
+  const mainCard = engine.auditCard(phaseKey);
+  const latest = engine.latestSession(phaseKey)!;
+  const began = runBegan(engine.stateDirectory, latest, latest.runs.length - 1) && !interruptedReopening(engine.stateDirectory, latest);
+  const everBegan = engine.conversationBegan(phaseKey);
+  const work = engine.auditWorkOf(phaseKey);
+  const control = engine.runAuditAgainControl();
+  return {
+    kind: engine.auditActivity(phaseKey)!.kind, began, mainCard,
+    ...optional("work", work),
+    ...(everBegan ? { reopen: engine.reopenCheck(phaseKey) } : {}),
+    ...(!began && everBegan ? engine.earlierAuditMessage(phaseKey) : {}),
+    ...(mainCard === "run_again" ? { runAgain: { available: control.available, ...optional("reason", control.reason), startsFrom: everBegan ? "earlier_session" as const : "nothing" as const, runsOn: engine.auditRunsOn(phaseKey) } } : {}),
+  };
 }
 
 /**
@@ -2136,17 +2280,16 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
   const carry = engine.carryOnControl();
   const carryOn = carry.offered ? { available: carry.available, ...optional("reason", carry.reason) } : undefined;
   if (hold) {
-    if (!hold.history || engine.heldHistoryKey() !== phaseKey) return {};
+    const found = launchFacts(engine, phaseKey);
+    if (!hold.history || engine.heldHistoryKey() !== phaseKey) return found;
     const uncertain = engine.messageReceipts(hold.target).some(r => r.message?.delivery === "uncertain");
-    return { ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
+    return { ...found, ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
   }
-  // A new session of any other work, such as a requirements stage or the pull request, can fail to start too: its card keeps the last message.
-  if (engine.stoppedPhase() !== phaseKey) return earlierMessage(engine, phaseKey);
+  // Any other work's card keeps the last message too, such as a requirements stage's or the pull request's.
+  if (engine.stoppedPhase() !== phaseKey) return { ...earlierMessage(engine, phaseKey), ...launchFacts(engine, phaseKey), ...(engine.stoppedAudit(phaseKey) ? { audit: stoppedAuditView(engine, phaseKey) } : {}) };
   const stoppedCase = engine.stoppedCase(phaseKey);
   const began = stoppedCase !== "could_not_start";
-  const latest = engine.latestSession(phaseKey);
   const conversation = began ? engine.recoverySession(phaseKey) : undefined;
-  const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one)) : undefined;
   const ranMs = conversation?.runs.length ? runTiming(conversation.runs.map((run, index) => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? runLastOutputAt(engine.stateDirectory, conversation, index) ?? run.startedAt })), conversation.runs[0]!.startedAt, conversation.runs.at(-1)!.endedAt ?? engine.clock().toISOString()).runningMs : undefined;
   const known = work && !("unknown" in work) ? work : undefined;
   const start = engine.startAgainControl();
@@ -2154,8 +2297,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     case: stoppedCase,
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
-    ...optional("launchFailure", failure),
-    ...(failure ? earlierMessage(engine, phaseKey) : {}),
+    ...launchFacts(engine, phaseKey),
     ...(known?.builtNothing && checkRun?.origin === "stop" ? { nothingToCheck: true as const } : {}),
     ...(began ? { reopen: engine.reopenCheck(phaseKey) } : {}),
     ...optional("carryOn", carryOn),
@@ -2173,10 +2315,10 @@ export function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting
   const session = engine.sessionRecord(phaseKey, wait.sessionId);
   const run = session?.runs[wait.run];
   const lines = session ? engine.outputLines(session) : [];
-  const finalMessage = agentResult(run);
+  const finalMessage = agentMessage(run);
   return {
     phaseId: judgedKeyFor(engine.record.plan ?? [], phaseKey),
-    ...(session ? sessionIdentity(session) : {}),
+    ...(session ? sessionDetails(engine, phaseKey, session) : {}),
     ...(engine.launchesNewSession(phaseKey) ? { newSession: true as const } : {}),
     since: wait.since,
     limit: limitView(engine, phaseKey, undefined, true),
@@ -2304,12 +2446,14 @@ function completeUntil(engine: Engine): string | undefined {
 
 export function timingFor(engine: Engine, keys: string[], from?: string, doneAt?: string, sessionIds?: readonly string[]): Timing | undefined {
   if (!from) return undefined;
-  const { runs, running } = engine.sessionRuns(keys, sessionIds);
-  const until = doneAt ?? new Date().toISOString();
-  const waits = !doneAt && !running && keys.length === 1 && engine.record.phases[keys[0]!]?.wait !== undefined;
+  const { runs, running, stoppedAt } = engine.sessionRuns(keys, sessionIds);
+  // A session Kiln can't check stops the clock where it was last known to run: neither count goes on (Kiln Run It Again AC-LIVE-01).
+  const over = doneAt ?? stoppedAt;
+  const until = over ?? new Date().toISOString();
+  const waits = !over && !running && keys.length === 1 && engine.record.phases[keys[0]!]?.wait !== undefined;
   // One piece of work's: the run's own total is of work side by side, where a wait has no one length.
   const usageMs = keys.length === 1 ? usageWaitMs(runs, until, waits) : 0;
-  return { ...runTiming(runs, from, until, doneAt ? undefined : running ? "running" : "waiting"), ...(usageMs ? { usageMs } : {}), ...(waits ? { waitsForUsage: true as const } : {}) };
+  return { ...runTiming(runs, from, until, over ? undefined : running ? "running" : "waiting"), ...(usageMs ? { usageMs } : {}), ...(waits ? { waitsForUsage: true as const } : {}) };
 }
 
 /**
@@ -2370,8 +2514,10 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     else if (underWay(engine, state, key, phase.id)) view.state = "implementing";
     // Skipped under a waived plan problem, or finished or skipped in an earlier run whatever its document says, it is over here too.
     else if (closedLeaf(engine, phase)) view.state = "done";
-    else if (key !== undefined && engine.phasesInProgress().includes(key) && engine.phaseState(key) === "interrupted") Object.assign(view, { state: "next", interrupted: true });
+    else if (key !== undefined && begun(engine, key)) Object.assign(view, begunState(engine, key, "next"));
     else if (state === "paused" && nextLeaf?.id === phase.id) view.state = "next";
+    // Asked by the key it was launched under: a phase its session split shows on its first part's row.
+    if (key !== undefined && view.state === "implementing") Object.assign(view, unconfirmedField(engine, key));
     const firstSession = key === undefined ? undefined : engine.sessionRecord(key, facts!.sessionIds[0] ?? "");
     const startedAt = firstSession?.runs[0]?.startedAt;
     if (startedAt && session) {
@@ -2382,7 +2528,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
       const stopped = (view.state === "needs_you" || view.state === "waiting") && read?.phaseKey === key ? read?.commits : undefined;
       const prdStopped = stopped?.find((repository) => repository.name === engine.paths.repositoryName)?.commits;
       view.details = {
-        ...sessionIdentity(session),
+        ...sessionDetails(engine, key!, session),
         from: startedAt,
         ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt),
         model: session.modelDisplayName,
@@ -2418,7 +2564,8 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     if (engine.finished) Object.assign(row, { state: "done", ...optional("doneAt", facts?.doneAt) });
     else if (facts?.stop) row.state = "needs_you";
     else if (facts?.wait) row.state = "waiting";
-    else if (state === "implementing" && engine.current?.phaseKey === PR_PHASE_KEY) row.state = "implementing";
+    else if (state === "implementing" && engine.current?.phaseKey === PR_PHASE_KEY && engine.underWay(PR_PHASE_KEY)) row.state = "implementing";
+    else if (facts?.sessionIds.length) Object.assign(row, begunState(engine, PR_PHASE_KEY, "next"));
     else if (state === "paused") row.state = "next";
     const session = engine.latestSession(PR_PHASE_KEY);
     if (session) row.outputLineCount = engine.outputLines(session).length;
@@ -2426,7 +2573,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
       row.sessionStartedAt = startedAt;
       if (includeTiming) row.timing = timingFor(engine, [PR_PHASE_KEY], startedAt, facts?.doneAt)!;
       // For its session page, which keeps them once it stops, waits or finishes (AC-FALLBACK-03); the plan's merge row shows none.
-      if (session) row.details = { ...sessionIdentity(session), from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      if (session) row.details = { ...sessionDetails(engine, PR_PHASE_KEY, session), from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
     Object.assign(row, waivedFacts(engine, PR_PHASE_KEY, row.state === "done"));
     row.model = rowModel(engine, PR_PHASE_KEY, row.state === "done");
@@ -2443,7 +2590,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     const { beforeId: _before, ...row } = push; void _before;
     if (before >= 0) rows.splice(before, 0, row); else rows.push(row);
   }
-  return rows;
+  return checkedRows(engine, rows);
 }
 
 /**
@@ -2482,14 +2629,15 @@ function pushRowFor(engine: Engine, record: Pick<PrdRecord, "phases" | "reposito
   const session = ids.length ? read(ids.at(-1)!) : undefined;
   const base = record.repositories.find(entry => entry.kind === "prd")?.baseBranch ?? record.settings.baseBranch;
   const checkout = displayPath(engine.record.repository.mainCheckoutPath);
-  const line = `${state === "done" || state === "accepting" ? "pushed" : "pushing"} this PRD’s documents to ${base} from ${checkout}`;
+  const pushed = state === "done" || state === "accepting" || push.doneAt !== undefined;
+  const line = `${pushed ? "pushed" : state === "running" ? "pushing" : "push"} this PRD’s documents to ${base} from ${checkout}`;
   const row: PhaseView = { id: key, kind: "plan_push", title: PLAN_PUSH_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line,
-    state: state === "done" || state === "accepting" ? "done" : state === "stopped" ? "needs_you" : state === "waiting" ? "waiting" : state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", push.doneAt), ...(state === "interrupted" ? { interrupted: true as const } : {}) };
+    state: pushed ? "done" : state === "stopped" ? "needs_you" : state === "waiting" ? "waiting" : state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", push.doneAt), ...(state === "interrupted" && !pushed ? { interrupted: true as const } : {}), ...(state === "unconfirmed" && !archivedIn ? unconfirmedField(engine, key) : {}) };
   const first = ids[0] ? read(ids[0]) : undefined;
   // A push from an archived execution tells its decision from that execution's sessions.
   const started = archivedIn ? ids.map(read).find(one => one?.sessionId === facts?.startedSessionId || one?.firstResponseAt) : undefined;
   if (!archivedIn) {
-    row.model = rowModel(engine, key, state === "done" || state === "accepting");
+    row.model = rowModel(engine, key, pushed);
     // Stopped or held before its agent ran, it launches afresh on the Pull request choice, which its row changes (Kiln Follow Your Run UI AC-PLAN-02).
     if (engine.planPushAhead) Object.assign(row.model, engine.modelControls(key, PLAN_PUSH_TITLE, row.model));
   }
@@ -2500,20 +2648,26 @@ function pushRowFor(engine: Engine, record: Pick<PrdRecord, "phases" | "reposito
     if (from) {
       row.sessionStartedAt = from;
       if (includeTiming) row.timing = archivedIn ? runTiming(session.runs.map(run => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? run.startedAt })), from, push.doneAt ?? from) : timingFor(engine, [key], from, push.doneAt)!;
-      row.details = { ...sessionIdentity(session), from, ...optional("to", push.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: base, sessionId: session.sessionId, ...(archivedIn ? launchDecisionView((started ?? session).launch) : {}) };
+      row.details = { ...sessionDetails(engine, key, session, read), from, ...optional("to", push.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: base, sessionId: session.sessionId, ...(archivedIn ? launchDecisionView((started ?? session).launch) : {}) };
     }
   }
   return row;
 }
 
-/** A push's state (Kiln After Delivery "Interfaces"): done, accepting (past Done, its check not decided), stopped, waiting, interrupted or running. */
+/** A push's state (Kiln After Delivery "Interfaces"): done, accepting (past Done, its check not decided), stopped, waiting, interrupted (held at the restart review, or nothing running for it) or running. */
 function planPushState(engine: Engine, push: PlanPushActivity): PlanPushView {
   const { record } = engine;
   const key = planPushKey(push.operationId);
   const facts = record.phases[key];
   const session = engine.latestSession(key);
-  const state: PlanPushView["state"] = push.closedAt ? "done" : push.doneAt ? "accepting" : facts?.stop || record.billing?.hold?.phaseKey === key ? "stopped" : engine.restartReview?.activityKey === key ? "interrupted" : facts?.wait ? "waiting" : "running";
-  return { key, state, ...optional("sessionId", session?.sessionId), proposalId: push.proposalId };
+  const state: PlanPushView["state"] = push.closedAt ? "done" : push.doneAt && engine.restartReview?.activityKey !== key ? "accepting" : facts?.stop || record.billing?.hold?.phaseKey === key ? "stopped" : engine.restartReview?.activityKey === key ? "interrupted" : facts?.wait ? "waiting" : engine.underWay(key) ? "running" : "interrupted";
+  return { key, ...checkedState(engine, key, state), ...(state === "interrupted" && push.doneAt ? { pushed: true as const } : {}), ...optional("sessionId", session?.sessionId), proposalId: push.proposalId };
+}
+
+/** An after-delivery activity's state, `unconfirmed` in place of running while Kiln can't check its session (Kiln Run It Again AC-LIVE-01). */
+function checkedState<State extends string>(engine: Engine, key: string, state: State): { state: State | "unconfirmed"; unconfirmed?: UnconfirmedView } {
+  const field = state === "running" ? unconfirmedField(engine, key) : {};
+  return field.unconfirmed ? { state: "unconfirmed", ...field } : { state };
 }
 
 /**
@@ -2529,12 +2683,12 @@ function mergeRow(engine: Engine, includeTiming: boolean): PhaseView | undefined
   if (!merge) return undefined;
   const facts = earlier ? { sessionIds: earlier.sessionIds, doneAt: earlier.merge.doneAt } : { sessionIds: engine.presentSessionIds(MERGE_KEY), doneAt: record.phases[MERGE_KEY]?.doneAt };
   const session = engine.latestSession(MERGE_KEY);
-  const view = earlier ? { state: "done" as const } : mergeState(engine)!;
+  const view: Pick<NonNullable<ReturnType<typeof mergeState>>, "state" | "unconfirmed"> = earlier ? { state: "done" } : mergeState(engine)!;
   const pulls = merge.pullRequests.map(pull => record.pullRequests?.find(one => one.repository === pull.repository && one.number === pull.number)).filter(pull => pull !== undefined);
   const what = (earlier ? merge.pullRequests : pulls).map(pull => `${pulls.length > 1 ? `${pull.repository} ` : ""}#${pull.number}`).join(" and ");
   const bases = [...new Set(pulls.map(pull => pull.base))];
-  const line = `${view.state === "done" ? "merged" : "merging"} ${what}${bases.length === 1 ? ` into ${bases[0]}` : ""}`;
-  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...(earlier ? { earlierFinish: true as const } : {}), ...optional("doneAt", facts.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}) };
+  const line = `${view.state === "done" ? "merged" : view.state === "running" ? "merging" : "merge"} ${what}${bases.length === 1 ? ` into ${bases[0]}` : ""}`;
+  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...(earlier ? { earlierFinish: true as const } : {}), ...optional("doneAt", facts.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}), ...(view.unconfirmed ? { unconfirmed: view.unconfirmed } : {}) };
   row.model = rowModel(engine, MERGE_KEY, view.state === "done");
   const first = facts.sessionIds[0] ? engine.sessionRecord(MERGE_KEY, facts.sessionIds[0]) : undefined;
   const from = first?.runs[0]?.startedAt;
@@ -2543,21 +2697,21 @@ function mergeRow(engine: Engine, includeTiming: boolean): PhaseView | undefined
     if (from) {
       row.sessionStartedAt = from;
       if (includeTiming) row.timing = timingFor(engine, [MERGE_KEY], from, facts.doneAt, facts.sessionIds)!;
-      row.details = { ...sessionIdentity(session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      row.details = { ...sessionDetails(engine, MERGE_KEY, session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
   }
   return row;
 }
 
-/** The merge activity's state (Kiln After Delivery "Interfaces"): done, stopped (a stop or billing hold), waiting, interrupted (held at the restart review) or running. */
+/** The merge activity's state (Kiln After Delivery "Interfaces"): done, stopped (a stop or billing hold), waiting, interrupted (held at the restart review, or nothing running for it) or running. */
 function mergeState(engine: Engine): MergeView | undefined {
   const { record } = engine;
   const merge = record.afterDelivery?.merge;
   if (!merge) return undefined;
   const facts = record.phases[MERGE_KEY];
   const session = engine.latestSession(MERGE_KEY);
-  const state: MergeView["state"] = merge.closedAt ? "done" : facts?.stop || record.billing?.hold?.phaseKey === MERGE_KEY ? "stopped" : engine.restartReview?.activityKey === MERGE_KEY ? "interrupted" : facts?.wait ? "waiting" : "running";
-  return { state, via: merge.via, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
+  const state: MergeView["state"] = merge.closedAt ? "done" : facts?.stop || record.billing?.hold?.phaseKey === MERGE_KEY ? "stopped" : engine.restartReview?.activityKey === MERGE_KEY ? "interrupted" : facts?.wait ? "waiting" : engine.underWay(MERGE_KEY) ? "running" : "interrupted";
+  return { ...checkedState(engine, MERGE_KEY, state), via: merge.via, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
 }
 
 /** The pull request card's facts (AC-MERGE-01, AC-MERGE-04, AC-MERGE-07, AC-WAIT-02). */
@@ -2907,14 +3061,14 @@ function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[],
     // Each audit row is named for what it does (Kiln After Delivery AC-AUDIT-01).
     const nameFacts = auditNameFacts(record, audit); const name = auditName(nameFacts);
     const facts = record.phases[activity.key]; const session = engine.latestSession(activity.key);
-    const row: PhaseView = { id: activity.key, activityId: activity.activityId, kind: audit.kind, title: name.title, file: name.line ?? "", ...(nameFacts.fixing ? { fixing: nameFacts.fixing } : {}), round: audit.round, continuationIndex: audit.continuationIndex, state: facts?.stop ? "needs_you" : facts?.wait ? "waiting" : facts?.doneAt ? "done" : state === "paused" ? "next" : "implementing", finishedByPerson: facts?.finishedByPerson ?? false, ...optional("doneAt", facts?.doneAt) };
+    const row: PhaseView = { id: activity.key, activityId: activity.activityId, kind: audit.kind, title: name.title, file: name.line ?? "", ...(nameFacts.fixing ? { fixing: nameFacts.fixing } : {}), round: audit.round, continuationIndex: audit.continuationIndex, ...(facts?.doneAt && !facts.stop && !facts.wait ? { state: "done" as const } : begunState(engine, activity.key, "implementing")), finishedByPerson: facts?.finishedByPerson ?? false, ...optional("doneAt", facts?.doneAt) };
     if (session) {
       const first = facts?.sessionIds[0] ? engine.sessionRecord(activity.key, facts.sessionIds[0]) : undefined;
       const from = first?.runs[0]?.startedAt;
       row.outputLineCount = engine.outputLines(session).length;
       if (from) {
         row.sessionStartedAt = from; if (includeTiming) row.timing = timingFor(engine, [activity.key], from, facts?.doneAt)!;
-        row.details = { ...sessionIdentity(session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId, ...optional("commitCount", facts?.repositories[engine.paths.repositoryName]?.commitCount), ...optional("latestCommit", facts?.repositories[engine.paths.repositoryName]?.pushedSha) };
+        row.details = { ...sessionDetails(engine, activity.key, session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId, ...optional("commitCount", facts?.repositories[engine.paths.repositoryName]?.commitCount), ...optional("latestCommit", facts?.repositories[engine.paths.repositoryName]?.pushedSha) };
       }
     }
     let waivedResult: AuditWaiverResult | undefined;
@@ -2970,7 +3124,7 @@ function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[],
     const above = ordered.findIndex(one => one.id === target);
     ordered.splice(above === -1 ? at : above, 0, row!);
   }
-  return ordered;
+  return checkedRows(engine, ordered);
 }
 
 /**
@@ -2986,7 +3140,7 @@ function preflightRow(engine: Engine, key: string, state: FeatureState, includeT
   const found = facts?.doneAt ? preflightFound(outcome) : undefined;
   const row: PhaseView = {
     id: key, activityId: activity.activityId, kind: "preflight", title: PREFLIGHT_TITLE, file: "",
-    state: facts?.stop || record.billing?.hold?.phaseKey === key ? "needs_you" : facts?.wait ? "waiting" : facts?.doneAt ? "done" : state === "paused" ? "next" : "implementing",
+    ...(facts?.doneAt && !facts.stop && !facts.wait ? { state: "done" as const } : begunState(engine, key, "implementing")),
     finishedByPerson: facts?.finishedByPerson ?? false, ...optional("doneAt", facts?.doneAt),
     preflight: { ...optional("outcome", outcome), ...optional("found", found), ...(facts?.doneAt && outcome === "no_report" && activity.result?.reason ? { reason: activity.result.reason } : {}), ...optional("before", activity.before === undefined ? undefined : activityKeyKind(activity.before) === "phase" ? engine.judgedId(activity.before) : activity.before), sequence: activity.sequence },
   };
@@ -2996,7 +3150,7 @@ function preflightRow(engine: Engine, key: string, state: FeatureState, includeT
     row.outputLineCount = engine.outputLines(session).length;
     if (from) {
       row.sessionStartedAt = from; if (includeTiming) row.timing = timingFor(engine, [key], from, facts?.doneAt)!;
-      row.details = { ...sessionIdentity(session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      row.details = { ...sessionDetails(engine, key, session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
   }
   Object.assign(row, waivedFacts(engine, key, row.state === "done"));

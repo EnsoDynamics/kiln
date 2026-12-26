@@ -4,11 +4,12 @@
   // happens instead. Pressing one acts at once.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { MESSAGE_FIRST, Pausing } from "../lib/pausing.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import Icon from "./Icon.svelte";
 
   // `down`: opens under the button, as it does over the cards.
   let { snapshot, connected, label, down = false }: { snapshot: Snapshot; connected: boolean; label: string; down?: boolean } = $props();
+  const lock = instructionLock();
   const pausing = new Pausing(viewContext().config, () => snapshot);
   const words = $derived(snapshot.pause.words!);
   const uid = $props.id();
@@ -24,11 +25,11 @@
 <svelte:window onpointerdown={(event) => { if (open && !root?.contains(event.target as Node)) open = false; }} onkeydown={(event) => { if (event.key === "Escape") open = false; }} />
 
 <div class="at" bind:this={root}>
-  <button type="button" class="button" aria-expanded={open} aria-controls="{uid}-menu" disabled={!connected} data-pause onclick={() => (open = !open)}><Icon name="pause" size={14} />{label}</button>
+  <button type="button" class="button" aria-expanded={open} aria-controls="{uid}-menu" disabled={!connected || lock.held} data-pause onclick={() => (open = !open)}><Icon name="pause" size={14} />{label}</button>
   {#if open}
     <div class="menu" class:down id="{uid}-menu" role="group" aria-label={label} data-pause-menu>
-      <button type="button" class="choice" disabled={!connected || pausing.pressing || pausing.messageFirst || !words.now.available} data-pause-choice="now" onclick={() => choose(pausing.now)}><strong>{words.now.label}</strong><span>{words.now.line}</span>{#if pausing.messageFirst}<span>{MESSAGE_FIRST}</span>{:else if why(words.now)}<span>{why(words.now)}</span>{/if}</button>
-      <button type="button" class="choice" disabled={!connected || pausing.pressing || !words.after.available} data-pause-choice="after" onclick={() => choose(pausing.after)}><strong>{words.after.label}</strong><span>{words.after.line}</span>{#if why(words.after)}<span>{why(words.after)}</span>{/if}</button>
+      <button type="button" class="choice" disabled={!connected || lock.held || pausing.pressing || pausing.messageFirst || !words.now.available} data-pause-choice="now" onclick={() => choose(pausing.now)}><strong>{words.now.label}</strong><span>{words.now.line}</span>{#if pausing.messageFirst}<span>{MESSAGE_FIRST}</span>{:else if why(words.now)}<span>{why(words.now)}</span>{/if}</button>
+      <button type="button" class="choice" disabled={!connected || lock.held || pausing.pressing || !words.after.available} data-pause-choice="after" onclick={() => choose(pausing.after)}><strong>{words.after.label}</strong><span>{words.after.line}</span>{#if why(words.after)}<span>{why(words.after)}</span>{/if}</button>
       {#if pausing.reason}<p role="alert">{pausing.reason}</p>{/if}
     </div>
   {/if}

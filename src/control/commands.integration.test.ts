@@ -233,8 +233,9 @@ it("does not reconcile an unsaved settings effect from mutable memory", async ()
   h.engine.commands.submit(body); await h.engine.commands.settled();
   expect(h.engine.commands.lookup("unsaved-setting").operation).toMatchObject({ state: "indeterminate" });
   expect(records.readPrdRecord(h.stateDirectory)?.settings.keepAwake).toBe(prior);
+  // The Kiln started next reads that nothing was saved, and settles it (Kiln Run It Again AC-HOLD-04).
   failure.mockRestore(); h.engine.close(); h.engine = h.reopenFromDisk();
-  expect(h.engine.commands.submit(body).operation).toMatchObject({ state: "indeterminate" });
+  expect(h.engine.commands.submit(body).operation).toMatchObject({ state: "failed", outcome: "not_applied" });
   expect(h.engine.record.settings.keepAwake).toBe(prior);
 });
 it("browser retries return the original receipt before evaluating the new stop", async () => {

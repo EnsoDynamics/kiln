@@ -24,7 +24,7 @@
   {#each work as card (card.key)}
     {@const entry = entryOf(card)}
     <!-- A press anywhere in a card acts on that card's phase. -->
-    <div class="card-slot" data-phase-card={card.key} id="work-{card.key}" data-card-state={entry?.launchHeldByBilling && entry.state === "working" ? "billing_held" : card.state} onclickcapture={() => entry && focusPhase(config, entry.key)} role="presentation">
+    <div class="card-slot" data-phase-card={card.key} id="work-{card.key}" data-card-state={entry?.launchHeldByBilling && entry.state !== "needs_you" ? "billing_held" : card.state} onclickcapture={() => entry && focusPhase(config, entry.key)} role="presentation">
       <ProgressCard snapshot={entry ? phaseSnapshot(snapshot, entry) : snapshot} {card} bringingIn={entry?.bringingIn} {connected} {now} compact={work.length > 1} ownPause={!!entry && pausingOnItsOwn(entry)} />
     </div>
   {/each}

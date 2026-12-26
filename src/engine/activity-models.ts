@@ -3,6 +3,7 @@
 // Starts"). Every row and every launch asks here, so they can't disagree.
 
 import { toDecisionChoice } from "../models/ordered-route.js";
+import type { AuditPick, AuditRunOn } from "../audit/contracts.js";
 import type { PlanRanOn } from "../requirements/plan.js";
 import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
@@ -176,6 +177,8 @@ export interface ModelContext {
   stageInfo?(stageKey: string): { skill?: string; design?: boolean };
   /** A session's first response without reading the whole record each time; defaults to reading it. */
   firstResponse?(key: string, id: string): string | undefined;
+  /** What a stopped audit is being run again on, until its new session has its work (Kiln Run It Again AC-PAGE-04). */
+  pickedFor?(key: string): AuditPick | undefined;
 }
 
 /** Whether the activity is a phase, whose own row offers Change. */
@@ -247,6 +250,8 @@ export interface ChoiceOrigin {
   rowFixed?: boolean | undefined;
   /** The choice is the activity's fallback: launched on a limit at the threshold, or used for everything. */
   fallback?: "threshold" | "everything" | undefined;
+  /** A person picked it for this one audit when they had it run again (Kiln Run It Again AC-PAGE-04). */
+  forThisAudit?: boolean | undefined;
 }
 
 /**
@@ -265,6 +270,7 @@ export function choiceOrigin(origin: ChoiceOrigin): { from: string; where: strin
   const page = settingsPage(origin.ownNow ?? own);
   const row = ROW_NAMES[origin.row];
   const group = activityGroup(origin.key);
+  if (origin.forThisAudit) return { from: "a choice made for this audit when it was run again", where: "If this audit stops, change it on its card." };
   if (origin.fallback === "everything") return { from: `the ${row} row's Fallback column in ${settingsName(own)}, used for everything`, where: `Change that row's fallback, or the fallback setting, ${page}.` };
   if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it ${page}.` };
   if (activityKeyKind(origin.key) === "requirements" && origin.from === "saved") return { from: "a choice saved for every PRD for this stage's skill", where: "Change it on its row in the plan." };
@@ -294,11 +300,11 @@ const PLAN_ROW = { preflight: "the Preflight row in the plan", pull_request: "th
  *   launchSource("2", { from: "model_defaults", fallback: { used: true, … } }, "demanding")
  *   // "The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults."
  */
-export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary">, row: DefaultsRow, now: Pick<ChoiceOrigin, "ownNow" | "rowFixed"> = {}): string {
+export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "forThisAudit">, row: DefaultsRow, now: Pick<ChoiceOrigin, "ownNow" | "rowFixed"> = {}): string {
   // A launch that moved on to a fallback is explained by it, though Codex stood in for the first choice.
   if (launch.claudeCodeMissing && launch.substituteSlot && !launch.fallback?.used) return `Claude Code${launch.savedPrimary?.agentId === "claude_code" ? " (" + launch.savedPrimary.family + ")" : ""} isn't installed. The Codex choice in Fallback ${launch.substituteSlot} became the first choice for this activity.`;
   const fallback = launch.fallback?.used ? launch.fallback.forEverything ? "everything" as const : "threshold" as const : undefined;
-  const origin = choiceOrigin({ key, from: launch.from, row, ownSettings: launch.ownSettings, fallback, ...now });
+  const origin = choiceOrigin({ key, from: launch.from, row, ownSettings: launch.ownSettings, fallback, forThisAudit: launch.forThisAudit, ...now });
   // A Model defaults choice keeps the words it had before a PRD could hold its own settings.
   if (launch.from === "model_defaults" && !launch.ownSettings && !fallback) return `Model defaults. ${activityGroup(key) === "phase" ? `Change it ${settingsPage(now.ownNow === true)}, or on its row in the plan.` : origin.where}`;
   return `${origin.from.charAt(0).toUpperCase()}${origin.from.slice(1)}. ${origin.where}`;
@@ -363,16 +369,30 @@ export function requirementsSkill(record: Pick<PrdRecord, "requirements">, key: 
   return stage?.expected?.skill ?? stageInfo?.(stageKey).skill;
 }
 
+/** What a person had this audit run again on (Kiln Run It Again AC-PAGE-04); undefined for every other activity. */
+function auditRunOn(record: PrdRecord, key: string): AuditRunOn | undefined {
+  return isAuditKey(key) ? record.completionAudits?.activities.find(one => `audit-${one.activityId}` === key)?.runOn : undefined;
+}
+
+/** The activity's sessions that its choice answers for: all of them, or for an audit run again on another choice those since. */
+export function sessionsOnChoice(record: PrdRecord, key: string): string[] {
+  const ids = record.phases[key]?.sessionIds ?? [];
+  const runOn = auditRunOn(record, key);
+  return runOn ? ids.slice(ids.indexOf(runOn.fromSession)) : ids;
+}
+
 /** The session whose first response started the activity, when it has started (AC-PICK-04). */
-export function startedSession(context: Pick<ModelContext, "record" | "session" | "firstResponse">, key: string): SessionRecord | undefined {
+export function startedSession(context: Pick<ModelContext, "record" | "session" | "firstResponse" | "pickedFor">, key: string): SessionRecord | undefined {
   const facts = context.record.phases[key];
-  if (!facts) return undefined;
-  if (facts.startedSessionId) return context.session(key, facts.startedSessionId);
+  // An audit being launched on another choice has nothing started on it yet.
+  if (!facts || context.pickedFor?.(key)) return undefined;
+  const sessionIds = sessionsOnChoice(context.record, key);
+  if (facts.startedSessionId && sessionIds.includes(facts.startedSessionId)) return context.session(key, facts.startedSessionId);
   if (context.firstResponse) {
-    const id = facts.sessionIds.find(one => context.firstResponse!(key, one));
+    const id = sessionIds.find(one => context.firstResponse!(key, one));
     return id === undefined ? undefined : context.session(key, id);
   }
-  return startingSession(facts, id => context.session(key, id));
+  return startingSession({ sessionIds }, id => context.session(key, id));
 }
 
 /**
@@ -395,6 +415,8 @@ export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settin
  * Force").
  */
 export function notStartedChoice(context: ModelContext, key: string, now = settingsNow(context)): ActivityChoice {
+  const picked = context.pickedFor?.(key) ?? auditRunOn(context.record, key);
+  if (picked) return { ...resolveModel(picked.agentId === "cursor" ? { agentId: "cursor", model: picked.model, parameters: picked.parameters } : { agentId: picked.agentId, model: picked.model, ...(picked.effort ? { effort: picked.effort } : {}) }, context.lists[picked.agentId] ?? { pending: true }), modelName: picked.modelName, from: "changed", forThisAudit: true };
   const entry = entryOf(context.record, key);
   const row = rowOfActivity(context.plan, key, context.record, context.stageInfo);
   if ("problem" in now) {
@@ -528,6 +550,7 @@ export function launchRecord(choice: ActivityChoice): NonNullable<SessionRecord[
     ...(choice.savedPrimary ? { savedPrimary: choice.savedPrimary } : {}),
     ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
     ...(choice.ownSettings ? { ownSettings: true as const } : {}),
+    ...(choice.forThisAudit ? { forThisAudit: true as const } : {}),
     ...(choice.everything ? { fallback: { used: true, forEverything: true as const, first: toDecisionChoice(choice.everything.first) } } : {}),
   };
 }

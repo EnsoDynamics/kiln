@@ -5,7 +5,7 @@
 // to the threshold on demand, and the session the decision names runs for real on the stand-ins.
 
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { reviewCodexFixtureWarning, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
+import { failingLaunches, IDENTITY_FAILURE } from "../test-support/launch-failures.js";
 import { saveSettings } from "../models/model-defaults-edit.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { question, submit } from "../test-support/stopped-run.js";
@@ -42,7 +43,7 @@ const DIRECTORY = "docs/prds/customer-returns";
 class SetClaude implements ClaudeInfoSource {
   account: AccountView | undefined;
   readonly models = new ScriptedClaude(() => new Date()).models;
-  readonly modelListError = undefined;
+  modelListError: string | undefined;
   asked = 0;
   private readonly listeners = new Set<() => void>();
   constructor(public reading: ScriptedReading) {}
@@ -397,7 +398,7 @@ describe("a launch again on an activity that hasn't started, whose choice can't 
     const id = "start-again-unusable";
     h.engine.commands.submit({ command_id: id, execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action: "start-again", inputs: {} }, "caller", true);
     await h.engine.commands.settled(); await h.engine.settled();
-    expect(h.engine.commands.all().find(receipt => receipt.command_id === id)).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
+    expect(h.engine.commands.all().find(receipt => receipt.command_id === id)).toMatchObject({ state: "failed", outcome: "dispatch_not_started", reason: stopFacts(h.engine)[0] });
     expect(stopFacts(h.engine)).toEqual([expect.stringMatching(MYTHOS_STOP)]);
     expect(h.claudeCalls()).toHaveLength(1);
   });
@@ -520,7 +521,9 @@ describe("a pull request session that started on the fallback (AC-FALLBACK-03)",
 describe("an audit whose skill doesn't resolve on the agent the decision named (AC-PICK-06, \"found at launch\")", () => {
   it("stops naming the decided choice, where it came from and where to change it", async () => {
     const claude = new SetClaude(weekly(20));
-    const h = await fixture([], claude, { withCodex: true });
+    const h = await fixture([], claude, { withCodex: true, missingSkills: ["delivery-audit"] });
+    // Let Codex answer from the launch folder. A missing working directory would fail the check itself.
+    mkdirSync(h.engine.sessionFolder, { recursive: true });
     // An audit that last ran on Claude Code, now decided onto Codex, where its skill can't be resolved.
     const key = "audit-a1";
     const audit = { activityId: "a1", kind: "delivery_audit", skill: { name: "delivery-audit", path: "/skills/delivery-audit/SKILL.md" } };
@@ -535,7 +538,7 @@ describe("an audit whose skill doesn't resolve on the agent the decision named (
     engine.decisions.set(key, decided);
     expect(await engine.skillForDecision(key, decided)).toBe(false);
     const facts = h.engine.record.phases[key]!.stop!.checks.flatMap(check => check.facts.map(fact => typeof fact === "string" ? fact : (fact as { text: string }).text));
-    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan\.$/)]);
+    expect(facts).toEqual([expect.stringMatching(/^Cannot resolve one enabled installed delivery-audit source in .*found 0\. This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan\.$/)]);
   });
 });
 
@@ -929,8 +932,27 @@ describe("ordered dispatch through Start", () => {
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
   });
 
-  it("advances past a settled Codex fallback that rejected the requested model without a turn", async () => {
-    const h = await fixture([{ actions: [{ text: "Running the fallback." }, { exit: 0 }] }], new SetClaude(weekly(10)), { withCodex: true });
+  it("makes a launch again on the choice it began with, though that agent's usage passed the threshold in between (Kiln Run It Again AC-RETRY-01)", async () => {
+    const claude = new SetClaude(weekly(10)); const launches = failingLaunches(["fails"]);
+    const h = await fixture([landingSession("src/one.txt")], claude, { withCodex: true, engineOptions: { launchControls: launches.controls, launchBackoffMs: [300, 300] } });
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applyChoices(h.engine);
+    const session = (at: number) => { const id = h.engine.record.phases["1"]?.sessionIds[at]; return id === undefined ? undefined : h.engine.sessionRecord("1", id); };
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => session(0)?.runs[0]?.endedAt !== undefined);
+    claude.reading = weekly(97); await claude.refreshAccount();
+    expect(session(1)).toBeUndefined();
+    await h.engine.settled();
+    const [first, second] = [session(0)!, session(1)!];
+    expect(first).toMatchObject({ agentId: "claude_code", model: "opus", effort: "medium" });
+    expect(second.runs[0]).toMatchObject({ launchTry: 2, handoff: "confirmed" });
+    for (const same of ["agentId", "model", "effort", "launch"] as const) expect(second[same], same).toEqual(first[same]);
+    // The activity that started next went to the fallback, so the threshold had been passed.
+    expect(h.engine.latestSession("2b"), JSON.stringify(Object.keys(h.engine.record.phases))).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, limit: { percent: 97 } } } });
+  });
+
+  it("advances past a settled Codex fallback that rejected the requested model without a turn, listing the launch of it that ended before it began (Kiln Run It Again AC-RETRY-02)", async () => {
+    const h = await fixture([{ actions: [{ text: "Running the fallback." }, { exit: 0 }] }], new SetClaude(weekly(10)), { withCodex: true, engineOptions: { launchControls: failingLaunches(["fails"]).controls, launchBackoffMs: [20, 20] } });
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, mismatch: true, usage: codexUsage(10) });
     const path = writeModelDefaults(h.env, {});
     const spec = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } },
@@ -941,12 +963,42 @@ describe("ordered dispatch through Start", () => {
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
     const ids = h.engine.record.phases["1"]?.sessionIds ?? [];
-    expect(ids, JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toHaveLength(2);
-    const refused = h.engine.sessionRecord("1", ids[0]!)!;
-    expect(refused.runs[0]).toMatchObject({ preWorkRefusal: { kind: "selection" }, codex: { cleanup: "tracked_processes_stopped" } });
-    expect(h.engine.sessionRecord("1", ids[1]!)).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2, skipped: [expect.stringContaining("different-model")] } } });
+    expect(ids, JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toHaveLength(3);
+    const [failed, refused] = [h.engine.sessionRecord("1", ids[0]!)!, h.engine.sessionRecord("1", ids[1]!)!];
+    expect(failed.runs).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining(IDENTITY_FAILURE) }]);
+    expect(refused.runs[0]).toMatchObject({ launchTry: 2, preWorkRefusal: { kind: "selection" }, codex: { cleanup: "tracked_processes_stopped" } });
+    expect(h.engine.sessionRecord("1", ids[2]!)).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2, skipped: [expect.stringContaining("different-model")] } } });
+    // The refused launch didn't end before it began, so only the one before it is listed.
+    const earlier = [{ at: failed.runs[0]!.endedAt, found: expect.stringContaining(IDENTITY_FAILURE) }];
+    expect(buildSnapshot(h.engine).needsYou!.earlierLaunches).toEqual(earlier);
+    const { session_history: history } = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine, true) as unknown as { session_history: { phases: { phase_key: string; conversations: { session_id: string; earlier_launches: unknown }[] }[] } };
+    expect(history.phases.find(one => one.phase_key === "1")!.conversations.map(one => one.earlier_launches)).toContainEqual(earlier);
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
     expect(h.claudeCalls()).toHaveLength(1);
+  });
+
+  it.each<[string, object, string]>([
+    ["Codex", { agentId: "codex", family: "sol", effort: "high" }, "got no answer"],
+    ["Claude Code", { agentId: "claude_code", family: "opus", effort: "low" }, "models: request timed out"],
+  ])("launches on the only fallback though %s's check of it got no answer, and again once that launch has failed (Kiln Run It Again AC-RETRY-01)", async (agent, fallback, found) => {
+    const claude = new SetClaude(weekly(10));
+    const h = await fixture([{ actions: [{ text: "Running the fallback." }, { exit: 0 }] }], claude, { withCodex: true, engineOptions: { launchBackoffMs: [20, 20] } });
+    const answering = { dynamicRecord: true, stateDirectory: h.stateDirectory, usage: codexUsage(10) };
+    const spec = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks: [fallback] };
+    writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 4, fallback: { use: "everything" }, rows:
+      Object.fromEntries(["demanding", "standard", "mechanical", "audits", "preflight", "pull_request"].map(row => [row, spec])) }));
+    await applyChoices(h.engine);
+    // Break the check for the phase, after Kiln has checked for an optional preflight skill.
+    const runs = () => (h.engine.record.phases["1"]?.sessionIds ?? []).flatMap(id => h.engine.sessionRecord("1", id)?.runs ?? []);
+    let failing: boolean | undefined;
+    h.engine.onChange(() => {
+      if (failing === undefined && h.engine.current?.phaseKey === "1") { failing = true; codex!.set({ ...answering, endsAt: { check: "config/read" } }); claude.modelListError = "models: request timed out"; void h.engine.readers.claude_code.refresh(); }
+      if (failing && runs()[0]?.endedAt) { failing = false; codex!.set(answering); claude.modelListError = undefined; }
+    });
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await h.engine.settled();
+    expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining(found) }, { launchTry: 2, handoff: "confirmed" }]);
+    expect(h.engine.latestSession("1")).toMatchObject({ agentId: agent === "Codex" ? "codex" : "claude_code", launch: { attemptedSlots: [1], fallback: { slot: 1 } } });
   });
 
   /** A Codex fallback refuses the model before work; Kiln dies as it decides the next position, and is reopened at the stop. */
@@ -984,7 +1036,8 @@ describe("ordered dispatch through Start", () => {
     expect(await reopened.checkAgain(recoveryRequest(reopened, "verify"))).toMatchObject({ ok: true });
     await waitFor(() => (reopened.record.phases["1"]?.sessionIds.length ?? 0) === 2, 30_000);
     await reopened.settled();
-    expect(agents()[1]).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2 } } });
+    // The new session is linked to the refused one, which leads its details to any launch before that (Kiln Run It Again AC-RETRY-02).
+    expect(agents()[1]).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2 } }, relaunchOf: { sessionId: refused.sessionId, run: 0, reason: "next_slot" } });
     // The refused Codex position was not tried again.
     expect(agents().map(one => one.agentId)).toEqual(["codex", "claude_code"]);
     // Check again's own launch-settings probe opens a Codex thread, but no Codex work ever started.

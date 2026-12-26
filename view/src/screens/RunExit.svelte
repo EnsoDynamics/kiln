@@ -14,7 +14,7 @@
   let { snapshot, config, router, connected, now }: { snapshot: Snapshot; config: PageConfig; router?: Router; connected: boolean; now: number } = $props();
   const exit = $derived(snapshot.exit);
   const name = $derived(snapshot.feature.name);
-  const stops = $derived(exit?.working ? [{ key: "run", title: name, line: stopLine({ ...(exit.doing ? { doing: exit.doing } : {}) }, new Date(now)) }] : []);
+  const stops = $derived(exit?.working ? [{ key: "run", title: name, line: stopLine({ ...(exit.doing ? { doing: exit.doing } : {}) }, connected ? new Date(now) : undefined) }] : []);
   let pressing = $state<ExitMode | "keep_open">();
   let problem = $state<string>();
 
@@ -43,7 +43,7 @@
 {#if exit && !exit.available && !exit.waiting}
   <main class="exit-page"><section class="card"><h1>Exit Kiln</h1><p class="reason">{exit.reason}</p>{#if snapshot.home?.startedHere}<a class="button solid" href="{snapshot.home.address.replace(/\/$/, "")}/exit">Exit the home screen</a>{/if}</section></main>
 {:else}
-  <ExitPage {stops} noneText="This run isn't working, so nothing is interrupted." keepsText={snapshot.home ? `The ${snapshot.home.name ? `${snapshot.home.name} ` : ""}home screen keeps running, with the runs it started.` : undefined} waitingText={exit?.waiting ? runWaitingText(name, exit.doing?.text) : undefined} {connected} {pressing} {problem} onChoose={choose} onKeepOpen={keepOpen} />
+  <ExitPage {stops} noneText="This run isn't working, so nothing is interrupted." keepsText={snapshot.home ? `The ${snapshot.home.name ? `${snapshot.home.name} ` : ""}home screen keeps running, with the runs it started.` : undefined} waitingText={exit?.waiting ? runWaitingText(name, exit.doing?.text, connected) : undefined} {connected} {pressing} {problem} onChoose={choose} onKeepOpen={keepOpen} />
 {/if}
 
 <style>

@@ -10,11 +10,12 @@ import type { AgentId } from "../state/records.js";
 import type { TierView } from "./activity-models.js";
 import { messageBeside } from "../session/session-question.js";
 import { mergeCard, type MergeCardView } from "./merge-card.js";
-import { listed, phasesWord } from "./parallel-view.js";
+import { listed, phasesWord, type UnconfirmedView } from "./parallel-view.js";
 import type { PlanRowView } from "./run-view.js";
-import { auditWords, countedStages, delivered, kindOf, mergeHeldByExit, piecesInProgress, planNumber, pressedItems, pressedWork, refreshWords, stageKeyOf, stageRow, stopOf, workName, workNames, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
+import { auditWords, countedStages, delivered, finishedRunWaits, kindOf, mergeHeldByExit, mergesByItself, piecesInProgress, planNumber, planPushed, pullRequestsWait, pressedItems, pressedWork, refreshWords, stageKeyOf, stageRow, stopOf, workName, workNames, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
 import type { ResumeHeldBy } from "./engine.js";
 import type { LimitView, PhaseInProgressView, PhaseView, Snapshot } from "./snapshot.js";
+import type { StoppedAuditView } from "./stopped-audit.js";
 import { nothingNewStarts, runStopFound, stopCard, type StopCardView } from "./stop-words.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 
@@ -70,7 +71,7 @@ export interface UsageWaitView {
 /** The card after a restart: how each piece of work goes on once the person presses Resume Kiln (AC-STOP-03). */
 export interface RestartView {
   heading: string;
-  rows: { key: string; circle: string; action: "start" | "resume" | "wait"; /** The limit a waiting one waits for again. */ limit?: { agent: string; limit: LimitView }; /** The run's Pause now still holds it, so Resume Kiln alone doesn't go on with it. */ paused?: true; /** What still holds it once Resume Kiln is pressed, or that its conversation can't be reopened: work is then checked, and a preflight has `ended` with what it reported. */ then?: "preflight" | "billing" | "account" | "gone" | "ended" }[];
+  rows: { key: string; circle: string; action: "start" | "resume" | "wait"; /** What Kiln does by itself after a finished run, in place of how work goes on. */ says?: string; /** The limit a waiting one waits for again. */ limit?: { agent: string; limit: LimitView }; /** The run's Pause now still holds it, so Resume Kiln alone doesn't go on with it. */ paused?: true; /** What still holds it once Resume Kiln is pressed, or that its conversation can't be reopened: work is then checked, and a preflight has `ended` with what it reported. */ then?: "preflight" | "billing" | "account" | "gone" | "ended" }[];
 }
 
 export interface WorkCardView {
@@ -104,6 +105,12 @@ export interface WorkCardView {
   next?: "resume_kiln" | "paused" | "pausing" | "exiting" | "starting";
   /** What stopped work lacks and its two ways on (AC-STOP-01). */
   stop?: StopCardView;
+  /** What a stopped audit left, and whether its card takes a reply or has Kiln run it again (Kiln Run It Again AC-PAGE-02). */
+  audit?: StoppedAuditView;
+  /** Kiln can't tell whether its session still runs: since when, and why (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: UnconfirmedView;
+  /** Its session has ended while a pause still checks that nothing is left running, so it no longer works (Kiln Run It Again AC-LIVE-01). */
+  ended?: true;
   /** The usage limit stopped work ran into, when that is what stopped it. */
   limit?: LimitView & { refusedAgainAt?: string };
   wait?: UsageWaitView;
@@ -169,6 +176,7 @@ function titleOf(snapshot: Snapshot, item: CardItem, row: PlanRowView | undefine
 const AT_REST: Partial<Record<CardItem["state"], string>> = {
   needs_you: "It has stopped, so it can’t be messaged.", paused: "It can’t be messaged while it is paused.",
   waiting: "It can’t be messaged while it waits for usage.", interrupted: "It can be messaged once Kiln has resumed it.",
+  unconfirmed: "It can’t be messaged while Kiln checks whether its session is still running.",
 };
 
 const CODEX_TAKES_NONE = "Codex can’t be messaged while it runs.";
@@ -226,6 +234,8 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
   // A stage counts from when Kiln chose it, which can be before any session of it began.
   const startedAt = current?.startedAt ?? stop?.sessionStartedAt ?? waiting?.sessionStartedAt ?? stage?.startedAt ?? row?.sessionStartedAt;
   const timing = row?.timing ?? stage?.timing;
+  const after = item.kind === "merge" ? snapshot.afterDelivery?.merge : item.kind === "plan_push" ? snapshot.afterDelivery?.planPush : undefined;
+  const unconfirmed = item.state === "unconfirmed" ? current?.unconfirmed ?? row?.unconfirmed ?? stage?.unconfirmed ?? after?.unconfirmed : undefined;
   const steps = current?.steps ?? stop?.steps ?? waiting?.steps ?? entry?.steps ?? facts?.steps;
   // A run whose only words are its result has no message of its own among its output, and one that couldn't be
   // launched has none at all: then the earlier conversation's stands (Kiln Run Restart AC-CASE-04).
@@ -233,10 +243,14 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
   const result = stop?.finalMessage !== undefined ? { text: stop.finalMessage, at: stop.sessionEndedAt ?? stop.stoppedAt, line: stop.outputLineCount ?? 1 } : earlier?.finalMessage !== undefined ? { text: earlier.finalMessage, at: earlier.endedAt, line: earlier.line, session: earlier.sessionId } : undefined;
   const message = facts?.activity?.lastMessage ?? (item.state === "needs_you" && !stop?.limit ? result : undefined);
   // A session a pause has already stopped is doing nothing; the pause's own line says what is left.
-  const moving = item.state === "running" || item.state === "pausing" && !live?.pauseNow?.stopped;
+  const ended = item.state === "pausing" && (!!live?.pauseNow?.stopped || !current);
+  const moving = item.state === "running" || item.state === "pausing" && !ended;
   const stageOf = facts?.stage ?? "preparing";
   const running = facts?.activity?.running;
   const said = message && saidOf(message, stop);
+  // An audit's earlier conversation can have run on another agent than the launch that failed after it.
+  const earlierAgent = message === result && result?.session ? (Object.keys(AGENT_NAMES) as AgentId[]).find(id => AGENT_NAMES[id] === stop?.audit?.earlierAgent) : undefined;
+  const speaker = earlierAgent ?? facts?.agentId;
   const agentName = agent ?? "Claude Code";
   const held = item.state === "needs_you" && stop;
   // Paused work lists nothing until the person tried to go on from it and Kiln found it unfinished (Kiln Pause Now AC-PAUSE-06).
@@ -247,7 +261,7 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
     eyebrow: `${placeOf(snapshot, item)}${item.kind === "phase" ? tierWord(tier) : ""}`,
     title: titleOf(snapshot, item, planRow),
     strip: { ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(tier && item.kind === "phase" ? { tier } : {}), ...(startedAt ? { startedAt } : {}), ...(timing ? { timing } : {}) },
-    ...(said ? { said: { by: facts?.agentId ? AGENT_SAID[facts.agentId] : "The agent", at: message!.at, line: message!.line, ...(message === result && result?.session ? { session: result.session } : {}), ...said } } : {}),
+    ...(said ? { said: { by: speaker ? AGENT_SAID[speaker] : "The agent", at: message!.at, line: message!.line, ...(message === result && result?.session ? { session: result.session } : {}), ...said } } : {}),
     ...(moving ? { doing: stageOf !== "running" ? { kind: stageOf } : running ? { kind: "action" as const, ...running } : { kind: "thinking" as const } } : {}),
     lastActions: facts?.activity?.lastActions ?? [],
     ...(steps?.length && item.kind === "phase" ? { steps } : {}),
@@ -256,6 +270,9 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
     ...(session || message || facts?.activity || stop?.ranBefore ? { session: true as const } : {}),
     ...(held ? { stop: stopCard(stop, stopContext(snapshot, item, facts, agentName)) } : {}),
     ...(checked ? { stop: { heading: `${capital(facts?.name ?? workName(snapshot, { ...item, state: "paused" }))} isn’t done yet`, ...runStopFound(checked), resume: false, checkAgain: true } } : {}),
+    ...(held && stop.audit ? { audit: stop.audit } : {}),
+    ...(unconfirmed ? { unconfirmed } : {}),
+    ...(ended ? { ended: true as const } : {}),
     ...(held && stop.limit ? { limit: stop.limit } : {}),
     ...(waiting && item.state === "waiting" ? { wait: waitOf(snapshot, entry, waiting, agentName, facts) } : {}),
     ...(item.state === "interrupted" && facts?.heldBy && facts.heldBy !== "restart" ? { heldBy: facts.heldBy } : {}),
@@ -302,7 +319,8 @@ const accountUnread = (snapshot: Snapshot): boolean => !!snapshot.runStops?.some
 const ACCOUNT_READ = "Kiln can check your Claude Code account";
 
 /** Why running work has no session that Pause now could stop: its launch waits for the billing decision, its session hasn't started, or it has ended and Kiln checks the work. */
-function noSession(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined): "billing" | "account" | "preparing" | "opening" | "checking" | undefined {
+function noSession(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined): keyof typeof NO_SESSION | undefined {
+  if (item.state === "unconfirmed") return "unconfirmed";
   if (item.state !== "running") return undefined;
   if (heldByBilling(snapshot, item)) return accountUnread(snapshot) ? "account" : "billing";
   if (facts?.opening) return "opening";
@@ -314,6 +332,7 @@ const NO_SESSION = {
   billing: () => "It waits for your billing decision, so there is nothing to stop.",
   account: () => `It waits until ${ACCOUNT_READ}, so there is nothing to stop.`,
   preparing: () => "Its session hasn’t started yet, so there is nothing to stop.",
+  unconfirmed: () => "Kiln is checking whether its session is still running, so it can’t be stopped yet.",
   opening: () => "Its session is still opening. Pause now works in a few seconds, once it has.",
   checking: (kind: string) => `Its session has ended, and Kiln finishes checking the ${kind} first.`,
 };
@@ -365,6 +384,9 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
   };
 }
 
+/** Whether the merge Kiln starts by itself waits for Resume Kiln (Kiln Run It Again AC-HOLD-03). */
+const autoMergeWaits = (snapshot: Snapshot): boolean => finishedRunWaits(snapshot) && pullRequestsWait(snapshot) && mergesByItself(snapshot);
+
 /**
  * The merge's card, which stands in the same place from the moment the build is over: while the pull
  * request waits, while it merges, once it is merged, and while its session is stopped.
@@ -377,8 +399,8 @@ function mergeCardOf(snapshot: Snapshot, item: WorkItem | undefined, facts: Work
   const launches = (Object.keys(AGENT_NAMES) as AgentId[]).find(id => AGENT_NAMES[id] === snapshot.mergeAgent);
   const agentId = choice?.agentId ?? facts?.agentId ?? launches ?? rowOf(snapshot, "merge")?.model?.choice?.agentId ?? "claude_code";
   const { title, waitingSince, eyebrow, merge } = mergeCard(snapshot, AGENT_SAID[agentId]);
-  // One that Kiln's exit holds back hasn't started: it is the next work.
-  const held = mergeHeldByExit(snapshot) ? { state: "next" as const, next: "exiting" as const } : {};
+  // One that Kiln's exit holds back, or that Kiln starts once it is resumed, hasn't started: it is the next work.
+  const held = mergeHeldByExit(snapshot) ? { state: "next" as const, next: "exiting" as const } : autoMergeWaits(snapshot) ? { state: "next" as const, next: "resume_kiln" as const } : {};
   return { ...card, ...held, title, eyebrow, merge,
     strip: { ...(merge.stage === "merged" ? {} : { agent: AGENT_NAMES[agentId] }), ...card.strip, ...(choice ? { agent: choice.agent, model: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) } : {}), ...(waitingSince ? { waitingSince } : {}) } };
 }
@@ -405,7 +427,8 @@ export function workCards(snapshot: Snapshot, run: RunState, facts: Readonly<Rec
     ...cardOf(snapshot, item, facts[item.key], planRow(item.key)),
     ...(several && item.kind === "phase" ? { pauseAlone: pauseAlone(snapshot, run, item, facts[item.key]) } : {}),
   }));
-  if (run.runStop || !next || snapshot.requirements?.beforePrd) return [];
+  // What comes next was read before the run couldn't be read again, so it isn't said (Kiln Run It Again AC-HOLD-03).
+  if (run.runStop || snapshot.restartReviewCheckFailed || !next || snapshot.requirements?.beforePrd) return [];
   const card = nextCard(snapshot, next, stepsAhead);
   return card ? [card] : [];
 }
@@ -430,17 +453,18 @@ export function restartView(snapshot: Snapshot, run: RunState, rows: readonly Pl
   const phases = interrupted.filter(item => item.kind === "phase");
   const first = part(press[0]!.activityKey);
   const [ahead] = pressedItems(snapshot, run.work);
-  const starts = ahead && isStage(ahead.kind) ? workName(snapshot, ahead) : first ? nextName(first).replace(/^(Phase|The) /, word => word.toLowerCase()) : "the next step";
+  const starts = ahead?.kind === "merge" ? "the merge" : ahead && isStage(ahead.kind) ? workName(snapshot, ahead) : first ? nextName(first).replace(/^(Phase|The) /, word => word.toLowerCase()) : "the next step";
   const heading = interrupted.length > 1 && phases.length === interrupted.length ? `Kiln was stopped while ${COUNT[phases.length]?.toLowerCase() ?? phases.length} phases were in progress`
     : interrupted.length ? `Kiln was stopped while ${listed(interrupted.map(item => workName(snapshot, item)))} ${interrupted.length > 1 ? "were" : "was"} in progress`
-    : `Kiln was stopped before ${starts} started`;
+    : ahead?.kind === "checking" ? "Kiln was stopped before it checked for new phases again" : `Kiln was stopped before ${ahead?.kind === "plan_push" ? "it pushed the plan" : `${starts} started`}`;
   return { heading, rows: press.map(one => {
     // A phase its session split has its card under the part it is on.
     const card = cards.find(card => card.key === one.activityKey || card.entryKey === one.activityKey);
     const wait = one.action === "wait" ? card?.wait : undefined;
     const paused = (card?.wait ?? card)?.heldBy === "pause";
     const then = facts[card?.key ?? one.activityKey]?.afterResume;
-    return { key: one.activityKey, circle: part(one.activityKey)?.circle ?? one.activityKey, action: one.action, ...(wait ? { limit: { agent: wait.agent, limit: wait.limit } } : {}), ...(paused ? { paused: true as const } : {}), ...(!paused && then && then !== "pause" && then !== "restart" && then !== "exit" ? { then } : {}) };
+    const says = planPushed(snapshot, one.activityKey) ? "The plan is pushed. Kiln checks for new phases again, and starts the build when the same phases are still ready" : one.activityKey === "merge" && autoMergeWaits(snapshot) ? "Merge automatically is on, so Kiln starts the merge" : undefined;
+    return { key: one.activityKey, ...(says ? { says } : {}), circle: part(one.activityKey)?.circle ?? one.activityKey, action: one.action, ...(wait ? { limit: { agent: wait.agent, limit: wait.limit } } : {}), ...(paused ? { paused: true as const } : {}), ...(!paused && then && then !== "pause" && then !== "restart" && then !== "exit" ? { then } : {}) };
   }) };
 }
 
@@ -537,13 +561,14 @@ function pauseOne(snapshot: Snapshot, one: WorkItem, name: string, facts: WorkFa
 
 /** What Pause now does to each of several phases: what stops, if any can, and each running one that doesn't stop at once, with why. */
 function pauseEach(snapshot: Snapshot, work: readonly WorkItem[], facts: Readonly<Record<string, WorkFacts>>): string {
-  const running = work.filter(item => item.kind === "phase" && item.state === "running");
+  const running = work.filter(item => item.kind === "phase" && (item.state === "running" || item.state === "unconfirmed"));
   if (!running.length) return "No phase is running, so there is nothing to stop.";
   const instead = running.map(item => {
     const id = item.key;
     const none = noSession(snapshot, item, facts[id]);
     if (none === "billing") return `Phase ${id} waits for your billing decision, so there is nothing to stop.`;
     if (none === "account") return `Phase ${id} waits until ${ACCOUNT_READ}, so there is nothing to stop.`;
+    if (none === "unconfirmed") return `Kiln is checking whether the session of phase ${id} is still running, so it can’t be stopped yet.`;
     if (none === "preparing") return `Phase ${id} hasn’t started its session, so there is nothing to stop, and it starts once you resume.`;
     if (none === "opening") return `The session of phase ${id} is still opening. Pause now works in a few seconds, once it has.`;
     const why = snapshot.pause.runOffer?.finishing?.find(one => one.phase === id)?.reason;

@@ -7,19 +7,21 @@
   import { start } from "../lib/api.js";
   import { limitTime } from "../lib/time.js";
   import { resetHasPassed } from "../lib/usage-limit.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import BusyStatus from "./BusyStatus.svelte";
 
   let { snapshot, restart, connected, now }: { snapshot: Snapshot; restart: RestartView; connected: boolean; now: number } = $props();
   const { config } = viewContext();
+  const lock = instructionLock();
   const nowDate = $derived(new Date(now));
-  function goesOn({ action, limit, paused, then }: RestartView["rows"][number]): string {
+  function goesOn({ action, limit, paused, then, says }: RestartView["rows"][number]): string {
     if (paused) return "Stays paused until you resume the run";
     if (then === "billing") return "Waits until you have decided about billing";
     if (then === "account") return "Waits until Kiln can check your Claude Code account";
     if (then === "preflight") return `${action === "start" ? "Starts" : "Goes on"} once the preflight is done`;
     if (then === "gone" && action === "resume") return "Is checked, and stops for you if it isn’t done, because its saved conversation can’t be reopened";
     if (then === "ended" && action === "resume") return "Goes by what it has reported, because its saved conversation can’t be reopened";
+    if (says) return says;
     if (action === "start") return "Starts from the beginning";
     if (action === "resume") return "Carries its conversation on";
     if (!limit) return "Waits for its agent’s usage again";
@@ -43,7 +45,7 @@
   <ul>{#each restart.rows as row (row.key)}<li data-restart-row={row.key}><span class="id mono">{row.circle}</span><span>{goesOn(row)}</span></li>{/each}</ul>
   {#if held}<p class="problem" data-billing-first>{snapshot.runStops?.some(stop => stop.accountCheckFailed) ? "Kiln has to check your Claude Code account first, and keeps trying." : snapshot.runStops?.some(stop => stop.kind === "billing") ? "Decide how to go on with billing first." : "Settle billing on the Accounts card first."}</p>{/if}
   {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
-  <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || !!snapshot.exit?.holds || held} data-resume-kiln onclick={press}>Resume Kiln</button>
+  <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || lock.on || pressing || !!snapshot.exit?.holds || held} data-resume-kiln onclick={press}>Resume Kiln</button>
   {#if pressing}<BusyStatus text="Checking the saved work, then going on." />{/if}
 </section>
 

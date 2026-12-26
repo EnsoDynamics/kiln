@@ -4,11 +4,12 @@
   // sent (Kiln Follow Your Run UI, "The Session Page").
   import type { Receipt } from "../../../src/control/commands.js";
   import { messageReceiptLabel, type LiveView, type LiveMessage } from "../../../src/live/target.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import CopyButton from "./CopyButton.svelte";
   import SentText from "./SentText.svelte";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   let { sessionId, connected, view, review = false }: { sessionId: string; connected: boolean; view?: LiveView; review?: boolean } = $props();
+  const lock = instructionLock();
   const { config, router } = viewContext();
   let receipts = $state<Receipt[]>([]);
   let before = $state<string>();
@@ -53,7 +54,7 @@
         {#if receipt.message.delivery === "uncertain"}
           <p>Inspect and resolve this instruction in the conversation. It will not be resent automatically.</p>
           {#if receipt.message.reviewedAt}<p>Review acknowledged {new Date(receipt.message.reviewedAt).toLocaleString()}. Receipt remains uncertain. The work goes on once you resume the conversation or Check again passes.</p>
-          {:else if review}<button class="button" disabled={!connected || reviewing} onclick={() => acknowledge(receipt)}>I reviewed this message in the conversation</button>{/if}
+          {:else if review}<button class="button" disabled={lock.held || !connected || reviewing} onclick={() => acknowledge(receipt)}>I reviewed this message in the conversation</button>{/if}
         {/if}
       </article>
     {/if}

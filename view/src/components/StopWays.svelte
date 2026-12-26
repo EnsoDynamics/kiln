@@ -25,6 +25,7 @@
   import LiveMessages from "./LiveMessages.svelte";
   import RepositoryQuestion from "./RepositoryQuestion.svelte";
   import RequestQuestions from "./RequestQuestions.svelte";
+  import RunAuditAgainCard from "./RunAuditAgainCard.svelte";
   import StartAgainCard from "./StartAgainCard.svelte";
   import StopHelp from "./StopHelp.svelte";
   import StopNotes from "./StopNotes.svelte";
@@ -37,6 +38,8 @@
   const { config, router } = viewContext();
   const stop = $derived(snapshot.needsYou!);
   const found = $derived(card.stop);
+  // A stopped audit whose conversation isn't reopened is run again by Kiln, in the reply's place (Kiln Run It Again AC-PAGE-02).
+  const rerun = $derived(card.audit?.mainCard === "run_again" ? card.audit.runAgain : undefined);
   const inSentence = $derived(activityInSentence(stop.phaseId, snapshot));
   const name = $derived(capitalized(inSentence));
   // The session that ran, else what Resume launches on.
@@ -77,16 +80,18 @@
     <AlreadyComplete {snapshot} {page} {actions} {name} />
   {:else}
     {#if stop.bookkeeping}{@render goOn(true)}{/if}
-    {#if actions.offersCatchUp && (found.resume || stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp!} where="stop" activity={inSentence} bind:ticked={actions.catchUp} disabled={actions.busy} />{/if}
+    {#if actions.offersCatchUp && !rerun && (found.resume || stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp!} where="stop" activity={inSentence} bind:ticked={actions.catchUp} disabled={actions.busy} />{/if}
     {#if found.resume}
       <StopReply {snapshot} {found} {page} {actions} {connected} {now} />
+    {:else if rerun}
+      <RunAuditAgainCard {snapshot} audit={card.audit!} control={rerun} disabled={actions.busy} bind:starting={actions.auditStarting} />
     {:else if stop.resumeError}<p class="quiet">{stop.resumeError}</p>{/if}
 
     <TerminalWays answer={card.terminal} {after} />
 
     <!-- While a hold stands on work whose conversation is gone, Kiln refuses both until the carry-on ends it (Kiln Run Restart AC-CARRY-06). -->
     {#if found.checkAgain && !actions.heldCarryOn}
-      <CheckAgain {snapshot} {found} {page} {actions} {now} name={inSentence} solid={!found.resume && !stop.bookkeeping}>
+      <CheckAgain {snapshot} {found} {page} {actions} {now} name={inSentence} solid={!found.resume && !stop.bookkeeping && !rerun}>
         {#if card.session && !reading}<a class="button read" href={path} onclick={(event) => routedClick(event, router, path)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
       </CheckAgain>
     {:else if card.session && !reading}<div class="row"><a class="button read" href={path} onclick={(event) => routedClick(event, router, path)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a></div>{/if}
@@ -101,6 +106,7 @@
         {#if !stop.startAgain.available && stop.startAgain.reason}<p class="problem">{stop.startAgain.reason}</p>{/if}
         {#if feedback("start")}<p class="problem" role="status">{feedback("start")}</p>{/if}
       </div>
+    {:else if rerun}<!-- Running the audit again is the one way Kiln goes on with it. -->
     {:else if stop.startAgain}
       <div class="other frameless"><StartAgainCard activity={card.kind === "stage" ? "the requirements stage" : inSentence} requirementsStage={card.kind === "stage"} work={stop.work} control={stop.startAgain} pending={page.pending === "start"} disabled={actions.busy} reason={feedback("start")} onpress={actions.startAgain} /></div>
     {:else if stop.carryOn && stop.reopen}

@@ -82,16 +82,19 @@ export function afterDeliveryFacts(record: PrdRecord, view?: import("../engine/s
   return { pullRequests: presentReadings(record).map(({ headSha: _head, ...row }) => { void _head; return row; }), readError: readError ? { at: readError.at, problem: readError.problem } : null, waiting: deliveryWaiting(record) ?? null, merge: merge ? { state: merge.closedAt ? "done" : record.phases.merge?.stop || record.billing?.hold?.phaseKey === "merge" ? "stopped" : record.phases.merge?.wait ? "waiting" : "interrupted", ...(merge.doneAt ? { doneAt: merge.doneAt } : {}), ...(merge.summary !== undefined ? { summary: merge.summary } : {}), pullRequests: merge.pullRequests } : null, planPush, baseBranches: baseBranchLines(record.afterDelivery.baseBranches, (record.pullRequests ?? []).length > 1) };
 }
 
-interface AfterDeliveryJson { pullRequests: { repository: string; number: number; state: string; mergedAt?: string; mergeCommit?: string; conflicts?: true }[]; offer?: { kind: string; available: boolean; note?: string; line?: string; reason?: string }; merge: { state: string; summary?: string } | null; planPush?: { state: string } | null; baseBranches?: { line: string; command?: string }[] }
+interface AfterDeliveryJson { pullRequests: { repository: string; number: number; state: string; mergedAt?: string; mergeCommit?: string; conflicts?: true }[]; offer?: { kind: string; available: boolean; note?: string; line?: string; reason?: string }; merge: { state: string; summary?: string } | null; planPush?: { state: string; pushed?: true } | null; baseBranches?: { line: string; command?: string }[] }
 
 /** `kiln status` text for Continue's push of the plan while it is open (Kiln After Delivery AC-BOT-02). */
 const PUSH_TEXT: Record<string, string> = {
   running: "Pushing the plan: the push session is running.",
+  unconfirmed: "Pushing the plan: Kiln is checking whether the push session is still running.",
   stopped: "Pushing the plan: the push session stopped before pushing the plan; it needs you.",
   interrupted: "Pushing the plan, interrupted: resume with kiln continue.",
   waiting: "Pushing the plan: the push session is waiting for usage.",
   accepting: "Pushing the plan: pushed. Kiln is checking for new phases again before it starts the build.",
 };
+/** The plan is pushed, and what comes after it waits for Resume Kiln (Kiln Run It Again AC-HOLD-03). */
+const PUSHED_WAITS = "Pushing the plan: pushed. Run kiln continue to have Kiln check for new phases again and start the build.";
 
 /**
  * `kiln status` text for the merge (Kiln After Delivery AC-BOT-02), in the page's words: merging,
@@ -100,13 +103,13 @@ const PUSH_TEXT: Record<string, string> = {
  */
 export function afterDeliveryText(after: AfterDeliveryJson | null | undefined, multiRepository: boolean, header?: string): string | undefined {
   if (!after) return undefined;
-  if (after.planPush && PUSH_TEXT[after.planPush.state]) return PUSH_TEXT[after.planPush.state];
+  if (after.planPush && PUSH_TEXT[after.planPush.state]) return after.planPush.state === "interrupted" && after.planPush.pushed ? PUSHED_WAITS : PUSH_TEXT[after.planPush.state];
   const name = (pull: { repository: string; number: number }) => `${multiRepository ? `${pull.repository} ` : ""}#${pull.number}`;
   const merged = after.pullRequests.filter(pull => pull.state === "merged");
   if (after.merge?.state === "done" || after.pullRequests.length > 0 && merged.length === after.pullRequests.length) {
     return [`Merged: ${merged.map(pull => `${name(pull)} at ${pull.mergedAt} (merge ${pull.mergeCommit?.slice(0, 7)})`).join(" · ")}`, ...(after.merge?.summary ? [`The merge session's summary: ${after.merge.summary}`] : []), ...(after.baseBranches ?? []).map(baseBranchText)].join("\n");
   }
-  if (after.merge) return after.merge.state === "stopped" ? "Merging: the merge session stopped before merging; it needs you." : after.merge.state === "interrupted" ? "Merging, interrupted: resume with kiln continue." : after.merge.state === "waiting" ? "Merging: the merge session is waiting for usage." : "Merging: the merge session is running.";
+  if (after.merge) return after.merge.state === "stopped" ? "Merging: the merge session stopped before merging; it needs you." : after.merge.state === "interrupted" ? "Merging, interrupted: resume with kiln continue." : after.merge.state === "waiting" ? "Merging: the merge session is waiting for usage." : after.merge.state === "unconfirmed" ? "Merging: Kiln is checking whether the merge session is still running." : "Merging: the merge session is running.";
   if (header === "Merging") return "Merging: Kiln starts the merge session by itself.";
   // What the run waits for, as its header names it (Kiln Follow Your Run UI AC-JOURNEY-04).
   const closed = after.pullRequests.filter(pull => pull.state === "closed");

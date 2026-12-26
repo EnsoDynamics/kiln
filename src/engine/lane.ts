@@ -2,10 +2,12 @@ import type { SessionControl } from "../session/claude-session.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import type { Receipt } from "../control/commands.js";
 import type { DoneCheckOutcome } from "./checks.js";
-import type { CurrentPhase, RepositoryCommits, ResumeRequest } from "./engine.js";
+import type { CurrentPhase, LivenessUnconfirmed, RepositoryCommits, ResumeRequest } from "./engine.js";
+import type { LaunchesUnderWay } from "./launch-again.js";
 import type { PhaseRecoveryTarget } from "./phase-recovery.js";
 import type { CatchUpOffer } from "./start-from.js";
 import type { WorkRead } from "./stopped-phase.js";
+import type { AuditLaunch, AuditWork, AuditWorkRead } from "./stopped-audit.js";
 import type { SessionRun } from "../state/records.js";
 
 /** Whose check a stop's recheck is: the person's own Check again, Kiln's, or a Resume's, which leaves the last asker standing. */
@@ -49,8 +51,8 @@ export class Lane {
   recovering = false;
   /** A Resume, Resume now or end of a wait whose check failed: the loop resumes that session next, with any note. */
   requestedResume: ResumeRequest | undefined;
-  /** Carry on or Start again at a stopped phase: the loop launches a new session of the phase next (run restart "Starting a Session at a Stop"). */
-  requestedLaunch: { phaseKey: string; kind: "carry_on" | "start_again"; note?: string } | undefined;
+  /** Carry on or Start again at a stopped phase, or a stopped audit run again: the loop launches a new session next (run restart "Starting a Session at a Stop"; Kiln Run It Again AC-AGAIN-01). */
+  requestedLaunch: { phaseKey: string; kind: "carry_on" | "start_again"; note?: string } | { phaseKey: string; kind: "run_again"; launch: AuditLaunch & { work: AuditWork }; note?: string } | undefined;
   /** An interrupted session between its verdict and its resumed process, for the line a stop prints. */
   interruptedKey: string | undefined;
   /** The wait being watched in this run of Kiln: how many readings it has judged, and its reset timer. */
@@ -67,6 +69,8 @@ export class Lane {
   lastCommitRefresh = 0;
   /** A stopped or held phase's work, as last read from Git (run restart "Work"). */
   stoppedWork: { phaseKey: string; read: WorkRead } | undefined;
+  /** A stopped audit's work, as last read (Kiln Run It Again, "Work"). */
+  stoppedAuditWork: { phaseKey: string; read: AuditWorkRead } | undefined;
   /** What is left of a stopped parallel phase's workspace, read with its work (Kiln Parallel Phases AC-MERGE-03). */
   stoppedWorkspace: { phaseKey: string; gone: string[]; closedOnOrigin?: boolean | undefined } | undefined;
   /** A stopped phase's catch-up offer, read with its work; absent until the first read finishes (run restart "Catching a Branch Up"). */
@@ -79,6 +83,10 @@ export class Lane {
   billingLaunch: BillingSummary | undefined;
   /** Set while a process run that cleared its phase's stop has not yet returned, so a takeover reconciliation doesn't record the stop again (run restart AC-CARRY-06). */
   launchClearedStop: string | undefined;
+  /** The launches being made until the agent has its work, the waits between them included (Kiln Run It Again). */
+  launchSeries: LaunchesUnderWay | undefined;
+  /** The activity whose launch was called off before it was made, so nothing about its last session is judged. */
+  launchCancelled: string | undefined;
   /** The latest completion check, for Mark complete's act after its rerun. */
   lastDoneCheck: { key: string; outcome: DoneCheckOutcome } | undefined;
   phaseCheckError: { target: PhaseRecoveryTarget; reason: string; attemptedAt: string } | undefined;
@@ -91,6 +99,8 @@ export class Lane {
   /** A session a killed Kiln left running, which this one only observes. */
   recoveredLive = false;
   recoveredTimer: NodeJS.Timeout | undefined;
+  /** The run whose process is being looked at now. */
+  lookingAt: SessionRun | undefined;
   /** The reading of this lane's takeover hold under way. */
   takeoverReading: Promise<void> | undefined;
   /** A Resume or carry-on from this lane's hold is starting its session. */
@@ -100,9 +110,30 @@ export class Lane {
   /** The last thing the agent said before a Pause now stop, read once per hold from its saved events. */
   pauseNowSaid: { operationId: string; text: string | undefined } | undefined;
 
+  /** Whether this lane is starting a session: a launch under way, or the wait before it is made again, but not while Kiln waits for what the last one left running. */
+  get starting(): boolean { return this.launchSeries !== undefined && !this.launchSeries.held && this.launchSeries.leftover === undefined; }
+
+  /**
+   * Whether this lane is shown as working (Kiln Run It Again, "One predicate"): a session is being
+   * started, or its process was found running the last time Kiln looked. A process Kiln can't check,
+   * or has found gone, still holds the lane (`current.processRunning`) until its runner returns.
+   */
+  get working(): boolean { return this.starting || processConfirmed(this.current); }
+
+  /** Kiln can't tell whether this lane's process still runs: since when, why, and when it last knew. */
+  get unconfirmed(): LivenessUnconfirmed | undefined {
+    const { current } = this;
+    return this.starting || !current?.processRunning || current.goneAt !== undefined ? undefined : current.livenessUnconfirmed;
+  }
+
   /** Whether a phase's own controls wait on it: something is running, starting or being checked here. */
   get busy(): boolean { return this.checking || this.driving !== undefined; }
 
   /** Whether a check runs here, or a press is starting a session: `checking` lasts from the press until the session runs or the result is recorded. */
   get startsSession(): boolean { return this.checking || this.returningTakeover || this.controlDispatch !== undefined || this.requestedResume !== undefined || this.requestedLaunch !== undefined; }
+}
+
+/** Whether an activity's process was running the last time Kiln looked at it. */
+export function processConfirmed(current: CurrentPhase | undefined): boolean {
+  return current?.processRunning === true && current.goneAt === undefined && current.livenessUnconfirmed === undefined;
 }

@@ -81,6 +81,14 @@ describe("a limit of 0 skips that audit (AC-ZERO-01, AC-ZERO-02, AC-ZERO-03)", (
     expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 0, testLimit: 4 } })).toEqual({ ok: true });
     await current.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(reached), 60_000);
+    // An audit whose process Kiln can't check says so on its row and its card (Kiln Run It Again AC-LIVE-01).
+    const running = current.engine.current!; const unconfirmed = { since: "2026-12-23T10:00:00.000Z", reason: "ps took longer than 5 seconds." };
+    await waitFor(() => !current.engine.isStarting(running.phaseKey));
+    running.livenessUnconfirmed = { ...unconfirmed, lastConfirmedAt: "2026-12-23T09:59:55.000Z" };
+    const checking = buildSnapshot(current.engine);
+    expect(checking.current).toMatchObject({ unconfirmed });
+    expect(checking.activities!.find(one => one.id === running.phaseKey)).toMatchObject({ unconfirmed });
+    delete running.livenessUnconfirmed;
     // While the run goes on, the delivery audit's row still says skipped.
     expect(kinds(current)).toEqual(["test"]);
     expect(skippedRows(current)).toEqual(["Delivery audit"]);

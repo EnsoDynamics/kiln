@@ -35,7 +35,7 @@
   const waived = $derived(row.waived ?? phase);
   // A completion with a waived check never reads as passed: Complete, its count beside it (waivers AC-WAIVE-10).
   const report = $derived(row.state === "done" && phase ? preflightPill(phase) ?? (waived?.waivedChecks ? { text: "Complete", warning: false } : undefined) : undefined);
-  const look = $derived(report?.warning ? { circle: "amber" as const, pill: "amber-outline" as const, icon: "warning" as const, text: report.text, spin: undefined } : { ...planRowLook(row, connected), ...(report ? { text: report.text } : {}) });
+  const look = $derived(report?.warning ? { circle: "amber" as const, pill: "amber-outline" as const, icon: "warning" as const, text: report.text, spin: undefined } : { ...planRowLook(row, connected, !!snapshot.work?.find(card => card.key === row.key)?.ended), ...(report ? { text: report.text } : {}) });
   const times = $derived(rowTimes(row, now));
   const link = $derived(row.session ? `${phasePath(config.base, row.session)}${row.execution ? `?executionId=${encodeURIComponent(row.execution)}` : ""}` : undefined);
   const splitInto = $derived(phase?.splitInto ?? found?.splitInto);

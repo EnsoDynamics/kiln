@@ -58,7 +58,7 @@ it("keeps billing on the run's card, with the check verdicts and changed items t
     delete phase.current;
   }
   first.state = "needs_you"; first.headerState = "needs_you";
-  second.state = "working"; second.headerState = "running"; delete second.needsYou;
+  second.state = "interrupted"; second.headerState = "interrupted"; delete second.needsYou;
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async command => command === "POST /api/mark-complete"
     ? { status: 200, body: { ok: true, outcome: "check_results_changed", changes: [
         { check: "Phase plan reads", subject: item.subject, change: "newly_failing" },
@@ -438,7 +438,7 @@ function stoppedCards(): Snapshot {
   const message = needsYouMessageSnapshot().needsYou!;
   const work = { repositories: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }], builtNothing: true };
   const marked = recovery("2b", handBackSnapshot({ rechecked: true }).needsYou!);
-  const startAgain = recovery("3", { ...message, case: "could_not_start", launchFailure: { ran: "claude", folder: "/w", sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "spawn claude EAGAIN", at: message.stoppedAt }, startAgain: { available: true }, nothingToCheck: true, resumeOffered: false, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
+  const startAgain = recovery("3", { ...message, case: "could_not_start", launchFailure: { ran: "claude", folder: "/w", sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "spawn claude EAGAIN", at: message.stoppedAt, launches: 1 }, startAgain: { available: true }, nothingToCheck: true, resumeOffered: false, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
   delete startAgain.finalMessage; delete startAgain.resumeCommand;
   const carry = recovery("4", { ...message, case: "built_nothing", conversationRanMs: 120_000, nothingToCheck: true, resumeOffered: false, reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true }, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
   delete carry.resumeCommand;
@@ -509,5 +509,23 @@ it("gives a card stopped for a repository Kiln couldn't find its question, and o
     expect(limitCard).toMatch(/Resume\s+This account’s 5-hour usage limit is at 100% until 3:40 PM\./);
     expect(limitCard).toMatch(/claude --resume[\s\S]*Or use another Claude Code account: sign in to it in a terminal, then press Resume[\s\S]*claude auth login/);
     expect(await page.evaluate<boolean>(`!!${cardButton("4", "Resume")}`)).toBe(true);
+  } finally { await page.close(); await server.close(); }
+});
+
+it("leaves nothing but copying and reading usable on the phases' cards while an instruction is held, and its card beside the failed check once the run couldn't be read (Kiln Run It Again AC-HOLD-03)", async () => {
+  const run = sideBySide();
+  const heldInstruction: NonNullable<Snapshot["heldInstruction"]> = { receiptId: "receipt-1", command: "model", label: "Change the Audits model", whether: "the Audits model changed", origin: "browser", at: "2026-10-17T16:04:00.000Z", stopWaiting: { available: true } };
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: { ...run, heldInstruction, feature: { ...run.feature, state: "needs_you", underlyingState: "implementing" } } });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  const usable = () => page.evaluate<string[]>("Array.from(document.querySelectorAll('.cards button, .cards input, .cards textarea')).filter(e=>!e.disabled&&e.offsetParent!==null).map(e=>e.getAttribute('aria-label')||e.textContent.trim()||e.name||e.type)");
+  try {
+    await page.waitFor("document.querySelector('[data-held-instruction]') && document.querySelectorAll('[data-phase-card]').length===2");
+    expect((await usable()).filter(label => !/^(Your reply to Claude|One phase at a time)$|Copy /.test(label))).toEqual([]);
+    // The whole run's stops went with the read that found them; only the phase that works on keeps its place.
+    const { runStops: _stops, ...unread } = run; void _stops;
+    server.send("snapshot", { ...unread, inProgress: [run.inProgress![0]!], restartReviewCheckFailed: { error: "The plan could not be listed.", releasedReceiptId: "receipt-1" } });
+    await page.waitFor("document.body.innerText.includes('The plan could not be listed.')");
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card]').length")).toBe(1);
+    expect(await page.evaluate("[...document.querySelectorAll('[data-check-failed] button')].map(e=>[e.textContent.trim(),e.disabled])")).toEqual([["Check again", false]]);
   } finally { await page.close(); await server.close(); }
 });

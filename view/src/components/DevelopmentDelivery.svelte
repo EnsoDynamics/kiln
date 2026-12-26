@@ -5,9 +5,11 @@
   import type { MergeTarget } from "../../../src/state/development-delivery.js";
   import { authorizeDevelopmentTarget, type PageConfig } from "../lib/api.js";
   let { snapshot, config, connected, part }: { snapshot: Snapshot; config?: PageConfig | undefined; connected: boolean; part: "record" | "request" } = $props();
+  const lock = instructionLock();
   import EarlyMergeTarget from "./EarlyMergeTarget.svelte";
   import Icon from "./Icon.svelte";
   import { shortDateTime, waivedRequirements } from "../lib/waivers.js";
+  import { instructionLock } from "../lib/view-context.js";
   let error = $state("");
   let granting = $state(false);
   let inspected = $state<Record<string, string>>({});
@@ -99,7 +101,7 @@
       {#each asked as row (row.name)}
         {@const grants = delivery!.authorization.grants.filter(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch)}
         {@const authorized = grants.some(one => one.target.environment === undefined)}
-        <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} disabled={!connected || !!snapshot.needsYou!.checking || granting} {authorized} legacyEnvironment={authorized ? undefined : grants.map(one => one.target.environment).join(", ") || undefined} onauthorize={() => grant(row)} />
+        <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} disabled={lock.on || !connected || !!snapshot.needsYou!.checking || granting} {authorized} legacyEnvironment={authorized ? undefined : grants.map(one => one.target.environment).join(", ") || undefined} onauthorize={() => grant(row)} />
       {/each}
     </div>
     {#if delivery!.activationRecovery?.some(one => !one.passed)}<p>Recovery assessments required for earlier/stopped work: {delivery!.activationRecovery!.filter(one => !one.passed).map(one => one.owner?.kind === "audit" ? `audit ${one.owner.activityId}` : one.phaseId).join(", ")}. Resume or manual recovery can supply them; Check again only checks evidence.</p>{/if}

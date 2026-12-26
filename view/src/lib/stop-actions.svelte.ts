@@ -21,6 +21,8 @@ export class StopActions {
   readonly #read: () => { snapshot: Snapshot; page: PhaseRecoveryPage; connected: boolean };
   /** Bringing the branch up to date first, for every press that starts or resumes the phase (run restart AC-CURRENT-01). */
   catchUp = $state(true);
+  /** The stopped audit's own card is starting it again, which holds every other press on the card (Kiln Run It Again AC-PAGE-02). */
+  auditStarting = $state(false);
 
   /**
    *   const actions = new StopActions(config, connection, () => ({ snapshot, page, connected }));
@@ -44,7 +46,7 @@ export class StopActions {
   /** A press is under way, or none can be sent. */
   get busy(): boolean {
     const { snapshot, page, connected } = this.#read();
-    return !connected || !!page.pending || !!this.stop.checking || this.stillHeld && !this.heldCarryOn || !!snapshot.liveControl?.reviewRequired?.length;
+    return !connected || this.auditStarting || !!page.pending || !!this.stop.checking || this.stillHeld && !this.heldCarryOn || !!snapshot.liveControl?.reviewRequired?.length;
   }
   get resumeBlocked(): boolean {
     const { snapshot } = this.#read();

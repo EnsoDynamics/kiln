@@ -44,16 +44,22 @@ export function keepsRunningText(keeps: { title: string }[]): string | undefined
 /**
  * What the home screen says while it waits to exit (AC-EXIT-05).
  *
- *   homeWaitingText(exit)  // "The home screen exits when Customer returns finishes its current step."
+ *   homeWaitingText(exit, true)   // "The home screen exits when Customer returns finishes its current step."
+ *   homeWaitingText(exit, false)  // "Last known: the home screen was waiting to exit."
  */
-export function homeWaitingText(exit: Pick<HomeExit, "stops">): string {
+export function homeWaitingText(exit: Pick<HomeExit, "stops">, connected: boolean): string {
+  if (!connected) return HOME_WAITED_TEXT;
   const stops = exit.stops;
   const lead = stops.length === 0 ? "The home screen is exiting." : stops.length === 1 ? `The home screen exits when ${stops[0]!.title} finishes its current step.` : `The home screen exits when ${stops.length} runs finish their current step.`;
   return lead + stops.filter(stop => stop.unreadable).map(stop => ` Kiln can't read ${stop.title}'s state.`).join("");
 }
 
-/** What a waiting run's pages say (AC-EXIT-08), naming the step it finishes first. */
-export function runWaitingText(name: string, doing: string | undefined): string {
+/** What a page that has lost its Kiln says of the home screen's wait: no step is said to be under way (Kiln Run It Again AC-LIVE-01). */
+export const HOME_WAITED_TEXT = "Last known: the home screen was waiting to exit.";
+
+/** What a waiting run's pages say (AC-EXIT-08), naming the step it finishes first while the page is connected. */
+export function runWaitingText(name: string, doing: string | undefined, connected: boolean): string {
+  if (!connected) return `Last known: ${name} was waiting to exit.`;
   return doing ? `${name} exits after its current step: ${doing}.` : `${name} exits after its current step.`;
 }
 

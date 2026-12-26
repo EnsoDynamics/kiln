@@ -231,13 +231,17 @@ describe("a stop on Antigravity CLI", () => {
     agy.setFacts(made.facts({ acpNotSignedIn: true }));
     await engine.resume(recoveryRequest(engine)); await engine.settled();
     expect(session(engine).sessionId).toBe(first.sessionId);
-    expect(session(engine).runs.at(-1)!.result).toMatchObject({ isError: true, text: ANTIGRAVITY_NOT_SIGNED_IN });
+    expect(session(engine).runs.at(-1)!.result).toBeUndefined();
+    expect(session(engine).runs.at(-1)!.launchError).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
     expect(session(engine).antigravity!.resumeError).toBeUndefined();
     expect(agy.prompts()).toHaveLength(1);
+    // Kiln doesn't make the refused launch again (Kiln Run It Again AC-RETRY-01).
+    expect(session(engine).runs).toHaveLength(2);
     // Its card gives the reason as Kiln's, and keeps what the agent said last (Kiln Follow Your Run UI AC-STOP-01).
     const stopped = buildSnapshot(engine);
     expect(stopped.needsYou!.finalMessage).toBe("Which mapping should I use?");
-    expect(stopped.work!.find(one => one.key === "1")).toMatchObject({ said: { by: "Antigravity", text: "Which mapping should I use?" }, stop: { notes: [ANTIGRAVITY_NOT_SIGNED_IN] } });
+    expect(stopped.needsYou!.launchFailure?.error).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
+    expect(stopped.work!.find(one => one.key === "1")).toMatchObject({ said: { by: "Antigravity", text: "Which mapping should I use?" }, stop: { heading: "Kiln couldn’t start phase 1", error: ANTIGRAVITY_NOT_SIGNED_IN, resume: true } });
 
     // Signed in again, the same conversation resumes.
     agy.setFacts(made.facts());
@@ -305,10 +309,10 @@ describe("a stop on Antigravity CLI", () => {
     await reopened.decide();
     await reopened.continue();
     // Nothing was sent to the conversation, the process was left alone, and the stop says what to do.
-    const problem = "Antigravity CLI process ownership was not persisted. Stop that process in a terminal before resuming.";
+    const problem = `Process ${left.pid} is running, and Kiln can't tell whether it is the one it started for this session. Kiln leaves it alone and starts nothing else for this step until it has ended.`;
     await waitFor(() => reopened.record.phases["1"]?.stop !== undefined, 60_000);
     expect(reopened.record.phases["1"]!.stop!.checks).toContainEqual(expect.objectContaining({ name: "Agent process cleanup and dispatch", passed: false, facts: [problem] }));
-    expect(session(reopened).runs[0]!.antigravity!.cleanupFailure).toBe(problem);
+    expect(session(reopened).runs[0]!.cleanupUnresolved).toBe(problem);
     expect(agy.prompts()).toHaveLength(1);
     expect(left.exitCode).toBeNull();
 
@@ -316,7 +320,7 @@ describe("a stop on Antigravity CLI", () => {
     expect(await reopened.resume(recoveryRequest(reopened))).toMatchObject({ ok: false, code: "recovery_unavailable" });
     left.kill(); await gone;
     expect(await reopened.checkAgain(recoveryRequest(reopened, "verify"))).toMatchObject({ ok: true, outcome: "still_stopped" });
-    expect(session(reopened).runs[0]!.antigravity!.cleanupFailure).toBeUndefined();
+    expect(session(reopened).runs[0]!.cleanupUnresolved).toBeUndefined();
     expect(await reopened.resume(recoveryRequest(reopened))).toMatchObject({ ok: true });
     await waitFor(() => reopened.record.phases["1"]?.doneAt !== undefined, 60_000);
     expect(agy.prompts()[1]).toMatchObject({ conversation: stopped.antigravity!.conversationId, resumed: true });

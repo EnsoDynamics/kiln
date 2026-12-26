@@ -6,11 +6,11 @@
   // finished its step; Keep Kiln open for that is on the home screen.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { PageConfig } from "../lib/api.js";
-  import { cancelRunExit, HELD_TEXT, HOME_EXITING_IDLE_TEXT, HOME_EXITING_TEXT, runWaitingText } from "../lib/exit.js";
+  import { cancelRunExit, HELD_TEXT, HOME_EXITING_IDLE_TEXT, HOME_EXITING_TEXT, HOME_WAITED_TEXT, runWaitingText } from "../lib/exit.js";
 
   let { snapshot, config, connected }: { snapshot: Pick<Snapshot, "exit" | "home" | "feature">; config?: PageConfig; connected: boolean } = $props();
   const own = $derived(!!snapshot.exit?.waiting);
-  const text = $derived(own ? runWaitingText(snapshot.feature.name, snapshot.exit?.doing?.text) : snapshot.home?.held ? HELD_TEXT : snapshot.home?.exiting ? (snapshot.exit?.working ? HOME_EXITING_TEXT : HOME_EXITING_IDLE_TEXT) : undefined);
+  const text = $derived(own ? runWaitingText(snapshot.feature.name, snapshot.exit?.doing?.text, connected) : !connected && (snapshot.home?.held || snapshot.home?.exiting) ? HOME_WAITED_TEXT : snapshot.home?.held ? HELD_TEXT : snapshot.home?.exiting ? (snapshot.exit?.working ? HOME_EXITING_TEXT : HOME_EXITING_IDLE_TEXT) : undefined);
   let pressing = $state(false);
   let problem = $state<string>();
   async function keepOpen() {

@@ -19,6 +19,7 @@
     running: { tone: "red", icon: "spinner" },
     pausing: { tone: "amber-outline", icon: "spinner" },
     needs_you: { tone: "amber", icon: "warning" },
+    unconfirmed: { tone: "amber-outline" },
     interrupted: { tone: "amber-outline" },
     paused: { tone: "strong-outline", icon: "pause" },
     waiting: { tone: "strong-outline", icon: "clock" },
@@ -26,7 +27,9 @@
     merged: { tone: "green", icon: "check" },
     folder_missing: { tone: "amber", icon: "warning" },
   };
-  const look = $derived(LOOKS[header.state]);
+  // A pause whose sessions have all ended is only checking, so nothing spins (Kiln Run It Again AC-LIVE-01).
+  const ended = $derived(header.state === "pausing" && !!snapshot.work?.some(card => card.ended) && !snapshot.work.some(card => card.state === "running" || card.state === "pausing" && !card.ended));
+  const look = $derived<{ tone: PillTone; icon?: IconName }>(ended ? { tone: LOOKS.pausing.tone } : LOOKS[header.state]);
   const stale = $derived(!connected && header.moves);
 </script>
 

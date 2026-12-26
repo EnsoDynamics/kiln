@@ -4,23 +4,63 @@
 // Claude conversation can be reopened.
 
 import { claudeHistoryAvailability } from "../session/transcripts.js";
-import { UNREAD_QUESTION } from "../session/session-question.js";
 import { readOutputLines, runReportedInit } from "../session/claude-session.js";
 import type { CheckResult, PhaseFacts, SessionRecord, SessionRun } from "../state/records.js";
 import { CHECK_NAMES } from "./checks.js";
 import { runGit, type GitContext } from "./git-reads.js";
 import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
+import { KILN_STOPPED_FIRST, resumeCutOff } from "./saved-sessions.js";
 import { PLAN_CHECK } from "./waivers.js";
+import { agentMessage } from "../session/run-verdict.js";
 
 /** A run began a conversation: Claude's stream reported `init`; for Codex, a turn was accepted or its dispatch is ambiguous. */
 export function runBegan(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
   const run = session.runs[runIndex];
   if (!run) return false;
-  if (session.agentId === "cursor") return !!run.control?.submitted;
+  // Cursor: Kiln saw it take the prompt, or proved so later from its saved conversation (`settleGoneRun`).
+  if (session.agentId === "cursor") return !!run.control?.submitted || run.handoff === "confirmed" && !!run.cursor?.settled;
   // Antigravity CLI: its first prompt was written, after its model, effort and mode were confirmed.
   if (session.agentId === "antigravity") return !!run.antigravity?.promptedAt;
   if (session.agentId === "codex") return !!run.codex?.turnId || run.codex?.reconciliation === "ambiguous";
-  return runReportedInit(stateDirectory, session, runIndex);
+  return run.handoff === "confirmed" || runReportedInit(stateDirectory, session, runIndex);
+}
+
+/** Whether a Claude Code run that reopened its conversation failed to: it ended without beginning, other than by a launch that failed before Claude Code was asked for anything. */
+export function reopenFailed(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
+  const run = session.runs[runIndex]!;
+  return !runBegan(stateDirectory, session, runIndex) && !(run.handoff === "not_started" && !run.launchRefusal);
+}
+
+/** An interruption or a usage limit ended the run, which its page says in words of its own; a launch the computer's sleep cut off before Kiln sent anything is a failed launch like any other. */
+function endedInOwnWords(run: SessionRun): boolean {
+  return !!run.interruptedBy && !(run.interruptedBy === "sleep" && run.handoff === "not_started") || !!run.limitRefusal;
+}
+
+/**
+ * The run a session that couldn't be resumed is described by: its latest, leaving out reopenings
+ * that failed. Kiln records such a stop both after a reopening that failed and, when it finds the
+ * conversation gone first, with no run added.
+ *
+ *   // [launch, resume that failed] → 0; [launch, resume the terminal's closing cut off] → 1
+ */
+export function lastRunIndexThatRan(stateDirectory: string, session: SessionRecord): number {
+  const index = session.runs.findLastIndex((run, at) => run.cause === "launch" || runBegan(stateDirectory, session, at) || endedInOwnWords(run));
+  return index === -1 ? session.runs.length - 1 : index;
+}
+
+/** The latest run, when it reopened a conversation and was interrupted before it had its prompt (Kiln Run It Again AC-PAGE-01). */
+export function interruptedReopening(stateDirectory: string, session: SessionRecord): SessionRun | undefined {
+  const run = session.runs.at(-1);
+  return run?.interruptedBy && endedInOwnWords(run) && (resumeCutOff(run) || !runBegan(stateDirectory, session, session.runs.length - 1)) && conversationBegan(stateDirectory, session) ? run : undefined;
+}
+
+/**
+ * Whether the stop's own interruption is that of the latest run, a reopening Kiln made by itself and
+ * was stopped in: the page says when it was interrupted, not that it failed (Kiln Run It Again AC-PAGE-01).
+ */
+export function reopeningCutOff(stateDirectory: string, session: SessionRecord, interruptedAt: string | undefined): boolean {
+  const run = session.runs.at(-1);
+  return !!run && interruptedAt !== undefined && interruptedAt >= run.startedAt && run.cause !== "launch" && (run.launchError === undefined || run.launchError === KILN_STOPPED_FIRST) && conversationBegan(stateDirectory, session);
 }
 
 /** Some run of the session began a conversation. */
@@ -32,29 +72,26 @@ export function conversationBegan(stateDirectory: string, session: SessionRecord
 }
 
 /**
- * A run's result in the agent's own words. Cursor CLI's and Antigravity CLI's readers save why a run
- * failed as its result, which is Kiln's sentence and never something the agent said. Nor is Claude
- * Code's own text for a used-up limit or an API error: a run it gave up on ends with that text as a
- * result that is both a success and an error.
- *
- *   agentResult({ result: { subtype: "cursor_stop", isError: true, text: "Cursor ended the turn: an error" }, … })  // undefined
- */
-export function agentResult(run: SessionRun | undefined): string | undefined {
-  const { result } = run ?? {};
-  if (!result?.text?.trim() || result.subtype === "cursor_stop" || result.subtype === "antigravity_stop") return undefined;
-  if ((run!.limitRefusal || result.subtype === "success") && result.isError && !run!.codex && !run!.cursor && !run!.antigravity) return undefined;
-  if (run!.antigravity && (result.isError && result.text === run!.antigravity.turnError || result.text === UNREAD_QUESTION)) return undefined;
-  return result.text;
-}
-
-/**
  * A session's last recorded final message: the one the carry-on prompt carries and a stopped
  * phase's first card shows (run restart "A Stopped Phase's Facts", Case).
  *
- *   lastRecordedRun(session)?.result?.text  // "Blocked before any code."
+ *   agentMessage(lastRecordedRun(session))  // "Blocked before any code."
  */
 export function lastRecordedRun(session: SessionRecord): SessionRun | undefined {
-  return session.runs.findLast(run => agentResult(run) !== undefined);
+  return session.runs.findLast(run => run.handoff !== "not_started" && agentMessage(run) !== undefined);
+}
+
+/**
+ * A session's last message of its own, for the audit session after it (Kiln Run It Again AC-AGAIN-01):
+ * a run refused at a usage limit ended with the limit's message, not the agent's.
+ */
+export function lastMessageLeft(session: SessionRecord): string | undefined {
+  return agentMessage(session.runs.findLast(run => run.handoff !== "not_started" && !run.limitRefusal && agentMessage(run) !== undefined));
+}
+
+/** Whether a session was refused at a usage limit, or before it was admitted, and never did any work, however often it was reopened since. */
+export function refusedBeforeWork(session: SessionRecord): boolean {
+  return session.firstResponseAt === undefined && session.runs.some(run => run.limitRefusal || run.preWorkRefusal);
 }
 
 /** The session whose latest run started last; a record with no run is never the latest launch. */
@@ -110,6 +147,13 @@ export interface WorkRepository { name: string; /** What a failed read names it 
 /** `built`: the phase is done by its own work, so a branch that ends at its tip was only brought up to it. */
 export interface OtherPhaseWork { tip: string; startCommit: string; built: boolean }
 
+/** The commits a feature branch gained in one repository since the start commit, leaving out the base's, as `git log` takes them. */
+export async function commitsGained(git: GitContext, entry: WorkRepository & { startCommit: string }, branch: string): Promise<string[]> {
+  const base = `refs/remotes/origin/${entry.baseBranch}`;
+  const hasBase = await runGit(git, entry.worktreePath, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  return [`refs/heads/${branch}`, `^${entry.startCommit}`, ...(hasBase.exitCode === 0 ? [`^${base}`] : [])];
+}
+
 /**
  * Per set-up repository: the commits the feature branch's tip has that neither the phase's start
  * commit there nor the base's tip on origin has, and the worktree's uncommitted files. A read
@@ -124,10 +168,9 @@ export async function readPhaseWork(git: GitContext, repositories: readonly Work
     let commits: { sha: string; subject: string }[] = [];
     let unmerged = 0;
     // A repository with no start commit for the phase has no commits of the phase.
-    if (entry.startCommit) {
-      const base = `refs/remotes/origin/${entry.baseBranch}`;
-      const hasBase = await runGit(git, entry.worktreePath, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
-      const log = await runGit(git, entry.worktreePath, ["log", "--format=%H%x09%s", `refs/heads/${branch}`, `^${entry.startCommit}`, ...(hasBase.exitCode === 0 ? [`^${base}`] : []), "--"]);
+    const { startCommit } = entry;
+    if (startCommit) {
+      const log = await runGit(git, entry.worktreePath, ["log", "--format=%H%x09%s", ...await commitsGained(git, { ...entry, startCommit }, branch), "--"]);
       if (log.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
       commits = log.stdout.split(/\r?\n/).filter(line => line.includes("\t")).map(line => { const [sha, ...subject] = line.split("\t"); return { sha: sha!, subject: subject.join("\t") }; });
       // Another phase's own commits are the ones its branch was built by, never what it merged in, which can be this phase's.
@@ -175,20 +218,24 @@ export function workSummary(work: PhaseWork): string {
   return `${commits === 0 ? "No commits" : `${commits} ${commits === 1 ? "commit" : "commits"}`} · ${files === 0 ? "no uncommitted changes" : `${files} uncommitted ${files === 1 ? "file" : "files"}`}`;
 }
 
-export interface LaunchFailure { ran: "claude" | "codex" | "agent" | "agy"; folder: string; sentence: string; error: string; at: string }
+export interface LaunchFailure { ran: "claude" | "codex" | "agent" | "agy"; folder: string; sentence: string; error: string; at: string; /** How many launches in a row ended this way, this one included (Kiln Run It Again AC-RETRY-03). */ launches: number }
 
-const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: "Kiln was stopped", sleep: "the computer slept" } as const;
+const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: "Kiln was stopped", sleep: "the computer slept", kiln_stopped: "Kiln had stopped" } as const;
 
 /**
- * What Kiln found when the latest launch has a run and never began a conversation (AC-CASE-04):
- * the first matching row of the design's table.
+ * What Kiln found when the latest launch has a run and that run never began a conversation
+ * (AC-CASE-04), whether or not an earlier run of the session did: the first matching row of the
+ * design's table. `outputLines` reads the session's saved output, so a caller with a bounded reader
+ * (inspection) supplies it. `refusedReopen`: say what was found for a reopening Claude Code refused
+ * too, for a page with no other words for it (a stopped audit's, Kiln Run It Again AC-PAGE-01).
  */
-/** `outputLines` reads the session's saved output, so a caller with a bounded reader (inspection) supplies it. */
-export function launchFailure(stateDirectory: string, session: SessionRecord, folder: string, worktreePath: string, outputLines: (session: SessionRecord) => { text: string }[] = one => readOutputLines(stateDirectory, one)): LaunchFailure | undefined {
+export function launchFailure(stateDirectory: string, session: SessionRecord, folder: string, worktreePath: string, outputLines: (session: SessionRecord) => { text: string }[] = one => readOutputLines(stateDirectory, one), refusedReopen = false): LaunchFailure | undefined {
   const runIndex = session.runs.length - 1;
   const run = session.runs[runIndex];
-  if (!run || conversationBegan(stateDirectory, session)) return undefined;
+  if (!run || runBegan(stateDirectory, session, runIndex)) return undefined;
   const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : session.agentId === "antigravity" ? "agy" : "claude";
+  // On a conversation that had begun, an interruption, a usage limit and Claude Code refusing to reopen it each have words of their own.
+  if (conversationBegan(stateDirectory, session) && (endedInOwnWords(run) || ran === "claude" && !refusedReopen && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
   const where = folder === worktreePath ? "the worktree" : folder;
   const lastLines = () => {
     const lines = outputLines(session).slice(-10).map(line => line.text);
@@ -196,14 +243,15 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   };
   const codexFailure = (run: SessionRun) => run.codex?.failure;
   let sentence: string; let error: string;
-  if (ran === "codex" && run.spawnError?.code === "CODEX_PREFLIGHT") { sentence = `Kiln ran \`codex\` in ${where}, and it couldn't start a session.`; error = run.spawnError.message; }
+  // A run with none of Codex's own facts failed at Kiln's check of it or before, not at starting the program.
+  if (ran === "codex" && run.pid === undefined && !run.codex) { sentence = `Kiln ran \`codex\` in ${where}, and it couldn't start a session.`; error = run.spawnError?.message ?? lastLines(); }
   else if (run.pid === undefined) { sentence = `Kiln ran \`${ran}\` in ${where}, and the computer couldn't start it.`; error = ran === "codex" ? codexFailure(run) ?? run.spawnError?.message ?? lastLines() : lastLines(); }
   else if (run.interruptedBy) { sentence = `Kiln ran \`${ran}\` in ${where}, and it was interrupted (${CAUSE_WORDS[run.interruptedBy]}) before beginning a conversation.`; error = ran === "codex" ? codexFailure(run) ?? lastLines() : lastLines(); }
-  else if (ran === "claude" && (run.exitCode !== undefined || run.signal !== undefined)) { sentence = `Kiln ran \`claude\` in ${where}, and it ${run.signal !== undefined ? `was ended by ${run.signal}` : `exited with code ${run.exitCode}`} before beginning a conversation.`; error = lastLines(); }
+  else if (ran === "claude" && (run.exitCode !== undefined || run.signal !== undefined)) { sentence = `Kiln ran \`claude\` in ${where}, and it ${run.launchError && (run.signal !== undefined || run.exitCode === 0) ? "stopped" : run.signal !== undefined ? `was ended by ${run.signal}` : `exited with code ${run.exitCode}`} before beginning a conversation.`; error = lastLines(); }
   else if (run.antigravity?.failure) { sentence = `Kiln ran \`agy\` in ${where}, and it stopped before beginning a conversation.`; error = run.antigravity.failure.message; }
   else if (ran === "codex" && codexFailure(run)) { sentence = `Kiln ran \`codex\` in ${where}, and it stopped before beginning a conversation.`; error = codexFailure(run)!; }
   else { sentence = `Kiln ran \`${ran}\` in ${where}, and it stopped before beginning a conversation.`; error = lastLines(); }
-  return { ran, folder, sentence, error, at: run.startedAt };
+  return { ran, folder, sentence, error: run.launchError ?? error, at: run.startedAt, launches: run.handoff === "send_intent" ? 1 : run.launchTry ?? 1 };
 }
 
 /**
@@ -215,7 +263,7 @@ export function claudeReopenCheck(env: NodeJS.ProcessEnv, stateDirectory: string
   const runIndex = session.runs.length - 1;
   const run = session.runs[runIndex];
   // Only a run Kiln watched end (an exit code or signal) is known to have ended without `init`; a recovered run's observed exit is not.
-  if (!fromHold && run && run.cause !== "launch" && run.pid !== undefined && run.endedAt !== undefined && (run.exitCode !== undefined || run.signal !== undefined) && !runReportedInit(stateDirectory, session, runIndex)) return { state: "unavailable", reason: "reopen_failed" };
+  if (!fromHold && run && run.cause !== "launch" && run.pid !== undefined && run.endedAt !== undefined && (run.exitCode !== undefined || run.signal !== undefined) && reopenFailed(stateDirectory, session, runIndex)) return { state: "unavailable", reason: "reopen_failed" };
   const history = claudeHistoryAvailability(env, session.sessionId);
   if (history.available) return { state: "available" };
   const reason = history.code ?? "unreadable";

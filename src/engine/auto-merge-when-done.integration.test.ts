@@ -7,9 +7,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { git } from "../test-support/git-repositories.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { git } from "../test-support/git-repositories.js";
+import { holdInstruction } from "../test-support/held-instruction.js";
+import { instruct } from "../test-support/launch-failures.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
+import { runLine } from "../control/run-line.js";
 import { buildSnapshot, type Snapshot } from "./snapshot.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { ModelView } from "./activity-models.js";
@@ -176,5 +179,47 @@ describe("Auto merge when done (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", 
       return { message, diagnostics: diagnostics.sort() };
     };
     expect(parts(reopened.reason!)).toEqual(parts(decision.reason!));
+  });
+
+  it("starts no merge once Kiln stops waiting for an instruction, across a restart with --resume, until Resume Kiln or Merge is pressed (Kiln Run It Again AC-HOLD-03)", async () => {
+    await builtWithAutoMerge(false, () => [mergingOf(218)]);
+    const waits = () => {
+      const page = buildSnapshot(h!.engine);
+      expect(page).toMatchObject({ feature: { state: "complete" }, restartReview: { activityKey: MERGE_KEY, action: "start" } });
+      expect(runLine(h!.engine, page)).toMatchObject({ working: false, paused: true });
+      expect(h!.engine.record.afterDelivery).not.toHaveProperty("autoMerge"); expect(h!.engine.record.afterDelivery).not.toHaveProperty("merge");
+      expect(mergeCalls()).toHaveLength(0);
+    };
+    // Kiln had not decided yet when it lost track of an instruction.
+    const undecided = async () => {
+      await holdInstruction(h!.engine, h!.stateDirectory, { action: "settings", inputs: { keep_awake: false } });
+      delete h!.engine.record.afterDelivery!.autoMerge; h!.engine["save"]();
+    };
+    await undecided();
+    expect(await instruct(h!.engine, "stop-waiting")).toMatchObject({ outcome: "stopped_waiting" });
+    await h!.engine.settled(); waits();
+    // The page checks for new phases as it opens, after which Kiln would decide.
+    await h!.engine.checkCompletedPlan(); waits();
+    const engine = h!.reopenFromDisk();
+    expect(await engine.prepare()).toEqual({ ok: true });
+    await engine.decide({ resume: true }); await engine.continue(); waits();
+    // A press of Merge that is refused leaves the rest as it was.
+    expect(await instruct(engine, "merge")).toMatchObject({ state: "failed" }); waits();
+    expect(await instruct(engine, "continue")).toMatchObject({ state: "completed" });
+    await waitFor(() => engine.record.afterDelivery?.autoMerge !== undefined);
+    expect(engine.record.afterDelivery!.autoMerge).toMatchObject({ outcome: "refused" });
+    expect(engine.record.restartReviewBarrier).toBeUndefined(); expect(buildSnapshot(engine).restartReview).toBeUndefined();
+
+    // Merge, pressed while the same review waits, is the person's own start. While the instruction is held, its reason names it.
+    h!.setPullRequestViews({ [keyOf(218)]: openView(218, git(h!.sandbox, engine.worktreePath, "rev-parse", "HEAD").trim()) });
+    await engine.checkCompletedPlan();
+    await undecided();
+    expect(engine.mergeControl()).toMatchObject({ offered: true, available: false, reason: expect.stringMatching(/^Kiln can’t tell whether “.+” finished/) });
+    expect(await instruct(engine, "stop-waiting")).toMatchObject({ outcome: "stopped_waiting" });
+    await engine.settled(); waits();
+    expect(await instruct(engine, "merge")).toMatchObject({ outcome: "merge_started" });
+    await waitFor(() => !!engine.record.afterDelivery?.merge?.closedAt);
+    expect(engine.record.afterDelivery).toMatchObject({ merge: { via: "browser" }, pullRequests: [{ state: "merged" }] });
+    expect(engine.record.restartReviewBarrier).toBeUndefined(); expect(mergeCalls()).toHaveLength(1);
   });
 });

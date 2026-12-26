@@ -10,6 +10,7 @@
 
 import { createHash } from "node:crypto";
 import { runGit, type GitContext } from "../engine/git-reads.js";
+import { CHECKING_WHETHER_RUNNING, type UnconfirmedView } from "../engine/parallel-view.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { Observation, PlanBindings, PlanStage, RequirementsPlan } from "../requirements/plan.js";
 import type { Skill } from "../requirements/stages.js";
@@ -39,6 +40,12 @@ export const INTAKE_SKILL = "requirements-intake";
 export const known = (lead: NextLead, title: string, more: { skill?: string | undefined; detail?: string | undefined; then?: NextThen | undefined } = {}): NextStep =>
   ({ state: "known", lead, title, ...(more.skill ? { skill: more.skill } : {}), ...(more.detail ? { detail: more.detail } : {}), ...(more.then ? { then: more.then } : {}) });
 export const unknown = (detail: string, fact?: string): NextStep => ({ state: "unknown", lead: "Next step unknown", ...(fact ? { title: fact } : {}), detail });
+/**
+ * While a run's Kiln can't tell whether its session still runs, that check, with what stands in its way (Kiln Run It Again AC-LIVE-01).
+ *
+ *   checkingSession({ since, reason: "ps timed out" })  // "Checking whether the session is still running…", with the reason as its detail
+ */
+export const checkingSession = (unconfirmed: UnconfirmedView): NextStep => known("Next step", CHECKING_WHETHER_RUNNING, { detail: unconfirmed.reason });
 export const checking = (fact?: string): NextStep => ({ state: "checking", lead: "Checking next step…", ...(fact ? { title: fact } : {}) });
 
 /**

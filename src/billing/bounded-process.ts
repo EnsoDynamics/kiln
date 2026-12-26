@@ -1,4 +1,4 @@
-import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, spawnPiped, type PipedChild } from "../platform/helper-process.js";
 type BoundedReadOptions = { cwd: string; env: NodeJS.ProcessEnv; signal?: AbortSignal; timeoutMs?: number; resultLimit?: number; outputLimit?: number; allowNonzero?: boolean };
 type BoundedReadResult = { stdout?: string; diagnostic?: string; exitCode?: number };
 /** Reads that failed in a way a second attempt can cure: a busy machine's timeout, a failed spawn or exit. */
@@ -22,7 +22,9 @@ export async function boundedReadRetried(executable: string, args: string[], opt
 export function boundedRead(executable: string, args: string[], options: BoundedReadOptions): Promise<BoundedReadResult> {
   if (options.signal?.aborted) return Promise.resolve({ diagnostic: "inspection_cancelled" });
   return new Promise(resolve => {
-    const child = spawnDetached(executable, args, { cwd: options.cwd, env: options.env, stdin: "ignore" });
+    let child: PipedChild;
+    try { child = spawnPiped(executable, args, { cwd: options.cwd, env: options.env, stdin: "ignore" }); }
+    catch { resolve({ diagnostic: "inspection_spawn_failed" }); return; }
     const chunks: Buffer[] = []; let total = 0; let resultSize = 0; let exitCode: number | undefined; let failure: string | undefined; let settled = false; let killTimer: NodeJS.Timeout | undefined;
     const finish = () => {
       if (settled) return; settled = true;
@@ -54,8 +56,8 @@ export function boundedRead(executable: string, args: string[], options: Bounded
       else if (resultSize > (options.resultLimit ?? 2 * 1024 * 1024)) terminate("inventory_result_limit");
       else if (!failure && stdout) chunks.push(chunk);
     };
-    child.stdout!.on("data", chunk => consume(chunk as Buffer, true));
-    child.stderr!.on("data", chunk => consume(chunk as Buffer, false));
+    child.stdout.on("data", chunk => consume(chunk as Buffer, true));
+    child.stderr.on("data", chunk => consume(chunk as Buffer, false));
     child.on("error", () => { failure = "inspection_spawn_failed"; finish(); });
     child.on("close", code => {
       exitCode = code ?? undefined;

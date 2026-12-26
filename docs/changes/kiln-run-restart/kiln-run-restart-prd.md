@@ -111,6 +111,7 @@ A phase can stop in three different ways, and today's page treats them alike. Th
 - [ ] **AC-CASE-04 — The first card shows the latest launch.** On a stopped phase's page, the first card shows the phase's latest launch: when it began a conversation, today's **Last message from** the agent; when the agent's process didn't start or exited before beginning one, **What Kiln found**, saying what Kiln ran and the error it got, then any earlier conversation's **Last message from** card.
   - Replaces in part: AC-RESUME-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (after the person's Resume, or Kiln's own at the end of a usage-limit wait, of a session that ended on its own, the first card gives its last message, not its last lines).
   - Superseded in part by: AC-ATTEND-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (in a marked phase, the planned-as-needing-you card comes first, above the latest launch's card).
+  - Superseded in part by: AC-RETRY-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (when Kiln's own launches all ended before they began, the card also says Kiln tried again by itself and how many launches ended this way).
 - [ ] **AC-CASE-02 — A phase Kiln couldn't launch can be started again.** In AC-CASE-01's first case the page offers one way to start the phase, **Start Phase N again**, which launches the phase's first session again (AC-RUN-02 in Kiln v1), with a line giving the phase's work so far. The page has no reply box and no terminal instructions.
   - Replaces in part: the Scope table and AC-TERMINAL-01 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` (this page replaces the reply, terminal and recovery flows).
   - Replaces in part: AC-STOP-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (another way for a session to start after a stop).
@@ -213,6 +214,7 @@ When nothing on the page fixes the situation, the person can make Kiln forget it
   - Superseded in part by: AC-SEE-05 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (a stopped phase's page gains the question about a repository a session asked for, below the card for how its session ended)
   - Superseded in part by: AC-PLAN-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the screens it changes follow its mockups).
   - Superseded in part by: AC-DIRTY-03 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` (the passed row of the uncommitted-changes check on Documents found with **Start from**).
+  - Superseded in part by: AC-RETRY-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (the stopped-phase pages gain the line saying Kiln tried again by itself).
   - Superseded in part by: AC-SAME-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the pages this change draws follow its mockups; the rest remains)
 
 ## Out of Scope

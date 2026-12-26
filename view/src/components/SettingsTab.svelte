@@ -17,7 +17,7 @@
   import { answered, auditsCanRun, offLine, OPTIONAL_STEPS, skipQuestion, toggled, underWayLine, type StepKey } from "../lib/optional-steps.js";
   import { earlyMergesHelp, loopsExplained, loopsHelp, mergeQuestion, noBranchToMergeInto, pullRequestHelp, resumeHelp, showsChoice } from "../lib/settings-tab.js";
   import { SettingsSaves } from "../lib/settings-saves.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import AskFirst from "./AskFirst.svelte";
   import BranchSettings from "./BranchSettings.svelte";
   import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
@@ -37,6 +37,7 @@
     onchange?: () => void;
   } = $props();
   const { config } = viewContext();
+  const lock = instructionLock();
   const uid = $props.id();
   const saves = new SettingsSaves(config, () => snapshot);
   $effect(() => { saving = saves.busy; });
@@ -124,7 +125,7 @@
 {/snippet}
 
 <section id="settings-sheet" class="card" aria-label="Settings for this PRD" data-settings-tab>
-  <fieldset disabled={!connected}>
+  <fieldset disabled={!connected || lock.on}>
     <!-- With the person's file unreadable nothing here is their defaults: the box alone says what the tab shows. -->
     {#if !tab.unreadable || tab.standing !== "defaults"}<TabLine tab="settings" standing={tab} justSaved={stillSaved(tab, savedAs === values)} {underway} busy={pressing || saves.busy} {problem} onsave={() => press("save")} onback={() => press("go_back")} />{/if}
     {#if tab.unreadable}<div class="unreadable-file"><UnreadableSettings unreadable={tab.unreadable} /></div>{/if}

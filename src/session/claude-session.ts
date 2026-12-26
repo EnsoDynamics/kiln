@@ -12,15 +12,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
-import { processStartTime } from "../platform/process-start-time.js";
 import { sessionDirectory, sessionStorageKey, readSessionRecord, writeSessionRecord, type AccountIdentity, type SessionRecord, type SessionRun } from "../state/records.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
 import { AgentActivity } from "./agent-activity.js";
 import { isPartialDelta, SessionOutputReader, type OutputLine, type PartialText, type StreamEvent } from "./session-output.js";
 import { isModelResponse, sleepInterruption, type SavedEvent } from "./run-verdict.js";
 import { usageLimitRefusal } from "./usage-limit.js";
+import { childEnd } from "./child-end.js";
 import { ClaudeBackgroundWork } from "./claude-background-work.js";
 import { requiredBackgroundWorkPrompt } from "./prompts.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
+import { priorTranscript, reconcileClaudeHandoff, reopenRefusal } from "./claude-handoff.js";
+import { claudeConfigFolder } from "./transcripts.js";
 import { toolQuestion } from "./session-question.js";
 
 /**
@@ -148,6 +151,9 @@ export interface SessionProcessOptions {
    * Kiln's own signal handler mark the run interrupted before its end is recorded.
    */
   exitGraceMs?: number;
+  /** This launch's place in its series (Kiln Run It Again, "The series"). */
+  series?: LaunchSeries;
+  launchControls?: LaunchControls;
 }
 
 /** What Kiln can do to a session's live process (technical design, "Stopping a session"). */
@@ -166,6 +172,8 @@ export interface SessionControl {
   endTree(signal: NodeJS.Signals): void;
   /** Resolves once the process has closed. */
   closed: Promise<void>;
+  /** The process is known to have ended: the runner stops waiting to hear it from the process, and finishes the run with what output is left. */
+  gone(): void;
 }
 
 export interface SessionFiles {
@@ -240,10 +248,12 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   };
 
   const startedAt = now().toISOString();
-  const run: SessionRun = { ...(options.live ? { live: options.live } : {}), startedAt, cause: options.cause, ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}),
+  const controls = options.launchControls ?? LAUNCH_CONTROLS;
+  const run: SessionRun = { ...(options.live ? { live: options.live } : {}), startedAt, cause: options.cause, ...options.series, handoff: "preparing", ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}),
     ...(options.note === undefined ? {} : { note: options.note }), ...(options.account === undefined ? {} : { account: options.account }) };
   // Persist the correlated attempt before spawn or stdin can have an effect.
   record.runs.push(run); saveRecord();
+  const runIndex = record.runs.length - 1;
   // A quiet parent can still own an actively working reviewer. Claude's default
   // ten-minute background ceiling kills it; explicit stop and tool timeouts remain.
   /** When each model response of this run arrived, for the sleep verdict. */
@@ -259,17 +269,23 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   let code: number | null;
   let signal: NodeJS.Signals | null;
   let stderrBuffer = "";
+  /** Everything Claude Code wrote on stderr before its first event, for the refusals it makes at launch. */
+  let launchStderr = "";
+  let lastResult: Record<string, unknown> | undefined;
+  /** Why the prompt was never sent, when it wasn't. */
+  let notSent: LaunchFailed | undefined;
   for (;;) {
-  const child = spawnDetached(options.claude, args, { cwd: options.cwd, env: { ...options.env, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" }, stdin: "pipe" });
-  if (child.pid === undefined) {
-    const error = await new Promise<NodeJS.ErrnoException>((resolve) => child.once("error", resolve));
-    run.endedAt = startedAt; run.spawnError = { code: error.code ?? "ERROR", message: error.message }; saveRecord();
+  const spawned = await spawnOwned(() => spawnDetached(options.claude, args, { cwd: options.cwd, env: { ...options.env, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" }, stdin: "pipe" }));
+  if ("error" in spawned) {
+    const { error } = spawned;
+    run.endedAt = startedAt; run.spawnError = { code: error.code ?? "ERROR", message: error.message }; run.handoff = "not_started"; run.launchError = launchErrorText(error, options.env); saveRecord();
     saveLines([reader.kilnLine("stderr", `Couldn't start claude in ${options.cwd}: ${error.message}`, startedAt)]);
     return run;
   }
-  const closed = new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.once("close", (exitCode, exitSignal) => resolve([exitCode, exitSignal])));
-  const pid = child.pid; run.pid = pid;
-  try { saveRecord(); } catch (error) { endProcessTree(pid, "SIGKILL"); await closed; throw error; }
+  const { child } = spawned;
+  const { closed, gone } = childEnd(child);
+  const pid = child.pid!; run.pid = pid;
+  try { saveRecord(); } catch (error) { await endOwnedLaunch(pid, closed, controls); throw error; }
 
   child.stdin!.on("error", () => {
     // The process exited before reading its input; its exit is recorded below.
@@ -296,6 +312,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     },
     endTree: (signal) => endProcessTree(pid, signal),
     closed: closed.then(() => undefined),
+    gone,
   });
 
   let observations = Promise.resolve();
@@ -395,7 +412,9 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
       record.steps = [...reader.steps];
       if (reader.lastSkill) record.lastSkill = reader.lastSkill;
     }
+    if (event.type === "result") lastResult = event;
     if (event.type === "system" && event.subtype === "init") {
+      if (openingSubmitted) run.handoff = "confirmed";
       if (typeof event.model === "string") {
         record.initModel = event.model;
         record.modelDisplayName = modelNameFromId(event.model);
@@ -433,6 +452,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   child.stderr!.on("data", (text: string) => guardOutput(() => {
     appendFileSync(files.stderr, text, { mode: 0o600 });
     if (text.trim()) otherWorkPossible = true;
+    if (launchStderr.length < 65_536) launchStderr += text;
     stderrBuffer += text; if (!sawOutput) stderrText += text; // Only an exit before any output is read for a rejected live argument.
     const lastNewline = stderrBuffer.lastIndexOf("\n");
     if (lastNewline === -1) return;
@@ -443,34 +463,51 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   // Read only once the output is being read: on Windows it is a PowerShell call taking a second
   // or more, and a session that exits meanwhile (an early stop, a resume with no transcript)
   // must still have every line it wrote saved before its end is handled.
-  let startTime: string | undefined;
-  try { startTime = await processStartTime(pid, options.live || options.beforePrompt ? { timeoutMs: 5000 } : {}); }
-  catch (error) { child.stdin!.end(); await closed; clearInterval(drainTimer); throw error; }
-  if (startTime !== undefined) {
+  let owned: LiveOwnedProcesses | undefined;
+  notSent = undefined;
+  try {
+    const startTime = await launchedIdentity(pid, "Claude Code", controls);
     run.processStartTime = startTime;
     guardOutput(saveRecord);
-  }
-
-  const owned = options.live && startTime ? new LiveOwnedProcesses(options.live.gateDirectory, pid, startTime) : undefined;
-  owned?.start();
-  try {
-    if (options.beforePrompt) {
-      if (!startTime) throw new Error("New dispatch PID/start identity cannot be established.");
-      await options.beforePrompt({ pid, startTime });
+    owned = options.live ? new LiveOwnedProcesses(options.live.gateDirectory, pid, startTime) : undefined;
+    owned?.start();
+    await options.beforePrompt?.({ pid, startTime });
+    options.checkSpending?.();
+    if (child.exitCode !== null || child.signalCode !== null) throw new LaunchFailed("Claude Code ended before Kiln sent it anything.");
+    if (child.stdin!.writableEnded) throw new LaunchFailed(LAUNCH_STOPPED_FIRST);
+    // Saved before the write, so a run that ends without an answer is never taken for one that was sent nothing.
+    const prior = priorTranscript(claudeConfigFolder(options.env), record.sessionId);
+    if (prior) run.priorTranscript = prior;
+    run.handoff = "send_intent";
+    saveRecord();
+    child.stdin!.write(`${JSON.stringify({ type: "user", message: { role: "user", content: prompt } })}\n`);
+    openingSubmitted = true;
+    if (options.billing) run.billing = options.billing;
+    if (run.control || options.billing) {
+      if (run.control) run.control.submitted = true;
+      saveRecord();
     }
-  options.checkSpending?.();
-  child.stdin!.write(`${JSON.stringify({ type: "user", message: { role: "user", content: prompt } })}\n`);
-  openingSubmitted = true;
-  if (options.billing) run.billing = options.billing;
-  if (run.control || options.billing) {
-    if (run.control) run.control.submitted = true;
-    try { saveRecord(); } catch (error) { if (options.live) child.stdin!.end(); else endProcessTree(pid, "SIGKILL"); await closed; throw error; }
-  }
-  options.onSubmitted?.();
+    options.onSubmitted?.();
   } catch (error) {
-    // Close input and settle the process even if persisting the submitted turn failed.
-    child.stdin!.end(); const [code] = await closed; await owned?.close(); clearInterval(drainTimer);
-    run.endedAt = now().toISOString(); if (code !== null) run.exitCode = code; saveRecord(); throw error;
+    child.stdin!.end();
+    if (!openingSubmitted) run.handoff = "not_started";
+    // Claude Code ends by itself once its input closes; Kiln ends it when it doesn't, so no launch that failed leaves a process behind.
+    const unresolved = await endOwnedLaunch(pid, closed, controls, controls.terminateMs);
+    if (unresolved) {
+      run.cleanupUnresolved = unresolved;
+      // What is left is still watched: its end settles the launch whenever it comes.
+      void onceLaunchGone(pid, closed, () => { delete run.cleanupUnresolved; saveRecord(); }).catch(() => undefined);
+    }
+    if (error instanceof LaunchFailed) { notSent = error; run.launchError = launchErrorText(error, options.env); }
+    if (!notSent || unresolved) {
+      await owned?.close(); clearInterval(drainTimer);
+      run.endedAt = now().toISOString(); run.launchError ??= launchErrorText(error, options.env);
+      if (child.exitCode !== null) run.exitCode = child.exitCode; if (child.signalCode !== null) run.signal = child.signalCode;
+      saveRecord();
+      if (!notSent) throw error;
+      saveLines([reader.kilnLine("stderr", run.launchError, run.endedAt)]);
+      return run;
+    }
   }
   [code, signal] = await closed;
   clearInterval(drainTimer);
@@ -484,6 +521,8 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     const at = now().toISOString();
     Object.assign(options.live!, { literalInput: false, messageContract: "unrecognised", hookContract: "unrecognised", rejectedLaunch: { argument: rejected, exitCode: code, at } });
     args = withoutLiveArguments(args);
+    run.handoff = "preparing"; delete run.pid; delete run.processStartTime; delete run.launchError; delete run.priorTranscript; launchStderr = "";
+    if (run.control) delete run.control.submitted;
     saveRecord();
     options.onLiveArgumentRejected?.(rejected);
     saveLines([reader.kilnLine("stderr", `Claude Code exited at launch naming ${rejected}; relaunching this attempt once without live control.`, at)]);
@@ -497,6 +536,16 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     readStdoutLine(stdoutBuffer);
     await observations;
     if (observationFailure) throw observationFailure;
+  } catch (error) {
+    // The process has ended whatever became of reading it, so a launch that never reported a start is saved as ended.
+    try {
+      if (!runReportedInit(options.stateDirectory, record, runIndex)) {
+        run.endedAt = now().toISOString(); run.launchError ??= launchErrorText(error, options.env);
+        if (code !== null) run.exitCode = code; if (signal !== null) run.signal = signal;
+        saveRecord();
+      }
+    } catch { /* The first failure is the one to report. */ }
+    throw error;
   } finally {
     // Every exited live attempt accounts for accepted input, even when its final
     // saved-event/gate observation fails (including a last line without LF).
@@ -511,7 +560,6 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   // The end, its sleep reading, any sleep verdict and any usage-limit refusal are one write, so a
   // record never holds a run's end without the verdict that was due. A stop's own interruptedBy
   // stands, and a run cut off by an interruption is never a usage limit.
-  const runIndex = record.runs.indexOf(run);
   if (run.interruptedBy === undefined && !options.stopping?.()) {
     const interruption = sleepInterruption(record.sleeps, runIndex, modelResponses);
     if (interruption) {
@@ -532,10 +580,16 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   run.endedAt = endedAt;
   if (code !== null) run.exitCode = code;
   if (signal !== null) run.signal = signal;
+  if (!runReportedInit(options.stateDirectory, record, runIndex)) {
+    // A conversation Claude Code won't reopen is its answer, not a launch to make again.
+    const refused = options.cause === "launch" ? undefined : reopenRefusal(lastResult, launchStderr);
+    if (refused) run.launchRefusal = { kind: "reopen", message: launchErrorText(refused, options.env) };
+    await reconcileClaudeHandoff(options.stateDirectory, record, runIndex, claudeConfigFolder(options.env));
+  }
   const stoppedBy = hookStopLine(run);
   if (stoppedBy) run.hookStop = stoppedBy;
   saveRecord();
-  saveLines([...(stoppedBy ? [reader.kilnLine("stderr", stoppedBy, endedAt)] : []), reader.exitLine(code, signal, endedAt)]);
+  saveLines([...(notSent ? [reader.kilnLine("stderr", run.launchError!, endedAt)] : []), ...(stoppedBy ? [reader.kilnLine("stderr", stoppedBy, endedAt)] : []), reader.exitLine(code, signal, endedAt)]);
   return run;
 }
 

@@ -19,9 +19,10 @@
   import { outputTail } from "../lib/session-view.js";
   import { StopActions } from "../lib/stop-actions.svelte.js";
   import { ago, clockTime, seconds } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
   import AttendedCard from "./AttendedCard.svelte";
+  import CheckingSession from "./CheckingSession.svelte";
   import Icon from "./Icon.svelte";
   import InterruptedHold from "./InterruptedHold.svelte";
   import GithubFacts from "./GithubFacts.svelte";
@@ -42,29 +43,30 @@
   // `snapshot` as this work sees it (`phaseSnapshot`). `ownPause`: a phase paused by itself has the band of that pause here. `reading`: the card stands on the session's own page. `onmore`: opens the rest of a cut message there, in the output below. `newPhases`: a finished run's check, which the merge's Check now makes again.
   let { snapshot, card, bringingIn, newPhases, connected, now, compact = false, ownPause = false, reading = false, onmore }: { snapshot: Snapshot; card: WorkCardView; bringingIn?: string[] | undefined; newPhases?: NewPhasesCheck | undefined; connected: boolean; now: number; compact?: boolean; ownPause?: boolean; reading?: boolean; onmore?: (line: number, session: string | undefined) => void } = $props();
   const { config, router, connection, recoveryPages } = viewContext();
+  const lock = instructionLock();
   const pages = recoveryPages ?? new RecoveryPages();
   // What was typed and answered is kept by the work's key, so it is still there on the work's own page.
   const page = $derived(pages.of(card.entryKey));
   const stopped = $derived(snapshot.needsYou && (card.stop || card.state === "paused") ? snapshot.needsYou : undefined);
   $effect(() => { if (stopped) pages.follow(card.entryKey, stopped); });
-  const actions = new StopActions(config, connection, () => ({ snapshot, page, connected }));
+  const actions = new StopActions(config, connection, () => ({ snapshot, page, connected: connected && !lock.on }));
 
   let width = $state(0);
   const nowDate = $derived(new Date(now));
-  const moving = $derived(card.state === "running" || card.state === "pausing");
+  const moving = $derived(card.state === "running" || card.state === "pausing" && !card.ended);
   /** "34s ago" within the last minute, then "2 min ago". */
   const since = (at: string) => { const ms = now - Date.parse(at); return ms < 60_000 ? `${seconds(ms)} ago` : ago(at, nowDate); };
   const word = $derived(card.launchHeld && card.state === "running" ? "Waiting to launch" : stateWord(card.state, connected));
   const path = $derived(phasePath(config.base, card.key));
   // The merge says its own part unless its session stopped, waits or was interrupted, when it has the same ways on as any work.
-  const merge = $derived(!stopped && (card.state === "running" || card.state === "needs_you" || card.state === "done") ? card.merge : undefined);
+  const merge = $derived(!stopped && !card.unconfirmed && (card.state === "running" || card.state === "needs_you" || card.state === "done") ? card.merge : undefined);
   const says = $derived(!merge || merge.stage === "merging");
   const facts = $derived(card.merge?.pulls.length ? card.merge.pulls : undefined);
   const two = $derived(!!facts && width >= 700);
   const doing = $derived(card.launchHeld ? undefined : card.doing);
   // Paused work has a note, unless something has to be settled before Resume.
   const settles = $derived(card.state === "paused" && (!!page.choice || !!stopped?.sessionId && !!snapshot.liveControl?.reviewRequired?.length));
-  const unmessaged = $derived(!merge && (settles || card.state === "waiting" || card.state === "interrupted" || card.state === "needs_you" && !!card.stop && !card.stop.resume && !stopped?.carryOn));
+  const unmessaged = $derived(!merge && (settles || card.state === "unconfirmed" || card.state === "waiting" || card.state === "interrupted" || card.state === "needs_you" && !!card.stop && !card.stop.resume && !stopped?.carryOn && card.audit?.mainCard !== "run_again"));
   const step = $derived(card.next === "paused" ? "paused" : undefined);
   const agent = $derived(stopped?.agent ?? card.strip.agent ?? activityAgent(snapshot, card.key).agent);
   // A stop with no message and no question from the agent shows the last of its output instead (Kiln v1 AC-STOP-02).
@@ -99,7 +101,7 @@
       <PhaseCircle id={card.circle} tone={card.state === "done" ? "done" : card.state === "needs_you" ? "amber" : moving ? connected ? "implementing" : "amber" : "next"} />
       <div class="words"><span class="eyebrow" class:amber={card.state === "needs_you"}>{card.state === "done" ? capitalized(card.eyebrow) : `${word} · ${card.eyebrow}`}</span><h2>{card.title}</h2></div>
     </div>
-    <WorkStrip strip={card.strip} state={card.state} {now} tight={compact} {width} />
+    <WorkStrip strip={card.strip} state={card.state} ended={card.ended} {now} tight={compact} {width} />
   </div>
   {#if card.steps}<StepsRow steps={card.steps} tight={compact} live={connected && moving} halted={!moving && card.state !== "next"} followUp={moving && snapshot.current?.followUp === true} />
   {:else if card.skill}<p class="skill"><span>Skill</span> <span class="mono">{card.skill}</span></p>{/if}
@@ -120,9 +122,10 @@
       <div class="said" data-last-output><span class="when">The last lines of the session</span><div class="lines mono">{#each output.lines as line (line.line)}<OutputRow {line} now={nowDate} whole={wholeOf(line)} />{/each}</div>
         {#if output.hidden && !reading}{@const all = sessionAt(output.lines[0]!.line)}<a class="all" href={all} data-all-output onclick={(event) => routedClick(event, router, all)}>Read all of its output</a>{/if}</div>
     {/if}
-    {#if card.wait}<UsageWait {snapshot} {card} wait={card.wait} {connected} {now} {reading} part="says" />
+    {#if card.unconfirmed}<CheckingSession unconfirmed={card.unconfirmed} />
+    {:else if card.wait}<UsageWait {snapshot} {card} wait={card.wait} {connected} {now} {reading} part="says" />
     {:else if card.state === "interrupted"}<InterruptedHold {snapshot} {card} {reading} part="says" />{/if}
-    {#if doing || card.lastActions.length && !compact && !card.stop && !card.wait && card.state !== "interrupted" || card.state === "paused"}
+    {#if doing || card.lastActions.length && !compact && !card.stop && !card.wait && !card.unconfirmed && card.state !== "interrupted" || card.state === "paused"}
       <div class="activity" data-activity>
         {#if card.state === "paused"}<div class="act"><span class="v halted">Paused</span></div>
         {:else if doing}
@@ -145,13 +148,15 @@
   {:else if card.stop && stopped}
     <StopWays {snapshot} card={{ ...card, stop: card.stop }} {page} {actions} {connected} {now} {reading} />
   {:else if card.wait}<UsageWait {snapshot} {card} wait={card.wait} {connected} {now} {reading} part="ways" />
+  {:else if card.state === "unconfirmed"}
+    {#if card.session && !reading}<div class="controls"><div class="presses"><a class="button watch" href={path} onclick={(event) => routedClick(event, router, path)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a></div></div>{/if}
   {:else if card.state === "interrupted"}<InterruptedHold {snapshot} {card} {reading} part="ways" />
   {:else if card.state === "next"}
     {#if step}
       <div class="ahead" data-next-paused><strong>Paused before {nextName}</strong>
         <p>{#if after}You asked Kiln to pause after {after.name}. {after.several ? "The last of them" : "It"} finished at {clockTime(after.doneAt, nowDate, { afterWord: true })}, committed and pushed.{:else}You asked Kiln to pause.{/if}{" "}Nothing is running.</p>
         {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
-        <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || !!snapshot.exit?.holds || billingHolds(snapshot, activityAgent(snapshot, nextRow?.id).agentId, nextRow?.id)} data-resume-run onclick={resume}>Resume</button></div>
+        <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || lock.on || pressing || !!snapshot.exit?.holds || billingHolds(snapshot, activityAgent(snapshot, nextRow?.id).agentId, nextRow?.id)} data-resume-run onclick={resume}>Resume</button></div>
     {:else}<p class="quiet lead" data-next={card.next}>{requirements?.plan.status === "reading" && card.next !== "resume_kiln" ? "Kiln is reading the plan again." : NEXT_WORDS[card.next === undefined || card.next === "paused" ? "starting" : card.next]}</p>{/if}
   {:else}
     <div class="controls">
@@ -163,7 +168,7 @@
     </div>
   {/if}
   <!-- A stage takes feedback while it isn't running too; where Resume has a reply of its own, feedback has a field under the card. Other work that waits, was interrupted, or is paused or stopped without a note or reply of its own says that it can't be messaged (AC-MESSAGE-01). -->
-  {#if card.message.feedback ? card.state === "next" || card.state === "waiting" || card.state === "interrupted" : unmessaged}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />{/if}
+  {#if card.message.feedback ? card.state === "next" || card.state === "unconfirmed" || card.state === "waiting" || card.state === "interrupted" : unmessaged}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />{/if}
   </div>
   {#if facts}<GithubFacts pulls={facts} {now} />{/if}
   </div>

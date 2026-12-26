@@ -16,6 +16,7 @@
   import PageTabs from "./PageTabs.svelte";
   import Plan from "./Plan.svelte";
   import RunHeader from "./RunHeader.svelte";
+  import RunHeld from "./RunHeld.svelte";
 
   let { snapshot, connected, now, lastSeenAt, page, models, settings, review, start, cards, accounts, session, sessionOf, below }: {
     snapshot: Snapshot; connected: boolean; now: number; lastSeenAt?: number | undefined; page: "start" | "run" | "session";
@@ -80,6 +81,7 @@
   <RunHeader {snapshot} {connected} {now} />
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} phaseClause={inView === undefined ? undefined : phaseName(inView, snapshot)} {now} />{/if}
   <JourneyBar {snapshot} {connected} {now} onPart={showPart} onMarker={showMarked} />
+  <RunHeld {snapshot} {connected} {now} />
   {#if page === "session"}
     <div class="session">{@render session?.()}</div>
   {:else}

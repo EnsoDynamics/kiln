@@ -6,11 +6,12 @@
   import { BACKGROUND_NOTE, COMMAND_FOLLOW, LID_SENTENCE, OTHERS_CARRY_ON, pausingRow } from "../../../src/live/pause-now.js";
   import { MESSAGE_FIRST, Pausing } from "../lib/pausing.svelte.js";
   import { showsCards } from "../lib/phases-in-progress.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import Shortened from "./Shortened.svelte";
 
   // `alone`: only the pause of the one phase `snapshot` is about, on its own card. `offers`: whether the band of a later pause has Pause now too.
   let { snapshot, connected, alone = false, offers = true }: { snapshot: Snapshot; connected: boolean; alone?: boolean; offers?: boolean } = $props();
+  const lock = instructionLock();
   const pausing = new Pausing(viewContext().config, () => snapshot, () => alone);
   const words = $derived(snapshot.pause.words);
   const run = $derived(alone ? undefined : snapshot.pause.run);
@@ -35,18 +36,18 @@
   <section class="band" role="status" data-pause-band="stopping"><div class="words"><p class="lead">{lost}{words.stopping}</p>{@render refused()}</div>{@render back()}</section>
 {:else if held}
   <section class="band" role="status" data-pause-band="held"><div class="words"><p class="lead">{held}</p>{#if !snapshot.pause.pending && pausing.reason}<p role="alert">{pausing.reason}</p>{/if}</div>
-    {#if snapshot.pause.resumeAll}<button type="button" class="button solid" class:busy={pausing.pressing} aria-busy={pausing.pressing} disabled={!connected || pausing.pressing} data-resume-all onclick={pausing.resumeAll}>Resume them all</button>{/if}
+    {#if snapshot.pause.resumeAll}<button type="button" class="button solid" class:busy={pausing.pressing} aria-busy={pausing.pressing} disabled={!connected || lock.on || pausing.pressing} data-resume-all onclick={pausing.resumeAll}>Resume them all</button>{/if}
   </section>
 {/if}
 {#if !alone && words?.pending}
   <section class="band" role="status" data-pause-band="pending">
     <div class="words"><p class="lead">{lost}{words.pending}</p>{#if pausing.messageFirst}<p>{MESSAGE_FIRST}</p>{/if}{#if pausing.reason}<p role="alert">{pausing.reason}</p>{/if}</div>
-    <div class="buttons">{#if offers && words.now.available && !cancel}<button type="button" class="button" disabled={!connected || pausing.pressing || pausing.messageFirst} onclick={pausing.now}>Pause now</button>{/if}
-      <button type="button" class="button" disabled={!connected || pausing.pressing || snapshot.pause.after?.available === false} onclick={pausing.keepGoing}>Keep going instead</button></div>
+    <div class="buttons">{#if offers && words.now.available && !cancel}<button type="button" class="button" disabled={!connected || lock.held || pausing.pressing || pausing.messageFirst} onclick={pausing.now}>Pause now</button>{/if}
+      <button type="button" class="button" disabled={!connected || lock.held || pausing.pressing || snapshot.pause.after?.available === false} onclick={pausing.keepGoing}>Keep going instead</button></div>
   </section>
 {/if}
 
-{#snippet back()}{#if cancel}<button type="button" class="button" disabled={!connected || pausing.pressing || !cancel.available} onclick={pausing.cancel}>Cancel</button>{/if}{/snippet}
+{#snippet back()}{#if cancel}<button type="button" class="button" disabled={!connected || lock.held || pausing.pressing || !cancel.available} onclick={pausing.cancel}>Cancel</button>{/if}{/snippet}
 {#snippet refused()}
   {#if connected && cancel && !cancel.available && cancel.reason}<p>{cancel.reason}</p>{/if}
   {#if pausing.reason && !snapshot.pause.pending}<p role="alert">{pausing.reason}</p>{/if}

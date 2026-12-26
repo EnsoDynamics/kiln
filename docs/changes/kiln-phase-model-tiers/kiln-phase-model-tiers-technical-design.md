@@ -88,6 +88,8 @@ Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-sta
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Resolving a Choice (step 4 reads the settings in force and the mode; step 5; every activity that isn't a phase or an audit, the merge and the plan push included, has its own row and entry; no fallback under one model).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Change (the choice a stopped audit was run again on comes before what it started on, the PRD's Audits row and any fallback).
+
 ```
 ModelChoice:  { agentId, model, effort? }      model: the agent's model-list value
 FamilyChoice: { agentId, family, effort? }     a Model defaults row side
@@ -117,6 +119,8 @@ Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-u
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Snapshot ("Planned rows" and "The planned Preflight row": the Preflight and pull request rows show their own row's choice and offer Change).
 
 Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Interfaces (while a test audit's chain is open with batches listed, the batch rows take the planned Test audit row's place; the rest remains).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Change (an audit run again on another choice answers for its sessions from that one on).
 
 When a session's first model response arrives, Kiln saves its time on the session. If the activity has no start yet, the same save records the one that started it: the first of its sessions, in the order they were created, that has a `firstResponseAt`. From then on the activity's row reads **Running on**, its choice is that session's, and it offers no Change.
 
@@ -203,6 +207,8 @@ Launch settings and billing for the launch run after the decision, against the a
 In both, no session is launched on anything else.
 
 ### An activity that hasn't started goes on in a new session
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §The main card (on a stopped audit's page Resume reopens a conversation from before the first response while its choice matches or its attempt is retained; otherwise the audit is run again in a new session).
 
 At the one place the engine dispatches a session for an activity, an activity with no start, once the read in §When an Activity Starts has settled that, is launched, never resumed, whatever asked: the person's Resume or reply, `kiln resume` or `kiln reply`, Kiln's own resume after an interruption, or the end of a wait. The launch runs the decision above, so it uses the current choice. With a reply, the new session gets the carry-on prompt carrying the reply, the last recorded message if there is one, and the phase's work; without one, the ordinary prompt for the activity.
 

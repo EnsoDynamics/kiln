@@ -74,7 +74,7 @@ function planStop(checked = false): Snapshot {
     phaseId: "run", kind: "done_check", title: "The phase plan needs fixing", stoppedAt: at, checkedAt: at,
     checks: [{ name: "Phase plan reads", passed: false, facts: ["phase-4-labels.md: the dependency list names phase 9, and there is no phase 9 in the plan"] }],
     ...(checked ? { checkRun: { id: "check-2", at: "2026-10-17T15:45:00Z", origin: "recheck", finished: true, askedBy: "person", unchanged: true },
-      markComplete: offerSample({ kind: "plan", name: "the run", checks: [{ name: "Phase plan reads", found: ["phase-4-labels.md names phase 9"] }], plan: [{ id: "4", from: "phase-4-labels.md", leftOut: ["phase-4-label-printing.md"] }], resume: false }, { label: "Carry on without fixing it", activity: "The run", checkRunId: "check-2", continueInOrder: true, items: [], nextActivity: null }) } : {}),
+      markComplete: offerSample({ kind: "plan", name: "the run", checks: [{ name: "Phase plan reads", found: ["phase-4-labels.md names phase 9"] }], plan: [{ id: "4", from: "phase-4-labels.md", leftOut: ["phase-4-shipping-labels.md"] }], resume: false }, { label: "Carry on without fixing it", activity: "The run", checkRunId: "check-2", continueInOrder: true, items: [], nextActivity: null }) } : {}),
   };
   return { ...running, feature: { ...running.feature, state: "needs_you", currentPhaseId: undefined }, phases: running.phases.map(row => row.id === "2b" ? { ...row, state: "next" } : row),
     runStops: [{ ...stop, found: runStopFound(stop), terminal: sampleTerminal("run", {}, "fix") }], runStopLine: "Nothing new starts until this is settled." } as unknown as Snapshot;

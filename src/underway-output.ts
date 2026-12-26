@@ -54,9 +54,7 @@ function standsAlone(engine: Engine): string {
   const stopped = engine.stoppedPhaseKey();
   if (stopped !== undefined) return `${phaseName(engine.judgedId(stopped), engine)} needs you`;
   for (const [key, facts] of Object.entries(record.phases)) {
-    const session = engine.latestSession(key);
-    const run = session?.runs.at(-1);
-    if (!engine.isPhaseDone(key) && facts.stop === undefined && run && (run.endedAt === undefined || run.interruptedBy !== undefined)) {
+    if (!engine.isPhaseDone(key) && facts.stop === undefined && engine.cutOff(key)) {
       return `${phaseName(engine.judgedId(key), engine)} was interrupted`;
     }
   }
@@ -174,6 +172,9 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
     case "folder_missing":
       text = "This run’s folder is missing; nothing has run.";
       break;
+    case "check_failed":
+      text = `Kiln could not check the run after it stopped waiting for an instruction: ${decision.error} Press Check again in Kiln.`;
+      break;
     case "waiting": {
       const subject = decision.phaseKey === PR_PHASE_KEY ? "The pull-request session" : capitalized(phaseName(engine.judgedId(decision.phaseKey), engine));
       const reset = decision.limit.resetsAt === undefined ? "" : `, resets ${resetClock(new Date(decision.limit.resetsAt), engine.clock())}`;
@@ -184,7 +185,8 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
   // Reopened, the run waits for Resume Kiln. What needs the person is said first, as the header says it (Kiln Follow Your Run UI AC-JOURNEY-04).
   if (engine.restartReview) {
     const stopped = needsPerson(engine) ?? (decision.kind === "plan_stop" || decision.kind === "needs_you" && engine.pauseNowPhase()?.key !== decision.phaseKey ? text : undefined);
-    text = `${stopped ?? "Interrupted."} Press Resume Kiln on its page to go on${stopped ? " with the rest" : ""}, or use kiln run <path> --resume on the next launch.`;
+    // After Kiln stopped waiting for an instruction, only a person's Resume Kiln ends the review: --resume doesn't.
+    text = `${stopped ?? "Interrupted."} Press Resume Kiln on its page to go on${stopped ? " with the rest" : ""}${engine.record.restartReviewBarrier ? "." : ", or use kiln run <path> --resume on the next launch."}`;
   }
   const doneFirst = "doneFirst" in decision ? decision.doneFirst : undefined;
   if (doneFirst) text = `${capitalized(phaseName(doneFirst.phaseId, engine))} is done${doneFirst.byPerson ? ", finished by you" : ""}. ${text}`;

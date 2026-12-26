@@ -16,8 +16,10 @@ import { stateRoot } from "../state/state-files.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { git } from "../test-support/git-repositories.js";
+import { failingLaunches, IDENTITY_FAILURE, instruct } from "../test-support/launch-failures.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { planPath, readPlanFile } from "./plan.js";
@@ -107,6 +109,17 @@ it("uses billing approval given before Start for the later feedback session (AC-
   expect(engine.record.billing?.hold).toBeUndefined();
   expect(h.claudeCalls()[1]!.prompt).toContain("Message m-1:\nCount crates too.");
   expect(view().feedback[0]).toMatchObject({ state: "applied", appliedCommit: expect.any(String) });
+});
+
+it("keeps earlier launches on the completed stage after its commit is pushed", async () => {
+  const launches = failingLaunches(["fails", "ok"]);
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, engineOptions: { launchControls: launches.controls }, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { commit: "draft" }, report(["draft"], "refine", []), { exit: 0 }] },
+    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+  ] });
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(view().rows[0]).toMatchObject({ state: "done", details: { sessionId: expect.any(String), earlierLaunches: [{ at: expect.any(String), found: expect.stringContaining(IDENTITY_FAILURE) }] } });
 });
 
 it("pushes the current stage before Pause after holds a waiting feedback session (AC-STAGE-04)", async () => {
@@ -343,7 +356,7 @@ it("rechecks a billing hold on a stage by Everything committed, pushes and moves
   expect(h.engine.record.requirements!.standing).toMatchObject({ next: { skill: "autonomous-prd-refinement" } });
   // The next stage's launch meets the same unapproved billing: a launch hold on a stage that never ran.
   const next = `req-${h.engine.record.requirements!.stages[1]!.activityId}`;
-  expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: next });
+  expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: next }); expect(saidWorking(h)).toEqual([]);
   expect(h.claudeCalls()).toHaveLength(1);
   // Check again there, with billing still unapproved and everything committed, moves on as a stage finished by hand does, without running a session or reading phase documents.
   expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });
@@ -365,7 +378,7 @@ it("rechecks a billing hold on a stage by Everything committed, pushes and moves
   expect(h.engine.record.phases[third]!.doneAt).toBeUndefined();
 });
 
-it("carries a reply at Needs you into the new session of a stage whose session never got a response, as a phase's (AC-STAGE-04)", async () => {
+it.each([false, true])("carries a reply at Needs you into a new stage session or releases Resume if its skill is missing (%s)", async missing => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
     // Refused by a usage limit before any response.
     { actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] },
@@ -381,7 +394,20 @@ it("carries a reply at Needs you into the new session of a stage whose session n
   expect(h.engine.startedSessionOf(key)).toBeUndefined();
   // Work is left in the worktree, so Resume goes on in a new session, which is given the reply.
   writeFileSync(join(h.engine.worktreePath, "notes.md"), "Notes.\n");
-  expect(await h.engine.resume({ ...recoveryRequest(h.engine), note: "Count crates as well." })).toMatchObject({ ok: true });
+  if (missing) {
+    const path = join(h.sandbox.root, "claude-config", "skills", "using-the-enso-method", "SKILL.md");
+    renameSync(path, path + ".disabled");
+    const failed = await instruct(h.engine, "resume");
+    expect(failed).toMatchObject({ state: "failed", reason: expect.stringContaining("using-the-enso-method") });
+    expect(h.engine.commands.blocked).toBe(false);
+    renameSync(path + ".disabled", path);
+    expect(await instruct(h.engine, "check-again")).toMatchObject({ state: "completed" });
+    await h.engine.settled();
+    expect(h.claudeCalls()).toHaveLength(2);
+    return;
+  }
+  const resumed = await h.engine.resume({ ...recoveryRequest(h.engine), note: "Count crates as well." });
+  expect(resumed, JSON.stringify(resumed)).toMatchObject({ ok: true });
   await h.engine.settled();
   const call = h.claudeCalls()[1]!;
   expect(call.args).not.toContain("--resume");

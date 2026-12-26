@@ -11,7 +11,7 @@
   import { afterFeedback, feedbackDraft } from "../lib/live-drafts.svelte.js";
   import { feedbackLine } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import MessageField from "./MessageField.svelte";
   import RunCards from "./RunCards.svelte";
   import Segments from "./Segments.svelte";
@@ -20,6 +20,7 @@
 
   let { snapshot, connected, now, refined }: { snapshot: Snapshot; connected: boolean; now: number; /** The start card's refinement confirmation, which goes with feedback that leads to the build. */ refined: boolean } = $props();
   const { config } = viewContext();
+  const lock = instructionLock();
   const requirements = $derived(snapshot.requirements!);
   const review = $derived(requirements.review);
   const pages = $derived(requirements.reviewPages);
@@ -89,7 +90,7 @@
 
 <section class="card change" aria-label={working ? "Your feedback" : "Something to change?"} data-feedback>
   <!-- Feedback and its choices need Kiln; the pages and a command's copy don't. -->
-  {#if sent.length || review}<fieldset disabled={!connected}>
+  {#if sent.length || review}<fieldset disabled={!connected || lock.on}>
     {#if sent.length}
       <div class="sent" role="status" data-after-feedback-working={requirements.returnsToReview ? "review" : "build"}>
         <h2>Your feedback</h2>
@@ -118,7 +119,7 @@
     {#if review}
       {#if unwritten}<p class="quiet">The requirements finished without a phase plan, and Kiln builds only from phase documents. One phase document is enough for work that fits one session.</p>{/if}
       <TerminalWays answer={review.terminal} plain headed />
-      <div class="recheck"><button type="button" class="button" data-resume disabled={!connected || busy || review.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Recheck the documents</button><span class="quiet">Commit your changes first.</span></div>
+      <div class="recheck"><button type="button" class="button" data-resume disabled={!connected || lock.on || busy || review.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Recheck the documents</button><span class="quiet">Commit your changes first.</span></div>
     {:else}<p class="quiet" data-command-away>{away}</p>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
   </div>

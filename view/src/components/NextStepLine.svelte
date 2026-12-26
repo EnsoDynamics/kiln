@@ -10,16 +10,17 @@
   // (Kiln Home Unrecognized Source Folders AC-FOLDER-03).
   // `live`: the line's own next step announces each change politely; a Recently changed row draws the same words outside any
   // live region, since the line in its group already announces them (technical design, The List Page, Recently changed).
-  let { step, amber = false, code, live = true }: { step: NextStep; amber?: boolean; code?: string; live?: boolean } = $props();
+  let { step, amber = false, code, live = true, connected = true }: { step: NextStep; amber?: boolean; code?: string; live?: boolean; connected?: boolean } = $props();
   const needs = $derived(!amber && step.state === "known" && step.lead === "Needs you");
   const parts = $derived(code && step.title?.includes(code) ? step.title.split(code) : undefined);
-  // A line Kiln is working leads in green, as its track's step is outlined in green (AC-PATH-04).
-  const working = $derived(step.lead === "Running now" || step.lead === "Waiting for usage");
+  // A line Kiln is working leads in green, as its track's step is outlined in green (AC-PATH-04); never while disconnected (Kiln Run It Again AC-LIVE-01).
+  const working = $derived(connected && (step.lead === "Running now" || step.lead === "Waiting for usage"));
+  const leadText = $derived(!connected && (step.lead === "Running now" || step.lead === "Waiting for usage" || step.state === "checking") ? `Last known: ${step.lead.replace(/…$/, "")}` : step.lead);
   const skill = $derived(step.state === "known" ? step.skill : undefined);
 </script>
 
-<p class="next" data-next={step.state} data-lead={step.lead} aria-live={live ? "polite" : undefined}>
-  <span class="lead" class:needs class:working class:amber>{#if step.state === "checking"}<span class="spin" aria-hidden="true" data-checking-mark></span>{/if}{step.lead}</span>
+<p class="next" data-next={step.state} data-lead={leadText} aria-live={live ? "polite" : undefined}>
+  <span class="lead" class:needs class:working class:amber>{#if connected && step.state === "checking"}<span class="spin" aria-hidden="true" data-checking-mark></span>{/if}{leadText}</span>
   {#if skill}<span class="skill mono" data-skill>{skill}</span>{/if}
   {#if parts}<span class="words">{#each parts as part, index (index)}{#if index}<span class="mono code">{code}</span>{/if}{part}{/each}</span>
   {:else if step.title}<span class="words" class:plain={!skill && !amber} class:needs>{step.title}</span>{/if}

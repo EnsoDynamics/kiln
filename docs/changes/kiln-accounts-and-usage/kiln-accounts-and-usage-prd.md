@@ -59,6 +59,7 @@ A person sees all their accounts in one place on a run's pages, the one in use f
   - Superseded in part by: AC-ACCOUNTS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (what an entry shows before **Show every limit** is pressed, and where an account the PRD doesn't use is listed; the rest remains)
 
 - [ ] **AC-ACCT-02 — Each entry is tagged with its place in this run, and the entries are in that order.** The tag is the account's place for the activity in use now, one that is running, waiting or needs the person, or, when none is, the next one to start. A fallback has a place only while the fallback setting lets that activity use it, though an activity that has started keeps the place it started on.
+  - Superseded in part by: AC-PAGE-04 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a stopped audit run again on a different agent has that agent's account as **In use now**, not the one it started on).
 
   | The account | Tag |
   |---|---|

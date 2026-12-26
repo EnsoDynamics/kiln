@@ -15,6 +15,7 @@
   import ProgressCard from "./ProgressCard.svelte";
   import RequirementsFeedback from "./RequirementsFeedback.svelte";
   import RestartCard from "./RestartCard.svelte";
+  import RunCheckFailed from "./RunCheckFailed.svelte";
   import RunStops from "./RunStops.svelte";
   import type { PageConfig } from "../lib/api.js";
   import { NewPhasesCheck } from "../lib/new-phases-check.svelte.js";
@@ -37,7 +38,8 @@
 </script>
 
 <RunStops snapshot={shown} {connected} {now} />
-{#if shown.restart}<RestartCard snapshot={shown} restart={shown.restart} {connected} {now} />{/if}
+{#if shown.restartReviewCheckFailed}<RunCheckFailed snapshot={shown} problem={shown.restartReviewCheckFailed.error} {connected} />
+{:else if shown.restart}<RestartCard snapshot={shown} restart={shown.restart} {connected} {now} />{/if}
 {#if !inReview}<CardsHeading {snapshot} {connected} />{/if}
 <PauseBand {snapshot} {connected} />
 {#if cards}

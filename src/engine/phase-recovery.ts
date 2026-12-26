@@ -8,8 +8,8 @@ export interface PhaseRecoveryTarget {
   stoppedAt: string;
 }
 
-export type PhaseRecoveryOutcome = "resume_requested" | "already_complete" | "advanced" | "still_stopped";
-export type PhaseRecoveryCode = "invalid_request" | "stale_target" | "busy" | "recovery_unavailable" | "message_review_required" | "check_unavailable" | "state_write_failed" | "folder_missing" | "folder_missing_resolved" | "terminal_in_use" | "ownership_unknown" | "branch_changed" | "branch_catch_up_failed" | "start_changed" | "merge_folder_not_ready" | "plan_push_folder_not_ready" | "phase_required"
+export type PhaseRecoveryOutcome = "resume_requested" | "already_complete" | "audit_already_complete" | "advanced" | "still_stopped";
+export type PhaseRecoveryCode = "invalid_request" | "stale_target" | "busy" | "recovery_unavailable" | "message_review_required" | "control_unavailable" | "choice_unavailable" | "check_unavailable" | "state_write_failed" | "folder_missing" | "folder_missing_resolved" | "terminal_in_use" | "ownership_unknown" | "branch_changed" | "branch_catch_up_failed" | "start_changed" | "merge_folder_not_ready" | "plan_push_folder_not_ready" | "phase_required"
   /** A settings or Models row that can't change now, and the two default buttons' conflicts (Kiln Follow Your Run UI). */
   | "setting_fixed" | "stale_revision" | "nothing_to_save";
 export interface PhaseRecoveryView {

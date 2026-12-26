@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { Engine } from "./engine.js";
 import { acceptAuditDocuments, documentsDigest, evaluateRepositories, finishedWhileOff, ownerDeliveryCheck, ownerDocuments, phaseDeliveryCheck, prepareOperation, recordAssessment, reconcileDelivery, type DeliveryContext } from "./development-delivery.js";
 import { assignAuditObligations } from "./development-owners.js";
+import { historyFixture } from "../test-support/codex-history-fixture.js";
 import { deliveryFixture } from "../test-support/development-delivery-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { deliveryOwner, ownerFields, type DeliveryOwner } from "../state/development-delivery.js";
@@ -344,6 +345,18 @@ describe("audit development owners", () => {
     expect(page.problems).toEqual([]); expect(engine.current).toBeUndefined();
   });
 
+  it("reads again whether a finished audit's Codex conversation can be reopened when Check again reruns only its delivery check (Kiln Run It Again AC-PAGE-02)", async () => {
+    const f = await fixture(); const key = `audit-${f.activity.activityId}`;
+    const history = historyFixture(); cleanups.push(async () => history.sandbox.cleanup());
+    const at = f.activity.createdAt; const sessionId = randomUUID();
+    const session = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "codex", createdAt: at, model: "gpt-6.1-sol", modelDisplayName: "GPT Sol", firstResponseAt: at, workingDirectory: f.h.engine.worktreePath, conversation: { threadId: "parent", codexHome: history.codexHome }, codex: { launchIntent: { skills: [] }, originalAccount: {}, conversationUnavailable: true, resumeError: "Codex conversation cannot be opened: deadline" }, runs: [{ cause: "launch", pid: 99999999, startedAt: at, endedAt: at, exitCode: 0, handoff: "confirmed", codex: { turnId: "parent-turn-0", dispatch: { at }, outcome: "completed", cleanup: "tracked_processes_stopped" } }], sleeps: [], steps: [] } as unknown as SessionRecord;
+    Object.assign(f.record.phases[key]!, { sessionIds: [sessionId], doneAt: at }); f.activity.sessionIds = [sessionId]; writeSessionRecord(f.h.stateDirectory, session);
+    const engine = new Engine({ record: f.record, stateDirectory: f.h.stateDirectory, paths: f.h.engine.paths, tools: { ...f.h.tools, gh: f.context.gh, codex: history.options.executable }, env: { ...history.options.env, ...f.context.env } }); cleanups.push(async () => engine.close());
+    expect(buildSnapshot(engine).needsYou!.audit).toMatchObject({ mainCard: "run_again", reopen: { state: "unavailable", reason: "codex" } });
+    await engine.checkAgain({}, key);
+    expect(buildSnapshot(engine).needsYou).toMatchObject({ checks: [{ name: "Required development delivery verified", passed: false }], audit: { mainCard: "reply", reopen: { state: "available" } } });
+  });
+
   it("owes nothing for an audit finished before the settings switched early merges on, until it is assessed (Kiln Development Deployments AC-PERMIT-04)", async () => {
     const f = await fixture();
     f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };
@@ -363,7 +376,7 @@ describe("audit development owners", () => {
     f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };
     f.record.developmentDelivery!.assessments = [];
     const sessionId = randomUUID(); const key = `audit-${f.activity.activityId}`;
-    const session: SessionRecord = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "claude_code", createdAt: f.activity.createdAt, model: "sonnet", modelDisplayName: "Sonnet", firstResponseAt: f.activity.createdAt, runs: [{ cause: "launch", pid: 99999999, startedAt: f.activity.createdAt, endedAt: f.activity.createdAt }], sleeps: [], steps: [] };
+    const session: SessionRecord = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "claude_code", createdAt: f.activity.createdAt, model: "sonnet", modelDisplayName: "Sonnet", initModel: "claude-sonnet-5-5", firstResponseAt: f.activity.createdAt, runs: [{ cause: "launch", pid: 99999999, startedAt: f.activity.createdAt, endedAt: f.activity.createdAt }], sleeps: [], steps: [] };
     f.record.phases[key]!.sessionIds = [sessionId]; f.activity.sessionIds = [sessionId]; writeSessionRecord(f.h.stateDirectory, session);
     // This case exercises a resumable conversation's authority prompt. Keep
     // actual usable provider history; a PID alone cannot establish resumption.

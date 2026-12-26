@@ -61,18 +61,33 @@ function takeStatusToken(config: PageConfig, response: Response, token: unknown,
   if (config.phases && phase in config.phases) config.phases[phase] = token;
 }
 const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string; phase?: string }>>();
-const actionQueues = new WeakMap<PageConfig, Promise<void>>();
+const actionQueues = new WeakMap<PageConfig, Map<string, Promise<void>>>();
+/**
+ * What an action waits its turn behind: the others for its phase, else for the run. A launch is
+ * answered only once its session has begun or Kiln has stopped trying (Kiln Run It Again,
+ * "Settling"), so Exit Kiln and Stop waiting wait for nothing and a pause only for another pause.
+ */
+function queueOf(path: string, phase: string | undefined): string | undefined {
+  if (path === "/api/exit" || path === "/api/exit/cancel" || path === "/api/stop-waiting") return undefined;
+  if (path === "/api/pause" || path === "/api/live/pause-run" || path === "/api/live/cancel-pause-run") return "pause";
+  return phase === undefined ? "run" : `phase ${phase}`;
+}
 /** `whole` sends a one-phase path for the whole run, naming no phase: Check again on a stop of the whole run. */
 export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown, whole = false): Promise<CommandAnswer> {
-  const previous = actionQueues.get(config);
+  // The phase it was pressed for, whichever one the page shows when its turn comes.
+  const phase = ONE_PHASE_PATHS.includes(path) && !whole ? config.phase : undefined;
+  const queue = queueOf(path, phase?.key);
+  if (queue === undefined) return sendInstruction(config, method, path, body, phase);
+  let queues = actionQueues.get(config);
+  if (!queues) { queues = new Map(); actionQueues.set(config, queues); }
+  const previous = queues.get(queue);
   let release!: () => void;
-  const current = new Promise<void>(resolve => { release = resolve; }); actionQueues.set(config, current);
+  const current = new Promise<void>(resolve => { release = resolve; }); queues.set(queue, current);
   await previous;
-  try { return await sendInstruction(config, method, path, body, whole); }
-  finally { release(); if (actionQueues.get(config) === current) actionQueues.delete(config); }
+  try { return await sendInstruction(config, method, path, body, phase && { key: phase.key, token: config.phases?.[phase.key] ?? phase.token }); }
+  finally { release(); if (queues.get(queue) === current) queues.delete(queue); }
 }
-async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", path: string, body: unknown, whole: boolean): Promise<CommandAnswer> {
-  const shown = ONE_PHASE_PATHS.includes(path) && !whole ? config.phase : undefined;
+async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", path: string, body: unknown, shown: PageConfig["phase"]): Promise<CommandAnswer> {
   const key = JSON.stringify([method, path, body, shown?.key]);
   let instructions = pendingInstructions.get(config);
   if (!instructions) { instructions = new Map(); pendingInstructions.set(config, instructions); }
@@ -85,8 +100,10 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const answer = (await response.json()) as Record<string, unknown>;
-    const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && answer.retryWithNewCommand !== true);
-    if (response.ok || answer.retryWithNewCommand === true) takeStatusToken(config, response, answer.controlToken, instruction?.phase);
+    // An instruction whose saved receipt says it failed is settled, whatever the status: pressing again is a new one.
+    const settled = answer.retryWithNewCommand === true || (answer.operation as { state?: string } | undefined)?.state === "failed";
+    const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && !settled);
+    if (response.ok || settled) takeStatusToken(config, response, answer.controlToken, instruction?.phase);
     if (!uncertain) instructions.delete(key);
     return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}), ...(answer.settingsRows ? { settingsRows: answer.settingsRows as SettingsRowsView } : {}) };
   } catch (error) {
@@ -113,6 +130,8 @@ export const keepGoing = (config: PageConfig) => send(config, "DELETE", "/api/pa
 export const checkAgain = (config: PageConfig) => send(config, "POST", "/api/check-again");
 /** Check again on a stop of the whole run, which names no phase (Kiln Parallel Phases AC-PAGE-01). */
 export const checkAgainRun = (config: PageConfig) => send(config, "POST", "/api/check-again", undefined, true);
+/** Stop waiting and check the run (Kiln Run It Again AC-HOLD-03): releases the instruction Kiln can't tell the result of, starting nothing. */
+export const stopWaiting = (config: PageConfig) => send(config, "POST", "/api/stop-waiting");
 /** Check again on the Folder missing page (missing worktree recovery AC-SETUP-06). */
 export const checkFolders = (config: PageConfig) => send(config, "POST", "/api/folder-setup/check");
 /** A Folder missing setup request: its answer as sent, uncertain only when no answer arrived. */
@@ -351,6 +370,24 @@ export async function resetPreview(config: PageConfig): Promise<import("../../..
     const response = await fetch("/api/reset/preview", { headers: { "X-Kiln-Token": config.token } });
     return response.ok ? await response.json() as import("../../../src/engine/reset.js").ResetPreview : { error: String(((await response.json()) as { reason?: string }).reason ?? response.statusText) };
   } catch (error) { return { error: (error as Error).message }; }
+}
+type ModelChoice = import("../../../src/models/model-defaults.js").ModelChoice;
+/** A choice as the picker holds it: Cursor with its parameters, any other agent by model and effort. */
+export type AuditChoice = Extract<ModelChoice, { agentId: "cursor" }> | { agentId: string; model: string; effort?: string };
+/**
+ * Run the delivery audit again or Run the test audit again (Kiln Run It Again AC-AGAIN-01), with the
+ * note and the choice Change holds, when there are any.
+ *
+ *   await runAuditAgain(config, { note: "The failing check is flaky.", choice: { agentId: "codex", model: "gpt-astra-1", effort: "high" } })
+ */
+export const runAuditAgain = (config: PageConfig, body: { note?: string; choice?: AuditChoice }) => send(config, "POST", "/api/run-audit-again", body);
+/** Whether a choice held on that card could launch now, and how Kiln names it (AC-PAGE-04). It changes nothing, so it carries no command id. */
+export async function previewAuditAgain(config: PageConfig, choice: AuditChoice): Promise<{ ok: true; choice?: import("../../../src/engine/activity-models.js").ChoiceView; available: boolean; reason?: string } | { ok: false; reason: string }> {
+  try {
+    const response = await fetch("/api/run-audit-again/preview", { method: "POST", headers: { "X-Kiln-Token": config.token, "Content-Type": "application/json" }, body: JSON.stringify({ choice }) });
+    const answer = await response.json();
+    return response.ok ? answer : { ok: false, reason: String(answer.reason ?? response.statusText) };
+  } catch (error) { return { ok: false, reason: (error as Error).message }; }
 }
 /** Reset Kiln for this PRD, against the page's status token; answered once the new engine is published. */
 export const reset = (config: PageConfig) => send(config, "POST", "/api/reset");

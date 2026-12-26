@@ -32,7 +32,7 @@ const requirements = (change: Partial<RequirementsView> = {}): RequirementsView 
 /** What the engine publishes of a review's pages, from the review it waits at. */
 const pagesOf = (view: RequirementsView): Partial<RequirementsView> => view.review ? { atReview: view.review.kind, reviewPages: { kind: view.review.kind, readySince: view.review.readySince, openAssumptions: view.review.openAssumptions, ...(view.review.refreshedAt ? { refreshedAt: view.review.refreshedAt } : {}), ...(view.review.overviewFile ? { overview: true as const } : {}) } } : {};
 const withRequirements = (view: RequirementsView, settings: Partial<Snapshot["settings"]> = {}): Snapshot => { const base = runningSnapshot(); return { ...base, requirements: { ...view, ...pagesOf(view) }, settings: { ...base.settings, ...settings }, ...(view.review ? { feature: { ...base.feature, state: `${view.review.kind}_review` as const } } : {}) }; };
-const feedbackBox = (snapshot: Snapshot) => text(render(RequirementsFeedback, { props: { snapshot, connected: true } }).body);
+const feedbackBox = (snapshot: Snapshot, connected = true) => text(render(RequirementsFeedback, { props: { snapshot, connected } }).body);
 /** The Review tab and the start card beside it, as a review's page draws them. */
 const reviewTab = (snapshot: Snapshot) => text(tabOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body, "review"));
 const review = (kind: "early" | "final") => ({ kind, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", resumeAvailable: true, readySince: "2026-11-27T15:00:00Z", openAssumptions: 2, freshSessionCommand: "claude" });
@@ -65,6 +65,9 @@ it("shows the draft's key statements as waiting for nothing, and each message as
   expect(page).toContain("Sent to the session, not yet confirmed read");
   expect(page).toContain("Waiting: a fresh session applies it before the next stage");
   expect(page).toContain("The session running now reads it at its next opportunity.");
+  // A page that has lost its Kiln can't say one is running (Kiln Run It Again AC-LIVE-01).
+  const lost = feedbackBox(withRequirements(requirements({ feedbackTo: "running_session" })), false);
+  expect(lost).toContain("Reconnect to Kiln before sending feedback."); expect(lost).not.toContain("running now");
   expect(page).not.toContain("Stop here again");
   // On the run page both stand under the running stage's card (Kiln Follow Your Run UI AC-KEEP-01).
   const cards = cardsOf(renderPage({ snapshot: withRequirements(requirements({ draftNote: { statements: ["A volunteer records each box's count."], leftOut: [] }, feedbackTo: "running_session" })), connected: true }).body);

@@ -445,7 +445,8 @@ it.skipIf(!supported)("says Cursor CLI opened no conversation when hand-back ask
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
   await engine.settled();
   const refused = run();
-  expect(refused.result).toMatchObject({ isError: true, text: `Cursor CLI did not open the conversation, and shows the model as ${SPEC} · always-approve. The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.` });
+  expect(refused.result).toBeUndefined();
+  expect(refused.launchError).toBe(`Cursor CLI did not open the conversation, and shows the model as ${SPEC} · always-approve. The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.`);
   expect(refused.exitCode).toBe(1);
   expect(turns()).toHaveLength(1);
   expect(engine.latestSession("1")!.cursor).toMatchObject({ chatId: target.providerSessionId });

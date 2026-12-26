@@ -9,12 +9,13 @@
   import { resumePaused, type PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
   import { MESSAGE_FIRST, Pausing } from "../lib/pausing.svelte.js";
   import { capitalized, phaseName } from "../lib/progress.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import PauseBand from "./PauseBand.svelte";
 
   // `snapshot` as this work sees it. `page`: what was typed for it, once it is paused.
   let { snapshot, card, page, connected }: { snapshot: Snapshot; card: WorkCardView; page: PhaseRecoveryPage; connected: boolean } = $props();
   const { config } = viewContext();
+  const lock = instructionLock();
   const alone = $derived(!!card.pauseAlone);
   const pausing = new Pausing(config, () => snapshot, () => alone);
   const words = $derived(snapshot.pause.words);
@@ -25,7 +26,7 @@
   const ofRun = $derived(!!snapshot.pause.run);
   const stop = $derived(snapshot.needsYou);
   const resuming = $derived(page.pending === "resume" || page.pending === "reply");
-  const blocked = $derived(!connected || !!page.pending || !!stop?.checking || !stop?.phaseRecovery || billingHolds(snapshot, activityAgent(snapshot, card.key).agentId, card.key));
+  const blocked = $derived(!connected || lock.on || !!page.pending || !!stop?.checking || !stop?.phaseRecovery || billingHolds(snapshot, activityAgent(snapshot, card.key).agentId, card.key));
 </script>
 
 {#if card.state === "paused"}
@@ -39,8 +40,8 @@
     <section class="card side" aria-labelledby="session-pause-h" data-session-pause>
       <h2 id="session-pause-h" class="eyebrow">Pause</h2>
       {#if codex}<p>{now.line}</p>
-      {:else if snapshot.pause.run?.phase !== "pausing"}<div class="choice"><button type="button" class="button" disabled={!connected || pausing.pressing || pausing.messageFirst || !now.available} data-pause-choice="now" onclick={pausing.now}>Pause now</button><p>{now.line}</p>{#if pausing.messageFirst}<p>{MESSAGE_FIRST}</p>{:else if !now.available && now.reason}<p>{now.reason}</p>{/if}</div>{/if}
-      {#if !snapshot.pause.pending && !snapshot.pause.run}<div class="choice"><button type="button" class="button" disabled={!connected || pausing.pressing || !words.after.available} data-pause-choice="after" onclick={pausing.after}>{words.after.label}</button><p>{words.after.line}</p>{#if !words.after.available && words.after.reason}<p>{words.after.reason}</p>{/if}</div>{/if}
+      {:else if snapshot.pause.run?.phase !== "pausing"}<div class="choice"><button type="button" class="button" disabled={!connected || lock.held || pausing.pressing || pausing.messageFirst || !now.available} data-pause-choice="now" onclick={pausing.now}>Pause now</button><p>{now.line}</p>{#if pausing.messageFirst}<p>{MESSAGE_FIRST}</p>{:else if !now.available && now.reason}<p>{now.reason}</p>{/if}</div>{/if}
+      {#if !snapshot.pause.pending && !snapshot.pause.run}<div class="choice"><button type="button" class="button" disabled={!connected || lock.held || pausing.pressing || !words.after.available} data-pause-choice="after" onclick={pausing.after}>{words.after.label}</button><p>{words.after.line}</p>{#if !words.after.available && words.after.reason}<p>{words.after.reason}</p>{/if}</div>{/if}
       {#if pausing.reason}<p class="lead" role="alert">{pausing.reason}</p>{/if}
     </section>
   {/if}

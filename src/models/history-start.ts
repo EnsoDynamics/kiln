@@ -39,8 +39,11 @@ export function claudeHistoryStart(configFolder: string, sessionId: string): His
 interface HistoryItem { type?: string; text?: string; source?: string; startedAtMs?: number; completedAtMs?: number }
 interface HistoryTurn { id?: string; startedAt?: number; items?: HistoryItem[] }
 
-/** "thread not found", "no rollout found for thread": Codex reports it doesn't have the thread. */
-const MISSING_THREAD = /not found|no rollout|does not exist|unknown thread|no such thread/i;
+/** Codex's own words for a conversation in its index whose file is gone. */
+export const CODEX_CONVERSATION_GONE = /missing source rollout|no rollout found|thread (?:not found|does not exist)|unknown thread|no thread found/i;
+
+/** Codex reports it doesn't have the thread, in the words above or any looser ones: this read asks about nothing else. */
+const MISSING_THREAD = new RegExp(`${CODEX_CONVERSATION_GONE.source}|not found|no rollout|does not exist|no such thread`, "i");
 
 /**
  * The Codex thread's turns, parent and children: the first item the model issued, with its own
@@ -54,14 +57,15 @@ export async function codexHistoryStart(options: { executable: string | undefine
   if (!threadIds.length) return { state: "none" };
   if (!options.executable) return { state: "unreadable", reason: "Codex isn't installed, so this session's history can't be read." };
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]);
-  const rpc = new CodexHistoryRpc(options.executable, options.cwd, { ...options.env, ...(session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}) }, signal);
+  let rpc: CodexHistoryRpc | undefined;
   try {
+    rpc = new CodexHistoryRpc(options.executable, options.cwd, { ...options.env, ...(session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}) }, signal);
     await rpc.initialize();
     let found: string | undefined;
     for (const threadId of threadIds) {
       let turns: HistoryTurn[];
       try { turns = await listTurns(rpc, threadId); }
-      catch (error) { if (MISSING_THREAD.test((error as Error).message)) continue; throw error; }
+      catch (error) { const { message } = error as Error; if (MISSING_THREAD.test(message)) continue; throw error; }
       for (const turn of turns) {
         const item = (turn.items ?? []).find(one => isCodexModelItem({ method: one.type === "agentMessage" ? "item/completed" : "item/started", params: { item: one } }));
         if (!item) continue;
@@ -74,7 +78,7 @@ export async function codexHistoryStart(options: { executable: string | undefine
     return found === undefined ? { state: "none" } : { state: "responded", at: found };
   } catch (error) {
     return { state: "unreadable", reason: `The Codex conversation's history can't be read: ${(error as Error).message}` };
-  } finally { await rpc.close(); }
+  } finally { await rpc?.close(); }
 }
 
 async function listTurns(rpc: CodexHistoryRpc, threadId: string): Promise<HistoryTurn[]> {

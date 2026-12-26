@@ -163,6 +163,7 @@ Claude resumes its recorded session in its recorded working directory. Codex res
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Snapshot (for a phase that hasn't started, the terminal choice offers the resume command only while the phase's current choice is the one that session ran on, otherwise the fresh-session command for the current choice's agent).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Layout (a stopped audit's page: the main card, the closed terminal section and the outline side buttons).
 Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Card (a card on the run page).
 
 Show billing below the reply/terminal choices and the terminal-return controls. Its eligibility and refresh behavior remain unchanged; launch restrictions still disable unavailable actions.

@@ -42,6 +42,8 @@ it("places a stage in the plan by its activity, counting stages and never the bu
 it("says what a stage's skill did, does or will do", () => {
   const [done, running, early] = rows();
   expect([done!, running!, early!].map(skillVerb)).toEqual(["Ran", "Running", "Will run"]);
+  // One that stopped or waits never claims to be running still (Kiln Run It Again AC-LIVE-01).
+  for (const state of ["needs_you", "waiting"] as const) expect(skillVerb({ ...running!, state })).toBe("Started");
 });
 
 it("names the stages a run paused in its requirements stands between", () => {

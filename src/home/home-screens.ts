@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { errorFact, type ControlError } from "../control/result.js";
+import { CHECKING_SESSION } from "../engine/parallel-view.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { readInstanceLock } from "../state/instance-lock.js";
 import { stateRoot } from "../state/state-files.js";
@@ -21,7 +22,7 @@ export interface HomeScreenRow {
   pid: number;
   started_at: string | null;
   /** The runs a Ctrl+C there would interrupt, as its exit page lists them. */
-  interrupts: { title: string; doing: string | null; since: string | null; unreadable: boolean }[] | null;
+  interrupts: { title: string; doing: string | null; since: string | null; unreadable: boolean; state?: "working" | "waiting" | "unconfirmed" }[] | null;
   unknown_reason: string | null;
 }
 
@@ -122,13 +123,15 @@ function readInterrupts(exit: unknown): HomeScreenRow["interrupts"] {
   const interrupts: NonNullable<HomeScreenRow["interrupts"]> = [];
   for (const stop of exit.stops as unknown[]) {
     if (!isObject(stop) || typeof stop.title !== "string") return null;
-    const { doing, unreadable } = stop;
+    const { doing, unreadable, kind } = stop;
     if (unreadable !== undefined && typeof unreadable !== "boolean") return null;
+    if (kind !== undefined && kind !== "working" && kind !== "waiting" && kind !== "unconfirmed") return null;
+    const state: { state?: "waiting" | "unconfirmed" } = kind === "waiting" ? { state: "waiting" } : kind === "unconfirmed" ? { state: "unconfirmed" } : {};
     if (doing === undefined) {
-      interrupts.push({ title: stop.title, doing: null, since: null, unreadable: unreadable ?? false });
+      interrupts.push({ title: stop.title, doing: null, since: null, unreadable: unreadable ?? false, ...state });
     } else {
       if (!isObject(doing) || typeof doing.text !== "string" || (doing.since !== undefined && !isTimestamp(doing.since))) return null;
-      interrupts.push({ title: stop.title, doing: doing.text, since: doing.since ?? null, unreadable: unreadable ?? false });
+      interrupts.push({ title: stop.title, doing: doing.text, since: doing.since ?? null, unreadable: unreadable ?? false, ...state });
     }
   }
   return interrupts;
@@ -152,8 +155,18 @@ export function homeScreensLead(rows: HomeScreenRow[], now: Date, home: string |
     if (row.interrupts === null) lines.push("    what it started is unknown");
     else if (!row.interrupts.length) lines.push("    nothing it started is working");
     else {
+      const label = (run: NonNullable<HomeScreenRow["interrupts"]>[number]) =>
+        run.unreadable ? "unknown"
+        : run.state === "unconfirmed" || run.doing === CHECKING_SESSION ? "checking"
+        : run.state === "waiting" || run.doing?.startsWith("Waiting for ") ? "waiting"
+        : "working";
+      const labels = Math.max(...row.interrupts.map(one => label(one).length));
       const titles = Math.max(...row.interrupts.map(one => one.title.length));
-      for (const run of row.interrupts) lines.push(`    ${run.unreadable ? "unknown" : "working"}   ${run.title.padEnd(titles)}   ${run.unreadable ? "Kiln can't read its state" : run.doing ?? "Working"}`);
+      for (const run of row.interrupts) {
+        const tag = label(run);
+        const detail = run.unreadable ? "Kiln can't read its state" : run.doing ?? (tag === "checking" ? CHECKING_SESSION : tag === "waiting" ? "Waiting for usage" : "Working");
+        lines.push(`    ${tag.padEnd(labels)}   ${run.title.padEnd(titles)}   ${detail}`);
+      }
     }
   }
   return `${lines.join("\n")}\n`;

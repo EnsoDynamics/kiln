@@ -4,7 +4,7 @@
 import { expect, it } from "vitest";
 import { needsYouRow, placeWork, type PlaceFacts } from "./place.js";
 
-const quiet: PlaceFacts = { unreadable: false, everyPhaseBuilt: false, merged: false, working: false, stoppedAtNeedsYou: false, reviewReady: false, onlyMergeLeft: false, folderMissing: false, roundPartWay: false, setAside: false };
+const quiet: PlaceFacts = { unreadable: false, unconfirmed: false, everyPhaseBuilt: false, merged: false, working: false, stoppedAtNeedsYou: false, reviewReady: false, onlyMergeLeft: false, folderMissing: false, roundPartWay: false, setAside: false };
 
 it("places each piece of work by the first row of AC-GROUP-01's table that fits (AC-GROUP-01)", () => {
   // A Kiln whose state can't be read is Idle, whatever else holds.
@@ -37,4 +37,14 @@ it("gives a Needs you line the first row of AC-GROUP-02 that fits (AC-GROUP-02)"
   expect(needsYouRow({ ...quiet, reviewReady: true, stoppedAtNeedsYou: true })).toBe("review");
   expect(needsYouRow({ ...quiet, stoppedAtNeedsYou: true, onlyMergeLeft: true })).toBe("needs_you");
   expect(needsYouRow({ ...quiet, onlyMergeLeft: true })).toBe("ready_to_merge");
+});
+
+// Catches a run whose session can't be checked shown as working, as finished, or as waiting for the person to merge (Kiln Run It Again AC-LIVE-01).
+it("keeps a run whose session can't be checked out of Working now, Finished and Set aside", () => {
+  expect(placeWork({ ...quiet, unconfirmed: true })).toBe("idle");
+  expect(placeWork({ ...quiet, unconfirmed: true, setAside: true })).toBe("idle");
+  expect(placeWork({ ...quiet, unconfirmed: true, everyPhaseBuilt: true, merged: true })).toBe("idle");
+  expect(placeWork({ ...quiet, unconfirmed: true, onlyMergeLeft: true })).toBe("idle");
+  // Another of its phases needs the person, which is still theirs to do.
+  expect(placeWork({ ...quiet, unconfirmed: true, stoppedAtNeedsYou: true })).toBe("needsYou");
 });

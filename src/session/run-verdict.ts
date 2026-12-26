@@ -3,7 +3,8 @@
 // recorded on the run, and no model response on that run after the latest such sleep was
 // detected. Both facts belong to the one run, never to the session as a whole.
 
-import type { SessionRecord } from "../state/records.js";
+import type { SessionRecord, SessionRun } from "../state/records.js";
+import { UNREAD_QUESTION } from "./session-question.js";
 import type { StreamEvent } from "./session-output.js";
 
 /** One line of `events.jsonl`: the event exactly as received, stamped with its arrival. */
@@ -41,4 +42,26 @@ export function sleepInterruption(sleeps: SessionRecord["sleeps"], runIndex: num
   // A run that got a model response after waking survived the sleep; its later exit ended on its own.
   if (modelResponseTimes.some((at) => at > latest.detectedAt)) return undefined;
   return { at: latest.at };
+}
+
+/** Results whose text is Kiln's own account of what ended a run that had its prompt. */
+const KILN_WORDED = new Set(["cursor_stop", "antigravity_stop"]);
+
+/**
+ * The agent's own last message in a run: never Kiln's sentence for why the run ended, which its output
+ * has, nor Claude Code's own text for a used-up limit or an API error (a run it gave up on ends with
+ * that text as a result that is both a success and an error), nor Antigravity CLI's error for its turn
+ * (Kiln Run It Again AC-PAGE-01 and AC-AGAIN-01, Kiln Follow Your Run UI AC-NOW-01).
+ *
+ *   agentMessage({ result: { subtype: "response", isError: false, text: "Which table?" } })                      // "Which table?"
+ *   agentMessage({ result: { subtype: "cursor_stop", isError: true, text: "Cursor exited before reporting…" } })  // undefined
+ */
+export function agentMessage(run: Pick<SessionRun, "result" | "limitRefusal" | "codex" | "cursor" | "antigravity"> | undefined): string | undefined {
+  const { result } = run ?? {};
+  if (!run || !result) return undefined;
+  if (KILN_WORDED.has(result.subtype)) return result.agentText?.trim() ? result.agentText : undefined;
+  if (!result.text?.trim()) return undefined;
+  if ((run.limitRefusal || result.subtype === "success") && result.isError && !run.codex && !run.cursor && !run.antigravity) return undefined;
+  if (run.antigravity && (result.isError && result.text === run.antigravity.turnError || result.text === UNREAD_QUESTION)) return undefined;
+  return result.text;
 }

@@ -20,12 +20,15 @@ export interface RunState {
   /** Every piece of work in progress, in the order it is listed. */
   work: WorkItem[];
   /** The stop of the whole run that is named, the first when several stand. */
-  runStop?: "plan" | "branch" | "billing" | "account" | "other";
+  runStop?: "plan" | "branch" | "billing" | "account" | "other" | "instruction" | "storage";
   /** The run waits for one press of Resume Kiln. */
   resumeKiln?: true;
   /** Nothing is in progress because the run is paused. */
   paused?: true;
 }
+
+/** Whether the run waits for the person over an instruction Kiln can't settle, or a write that failed, whatever its own steps are at (Kiln Run It Again, "What is held"). */
+export const journalHoldsRun = (snapshot: Pick<Snapshot, "heldInstruction" | "storageFault">): boolean => !!snapshot.heldInstruction || !!snapshot.storageFault;
 
 /** Which of the two reviews a row is: Kiln's own row, or the method's entry that makes that review. */
 export const reviewOf = (row: RequirementsRow | undefined): "early" | "final" | undefined => row?.review ?? row?.addedByKiln;
@@ -120,7 +123,7 @@ export function mergesByItself(snapshot: Snapshot): boolean {
 export function mergeHeldByExit(snapshot: Snapshot): boolean {
   const merge = snapshot.afterDelivery?.merge;
   if (snapshot.feature.state !== "complete" || !snapshot.exit?.holds || snapshot.restartReview || snapshot.current?.phaseId === "merge") return false;
-  return merge && merge.state !== "done" ? merge.state === "running" && merge.startedAt === undefined : pullRequestsWait(snapshot) && mergesByItself(snapshot);
+  return merge && merge.state !== "done" ? (merge.state === "running" || merge.state === "interrupted") && merge.startedAt === undefined : pullRequestsWait(snapshot) && mergesByItself(snapshot);
 }
 
 /** Whether Kiln stops at the early review once it is made: chosen, and the PRD has no technical design yet, after which Kiln never goes back to it. */
@@ -132,6 +135,14 @@ export const unconfirmedPull = (snapshot: Snapshot): boolean => delivered(snapsh
 /** What runs side by side, each with its own controls: the phases in progress, after a preflight that stands beside them (AC-STOP-01). */
 export const piecesInProgress = (snapshot: Snapshot): PhaseInProgressView[] => snapshot.inProgress?.length ? [...(snapshot.preflightBeside ? [snapshot.preflightBeside] : []), ...snapshot.inProgress] : [];
 
+/**
+ * Whether Resume Kiln is what a finished run waits for before a step it hasn't begun: the merge Kiln
+ * starts by itself, an accepted continuation, or the check after a push (Kiln Run It Again
+ * AC-HOLD-03). A merge or push of its own already open says its own words.
+ */
+export const finishedRunWaits = ({ restartReview, afterDelivery }: Pick<Snapshot, "restartReview" | "afterDelivery">): boolean =>
+  !!restartReview && (!afterDelivery?.merge || afterDelivery.merge.state === "done") && (!afterDelivery?.planPush || afterDelivery.planPush.state === "done" || !!afterDelivery.planPush.pushed);
+
 /** Every piece of work in progress, from the moment Kiln chooses it until its check has passed. */
 export function workInProgress(snapshot: Snapshot): WorkItem[] {
   const { feature } = snapshot;
@@ -139,8 +150,11 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
   if (feature.state === "not_started" || feature.state === "folder_missing") return [];
   const single = feature.currentPhaseId ?? snapshot.current?.phaseId;
   const beside = piecesInProgress(snapshot);
-  if (beside.length) return beside.map(one => item(one.phaseId, one.headerState));
+  // One whose launch waits for the billing decision hasn't been interrupted: its card says what it waits for.
+  if (beside.length) return beside.map(one => item(one.phaseId, one.launchHeldByBilling && one.headerState === "interrupted" ? "running" : one.headerState));
   if (feature.state === "complete") {
+    // What Kiln would do next by itself hasn't begun, and nothing of it runs until Resume Kiln.
+    if (finishedRunWaits(snapshot)) return [];
     const after = snapshot.afterDelivery;
     // What waited for usage when Kiln closed keeps its limit and its reset; Resume Kiln starts the wait again (AC-STOP-04).
     const waitsAgain = (key: string) => !!snapshot.restartReview && pressedWork(snapshot.restartReview).some(one => one.activityKey === key && one.action === "wait");
@@ -158,7 +172,7 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
     return [];
   }
   const pauseNow = snapshot.liveControl?.pauseNow;
-  if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) return [item(pauseNow.activityKey, pauseNow.phase === "paused" && pauseNow.releasedAt ? "paused" : "pausing")];
+  if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) return [item(pauseNow.activityKey, pauseNow.phase === "paused" && pauseNow.releasedAt ? "paused" : snapshot.current?.unconfirmed ? "unconfirmed" : "pausing")];
   // What Resume Kiln would only then start is no work in progress yet.
   const interrupted = snapshot.restartReview ? pressedWork(snapshot.restartReview).filter(one => one.action !== "start") : [];
   if (interrupted.length) return interrupted.map(one => item(one.activityKey, one.action === "wait" ? "waiting" : "interrupted"));
@@ -173,21 +187,23 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
   if (feature.state === "paused") return [];
   if (snapshot.requirements) {
     const running = snapshot.requirements.rows.find(row => row.key !== "build" && row.state === "running");
-    if (running) return [item(stageKeyOf(running), "running")];
+    if (running) return [item(stageKeyOf(running), running.unconfirmed || snapshot.current?.unconfirmed ? "unconfirmed" : "running")];
     // Before that feedback has a session, an exit holds it back as it does a stage (AC-JOURNEY-03).
     if (snapshot.requirements.afterFinalFeedback && !snapshot.exit?.holds) return [{ key: "kiln:final", kind: "feedback", state: "running" }];
     return [];
   }
-  return single ? [item(single, "running")] : [];
+  return single ? [item(single, snapshot.current?.unconfirmed ? "unconfirmed" : "running")] : [];
 }
 
 /** What one press of Resume Kiln acts on, in order. */
 export const pressedWork = (review: NonNullable<Snapshot["restartReview"]>) => review.phases ?? [review];
 /** The same as pieces of work: those in progress as they stand, and what would only then start. */
 export const pressedItems = (snapshot: Snapshot, work: readonly WorkItem[]): WorkItem[] =>
-  snapshot.restartReview ? pressedWork(snapshot.restartReview).map(one => work.find(item => item.key === one.activityKey) ?? { key: one.activityKey, kind: kindOf(snapshot, one.activityKey), state: "interrupted" }) : [];
+  snapshot.restartReview ? pressedWork(snapshot.restartReview).map(one => work.find(item => item.key === one.activityKey) ?? { key: one.activityKey, kind: planPushed(snapshot, one.activityKey) ? "checking" : kindOf(snapshot, one.activityKey), state: "interrupted" }) : [];
+/** Whether this is a push of the plan that is done, with only the check for new phases after it left. */
+export const planPushed = ({ afterDelivery }: Snapshot, key: string): boolean => afterDelivery?.planPush?.key === key && !!afterDelivery.planPush.pushed;
 
-const afterState = (state: "running" | "stopped" | "waiting" | "interrupted" | "done" | "accepting"): WorkState => state === "stopped" ? "needs_you" : state === "waiting" || state === "interrupted" ? state : "running";
+const afterState = (state: "running" | "unconfirmed" | "stopped" | "waiting" | "interrupted" | "done" | "accepting"): WorkState => state === "stopped" ? "needs_you" : state === "waiting" || state === "interrupted" || state === "unconfirmed" ? state : "running";
 
 /**
  * The state of the run, with the work it names.
@@ -197,6 +213,8 @@ const afterState = (state: "running" | "stopped" | "waiting" | "interrupted" | "
 export function runState(snapshot: Snapshot): RunState {
   const { feature } = snapshot;
   if (feature.state === "folder_missing") return { state: "folder_missing", named: [], work: [] };
+  // An instruction Kiln can't settle holds the whole run, whatever its work is at, and the work keeps its cards (Kiln Run It Again AC-HOLD-03).
+  if (journalHoldsRun(snapshot)) return { state: "needs_you", named: [], work: workInProgress(snapshot), runStop: snapshot.storageFault ? "storage" : "instruction" };
   if (feature.state === "not_started") return { state: settingUp(snapshot) ? "setting_up" : "not_started", named: [], work: [] };
   const work = workInProgress(snapshot);
   const pausing = !!snapshot.liveControl?.pauseNow && !snapshot.inProgress?.length;

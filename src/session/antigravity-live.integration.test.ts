@@ -458,7 +458,7 @@ describe.skipIf(!supported)("two controllers (AC-CTRL-03)", () => {
     await new Promise(resolve => terminal.once("spawn", resolve));
     await pause(200);
     const refused = await f.run();
-    expect(refused).toMatchObject({ cause: "resume", exitCode: 1, result: { subtype: "antigravity_stop", isError: true, text: ANTIGRAVITY_TERMINAL_IN_USE }, antigravity: { failure: { kind: "terminal", message: ANTIGRAVITY_TERMINAL_IN_USE } } });
+    expect(refused).toMatchObject({ cause: "resume", exitCode: 1, launchRefusal: { kind: "reopen" }, launchError: ANTIGRAVITY_TERMINAL_IN_USE, antigravity: { failure: { kind: "terminal", message: ANTIGRAVITY_TERMINAL_IN_USE } } });
     // Nothing was started, written or opened, and no gate was made for an attempt that never ran.
     expect(refused.pid).toBeUndefined();
     expect(refused.live).toBeUndefined();

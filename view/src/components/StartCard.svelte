@@ -10,7 +10,7 @@
   import { inUseAgent } from "../lib/agents.js";
   import { checkStart, continueReview, start, startBuild, switchAfterFinalFeedback } from "../lib/api.js";
   import { tabPath, type PageTab } from "../lib/router.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import BusyStatus from "./BusyStatus.svelte";
   import UnreadableSettings from "./UnreadableSettings.svelte";
 
@@ -22,6 +22,7 @@
     /** What a start found had changed; any change to the settings ends it (run restart AC-FROM-06). */ paused?: StartPause | undefined;
   } = $props();
   const { config, router } = viewContext();
+  const lock = instructionLock();
   const card = $derived(snapshot.start!);
   const waits = $derived(card.waits);
   const checks = $derived(card.holds.filter(hold => hold.check));
@@ -33,7 +34,7 @@
   let checking = $state(false);
   let reason = $state<string | undefined>(undefined);
   let documentsOpen = $state(false);
-  const presses = $derived(connected && !card.holds.length && !unconfirmed && !pressing && !checking && !saving && !card.starting && (!waits || !!waits.startsAfter));
+  const presses = $derived(connected && !lock.on && !card.holds.length && !unconfirmed && !pressing && !checking && !saving && !card.starting && (!waits || !!waits.startsAfter));
   // A refusal the holds already say isn't said twice.
   const refused = $derived([reason, paused ? undefined : card.refused].find(text => text && !card.holds.some(hold => text.includes(hold.text) || hold.text.includes(text))));
 
@@ -75,7 +76,7 @@
 </script>
 
 {#snippet link(to: PageTab, words: string)}<a class="link" class:here={tab === to} aria-hidden={tab === to} tabindex={tab === to ? -1 : undefined} data-opens={to} href={tabPath(config.base, to)} onclick={(event) => open(event, to)}>{words}</a>{/snippet}
-{#snippet again()}<button type="button" class="button again" data-action="check-start" disabled={checking} onclick={checkAgain}>{checking ? "Checking…" : "Check again"}</button>{/snippet}
+{#snippet again()}<button type="button" class="button again" data-action="check-start" disabled={checking || lock.on} onclick={checkAgain}>{checking ? "Checking…" : "Check again"}</button>{/snippet}
 {#snippet settles(hold: StartHold)}
   {#if hold.settle?.tab}{@render link(hold.settle.tab, SETTLES[hold.settle.tab]!)}{/if}
   {#if hold.settle?.accounts}<a class="link" href="#accounts" onclick={(event) => { event.preventDefault(); document.querySelector("[data-accounts]")?.scrollIntoView({ block: "center" }); }}>See Accounts</a>{/if}
@@ -115,7 +116,7 @@
     </div>
   {/if}
   {#if card.refinement}
-    <label class="refined"><input type="checkbox" bind:checked={refined} disabled={!connected || pressing || card.starting} onchange={confirm} /><span>{REFINEMENT_TICK}</span></label>
+    <label class="refined"><input type="checkbox" bind:checked={refined} disabled={!connected || lock.on || pressing || card.starting} onchange={confirm} /><span>{REFINEMENT_TICK}</span></label>
   {/if}
   {#if paused}
     <div class="box" role="alert" data-paused>

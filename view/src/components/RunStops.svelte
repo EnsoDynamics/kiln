@@ -6,7 +6,7 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ItemChange } from "../../../src/engine/waivers.js";
   import { checkAgain, checkAgainRun, markComplete, markCompleteRun } from "../lib/api.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import BusyStatus from "./BusyStatus.svelte";
   import CheckedLine from "./CheckedLine.svelte";
   import GoOnAnyway from "./GoOnAnyway.svelte";
@@ -17,6 +17,7 @@
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const { config } = viewContext();
+  const lock = instructionLock();
   const stops = $derived(snapshot.runStops ?? []);
   // With no phase in progress the stop is the run's one stop, and its actions are that stop's.
   const beside = $derived(!!snapshot.inProgress?.length);
@@ -31,7 +32,7 @@
   let problem = $state<string | undefined>();
   let pressed = $state<typeof offer>();
   const shown = $derived(offer ?? (pending === "mark" ? pressed : undefined));
-  const busy = $derived(!connected || !!pending || stops.some(stop => stop.checking));
+  const busy = $derived(!connected || lock.on || !!pending || stops.some(stop => stop.checking));
 
   async function check() {
     if (busy) return;

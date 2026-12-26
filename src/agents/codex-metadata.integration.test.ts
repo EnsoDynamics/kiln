@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSandbox, type Sandbox } from "../test-support/git-repositories.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 import { prepareCodexLaunch, readPowerShellForCodex } from "../session/codex-launch-profile.js";
+import { LaunchFailed } from "../session/launch-end.js";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readCodexMetadata } from "./codex-metadata.js";
-import { CodexMetadataRpc } from "./codex-metadata-rpc.js";
+import { CodexMetadataRpc, MetadataUnanswered } from "./codex-metadata-rpc.js";
 import { codexBillingSummary } from "../billing/codex.js";
 import { AgentInfo } from "./metadata.js";
 import { waitFor } from "../test-support/engine-harness.js";
@@ -150,6 +151,17 @@ describe("Codex metadata over real process pipes", () => {
       expect(info.state.account!.limitsObservedAt).toBeUndefined(); expect(info.state.account!.limitsAccountId).toBeUndefined();
     }
   });
+  it("keeps the last account, usage, models and skills when Codex doesn't answer the next read", async () => {
+    sandbox = createSandbox(); const f = installCodexMetadataFixture(sandbox);
+    info = new AgentInfo({ agentId: "codex", executable: { claude: "unused", codex: f.executable }, cwd: sandbox.root, claudeCwd: sandbox.root, env: f.env });
+    await info.refresh();
+    const { account, models, entrySkill, auditSkills, optionalSkills } = structuredClone(info.state);
+    expect(account!.limits.length).toBeGreaterThan(0); expect(models!.length).toBeGreaterThan(0);
+    f.set({ endsAt: "initialize" }); await info.refresh();
+    expect(info.state.unanswered).toBeDefined();
+    expect(info.state).toMatchObject({ models, entrySkill, auditSkills, optionalSkills });
+    expect(info.state.account).toMatchObject({ email: account!.email, limits: account!.limits, startedAt: account!.startedAt, lastSuccessfulAt: account!.updatedAt, stale: true, error: expect.any(String) });
+  });
   it("attributes workspace credits through real account/usage/account pipes and clears them on failed refreshes", async () => {
     sandbox = createSandbox(); const f = installCodexMetadataFixture(sandbox);
     const usage = { accountId: "fixture-account", ordinaryUsageAllowed: false, rateLimitsByLimitId: { codex: { credits: { balance: "50", hasCredits: true, unlimited: false }, primary: { usedPercent: 31, windowDurationMins: 1440 } }, other: { credits: { balance: "10", hasCredits: false, unlimited: true } } } };
@@ -179,6 +191,47 @@ describe("Codex metadata over real process pipes", () => {
     const rpc = new CodexMetadataRpc("/nonexistent/kiln-codex", sandbox.root, sandbox.env);
     await expect(rpc.initialize()).rejects.toThrow("Could not start Codex");
     await rpc.close();
+  });
+  // Kiln Run It Again AC-RETRY-01: a check that got no answer refuses nothing, so its launch is made again.
+  it("tells a check Codex never answered from one it refused", async () => {
+    sandbox = createSandbox(); const f = installCodexMetadataFixture(sandbox);
+    const check = async (value: Record<string, unknown>, executable = f.executable) => {
+      f.set(value);
+      const metadata = await readCodexMetadata({ ...f, executable, cwd: sandbox.root, cwds: [sandbox.root] });
+      const launch = await prepareCodexLaunch({ ...f, executable, cwd: sandbox.root, writableRoots: [sandbox.root], repositories: [{ path: sandbox.root, branch: "develop" }], choice: { model: "gpt-6.1-sol", effort: "high" } }).then(() => undefined, (error: Error) => error);
+      return { metadata, launch };
+    };
+    const NO_ANSWER = "Kiln's check of Codex before the launch got no answer.";
+    f.set({ delayMs: 5_000 });
+    const slow = new CodexMetadataRpc(f.executable, sandbox.root, f.env, undefined, 300);
+    await expect(slow.initialize()).rejects.toBeInstanceOf(MetadataUnanswered);
+    await slow.close();
+    for (const method of ["initialize", "model/list", "account/read", "config/read", "configRequirements/read", "skills/list"]) {
+      const { metadata, launch } = await check({ endsAt: method });
+      expect(metadata.unanswered, method).toMatch(/^Codex metadata (process exited \(1\)|input disconnected|output disconnected)\.$/);
+      expect(launch, method).toBeInstanceOf(LaunchFailed);
+      expect(launch!.message, method).toContain(NO_ANSWER);
+    }
+    // Nor does a folder this computer can't read, which is no answer of Codex's.
+    f.set({});
+    expect(await prepareCodexLaunch({ ...f, cwd: join(sandbox.root, "gone"), writableRoots: [sandbox.root], repositories: [], choice: { model: "gpt-6.1-sol", effort: "high" } }).catch((error: Error) => error)).toBeInstanceOf(LaunchFailed);
+    // One that isn't there, or can't be started, never answered either.
+    const missing = await check({}, join(sandbox.root, "no-such-codex"));
+    expect(missing.metadata.unanswered).toBe("Could not start Codex. Check its installation in a terminal.");
+    expect(missing.launch).toBeInstanceOf(LaunchFailed);
+    // An error of Codex's own refuses nothing, whichever read it answers.
+    for (const method of ["model/list", "account/read", "config/read", "configRequirements/read", "skills/list"]) {
+      const { metadata, launch } = await check({ failsAt: method, errorMessage: "internal error" });
+      expect(metadata.unanswered, method).toBe("Codex answered with an error: internal error");
+      expect(launch, method).toBeInstanceOf(LaunchFailed);
+    }
+    // What Codex answered stands, whatever else it left unanswered, and so does an error that denies the read.
+    for (const [value, refusal] of [[{ signedOut: true }, /sign in/i], [{ failsAt: "config/read", errorMessage: "Unauthorized" }, /provider and hooks/], [{ failsAt: "model/list", errorMessage: "Forbidden" }, /model/], [{ signedOut: true, modelDelayMs: 300, endsAt: "model/list" }, /sign in/i], [{ signedOut: true, failsAt: "model/list" }, /sign in/i]] as const) {
+      const { metadata, launch } = await check(value);
+      expect(metadata.unanswered, JSON.stringify(value)).toBeUndefined();
+      expect(launch, JSON.stringify(value)).not.toBeInstanceOf(LaunchFailed);
+      expect(launch!.message).toMatch(refusal);
+    }
   });
   it("reports real adapter version, authentication, disabled-skill and policy failures without starting a turn", async () => {
     sandbox = createSandbox(); const f = installCodexMetadataFixture(sandbox);

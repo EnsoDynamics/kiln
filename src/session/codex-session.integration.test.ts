@@ -4,20 +4,98 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { endedBeforeItBegan } from "../engine/launch-again.js";
+import * as helperProcess from "../platform/helper-process.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
-import { readSessionRecord, sessionDirectory, sessionStorageKey, writeSessionRecord } from "../state/records.js";
+import { readSessionRecord, sessionDirectory, sessionStorageKey, writeSessionRecord, type SessionRun } from "../state/records.js";
 import { runCodexSession, reconcileCodexAttempt } from "./codex-session.js";
+import { LaunchFailed } from "./launch-end.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { waitFor } from "../test-support/engine-harness.js";
+import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 
 const fixtures: ReturnType<typeof codexWorkFixture>[] = [];
 function fixture() { const f = codexWorkFixture(); fixtures.push(f); return f; }
-afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(fixtures.splice(0).map(f => f.sandbox.cleanup())); });
+afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await Promise.all(fixtures.splice(0).map(f => f.sandbox.cleanup())); });
 
 // Real CLI pipes, records and processes. Live inference/protection is proved separately.
 describe("durable protected Codex attempts", () => {
+  it("ends and records a launch whose process it can't identify, having sent it nothing (Kiln Run It Again AC-RETRY-04)", async () => {
+    const f = fixture(); const launches = failingLaunches(["fails"]);
+    const run = await runCodexSession({ ...f.options, launchControls: launches.controls, series: { seriesId: "try-1", launchTry: 1 } });
+    expectEndedWhenItFailed(run, launches);
+    expect(run).toMatchObject({ handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
+    expect(run.launchRefusal).toBeUndefined();
+    expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!.runs).toEqual([run]);
+    expect(f.calls().filter(call => /^(thread|turn)\//.test(call.method ?? ""))).toEqual([]);
+    expect(launches.pids.map(processRunning)).toEqual([false]);
+  });
+  it.each([["Internal server error", true], ["Model provider connection refused", true], ["The requested model is unavailable on this account.", false], ["You do not have access to this model", false], ["Model is not supported for this account", false]] as const)("classifies a thread creation error before dispatch: %s", async (threadError, retry) => {
+    const f = fixture();
+    f.set({ threadError });
+    const run = await runCodexSession(f.options);
+    expect(run).toMatchObject({ handoff: "not_started", launchError: expect.stringContaining(threadError), endedAt: expect.any(String) });
+    expect(endedBeforeItBegan(run)).toBe(retry);
+    expect(f.calls().filter(call => call.method === "turn/start")).toEqual([]);
+  });
+  it("keeps a local failure to read a protected root distinct from a settings refusal", async () => {
+    const f = fixture();
+    f.set({ unreadableRoot: true });
+    const run = await runCodexSession(f.options);
+    expect(run.launchError).toContain("ENOENT");
+    expect(endedBeforeItBegan(run)).toBe(true);
+    expect(f.calls().filter(call => call.method === "turn/start")).toEqual([]);
+  });
+  it("ends as one to launch again when the work server is lost before the prompt, in a new conversation and a reopened one (Kiln Run It Again AC-RETRY-01)", async () => {
+    const f = fixture(); const fresh = fixture(); const admitBilling: NonNullable<typeof f.options.admitBilling> = billing => billing;
+    // The new conversation exists by then: its server ends at the read between opening it and the prompt.
+    fresh.set({ endsAt: { work: "account/read" } });
+    const lost: SessionRun[] = [await runCodexSession({ ...fresh.options, admitBilling })];
+    expect(fresh.record.conversation?.threadId).toBe("work-parent");
+    expect(await runCodexSession({ ...f.options, admitBilling })).toMatchObject({ handoff: "confirmed" });
+    for (const method of ["thread/resume", "thread/turns/list", "account/read"]) {
+      f.set({ endsAt: { work: method } });
+      lost.push(await runCodexSession({ ...f.options, admitBilling, cause: "person_resume" }));
+    }
+    for (const run of lost) {
+      expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", launchError: expect.stringContaining("disconnected"), codex: { cleanup: "tracked_processes_stopped" } });
+      expect(run.launchRefusal).toBeUndefined(); expect(run.codex!.cleanupFailure).toBeUndefined();
+      expect(endedBeforeItBegan(run)).toBe(true);
+      expect(processRunning(run.pid!)).toBe(false);
+    }
+    expect([...f.calls(), ...fresh.calls()].filter(call => call.method === "turn/start")).toHaveLength(1);
+  });
+  it("ends and records a launch the computer couldn't start at once, whose server never existed (Kiln Run It Again AC-RETRY-04)", async () => {
+    const f = fixture(); const spawnPiped = helperProcess.spawnPiped;
+    // A spawn that throws, as with too many files open, can't be brought about for the work server alone.
+    vi.spyOn(helperProcess, "spawnPiped").mockImplementation((executable, args, options) => {
+      if (args.some(arg => arg.startsWith("shell_environment_policy.set.KILN_CODEX_PROCESS_OWNER="))) throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
+      return spawnPiped(executable, args, options);
+    });
+    const run = await runCodexSession({ ...f.options, control: { operationId: "op-1", attemptId: "try-1", promptDigest: "digest" }, series: { seriesId: "try-1", launchTry: 1 } });
+    expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", control: { attemptId: "try-1" }, spawnError: { code: "EMFILE" }, launchError: "Could not start Codex work server. spawn EMFILE", codex: { cleanup: "tracked_processes_stopped" } });
+    expect(endedBeforeItBegan(run)).toBe(true);
+    expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!.runs).toEqual([run]);
+  });
+  it.skipIf(process.platform === "win32")("is one to launch again when Kiln can't look for what the run before left, and looks again at that run each time (Kiln Run It Again AC-RETRY-01)", async () => {
+    const f = fixture(); await runCodexSession(f.options);
+    const spawnPiped = helperProcess.spawnPiped; let looks = 0;
+    // The computer refusing one more process can't be brought about for this look alone.
+    vi.spyOn(helperProcess, "spawnPiped").mockImplementation((executable, args, options) => {
+      if (!args[0]?.endsWith("codex-process-owners.mjs")) return spawnPiped(executable, args, options);
+      looks++; throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
+    });
+    for (const look of [1, 2]) {
+      const failure = await runCodexSession({ ...f.options, cause: "person_resume" }).then(() => undefined, (error: Error) => error);
+      expect(failure).toBeInstanceOf(LaunchFailed); expect(failure!.message).toBe("Could not establish Codex process ownership. spawn EMFILE");
+      expect(looks).toBe(look);
+      // The engine saves the failed launch as a run with none of Codex's facts.
+      f.record.runs.push({ startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), cause: "person_resume", handoff: "not_started" });
+    }
+    expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+  });
   it.skipIf(process.platform === "win32")("ends a genuinely stalled ownership query within its five-second budget", async () => {
     const f = fixture(); const pidFile = join(f.root, "stalled-query.pid");
     const preload = join(f.root, "stalled-query-preload.mjs");
@@ -177,7 +255,7 @@ syncBuiltinESMExports();\n`);
     { name: "API-key-only", fixture: { apiKey: true }, error: "codex login" },
     { name: "forced API sign-in with unreadable account", fixture: { forcedLogin: "api", accountReadError: true }, error: "API-only sign-in" },
     { name: "another provider", fixture: { provider: "custom" }, error: "OpenAI" },
-    { name: "unreadable configuration", fixture: { configError: true }, error: "Could not inspect Codex provider and hooks" },
+    { name: "unreadable configuration", fixture: { configError: true }, error: "Kiln's check of Codex before the launch got no answer. Codex answered with an error: Fixture refusal config/read" },
     { name: "new managed policy", fixture: { requirements: { unknownMandatoryRestriction: true } }, error: "managed requirement" },
     { name: "CLI version below the minimum", fixture: { version: "0.162.0" }, error: "Codex 0.162.0 is older than Kiln supports. Install Codex 0.162.1 or later: codex update" },
   ])("rechecks $name before a resumed saved conversation and records no new attempt", async example => {
@@ -211,9 +289,9 @@ syncBuiltinESMExports();\n`);
     expect(f.calls().some(call => /^(thread|turn)\//.test(call.method ?? ""))).toBe(false);
     expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)).toBeUndefined();
   });
-  it("preserves an unreadable required provider configuration as a preflight failure", async () => {
+  it("starts no work when Codex can't read its provider configuration, as a check with no answer that may be made again", async () => {
     const f = fixture(); f.set({ configError: true });
-    await expect(runCodexSession(f.options)).rejects.toThrow("Could not inspect Codex provider and hooks");
+    await expect(runCodexSession(f.options)).rejects.toThrow(LaunchFailed);
     expect(f.record.runs).toEqual([]);
     expect(f.calls().some(call => /^(thread|turn)\//.test(call.method ?? ""))).toBe(false);
   });
@@ -311,6 +389,23 @@ syncBuiltinESMExports();\n`);
     expect(await reconcileCodexAttempt({ ...f.options, record })).toBe("ambiguous");
     await expect(runCodexSession({ ...f.options, record, cause: "resume" })).rejects.toThrow(/ambiguous/);
     expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+  });
+  it.each([
+    ["an error of its own", { code: -32603, message: "internal error" }, undefined],
+    ["a refusal", { code: -32000, message: "Authentication required" }, "Authentication required"],
+  ])("settles a prompt Codex answers with %s, with no turn begun, as a launch that never had its work (Kiln Run It Again AC-PAGE-04)", async (_, turnStartError, refusal) => {
+    const f = fixture(); f.set({ turnStartError });
+    const run = await runCodexSession(f.options);
+    expect(run).toMatchObject({ handoff: "not_started", launchError: expect.stringContaining(turnStartError.message), codex: { cleanup: "tracked_processes_stopped" }, endedAt: expect.any(String) });
+    expect(run.codex!.dispatch).toBeUndefined(); expect(run.codex!.turnId).toBeUndefined();
+    expect(run.launchRefusal?.message).toEqual(refusal === undefined ? undefined : expect.stringContaining(refusal));
+    expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!.runs[0]).toMatchObject({ handoff: "not_started" });
+  });
+  it("keeps a prompt Codex answers with an error after announcing its turn as sent, so the work isn't started twice (Kiln Run It Again AC-PAGE-04)", async () => {
+    const f = fixture(); f.set({ turnStartError: { code: -32603, message: "internal error" }, turnBeforeStartError: true });
+    const run = await runCodexSession(f.options);
+    expect(run.codex!.dispatch).toBeDefined();
+    expect(run.handoff).not.toBe("not_started"); expect(run.launchError).toBeUndefined();
   });
   it("reconciles a saved terminal turn and a pre-dispatch crash without starting work", async () => {
     const f = fixture(); const run = await runCodexSession(f.options);

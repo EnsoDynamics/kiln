@@ -12,13 +12,14 @@
   import { modelDefaultsSaves } from "../lib/model-defaults-saves.js";
   import { withCursorModels } from "../lib/models.js";
   import { modelDefaultsPath, routedClick } from "../lib/router.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import { stillSaved } from "../lib/tab-line.js";
   import ModelsTable from "./ModelsTable.svelte";
   import TabLine from "./TabLine.svelte";
 
   let { snapshot, connected, framed = true, children }: { snapshot: Snapshot; connected: boolean; /** False inside another card, as on the Folder missing page. */ framed?: boolean; children?: Snippet } = $props();
   const { config, router } = viewContext();
+  const lock = instructionLock();
   /** The tab as the last save left it, until the next snapshot carries it. */
   let answered = $state.raw<ModelsTabView | undefined>(undefined);
   $effect.pre(() => { void snapshot.modelsTab; answered = undefined; });
@@ -54,7 +55,7 @@
 </script>
 
 <section id="models-sheet" class:card={framed} class:inset={!framed} aria-label="Models for this PRD" data-models-tab>
-  <fieldset disabled={!connected}>
+  <fieldset disabled={!connected || lock.on}>
     {#if tab.table}
       <TabLine tab="models" standing={tab} justSaved={stillSaved(tab, savedAs === tab.revision)} underway={snapshot.feature.state !== "not_started"} busy={pressing} {problem} onsave={keep} onback={goBack}>{@render open()}</TabLine>
     {:else}<div class="alone">{@render open()}</div>{/if}

@@ -23,8 +23,9 @@ export function elapsed(ms: number): string {
  *
  *   stopLine({ doing: { text: "Running phase 3", since } }, now)  // "Running phase 3 · 42 min on this step"
  */
-export function stopLine(stop: { doing?: { text: string; since?: string }; unreadable?: true }, now: Date): string {
+export function stopLine(stop: { doing?: { text: string; since?: string }; unreadable?: true }, now?: Date): string {
   if (stop.unreadable) return "Kiln can't read its state";
-  if (!stop.doing) return "Working";
+  if (!stop.doing) return now ? "Working" : "Last known: Working";
+  if (!now) return `Last known: ${stop.doing.text}`;
   return stop.doing.since ? `${stop.doing.text} · ${elapsed(now.getTime() - Date.parse(stop.doing.since))} on this step` : stop.doing.text;
 }

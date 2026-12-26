@@ -61,6 +61,8 @@
         "delivered": "On a finished run, null otherwise: loops {delivery, test} each {used, limit, skipped}, the runs of each audit against its limit in force at delivery, skipped at a limit of 0; forYou {items, afterDelivery}, each item {id, kind, words, line, problem, action, waits_on, criterion, waived, waived_tag} in the order the finished page lists them, line word for word as each pull request's description has it, and the person actions the requirements place after delivery; pullRequests [{repository, number, url}].",
         "continuation": "On a finished run whose finished page has checked for new phases, null otherwise: check {status, attemptedAt, lastSuccessfulAt, errors}; answer {source, notRead, uncommitted, origin, phases}, with, when a branch holds later work, startFrom {selected, choices}, each choice {branch, available, reason, aheadOfOrigin, worktree, uncommittedCount, prdUncommitted} or {newFromBase}, addedSinceRun [{id, title, file, closedOn}], changedPhases [{id, title, change}] where the branch added no phase, and countedByHand [{kind, commit, committedAt, subject}], the audits run by hand that Continue counts as done; and, when there is something to continue, proposal {id, readiness, phases, problems, continueLabel, baseBranch}; proposal.id is what continue-with-phases takes, and a branch in startFrom.choices is what its --branch takes.",
         "plan_models": "Every row of the plan as the browser shows it, rows Kiln hasn't allocated and planned audit and pull request rows included: id, title, kind, planned, tier (value and reason, phases only) and model (state will_run_on | running_on | ran_on | none_recorded, choice with agentId, model, modelName and effort, from model_defaults | changed, problem, and where Change is offered change { available, reason } and use_default as useDefault). null while no snapshot was saved. kiln model takes the phase id and the model values shown here. skips on an implementation phase's row: {when skipped | skipping | will_skip, steps, ran_anyway, line}, the optional steps it skipped, is skipping or will skip and any it ran though asked to skip, line as the page words it; null when there is nothing to name. skipped_by_limit true on an audit's row whose limit in force is 0.",
+        "held_instruction": "The instruction Kiln can't tell the result of, which every other changing command waits behind, or null: receipt_id, command, origin (browser, command_line, kiln or unknown), by when a Mark complete was given with a name, and accepted_at. state is needs_you while it stands. kiln stop-waiting releases it; kiln exit still works.",
+        "check_failed": "Set while the run couldn't be read again after kiln stop-waiting, otherwise null: reason and released_receipt_id. Nothing starts until kiln check-again, without --phase, succeeds.",
         "terminal_command": "What a terminal can do, on stop, on pause while the run is paused or a restart holds the one piece of work, on each entry of phases_in_progress and run_stops, on requirements.review while it waits, and on after_delivery while a pull request waits to be merged: {kind reopens (the conversation) | starts_new (a new session told where the work stands) | signs_in (its agent is signed out: sign in first), command, state current | stale}, or null with terminal_command_reason, why there is nothing to run. A stop at a usage limit gives its conversation's command, not the one that signs in to another account. stale, with observed_at and reason, is the command last saved, with Kiln closed. Exit the terminal agent before resuming or checking again.",
         "after_delivery": "On a finished run, null otherwise: pullRequests [{repository, number, state open | merged | closed, readAt, mergedAt, mergeCommit, conflicts, order, github}], github being what GitHub last said of it: openedAt, conflicts, behind {commits, readAt} against its base branch, checks {rows [{name, workflow, state passed | failed | running, url}], readAt} on its last push, and failure {at, problem, of} for what the latest reading couldn't read, with what was read before kept; readError; waiting; merge, the merge session's state; planPush; baseBranches. Kiln reads GitHub while a pull request waits or is being merged; github is absent on one it hasn't read."
       },
@@ -747,7 +749,8 @@
         "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: correlated provider evidence identifies the message as received by Claude, Cursor or Antigravity. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
         "operation.effects.message": "not_sent | submitted | received | unknown. A live message keeps session not_started and plan not_advanced.",
         "operation.live_target": "Exact execution/activity/conversation/attempt; the controller resolves it from guarded status, or the retained original receipt on retry.",
-        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Received by Antigravity | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
+        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Received by Antigravity | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -909,7 +912,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -1069,6 +1073,7 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's.",
         "operation.resume_all": "With --all: phases, those the pause held; released, those that went on; refused [{phase, code, reason}], those that stayed stopped and why."
       },
       "errors": [
@@ -1246,7 +1251,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -1386,7 +1392,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -1414,6 +1421,173 @@
             "kiln",
             "start-again",
             "/work/shop/docs/prds/orders",
+            "--only-if-status-matches",
+            "opaque-status-from-kiln",
+            "--command-id",
+            "new-unique-id",
+            "--json"
+          ]
+        }
+      ],
+      "error_meanings": {
+        "invalid_input": "Exit 2: missing/duplicate/unknown arguments, invalid command ID or malformed message. No instruction accepted.",
+        "target_not_found": "Exit 2: no saved work matches the PRD path. Discover canonical paths with kiln status --json.",
+        "ambiguous_target": "Exit 2: path identifies more than one saved execution; use the exact canonical PRD path.",
+        "command_id_conflict": "Exit 2: this ID already belongs to different effective inputs (including token/message). Query the original receipt; a new intention needs a new ID.",
+        "stale_status_token": "Exit 3: execution, controller epoch or relevant control state changed. No new effect; refresh status and obtain fresh operator intent with a new command ID. Do not retarget an old reply.",
+        "busy": "Exit 3: another accepted or unresolved operation owns control. Inspect its receipt before issuing a new instruction.",
+        "control_unavailable": "Exit 3: current browser eligibility or existing authority refuses this action. Read status controls/reason; refreshing alone does not grant permission.",
+        "controller_unreachable": "Exit 4: matching live controller unavailable. New controls require it; command-status can read retained receipts after closure.",
+        "instance_incompatible": "Exit 4: protocol, execution identity or durable-control capability does not match. Restart with compatible Kiln; never try legacy mutation routes.",
+        "state_unavailable": "Exit 4: private state is unreadable, incomplete, corrupt or a durable write failed. No successful acceptance is implied; inspect the receipt if an effect may have begun.",
+        "operation_indeterminate": "Exit 4: on a mutation/lost response, acceptance or effects are unknown. Query command-status with the original ID before any retry. Receipt queries themselves exit 0 when retrieval succeeds, even for indeterminate operations."
+      }
+    },
+    {
+      "path": [
+        "run-audit-again"
+      ],
+      "group": "answer",
+      "purpose": "Start a new session of a delivery audit or test audit whose session ended before its work was resolved and whose conversation can't be reopened, given an optional note, the earlier session's last message and the audit's work so far.",
+      "side_effect": "change",
+      "implemented": true,
+      "availability": "Available on a compatible live controller; status reports current eligibility.",
+      "usage": "kiln run-audit-again <PRD-path> [options]",
+      "arguments": [
+        {
+          "name": "PRD-path",
+          "required": true,
+          "source": "Absolute PRD file/directory from kiln status; relative paths resolve against caller cwd; worktree aliases are accepted."
+        }
+      ],
+      "flags": {
+        "json": {
+          "value": null,
+          "source": "Caller requests JSON; bot-control execution emits one versioned result on stdout, diagnostics on stderr. Existing helpers support JSON help and retain their own execution formats."
+        },
+        "help": {
+          "value": null,
+          "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
+        },
+        "only-if-status-matches": {
+          "value": "status_token",
+          "source": "Copy unchanged from a fresh kiln status <PRD-path> --json; ordinary output does not invalidate it."
+        },
+        "command-id": {
+          "value": "id",
+          "source": "Caller generates a new unique ASCII identifier of 1–128 characters [A-Za-z0-9_.-], preferably a UUID, for one instruction. Reuse only for identical retries."
+        },
+        "message-file": {
+          "value": "path",
+          "source": "Caller writes the note's literal UTF-8 text into this file, not an attachment. Read relative to caller cwd."
+        },
+        "message-from-stdin": {
+          "value": null,
+          "source": "Command runner supplies literal UTF-8 message bytes on standard input; no shell interpolation."
+        },
+        "agent": {
+          "value": "claude_code|codex|cursor|antigravity",
+          "source": "The agent the audit runs on from this session on. Without it, the audit goes on with what kiln status reports for it."
+        },
+        "model": {
+          "value": "value",
+          "source": "A model value from that agent's list, as kiln status reports in each activity's model.choice.model. For Cursor, give the quoted complete named preset with its parameters."
+        },
+        "effort": {
+          "value": "value",
+          "source": "An effort the model offers. Omitted: none for a model that takes no effort, otherwise the default effort the agent reports for the model, refused when it reports none (Claude Code reports none)."
+        }
+      },
+      "required_exclusive_groups": [
+        {
+          "at_most_one": [
+            "message-file",
+            "message-from-stdin"
+          ]
+        }
+      ],
+      "limits": [
+        "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
+        "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
+        "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
+        "Accepted only where the browser offers Run the delivery audit again or Run the test audit again: the audit's session ended before its work was resolved, or never began, and Kiln can't reopen its conversation. While it can, use reply or resume. Unavailable while a session for this PRD is running, a billing restriction would stop a launch or the audit's work can't be read; status gives the reason.",
+        "At most one note source, optional: --message-file or --message-from-stdin, nonempty after outer trim, at most 4000 UTF-16 units. Kiln runs the audit's own check first; a report it accepts returns audit_already_complete, with the note kept unsent and no choice applied.",
+        "--agent and --model go together, as kiln model takes them. The choice is this audit's alone: its later sessions keep to it, and the Audits choice and every other audit stay as they are. It is refused, and the audit left stopped, when it can't launch.",
+        "Starts a new session of the same audit, in the same worktree, branch and audit loop. The earlier session stays in the audit's history, and a completion phase already added isn't added twice."
+      ],
+      "result_fields": {
+        "schema_version": "Public result schema, currently 1.",
+        "ok": "True for accepted/completed instructions; not a guarantee of eventual success. False for admission refusal or an unknown response; inspect operation.state/effects/outcome.",
+        "observed_at": "Collection time in ISO 8601 UTC.",
+        "prd_path": "Canonical absolute PRD directory.",
+        "execution_id": "Internal binding identity, not a public selector.",
+        "errors": "Stable code, message, retryable, next_command and next_argv.",
+        "operation": "Durable receipt with id, command_id, execution_id, target, source, sequence, version, accepted_at, updated_at, state, stage, outcome, reason and effects. Acceptance is separate from effects/completion. States: accepted | in_progress | completed | refused | failed | indeterminate.",
+        "command_id": "Caller-generated instruction ID; reuse unchanged only for identical retries. Query with command-status.",
+        "operation.state": "accepted | in_progress | completed | refused | failed | indeterminate. Null outcome/reason means not yet known or not applicable; failed/completed is not inferred from exit 0.",
+        "operation.stage": "intent | applying | dispatching | settled; persistence/dispatch progress, not proof of provider delivery.",
+        "operation.effects.reply": "not_applicable | not_sent | submitted | delivered | unknown. submitted means provider input was written; delivered requires matching provider conversation evidence.",
+        "operation.effects.session": "not_started | starting | started | unknown. started requires the new session's prompt submitted and its provider start (Claude init or a Codex turn); it does not mean the phase finished.",
+        "operation.effects.plan": "not_advanced | advanced | unknown. advanced accepts completion once; it does not promise the next model turn started.",
+        "operation.outcome": "session_started, audit_already_complete (nothing started; the note is not sent), or a failure: check_unavailable, choice_unavailable, control_unavailable, dispatch_not_started or dispatch_unconfirmed.",
+        "operation.reason": "Refusal/failure/uncertainty explanation, or null. A completed operation may still have a domain outcome requiring operator choice.",
+        "operation.reply_text": "The note, only when audit_already_complete left it unsent; otherwise null, since the note is part of the new session's first message.",
+        "operation.acknowledged_by": "ID of the explicit advance operation acknowledging an unsent reply, otherwise null. Text is retained and never sent by acknowledgement.",
+        "operation.session_id": "Kiln session selector when an attempt is correlated; optional, distinct from provider conversation ID.",
+        "operation.phase_key": "Recorded phase/audit/delivery storage key when correlated; optional.",
+        "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
+        "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
+        "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
+      },
+      "errors": [
+        "invalid_input",
+        "target_not_found",
+        "ambiguous_target",
+        "command_id_conflict",
+        "stale_status_token",
+        "busy",
+        "control_unavailable",
+        "controller_unreachable",
+        "instance_incompatible",
+        "state_unavailable",
+        "operation_indeterminate"
+      ],
+      "exits": {
+        "0": "Instruction accepted or receipt replayed; inspect state/effects/outcome. Completed domain outcomes such as phase_already_complete and completion_checks_failed do not change this exit.",
+        "2": "Invalid input/target or command_id_conflict; no new instruction accepted.",
+        "3": "stale_status_token, busy, control_unavailable or unsent_reply_acknowledgement_required; no newly accepted change.",
+        "4": "Controller/protocol/state unavailable or operation_indeterminate; acceptance/effects must not be guessed."
+      },
+      "examples": [
+        {
+          "request": "The audit's session ended without a report; have Kiln run it again with a note.",
+          "argv": [
+            "kiln",
+            "run-audit-again",
+            "/work/shop/docs/prds/orders",
+            "--message-file",
+            "/tmp/my note.txt",
+            "--only-if-status-matches",
+            "opaque-status-from-kiln",
+            "--command-id",
+            "new-unique-id",
+            "--json"
+          ]
+        },
+        {
+          "request": "Run it again on Claude Code · Sonnet at high effort.",
+          "argv": [
+            "kiln",
+            "run-audit-again",
+            "/work/shop/docs/prds/orders",
+            "--agent",
+            "claude_code",
+            "--model",
+            "sonnet",
+            "--effort",
+            "high",
             "--only-if-status-matches",
             "opaque-status-from-kiln",
             "--command-id",
@@ -1504,7 +1678,8 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
-        "operation.reset": "forgets (the counts Kiln discarded: phaseResults, sessions, stops, waivers, audits, deliveries) and new_execution_id, saved before the record changed."
+        "operation.reset": "forgets (the counts Kiln discarded: phaseResults, sessions, stops, waivers, audits, deliveries) and new_execution_id, saved before the record changed.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -1633,7 +1808,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -1789,7 +1965,8 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
-        "operation.effects.takeover": "not_requested | requested | checkpoint_pending | released | withdrawn | unknown (withdrawn: a browser Cancel pause withdrew it before its stop); status.live_control.takeover holds latest release progress/reason."
+        "operation.effects.takeover": "not_requested | requested | checkpoint_pending | released | withdrawn | unknown (withdrawn: a browser Cancel pause withdrew it before its stop); status.live_control.takeover holds latest release progress/reason.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -1903,7 +2080,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -2017,7 +2195,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -2131,7 +2310,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -2249,7 +2429,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -2403,7 +2584,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -2601,7 +2783,8 @@
         "operation.outcome": "completed records the change; the activities that haven't started take it from their next resolution. It starts no session.",
         "operation.reason": "Refusal/failure/uncertainty explanation, or null. A completed operation may still have a domain outcome requiring operator choice.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -3690,7 +3873,7 @@
         "check-again"
       ],
       "group": "answer",
-      "purpose": "Recheck the dedicated browser recovery state; phase completion uses verify-and-advance.",
+      "purpose": "Recheck the dedicated browser recovery state; phase completion uses verify-and-advance. When the run couldn't be read again after kiln stop-waiting, it reads the whole run again and starts nothing.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -3721,7 +3904,7 @@
         },
         "phase": {
           "value": "id",
-          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops. While status shows check_failed, check-again without it reads the whole run again, and with it is refused."
         }
       },
       "required_exclusive_groups": [],
@@ -3744,7 +3927,7 @@
         "operation.effects.reply": "not_applicable | not_sent | submitted | delivered | unknown. submitted means provider input was written; delivered requires matching provider conversation evidence.",
         "operation.effects.session": "not_started | starting | started | resumed | unknown. started is Check Preflight again's fresh preflight session at a preflight stop; resumed requires a correlated saved attempt and provider start; neither means the activity finished.",
         "operation.effects.plan": "not_advanced | advanced | unknown. advanced accepts completion once; it does not promise the next model turn started.",
-        "operation.outcome": "completed or the applicable existing recovery outcome; phase completion uses verify-and-advance. At a preflight stop, Check Preflight again launches a fresh preflight session: the operation completes with outcome session_started and effects.session started once that session's prompt is submitted and it reports its start; read the new result from status, not the receipt. completion_checks_failed and still_stopped apply only to stops that rerun completion checks.",
+        "operation.outcome": "completed or the applicable existing recovery outcome; phase completion uses verify-and-advance. At a preflight stop, Check Preflight again launches a fresh preflight session: the operation completes with outcome session_started and effects.session started once that session's prompt is submitted and it reports its start; read the new result from status, not the receipt. completion_checks_failed and still_stopped apply only to stops that rerun completion checks. After a check that failed behind kiln stop-waiting (status check_failed), it settles completed, or failed with check_unavailable when the run still can't be read.",
         "operation.reason": "Refusal/failure/uncertainty explanation, or null. A completed operation may still have a domain outcome requiring operator choice.",
         "operation.reply_text": "Normalized literal accepted reply, or null for non-reply commands. A phase_already_complete reply stays not_sent and retained for the saved history lifetime.",
         "operation.acknowledged_by": "ID of the explicit advance operation acknowledging an unsent reply, otherwise null. Text is retained and never sent by acknowledgement.",
@@ -3753,7 +3936,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -3801,6 +3985,124 @@
         "instance_incompatible": "Exit 4: protocol, execution identity or durable-control capability does not match. Restart with compatible Kiln; never try legacy mutation routes.",
         "state_unavailable": "Exit 4: private state is unreadable, incomplete, corrupt or a durable write failed. No successful acceptance is implied; inspect the receipt if an effect may have begun.",
         "operation_indeterminate": "Exit 4: on a mutation/lost response, acceptance or effects are unknown. Query command-status with the original ID before any retry. Receipt queries themselves exit 0 when retrieval succeeds, even for indeterminate operations."
+      }
+    },
+    {
+      "path": [
+        "stop-waiting"
+      ],
+      "group": "answer",
+      "purpose": "Stop waiting for the instruction Kiln can't tell the result of and check the run, as Stop waiting and check the run on the run's page does (Kiln Run It Again AC-HOLD-03). Kiln records that instruction as not finished, reads the run again from its documents, git and processes, and leaves the run where it stands. No session starts, nothing the instruction did is undone, and Kiln doesn't carry it out again by itself; sessions already working are left alone. Work found waiting to go on waits for kiln continue.",
+      "side_effect": "change",
+      "implemented": true,
+      "availability": "Available on a compatible live controller while status shows a held_instruction with nothing running for it; status lists stop-waiting among the run's controls, with why not. A run from an older Kiln refuses it as instance_incompatible.",
+      "usage": "kiln stop-waiting <PRD-path> [options]",
+      "arguments": [
+        {
+          "name": "PRD-path",
+          "required": true,
+          "source": "Absolute PRD file/directory from kiln status; relative paths resolve against caller cwd; worktree aliases are accepted."
+        }
+      ],
+      "flags": {
+        "json": {
+          "value": null,
+          "source": "Caller requests JSON; bot-control execution emits one versioned result on stdout, diagnostics on stderr. Existing helpers support JSON help and retain their own execution formats."
+        },
+        "help": {
+          "value": null,
+          "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
+        },
+        "only-if-status-matches": {
+          "value": "status_token",
+          "source": "Copy unchanged from a fresh kiln status <PRD-path> --json; ordinary output does not invalidate it."
+        },
+        "command-id": {
+          "value": "id",
+          "source": "Caller generates a new unique ASCII identifier of 1–128 characters [A-Za-z0-9_.-], preferably a UUID, for one instruction. Reuse only for identical retries."
+        }
+      },
+      "required_exclusive_groups": [],
+      "limits": [
+        "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
+        "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
+        "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying."
+      ],
+      "result_fields": {
+        "schema_version": "Public result schema, currently 1.",
+        "ok": "True for accepted/completed instructions; not a guarantee of eventual success. False for admission refusal or an unknown response; inspect operation.state/effects/outcome.",
+        "observed_at": "Collection time in ISO 8601 UTC.",
+        "prd_path": "Canonical absolute PRD directory.",
+        "execution_id": "Internal binding identity, not a public selector.",
+        "errors": "Stable code, message, retryable, next_command and next_argv.",
+        "operation": "Durable receipt with id, command_id, execution_id, target, source, sequence, version, accepted_at, updated_at, state, stage, outcome, reason and effects. Acceptance is separate from effects/completion. States: accepted | in_progress | completed | refused | failed | indeterminate.",
+        "command_id": "Caller-generated instruction ID; reuse unchanged only for identical retries. Query with command-status.",
+        "operation.state": "accepted | in_progress | completed | refused | failed | indeterminate. Null outcome/reason means not yet known or not applicable; failed/completed is not inferred from exit 0.",
+        "operation.stage": "intent | applying | dispatching | settled; persistence/dispatch progress, not proof of provider delivery.",
+        "operation.effects.reply": "not_applicable | not_sent | submitted | delivered | unknown. submitted means provider input was written; delivered requires matching provider conversation evidence.",
+        "operation.effects.session": "Always not_started.",
+        "operation.effects.plan": "Always not_advanced.",
+        "operation.outcome": "stopped_waiting: the held instruction is recorded as not finished and the run was read again. check_unavailable: the instruction is recorded as not finished, but the run couldn't be read again; nothing starts until kiln check-again succeeds. not_applied: nothing was released, because the instruction settled by itself first or Kiln stopped before releasing it.",
+        "operation.reason": "Refusal/failure/uncertainty explanation, or null. A completed operation may still have a domain outcome requiring operator choice.",
+        "operation.reply_text": "Always null.",
+        "operation.acknowledged_by": "ID of the explicit advance operation acknowledging an unsent reply, otherwise null. Text is retained and never sent by acknowledgement.",
+        "operation.session_id": "Kiln session selector when an attempt is correlated; optional, distinct from provider conversation ID.",
+        "operation.phase_key": "Recorded phase/audit/delivery storage key when correlated; optional.",
+        "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
+        "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
+        "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "released": "The receipt IDs this instruction released, once it has settled as stopped_waiting or check_unavailable; one at most.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
+      },
+      "errors": [
+        "invalid_input",
+        "target_not_found",
+        "ambiguous_target",
+        "command_id_conflict",
+        "stale_status_token",
+        "busy",
+        "control_unavailable",
+        "controller_unreachable",
+        "instance_incompatible",
+        "state_unavailable",
+        "operation_indeterminate",
+        "check_unavailable"
+      ],
+      "exits": {
+        "0": "Instruction accepted or receipt replayed; inspect state/effects/outcome. Completed domain outcomes such as phase_already_complete and completion_checks_failed do not change this exit.",
+        "2": "Invalid input/target or command_id_conflict; no new instruction accepted.",
+        "3": "stale_status_token, busy or control_unavailable; no newly accepted change.",
+        "4": "Controller/protocol/state unavailable, operation_indeterminate, or check_unavailable from a replayed instruction whose check failed; acceptance/effects must not be guessed."
+      },
+      "examples": [
+        {
+          "request": "Kiln is waiting on an instruction it can't settle. Stop waiting for it.",
+          "argv": [
+            "kiln",
+            "stop-waiting",
+            "/work/shop/docs/prds/orders",
+            "--only-if-status-matches",
+            "opaque-status-from-kiln",
+            "--command-id",
+            "new-unique-id",
+            "--json"
+          ]
+        }
+      ],
+      "error_meanings": {
+        "invalid_input": "Exit 2: missing/duplicate/unknown arguments, invalid command ID or malformed message. No instruction accepted.",
+        "target_not_found": "Exit 2: no saved work matches the PRD path. Discover canonical paths with kiln status --json.",
+        "ambiguous_target": "Exit 2: path identifies more than one saved execution; use the exact canonical PRD path.",
+        "command_id_conflict": "Exit 2: this ID already belongs to different effective inputs (including token/message). Query the original receipt; a new intention needs a new ID.",
+        "stale_status_token": "Exit 3: execution, controller epoch or relevant control state changed. No new effect; refresh status and obtain fresh operator intent with a new command ID. Do not retarget an old reply.",
+        "busy": "Exit 3: another accepted or unresolved operation owns control. Inspect its receipt before issuing a new instruction.",
+        "control_unavailable": "Exit 3: current browser eligibility or existing authority refuses this action. Read status controls/reason; refreshing alone does not grant permission.",
+        "controller_unreachable": "Exit 4: matching live controller unavailable. New controls require it; command-status can read retained receipts after closure.",
+        "instance_incompatible": "Exit 4: protocol, execution identity or durable-control capability does not match. Restart with compatible Kiln; never try legacy mutation routes.",
+        "state_unavailable": "Exit 4: private state is unreadable, incomplete, corrupt or a durable write failed. No successful acceptance is implied; inspect the receipt if an effect may have begun.",
+        "operation_indeterminate": "Exit 4: on a mutation/lost response, acceptance or effects are unknown. Query command-status with the original ID before any retry. Receipt queries themselves exit 0 when retrieval succeeds, even for indeterminate operations.",
+        "check_unavailable": "Exit 4: the instruction was released, but the run couldn't be read again. Fix what the reason names, then run kiln check-again."
       }
     },
     {
@@ -3896,7 +4198,8 @@
         "operation.waiver_id": "With --confirm: the saved waiver's ID for marked_complete or continued; absent otherwise.",
         "operation.changes": "With --confirm and check_results_changed: each item that newly fails, newly passes or changed text, as { check, subject, change, before, after }. Nothing was waived; read kiln status for the new check run.",
         "operation.action": "The journal action this instruction was recorded as: check-again or verify-and-advance without --confirm, waive-and-advance with it.",
-        "mark_complete": "On a recheck that settled as completion_checks_failed, or as check_unavailable where the work can go on without its check: the stop's offer to go on without a fix { offered, label, activity, heading, sentence, checks, unfinished_reason, check_run_id, items, next_activity, resulting_label, next_argv }, or { offered: false, reason } when the stop has moved on."
+        "mark_complete": "On a recheck that settled as completion_checks_failed, or as check_unavailable where the work can go on without its check: the stop's offer to go on without a fix { offered, label, activity, heading, sentence, checks, unfinished_reason, check_run_id, items, next_activity, resulting_label, next_argv }, or { offered: false, reason } when the stop has moved on.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -4068,7 +4371,8 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
-        "operation.located": "On an accepted answer: { repository, folder }, with label and phase for located_phase_starting, and phase and facts (what still holds the stop) for located_still_stopped."
+        "operation.located": "On an accepted answer: { repository, folder }, with label and phase for located_phase_starting, and phase and facts (what still holds the stop) for located_still_stopped.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -4286,7 +4590,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -4419,7 +4724,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -4477,7 +4783,7 @@
       "purpose": "Exit Kiln for this run, as Exit Kiln in its header does (Kiln Home Status and Navigation AC-EXIT-08). With neither flag it is the one Exit Kiln: nothing is interrupted, Kiln stops in its terminal with a success status, leaves no agent process behind and changes no pull request, branch, worktree or saved record. While the run is working, --after-current-step lets the current step finish and exits once the run is no longer working, starting nothing new meanwhile (kiln cancel-exit cancels it), and --now interrupts the running session as Ctrl+C does and exits. Every open page says the run has exited, and the terminal's last line gives the command that opens the PRD again.",
       "side_effect": "change",
       "implemented": true,
-      "availability": "Available on a compatible live controller for any run no live home screen started; status lists exit with the modes that fit now (modes) and why not. A run a live home screen started is refused as control_unavailable, with kiln home exit, run in that home screen's folder, as the next step: exiting the home screen stops it and every run it started. --after-current-step and --now need a run with the home feature; a run from an older Kiln refuses them as instance_incompatible and takes kiln exit with neither flag as before.",
+      "availability": "Available on a compatible live controller for any run no live home screen started; status lists exit with the modes that fit now (modes) and why not. A run a live home screen started is refused as control_unavailable, with kiln home exit, run in that home screen's folder, as the next step: exiting the home screen stops it and every run it started. --after-current-step and --now need a run with the home feature; a run from an older Kiln refuses them as instance_incompatible and takes kiln exit with neither flag as before. An instruction Kiln can't tell the result of (status held_instruction) never holds it back: that instruction is left for the next start to settle.",
       "usage": "kiln exit <PRD-path> [--after-current-step | --now] [options]",
       "arguments": [
         {
@@ -4550,7 +4856,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",
@@ -4680,7 +4987,8 @@
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
-        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
+        "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
+        "held_by": "On a busy refusal caused by an instruction Kiln can't tell the result of: that instruction, as status held_instruction gives it; otherwise absent. A replay keeps the original refusal's."
       },
       "errors": [
         "invalid_input",

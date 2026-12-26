@@ -15,6 +15,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { terminalColors } from "../terminal-output.js";
 import { formatDecisionLine, whereItStands } from "../underway-output.js";
+import { stopWaitingFor } from "../test-support/held-instruction.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { startLocalServer } from "../server/local-server.js";
@@ -27,6 +28,7 @@ import { readBaseline } from "./plan-reconciliation.js";
 import { parallelStatusText } from "../control/client.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { reviewCodexFixtureWarning, writeSettings } from "../test-support/model-choices.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { tagText } from "../../view/src/lib/accounts.js";
 
 let harness: Harness | undefined; let release: (() => void) | undefined; let codex: ReturnType<typeof codexWorkFixture> | undefined;
@@ -345,6 +347,35 @@ describe("a phase waiting for usage", () => {
     engine.liftExitHold("home");
     await done("4");
   });
+
+  // Kiln Run It Again AC-HOLD-03: a phase that only the limit holds back is one Kiln would start by itself.
+  it("starts nothing at its reset after Stop waiting, which leaves it and the phase its limit held back for Resume Kiln", async () => {
+    const account = usage();
+    const { h, gate, script, done } = await parallelRun(["None", "None", "None"], { engineOptions: account.options });
+    const { engine } = h;
+    script({
+      1: [{ actions: [{ touch: `${gate.path("1")}.here` }, { waitForFile: gate.path("1") }, { write: { path: "src/1.txt", content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] }, wholePhase("1")],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })], 3: [parallelSession("src/3.txt")],
+    });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    account.fill(); gate.open("1");
+    await waitFor(() => states(engine)["1"] === "waiting");
+    gate.open("2"); await done("2"); await engine.settled();
+    expect(engine.record.phases["3"]).toBeUndefined();
+    await stopWaitingFor(engine, h.stateDirectory);
+    const waits = () => {
+      expect(buildSnapshot(engine).restartReview).toMatchObject({ phases: [{ activityKey: "1", action: "wait" }, { activityKey: "3", action: "start" }] });
+      expect(h.claudeCalls()).toHaveLength(2);
+    };
+    waits();
+    account.to(account.reset * 1000 + 61_000);
+    await account.claude.refreshAccount();
+    // Longer than the reset takes to bring the next look at the schedule.
+    await new Promise(resolve => setTimeout(resolve, 1_500)); await engine.settled(); waits();
+    expect(await submit(engine, "continue")).toMatchObject({ state: "completed" });
+    await done("1"); await done("3");
+  });
 });
 
 /**
@@ -538,7 +569,7 @@ describe("a stop of the whole run", () => {
     await waitFor(() => engine.controlView("3").controls.some(one => one.name === "resume" && one.available));
     h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
     const resume = await submit(engine, "resume", "3");
-    expect(resume, resume.reason ?? undefined).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
+    expect(resume, resume.reason ?? undefined).toMatchObject({ state: "failed", outcome: "billing_hold" });
     await waitFor(() => engine.record.billing?.hold?.phaseKey === "3");
     expect(buildSnapshot(engine).runStops!.map(stop => [stop.phaseId, stop.kind])).toEqual([["run", "plan"], ["3", "billing"]]);
     expect(buildSnapshot(engine).needsYou!.phaseId).toBe("run");
@@ -800,7 +831,8 @@ describe("after an interruption", () => {
     expect(text).toMatch(/\n {2}Phase 2 · [^\n]* · needs you · launch waits for the billing approval on this phase · --phase 2/);
     expect(text).not.toMatch(/running/);
     expect(engine.restartReview).toBeUndefined();
-    expect(first()).toMatchObject({ state: "working", steps: expect.any(Array) });
+    // Nothing runs for it while the approval is outstanding, so nothing says it works (Kiln Run It Again AC-LIVE-02).
+    expect(first()).toMatchObject({ state: "interrupted", steps: expect.any(Array) }); expect(saidWorking(h)).toEqual([]);
     expect(first()?.needsYou).toBeUndefined();
     // Phase 1 is stopped only by phase 2's decision, so its command waits for that, and the decision's own card says what to decide first (Kiln Follow Your Run UI AC-SESSION-03).
     const terminalOf = (key: string) => buildSnapshot(engine).work!.find(card => card.key === key)!.terminal;

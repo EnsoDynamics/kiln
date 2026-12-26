@@ -20,6 +20,12 @@ section to the new version.
 - A PRD can build its phases two or three at a time, and Kiln says what that saves and costs.
 - Settings and models can be saved as your defaults from any PRD.
 - A pull request that waits or merges shows what GitHub itself says of it.
+- When a session ends before the agent has its instructions, which can happen on a busy computer,
+  Kiln starts it again by itself instead of stopping the run.
+- A step shows as working only while its session is running, and when Kiln can't tell whether an
+  instruction finished, the page names it and lets you stop waiting for it.
+- When an audit stops and its conversation can't be reopened, one button has Kiln run it again, on
+  another agent or model if you like.
 
 ### Added
 
@@ -76,6 +82,29 @@ section to the new version.
   token, and a command that acts on one phase names it with `--phase`, by the part it is on when
   the phase split itself. Restart any Kiln still running an earlier version
   before using these options.
+- A session that fails to start, or ends before the agent has its instructions, is started again by
+  Kiln itself, up to three launches in all, on every agent and for every kind of session. The run's
+  page shows an ordinary start meanwhile. The session's details, and `earlier_launches` in
+  `kiln status --detail full`, list the launches that didn't get through and what Kiln found. A
+  usage limit, a billing hold or an agent that isn't installed or signed in is handled as before.
+- When the computer is too busy to say whether a session is still running, its step reads
+  **Checking session** on the run's page, the home screen and in `kiln status` instead of a running
+  timer, and says why. Kiln checks again every five seconds and starts nothing in its place
+  meanwhile. `kiln status --json` lists these under `unconfirmed_sessions`, and `working_sessions`
+  counts only the sessions Kiln has confirmed.
+- When Kiln can't tell whether an instruction finished, such as a model choice for every PRD that it
+  was killed in the middle of saving, a card directly under the bar names it, says where it
+  came from and when, and offers **Stop waiting and check the run**. That records the instruction as
+  not finished, reads the run again and shows where it stands, starting nothing. `kiln stop-waiting`
+  does the same, `kiln status` reports `held_instruction`, and every button or command refused
+  meanwhile says which instruction holds it back.
+- A stopped delivery audit or test audit whose conversation can't be reopened now has **Have Kiln
+  run the audit again** on its card. The button starts a new session of the same audit, which is told what
+  the earlier one said, committed and added to the plan, and carries on from there. **Change** picks
+  another agent, model or effort for that audit alone, and you can add a note. While the
+  conversation can be reopened, its card offers **Resume** as before.
+- `kiln run-audit-again` does the same from the command line, with an optional note and
+  `--agent`, `--model` and `--effort`.
 
 ### Changed
 
@@ -107,6 +136,9 @@ section to the new version.
   and names the feature branch once it has started.
 - With more than one phase at once and fallbacks used near a usage limit, an account's threshold comes down
   5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+- When all three launches of a session end before the agent has its instructions, the stop says what
+  Kiln found and that it tried again by itself, whichever step it is. A preflight still doesn't stop
+  the run: it ends as No report, and its row says the same.
 - On an Amazon EC2, Azure or Google Compute Engine server with no desktop installed, Kiln no longer
   shows **Keep this computer awake** or prints "Can’t keep this computer awake", because those
   servers don't go to sleep when idle. Older EC2 types such as T2, and every other computer, are
@@ -159,6 +191,42 @@ section to the new version.
 - A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
   with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
   phase on such a branch as closed during the run.
+- A launch that failed no longer leaves the button or command that started it waiting for a result,
+  which held back every later instruction. When Claude Code ends without saying whether it had its
+  instructions, Kiln says so, doesn't send them again by itself, and **Check again** settles it from
+  the saved conversation.
+- When Codex refuses to start a session you asked for, such as while it is signed out, the run takes
+  your next instruction again without restarting Kiln. A command whose session a check held back now
+  says what the check found.
+- Kiln no longer crashes when the computer has too many files open for a check it makes before a
+  session starts. It makes the check again.
+- A step no longer shows as working, with its timer running, after its session has ended. Kiln now
+  checks every five seconds that each session is still running, so an open page changes by itself
+  within a few seconds. Nor does a step that is waiting for a billing approval, a pause, an exit or
+  **Resume Kiln** before it can start.
+- A home screen page whose Kiln has stopped answering says so within 15 seconds, instead of showing
+  its runs as working with their times going up. A page that has lost its Kiln no longer names a
+  step, a pause or an exit as still under way.
+- With **In parallel** chosen and one phase in progress, `kiln status` no longer says that phase is
+  being implemented after Kiln has stopped.
+- When Kiln can't save an instruction you give it, such as on a full disk, the run's page and
+  `kiln status` now say that Kiln has to be started again, once the step it is on ends. The page used
+  to go on showing that step as working.
+- A Kiln started again after a crash no longer shows a session that is gone as working, or refuses
+  every button and command because of it. It records the session as ended and goes on from there,
+  including starting a session again that ended before the agent had its instructions.
+- A Kiln started again reads from the run's record whether an instruction it was killed in the middle
+  of took effect: a pause, **Continue**, **Start the build**, **Merge**, feedback, an exit, or a change
+  of settings or model. One that didn't no longer holds up the run or is reported as done.
+- **Exit Kiln** and `kiln exit` are no longer refused, or left waiting, because Kiln can't tell
+  whether another instruction finished. The run's exit page still names the step it would interrupt.
+- When Kiln can't resume a session because its conversation has gone, the stop describes the session's
+  latest run instead of an older one, and no longer says Kiln was interrupted when the
+  session had ended at a usage limit.
+- **Pause now** on an Antigravity CLI session no longer leaves a command running that it says was stopped,
+  when the session ended just after starting it.
+- A Codex conversation whose saved file is gone no longer offers **Resume** again and again. The page
+  now says Codex no longer has it and offers what works without it.
 - Work started from a brief or an intake record goes by its PRD's title once the PRD is written.
   Until then its name leaves out a "Brief", "Business Intent" or "Requirements Intake" label
   before or after it, set off by a colon or dash. Runs already started change too.

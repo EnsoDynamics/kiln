@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
+import type { Readable } from "node:stream";
 
 /** Two minutes: the limit on every git, gh and helper claude call (technical design, "Dependencies"). */
 export const HELPER_TIMEOUT_MS = 2 * 60 * 1000;
@@ -134,7 +135,9 @@ function startHelper(executable: string, args: string[], options: HelperOptions)
       resolve(result);
     };
 
-    const child = spawnDetached(executable, args, { cwd: options.cwd, env, stdin: options.input === undefined ? "ignore" : "pipe" });
+    let child: PipedChild;
+    try { child = spawnPiped(executable, args, { cwd: options.cwd, env, stdin: options.input === undefined ? "ignore" : "pipe" }); }
+    catch (error) { resolve({ exitCode: null, stdout, stderr, failure: (error as Error).message }); return; }
     let timer = setTimeout(() => terminate(`timed out after ${timeoutMs / 1000} seconds`, "SIGTERM"), timeoutMs);
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -143,8 +146,8 @@ function startHelper(executable: string, args: string[], options: HelperOptions)
       child.stdin!.on("error", () => undefined);
       child.stdin!.end(options.input);
     }
-    child.stdout!.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
-    child.stderr!.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.on("error", (error) => finish({ exitCode: null, stdout, stderr, failure: error.message }));
     child.on("close", (code, signal) => {
       closed = true;
@@ -178,6 +181,23 @@ export function spawnDetached(executable: string, args: string[], options: { cwd
     shell: viaShell,
     stdio: [options.stdin, "pipe", "pipe"],
   });
+}
+
+/** A child whose output Kiln reads. */
+export type PipedChild = ChildProcess & { stdout: Readable; stderr: Readable };
+
+/**
+ * `spawnDetached` for a caller that reads the child's output at once. A computer with too many files
+ * open gives Node a child with no pipes and reports why only later, so that is thrown here, as Node
+ * itself throws the other failures it finds at once.
+ *
+ *   const child = spawnPiped("codex", ["app-server"], { cwd, env, stdin: "pipe" });
+ */
+export function spawnPiped(executable: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; stdin: "ignore" | "pipe" }): PipedChild {
+  const child = spawnDetached(executable, args, options);
+  if (child.stdout && child.stderr && (child.stdin || options.stdin === "ignore")) return child as PipedChild;
+  child.on("error", () => { /* The same failure, which is thrown here. */ });
+  throw Object.assign(new Error(`The computer couldn't start ${executable}: too many files are open.`), { code: "EMFILE" });
 }
 
 /**

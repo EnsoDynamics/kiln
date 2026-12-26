@@ -2,9 +2,10 @@
   import type { BillingCard } from "../../../src/billing/cards.js";
   import { billingApproval } from "../lib/api.js";
   import { usedByWords } from "../lib/models.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
 
   let { billing, connected, reading }: { billing: BillingCard | undefined; connected: boolean; reading: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const separate = $derived(billing?.separate);
   let pressing = $state(false);
@@ -26,7 +27,7 @@
     <p>{separate.terms}</p>
     {#if separate.usedBy.length}<p>Used by: {usedByWords(separate.usedBy)}. They wait for this choice.</p>{/if}
     <p>{separate.instructions}{#if billing?.settingsUrl}{" "}<a href={billing.settingsUrl} target="_blank" rel="noreferrer">Open {billing.title} billing settings ↗</a>{/if}</p>
-    <label><input type="checkbox" checked={!!separate.accepted} disabled={!!separate.accepted || !connected || pressing || reading || !separate.canAccept}
+    <label><input type="checkbox" checked={!!separate.accepted} disabled={lock.held || !!separate.accepted || !connected || pressing || reading || !separate.canAccept}
       onclick={(event) => { event.preventDefault(); void accept(); }} />
       <span class:accepted={!!separate.accepted}>{separate.accepted ? "Accepted for this run." : "Allow separate charges for this run"}</span>
     </label>

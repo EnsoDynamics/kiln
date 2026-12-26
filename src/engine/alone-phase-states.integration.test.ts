@@ -6,8 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { drivenRun, LAND, planOf } from "../test-support/parallel-run.js";
 import type { Receipt } from "../control/commands.js";
+import { offlineView } from "../control/offline-view.js";
+import { failingLaunches } from "../test-support/launch-failures.js";
+import { headerLine } from "./run-words.js";
 import type { CheckResult } from "../state/records.js";
-import type { Engine } from "./engine.js";
+import type { Engine, EngineOptions } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 import { whereItStands } from "../underway-output.js";
 
@@ -20,8 +23,8 @@ const ATTENDED = { 1: "**Attended:** the person signs in" };
 const wholePhase = (id: string): ScenarioSession => ({ actions: [{ write: { path: `src/${id}.txt`, content: "work\n" } }, { close: true }, { commit: `feat: ${id}` }, LAND, { result: "Landed." }, { exit: 0 }] });
 
 /** A run whose first phase needs the person, so it runs alone in the PRD's worktree, and whose second waits for it. */
-async function aloneFirst() {
-  const made = await drivenRun(["None", "1"], { files: planOf(["None", "1"], ATTENDED), engineOptions: { stopWaitMs: 500 } });
+async function aloneFirst(engineOptions: Partial<EngineOptions> = {}) {
+  const made = await drivenRun(["None", "1"], { files: planOf(["None", "1"], ATTENDED), engineOptions: { stopWaitMs: 500, ...engineOptions } });
   harness = made.h;
   return made;
 }
@@ -44,6 +47,10 @@ describe("the phase in the PRD's worktree", () => {
     expect(h.engine.record.phases["1"]?.worksIn).toBe("prd_worktree");
     // With one phase holding a place, the state row is today's and the line adds the maximum and the phase that runs alone (AC-PAGE-03).
     expect(buildSnapshot(h.engine).parallelHeader).toEqual({ maximum: 2, addition: { kind: "runs_alone", phase: "1" } });
+    // Read with that Kiln gone, as `kiln status` reads the snapshot it saved, nothing says the phase is being implemented (Kiln Run It Again AC-LIVE-01).
+    const saved = buildSnapshot(h.engine);
+    expect(headerLine(saved)).toMatchObject({ label: "Running phase 1" });
+    expect(headerLine(offlineView(saved))).toMatchObject({ label: "Interrupted", subject: expect.stringContaining("Phase 1") });
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
     await engine.decide({ review: true });
@@ -55,6 +62,20 @@ describe("the phase in the PRD's worktree", () => {
     expect(await engine.start()).toMatchObject({ ok: true });
     await done("2");
     expect(engine.latestSession("1")!.runs.map(run => run.cause)).toEqual(["launch", "resume"]);
+  });
+
+  it("reads Interrupted while an exit holds back its next launch, and goes on when the exit is called off (Kiln Run It Again AC-LIVE-01)", async () => {
+    const { h, script, done } = await aloneFirst({ launchControls: failingLaunches(["fails"]).controls, launchBackoffMs: [1_000, 1_000] });
+    script({ 1: [wholePhase("1")], 2: [wholePhase("2")] });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.engine.latestSession("1")?.runs[0]?.endedAt !== undefined);
+    h.engine.holdForHomeExit();
+    await waitFor(() => h.engine.launchHeldBack("1") === "exit");
+    const held = headerLine(buildSnapshot(h.engine))!;
+    expect(held.label).toBe("Interrupted"); expect(held.subject).toContain("Phase 1");
+    h.engine.liftExitHold("home");
+    await waitFor(() => headerLine(buildSnapshot(h.engine))?.label === "Running phase 1");
+    await done("1");
   });
 
   it("has its own Needs you card, page and actions while the run's stop stands (AC-PAGE-01)", async () => {

@@ -363,9 +363,9 @@ A stop says what is missing, in the place where the work was, and gives every wa
 
 - [ ] **AC-STOP-05 — A stopped audit has the same card as other stopped work.** It has no page of its own, and its terminal command is in view on the card (STOP-001).
   - Added in refinement.
-  - Kiln Run It Again isn't merged, so its PRD isn't in this branch. Whichever of the two changes merges second adds the lines that say this criterion replaces all of its AC-PAGE-06, and these parts of others:
-    - AC-RETRY-03, AC-PAGE-01, AC-PAGE-02 and AC-PAGE-05: a card on the run page in place of a page of its own, with the terminal command in view, and marking the audit done offered as AC-WAIVE-01 says. The rest remains.
-    - AC-HOLD-03: the card for an instruction whose result Kiln doesn't know stands directly under the bar, not above everything else. The rest remains.
+  - Replaces: AC-PAGE-06 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md`.
+  - Replaces in part: AC-RETRY-03, AC-PAGE-01, AC-PAGE-02 and AC-PAGE-05 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a card on the run page in place of a page of its own, with the terminal command in view, and marking the audit done offered as AC-WAIVE-01 says; the rest remains).
+  - Replaces in part: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (the card for an instruction whose result Kiln doesn't know stands directly under the bar, not above everything else; the rest remains).
 
 - [ ] **AC-WAIVE-01 — Going on without a fix is offered once Check again still finds something missing, or can't finish.** The choice then appears beside it: **Mark phase 3 done anyway** for a phase, in the same words for other work, or **Carry on without fixing it** for a problem with the phase plan or with getting an audit ready (mockups 5.6 and 5.7). At a preflight that found something, it is offered at once. What can be passed over is what can be today, so a feature branch that isn't current and a stopped merge have no such choice.
 
@@ -543,7 +543,7 @@ They also draw states the approved design left out: a PRD without audits (1.5), 
 
 - Logos of the agents. Their owners' permission would be needed, and nobody has asked, so agents are named in words.
 - One control that sets a whole column of models at once.
-- What Kiln Run It Again, a change of its own, adds. Whichever of the two is built later puts its additions in place: having Kiln run a stopped audit again goes on that audit's card, in the reply's place, and the card for an instruction whose result Kiln doesn't know goes directly under the bar.
+- What Kiln Run It Again, a change of its own, adds. It merged second and put its additions in place: having Kiln run a stopped audit again goes on that audit's card, in the reply's place, and the card for an instruction whose result Kiln doesn't know goes directly under the bar.
 - A stop when an audit has used all its loops. Kiln goes on to deliver, as today.
 - Which phases run together, how they merge back and how Kiln picks what runs next.
 - The home screen beyond the words in AC-JOURNEY-04, and the update notice.

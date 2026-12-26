@@ -6,6 +6,7 @@
 import { LOOP_STOP_LINE } from "../state/audit-loops.js";
 import type { CheckResult } from "../state/records.js";
 import { checkTitle } from "./going-on.js";
+import { neverBeganLine, triedAgain } from "./launch-wording.js";
 import { phasesWord } from "./parallel-view.js";
 import type { WorkKind } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
@@ -116,7 +117,11 @@ function wordsOf(stop: NeedsYou, context: StopContext): Words {
   }
   if (stop.accountCheckFailed) return say("Kiln couldn’t check your Claude Code account.", "This usually means the computer was busy, not that anything is wrong with your subscription. Your work is saved. Kiln keeps checking and carries on by itself once it gets an answer.");
   if (stop.kind === "billing") return say("Billing needs a decision", "Your recorded session and completed work are saved. Approve the billing Kiln found on the Accounts card, or change where it comes from. Then press Resume for a saved conversation, or Check again if no session has started.");
-  if (context.itemsForPerson) return say(`Kiln needs you for ${context.itemsForPerson === 1 ? "one thing" : `${context.itemsForPerson} things`}`);
+  if (context.itemsForPerson) {
+    const heading = `Kiln needs you for ${context.itemsForPerson === 1 ? "one thing" : `${context.itemsForPerson} things`}`;
+    // An audit no launch of which began says so under the items' heading too (Kiln Run It Again AC-PAGE-01).
+    return stop.audit && !stop.audit.began && stop.launchFailure ? { ...say(heading, stop.launchFailure.sentence, neverBeganLine(stop.launchFailure.launches ?? 1)), error: stop.launchFailure.error } : say(heading);
+  }
   if (stop.ownStep) return say("Kiln couldn’t push the feature branch.", `Git said: ${stop.ownStep.detail}`);
   if (stop.kind === "selection" && failed(stop.checks).some(check => check.name === READINESS_CHECK)) return say(`${capital(name)} hasn’t started`, "Kiln couldn’t get it ready, and no new session has started. Fix what’s below, then press Check again.");
   if (stop.kind === "selection") return say(`${capital(name)} hasn’t started`, "Check the selected agent’s model, effort and sign-in, then press Check again. No new session has started.");
@@ -132,9 +137,12 @@ function wordsOf(stop: NeedsYou, context: StopContext): Words {
   if (stop.launchFailure || stop.case === "could_not_start") {
     // An earlier session may have begun one, whose last message the card then gives (Kiln Run Restart AC-CASE-04).
     const never = stop.case === undefined || stop.case === "could_not_start" ? `${ran} never began a conversation, so there is nothing to reply to.` : undefined;
-    return { ...say(`Kiln couldn’t start ${name}`, stop.launchFailure?.sentence, never, nothing ?? (stop.nothingToCheck ? BUILT_ELSEWHERE : undefined)), ...(stop.launchFailure ? { error: stop.launchFailure.error } : {}) };
+    // How many launches Kiln made before it stopped (Kiln Run It Again AC-RETRY-03).
+    const { launches } = stop.launchFailure ?? {};
+    const tried = stop.audit && !stop.audit.began ? neverBeganLine(launches ?? 1) : launches !== undefined && launches > 1 ? triedAgain(launches) : undefined;
+    return { ...say(`Kiln couldn’t start ${name}`, stop.launchFailure?.sentence, tried, stop.audit ? undefined : never, nothing ?? (stop.nothingToCheck ? BUILT_ELSEWHERE : undefined)), ...(stop.launchFailure ? { error: stop.launchFailure.error } : {}) };
   }
-  if (stop.kind === "not_resumable") return say("Kiln couldn’t pick the session up again", stop.pressedResume ? "Kiln couldn’t resume this session when you pressed Resume." : "Kiln was interrupted while this session was working, and couldn’t resume it.");
+  if (stop.kind === "not_resumable") return say("Kiln couldn’t pick the session up again", stop.pressedResume ? "Kiln couldn’t resume this session when you pressed Resume." : stop.endedOnItsOwn ? "Kiln couldn’t resume this session. It had already ended by itself." : "Kiln was interrupted while this session was working, and couldn’t resume it.");
   if (stop.spawnError) return { ...say(stop.resumeCommand === undefined ? "Kiln couldn’t start this session" : "Kiln couldn’t restart this session", "This is the error it got."), error: stop.spawnError.message };
   // Only a session whose last message may not have arrived is stopped with everything in place.
   if (stop.checks.length && !failed(stop.checks).length && stop.kind === "done_check" && !stop.interrupted) return say(`${capital(name)} has everything it needs`, "The session ended, and Kiln can’t tell whether your last message reached it. Check again goes on from here.");
@@ -175,6 +183,7 @@ export function runStopFound(stop: Pick<NeedsYou, "checks" | "checkRun" | "check
 const RUN_STOP_WAITS = {
   plan: { here: "it’s fixed", named: "the phase plan is fixed" }, branch: { here: "it’s up to date", named: "the feature branch is up to date" },
   billing: { here: "you decide", named: "billing is decided" }, other: { here: "it’s fixed", named: "it is fixed" },
+  instruction: { here: "it’s settled", named: "the instruction Kiln lost track of is settled" }, storage: { here: "Kiln is started again", named: "Kiln is started again" },
   account: { here: "Kiln can check it. Kiln keeps trying and carries on by itself", named: "Kiln can check your Claude Code account" },
 } as const;
 type RunStopKind = keyof typeof RUN_STOP_WAITS;

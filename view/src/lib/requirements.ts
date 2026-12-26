@@ -51,7 +51,10 @@ export function stageOfTotal(position: StagePosition | undefined): string {
 
 /** "Ran", "Running" or "Will run", before the row's skill. */
 export function skillVerb(row: RequirementsRow): string {
-  return row.state === "done" ? "Ran" : row.state === "running" || row.state === "needs_you" || row.state === "waiting" ? "Running" : "Will run";
+  if (row.state === "done") return "Ran";
+  if (row.unconfirmed || row.interrupted || row.state === "needs_you" || row.state === "waiting") return "Started";
+  if (row.state === "running") return "Running";
+  return "Will run";
 }
 
 /** What became of a feedback message: worked in, read, sent or waiting (Kiln Requirements Stages AC-TALK-02). */

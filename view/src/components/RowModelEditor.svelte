@@ -11,7 +11,7 @@
   import { cursorKey, parseCursorSpec } from "../../../src/models/cursor-choice.js";
   import { changeModel, forgetSkillChoice, type CommandAnswer } from "../lib/api.js";
   import { rowEditorAgents, rowPickerUsage, startingPick, type ModelTarget, type PickedModel } from "../lib/models.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
   let { model, target, name, snapshot, connected, rememberSkill, onclose }: {
@@ -21,6 +21,7 @@
     onclose: () => void;
   } = $props();
   const { config } = viewContext();
+  const lock = instructionLock();
   const agents = $derived(rowEditorAgents(snapshot.agents));
   const usage = $derived(rowPickerUsage(snapshot));
   const own = $derived(model.fallback?.forEverything && model.fallback.first ? model.fallback.first : model.choice);
@@ -39,7 +40,7 @@
   const ticked = $derived(held ? held.ticked : model.from === "saved");
   /** An agent with nothing to offer, as Antigravity CLI when it isn't signed in, can't be saved, even as the choice the row has (Kiln Antigravity CLI AC-READY-01). */
   const savable = $derived(shown.value !== "" && !agents.find(one => one.agentId === shown.agentId)?.problem);
-  const off = $derived(!connected || !model.change?.available);
+  const off = $derived(!connected || lock.on || !model.change?.available);
   const startOf = (agentId: string) => { const start = model.row && snapshot.modelsTab.starts[model.row][agentId as keyof Snapshot["modelsTab"]["starts"]["audits"]]; return start ? { value: start.model, effort: start.effort } : undefined; };
   const asChoice = (pick: PickedModel) => pick.agentId === "cursor" ? parseCursorSpec(pick.value)! : { agentId: pick.agentId, model: pick.value, ...(pick.effort ? { effort: pick.effort } : {}) };
 

@@ -98,6 +98,7 @@ The reset time is shown only; Cursor's reset never schedules a recovery or a wai
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Thresholds, The Accounts Card (with In parallel chosen, the mark, the line beneath the limits and the figure where the next activity starts; while more than one phase holds a place, the tags, the order and the first entry's line).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Change (an audit run again on a picked choice has that choice's agent **In use now**, not the one it started on).
 Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Accounts (what an entry shows at first, when it is close, and which entry says so).
 
 The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render it in place of the account panels, Documents found's account lines and the billing panels. `billingCards[]` stays in the snapshot for the commands, and each entry carries its card.

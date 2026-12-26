@@ -1,0 +1,5 @@
+The earlier session's last message, quoted between the markers:
+
+BEGIN EARLIER SESSION'S LAST MESSAGE
+{{lastMessage}}
+END EARLIER SESSION'S LAST MESSAGE

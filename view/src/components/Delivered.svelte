@@ -66,7 +66,7 @@
   {#if planPush?.state === "accepting"}
     <section class="card" id="new-phases" aria-label="Checking for new phases"><h2>Checking for new phases</h2><p class="note">The plan is pushed. Kiln is checking for new phases again, and starts the build when the same phases are still ready.</p></section>
   {:else if panelShown}
-    <div id="new-phases" class:quiet><CompletedPlanCheck inCard={quiet} {now} holds={snapshot.exit?.holds} loading={newPhases.checking} {acceptance} paused={snapshot.continuation?.paused} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} /></div>
+    <div id="new-phases" class:quiet><CompletedPlanCheck inCard={quiet} {now} holds={snapshot.exit?.holds} loading={newPhases.checking} {acceptance} waits={!!snapshot.restart && acceptance?.state === "preparing"} paused={snapshot.continuation?.paused} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} /></div>
   {:else if awaiting && complete}<p class="note under" data-awaiting-merge>{awaitingMergeText(awaiting)}</p>{/if}
   {#if mergedBranches.length && pulls.length}
     <section class="pr" aria-label="Already merged repositories">

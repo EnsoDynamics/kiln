@@ -16,9 +16,11 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ModelView } from "../../../src/engine/activity-models.js";
   import RowModel from "./RowModel.svelte";
+  import { instructionLock } from "../lib/view-context.js";
   // inCard: once every pull request has merged, no new phases is a quiet line under the pull request (AC-WAIT-03).
   // `holds`: an exit hold's reason, which keeps Continue and Retry unavailable (Kiln Home Status and Navigation, "Exit after the current step").
-  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, pushModel, labels = name => name }: { holds?: string | undefined; paused?: StartPause | undefined; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
+  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, pushModel, waits = false, labels = name => name }: { /** An accepted continuation waits for Resume Kiln, on its card above, after a held instruction was released (Kiln Run It Again AC-HOLD-03). */ waits?: boolean; holds?: string | undefined; paused?: StartPause | undefined; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
+  const lock = instructionLock();
   // loading: the page's own check as it opens (AC-FIND-01), which the screen starts; it reads as checking here until it answers.
   let refreshing = $state(false);
   const pending = $derived(refreshing || loading);
@@ -89,17 +91,18 @@
 </script>
 
 <section class="plan-check" class:in-card={inCard} class:on-branch={!!branch} aria-label="Current plan check" aria-live="polite">
-  {#if cardLine}<p class="answer">{cardLine} <button class="link" type="button" onclick={refresh} disabled={!connected || !config || pending}>Check for new phases</button></p>{:else}
-  <h2>{check?.status === "checking" || pending ? "Checking for new phases" : refreshFailure || check?.status === "failed" ? "Could not check for new phases" : result && offers ? offerHeading(result) : check?.status === "unchanged" ? "No new phases found" : "Check for new phases"}</h2>{/if}
+  {#if cardLine}<p class="answer">{cardLine} <button class="link" type="button" onclick={refresh} disabled={lock.on || !connected || !config || pending}>Check for new phases</button></p>{:else}
+  <h2>{check?.status === "checking" || pending ? (connected ? "Checking for new phases" : "Last known: checking for new phases") : refreshFailure || check?.status === "failed" ? "Could not check for new phases" : result && offers ? offerHeading(result) : check?.status === "unchanged" ? "No new phases found" : "Check for new phases"}</h2>{/if}
   {#if refreshFailure}<p role="alert">{refreshFailure}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if earlier}<p>Showing earlier results. The current phase count is unknown.</p>{/if}
   {#each check?.errors ?? [] as problem}<p class="problem">{problem}</p>{/each}
   {#if acceptance && ["preparing", "blocked"].includes(acceptance.state)}
-    <h3>{acceptance.state === "preparing" ? "Preparing additional work" : "Preparation needs attention"}</h3>
+    <h3>{waits ? "Additional work waits for Resume Kiln" : acceptance.state === "preparing" ? (connected ? "Preparing additional work" : "Last known: preparing additional work") : "Preparation needs attention"}</h3>
     {#if acceptance.reason}<p class="problem">{acceptance.reason}</p>{/if}
     {#each acceptance.repositories as repository}<p>{repository.label}: {repository.ready ? "Workspace ready" : "Waiting for setup"} · {repository.worktreePath}</p>{/each}
-    {#if acceptance.state === "blocked"}<button class="button" class:busy={accepting} aria-busy={accepting} disabled={!connected || continuing || pending || !!holds} onclick={() => accept(true)}>Retry preparation</button>{#if accepting}<BusyStatus text={setupText} />{/if}{/if}
+    {#if acceptance.state === "blocked"}<button class="button" class:busy={accepting} aria-busy={accepting} disabled={lock.on || !connected || continuing || pending || !!holds} onclick={() => accept(true)}>Retry preparation</button>{#if accepting}<BusyStatus text={setupText} />{/if}{/if}
+    {#if waits}<p>Kiln starts nothing by itself until you press Resume Kiln, which sets up the workspace for the accepted work and starts its first step.</p>{/if}
     <p>The accepted plan is retained. Earlier delivery remains complete while preparation is reconciled.</p>
   {/if}
   {#if result && dismissed === result.proposal?.id}
@@ -114,7 +117,7 @@
     {#if startFrom}
       <div class="start-from">
         <label for="continue-from">Start from</label>
-        <select id="continue-from" class="mono" class:changed={paused?.changed.includes("branch")} disabled={!connected || !config || pending || continuing || acceptance?.state === "preparing"} onchange={choose}>
+        <select id="continue-from" class="mono" class:changed={paused?.changed.includes("branch")} disabled={lock.on || !connected || !config || pending || continuing || acceptance?.state === "preparing"} onchange={choose}>
           {#each startFrom.choices as choice}<option selected={sameChoice(choice, startFrom.selected)}>{choiceWords(choice, base)}</option>{/each}
         </select>
         {#if chosenBranch && worktreeLine(chosenBranch)}<span class="hint" class:changed={paused?.changed.includes("worktree")}>{worktreeLine(chosenBranch)}</span>{/if}
@@ -136,14 +139,14 @@
       {#each result.proposal.authorization?.targets ?? [] as row}
         <p>Early merges to {row.target.repository} / {row.target.baseBranch} may run its existing CI/CD before the PRD finishes.</p>
         {#if row.granted}<p>Authorized for this run: {row.target.repository} / {row.target.baseBranch}</p>
-        {:else}<label><input type="checkbox" checked={false} disabled={!connected || !config || continuing || pending || !!holds || earlier || !result.proposal.grantEligible} onchange={event => { event.currentTarget.checked = false; void grant(row.target); }} /> Authorize early merges to {row.target.repository} / {row.target.baseBranch}</label>{/if}
+        {:else}<label><input type="checkbox" checked={false} disabled={lock.on || !connected || !config || continuing || pending || !!holds || earlier || !result.proposal.grantEligible} onchange={event => { event.currentTarget.checked = false; void grant(row.target); }} /> Authorize early merges to {row.target.repository} / {row.target.baseBranch}</label>{/if}
       {/each}
       {#each result.problems as problem}<p class={branch ? "box stops" : "problem"}>{problem}</p>{/each}
       {#if paused && !earlier}
         <div class="box stops" role="alert"><strong>{paused.headline}</strong><br />{paused.detail}<br /><span class="hint">{paused.caution}</span></div>
       {/if}
       <div class="actions">
-        <button class="button" class:solid={!!branch} type="button" disabled={!connected || !config || continuing || pending || !!holds || earlier || result.proposal.readiness !== "ready" || acceptance?.state === "preparing"} class:busy={accepting} aria-busy={accepting} onclick={() => accept()}>{continueWords(labelOfOffer(result))}</button>
+        <button class="button" class:solid={!!branch} type="button" disabled={lock.on || !connected || !config || continuing || pending || !!holds || earlier || result.proposal.readiness !== "ready" || acceptance?.state === "preparing"} class:busy={accepting} aria-busy={accepting} onclick={() => accept()}>{continueWords(labelOfOffer(result))}</button>
         <button class="button" type="button" disabled={!connected || continuing || pending || acceptance?.state === "preparing"} onclick={() => { dismissed = result.proposal!.id; }}>Not now</button>
       </div>
       {#if !branch}<p>{continueLine(result.added.length, result.source.branch)}</p>{/if}
@@ -161,7 +164,7 @@
     {#each notes as note}<p class="note">{note}</p>{/each}
   {/if}
   {#if !cardLine}
-    <button class="button" type="button" onclick={refresh} disabled={!connected || !config || pending || check?.status === "checking"}>{pending || check?.status === "checking" ? "Checking…" : "Check for new phases"}</button>
+    <button class="button" type="button" onclick={refresh} disabled={lock.on || !connected || !config || pending || check?.status === "checking"}>{pending || check?.status === "checking" ? "Checking…" : "Check for new phases"}</button>
     {#if check?.lastSuccessfulAt}<p class="source">{lastCheckedLine(check.lastSuccessfulAt)}</p>{/if}
   {/if}
 </section>

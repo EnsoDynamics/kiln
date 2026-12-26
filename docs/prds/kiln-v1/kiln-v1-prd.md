@@ -163,6 +163,7 @@ When a phase fails the done check, Kiln stops and gives the person everything ne
   - Superseded in part by: AC-OUTSIDE-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (an interrupted session that worked outside the workspace goes to Needs you instead of being resumed, shown as interrupted with the resume command)
   - Superseded in part by: AC-AUTO-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a session that hit a usage limit waits, rather than stopping at Needs you)
   - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, the phases beside a stopped one carry on, and only those that wait for it are held; one at a time is unchanged).
+  - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a launch that ended before it began is launched again before any stop, up to three launches in all).
 - [ ] **AC-STOP-02 — The person sees how the session ended, word for word.** The Needs you screen shows:
   - the session's last assistant message, verbatim;
   - the exit code and the time the session stopped;
@@ -186,6 +187,7 @@ When a phase fails the done check, Kiln stops and gives the person everything ne
   - Superseded in part by: AC-SPACE-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (the workspace in place of the one worktree)
   - Superseded in part by: AC-OUTSIDE-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (no resume command for a session whose transcript Kiln can't find)
   - Superseded in part by: AC-PICK-07 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (for an activity that hasn't started, Claude Code's copyable command that reopens its session is offered only while its current choice is the one that session ran on, otherwise the command for a fresh session on its current choice's agent; the rest remains).
+  - Superseded in part by: AC-PAGE-06 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (on a stopped audit's page the resume command sits inside a closed section).
   - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains)
 - [ ] **AC-STOP-06 — A fresh-session prompt is there when the session can't be opened.** The Needs you screen also offers a copyable prompt for a fresh session that points at the phase document, for when the session can't be reopened, for example because its transcript is gone.
   - Superseded in part by: AC-RECOVER-02 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (Codex fresh-session and explicit repair prompts).
@@ -194,6 +196,7 @@ When a phase fails the done check, Kiln stops and gives the person everything ne
   - Superseded in part by: AC-CASE-02 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (a phase Kiln couldn't launch offers no fresh-session prompt).
   - Superseded in part by: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (a preflight stop shows the headline and items instead of how the session ended and the check rows; at a preflight stop, Check again runs a fresh preflight session in place of the done check, and the page offers no prompt for a fresh session, since a preflight run outside Kiln leaves its report unread).
   - Superseded in part by: AC-PASS-03 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the fresh-session prompt offered for a phase carries its skip request; the rest remains)
+  - Superseded in part by: AC-PAGE-06 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (on a stopped audit's page the fresh-session prompt sits inside a closed section).
   - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains)
 - [ ] **AC-STOP-07 — Check again lets Kiln continue.** After the person finishes the phase by any means, Check again in the browser view runs the done check. When it passes, the phase shows as Done, finished by the person, and the next phase starts, unless a pause is waiting (AC-VIEW-03). When it fails, the phase stays Needs you with the updated check results. At a broken-plan stop, Check again and `kiln run` read the phase plan again in place of the done check: once the plan reads correctly, the phase starts, unless a pause is waiting, and nothing is marked Done; until then, the stop stays, showing the problem found.
   - Superseded in part by: AC-VERIFY-01 in [Kiln Needs you handoff](../../changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md) (the manual implementation-phase completion action; broken-plan recovery remains).
@@ -210,6 +213,7 @@ When a phase fails the done check, Kiln stops and gives the person everything ne
   - Superseded in part by: AC-CASE-02, AC-CARRY-05 and AC-CARRY-04 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (Start Phase N again and Send reply & continue Phase N are each another way for a session to start after a stop, and their two commands are two more).
   - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (Allow N more loops and Accept what is left and deliver also start a session after a stop).
   - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, a stop holds only the phases that wait for the stopped phase; the rest remains).
+  - Superseded in part by: AC-AGAIN-01 and AC-AGAIN-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (having Kiln run a stopped audit again, from its page or by command, is another way for a session to start after a stop).
 
 ### Leave the Git Work to the Sessions
 
@@ -241,6 +245,7 @@ When every leaf is closed, Kiln finishes with a single pull request for the whol
   - Superseded in part by: AC-PRS-05 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (one pull request per repository that changed)
   - Superseded in part by: AC-PRS-06 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (its check includes Stayed in the workspace)
   - Superseded in part by: AC-AUTO-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a pull-request session that fails its check after hitting a usage limit waits for usage rather than going to Needs you)
+  - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a pull-request session whose launch ended before it began is launched again before it goes to Needs you).
 - [ ] **AC-PR-03 — Kiln stops at "PR ready for review".** Kiln doesn't merge the pull request, wait on CI to merge it, or deploy anything.
   - Superseded in part by: AC-PRS-03 and AC-PRS-05 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (truthful already-merged and mixed completion; no merge or deployment authority).
   - Superseded in part by: AC-MERGE-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (on the press of Merge with {agent} the merge session merges the delivery's pull requests; otherwise Kiln still merges and deploys only as AC-DEV-01 in Kiln Development Deployments allows)
@@ -259,6 +264,7 @@ When every leaf is closed, Kiln finishes with a single pull request for the whol
   - Superseded in part by: AC-LEFT-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (a pull request found already open no longer completes without a session, so its row and terminal lines show the session that wrote its description)
   - Superseded in part by: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the pull-request session's row is no longer the last: the Merge row follows it)
   - Superseded in part by: AC-FALLBACK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a pull-request session whose launch decision recorded the fallback's facts shows Details on its row, and its phase detail keeps those facts)
+  - Superseded in part by: AC-RETRY-02 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a pull-request session that was launched again shows Details on its row, and its details list the earlier launches; the rest remains).
   - Superseded in part by: AC-PLAN-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one Merge row, there from the start, in place of a row for the pull-request session; the rest remains)
 
   | | The pull-request session |
@@ -285,6 +291,7 @@ The person can see how far Kiln has got, what the current session is doing, and 
   - Superseded in part by: AC-ATTEND-01 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (the Needs you there marker beside a marked phase's name).
   - Superseded in part by: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the plan gains the Merge and Push the plan rows)
   - Superseded in part by: AC-READ-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a cancelled phase is not listed among the pending phases).
+  - Superseded in part by: AC-RETRY-02 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (while a failed launch's process is still running, its row shows a session Kiln can't confirm; the rest remains).
   - Superseded in part by: AC-PLAN-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where a row stands, and that Preflight stays one row; the rest remains)
   - Superseded in part by: AC-PLAN-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (no row says **Next** while the run is paused; the rest remains)
 
@@ -316,6 +323,7 @@ The person can see how far Kiln has got, what the current session is doing, and 
   - Superseded in part by: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the header gains the Merging and Pushing the plan states)
   - Superseded in part by: AC-STAGE-03 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the header names the requirements stage running, or the review it waits at).
   - Superseded in part by: AC-PAGE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (while more than one phase holds a place, which state the header shows and which phases it names; while any phase holds a place, a stop of the whole run shown first as Needs the person, naming the stop and when it stopped; and, with In parallel chosen, the line's additions while any phase holds a place).
+  - Superseded in part by: AC-RETRY-02 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (while a failed launch's process is still running, the header shows a session Kiln can't confirm; the rest remains).
   - Superseded in part by: AC-JOURNEY-04 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how a state is named, and what stands beside it: the bar and the cards give the count of phases done, when a phase stopped and Complete's times instead; the rest remains)
 - [ ] **AC-WATCH-03 — The current phase is always at the top.** The phase being implemented is shown in a full-width panel above the phase plan: its number and title, when it started, its progress steps (AC-WATCH-04), the last thing seen in the session, its latest output line, a link to its live output, and its own Details. The latest-output preview uses the same compact terminal presentation as the phase detail, with tool names and inputs, indented results, explicit reviewer and child-agent identities, and amber errors. It reserves three lines so new entries do not move the phase plan; Watch live opens the expandable output.
   - Superseded in part by: AC-PAGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (while more than one phase holds a place, one card for each, side by side or stacked, in place of the one full-width panel; a card for the run above them during a stop of the whole run while any phase holds a place, and after a restart while phases wait for Resume Kiln; what each phase's card holds remains).
@@ -390,6 +398,8 @@ The terminal only starts Kiln and hosts it. Everything the person does after tha
   - Superseded in part by: AC-PAUSE-01 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the end-of-phase pause's button label).
   - Superseded in part by: AC-EARLY-03 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Send feedback and Continue join the browser view's controls).
   - Superseded in part by: AC-FINAL-02 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Start the build joins the browser view's controls).
+  - Superseded in part by: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (Stop waiting and check the run joins the browser view's controls).
+  - Superseded in part by: AC-AGAIN-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (Run the delivery audit again and Run the test audit again join the browser view's controls).
 - [ ] **AC-VIEW-03 — Pause after this phase stops Kiln between phases.** The current session finishes, including its commit and push, and the pause holds until that phase is Done by any route (its session, a resumed one, or the person after Needs you); then no phase starts until the person presses Start, even if Kiln is interrupted or restarted in between. Until that phase is Done, the person can cancel the pause with Keep going, and the view says Kiln will pause once the current phase is Done (UI-002).
   - Superseded in part by: AC-LIVE-03/04 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (paired takeover and end-of-activity pause choices, distinct pending/reached wording and separate cancellation; deferred timing remains).
   - Superseded in part by: AC-RUN-02 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (pause applies at accepted audit-session boundaries).
@@ -503,6 +513,8 @@ The v1 mockups are the design of record.
   - Superseded in part by: AC-DIRTY-03 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` (the passed row of the uncommitted-changes check on Documents found).
   - Superseded in part by: AC-STEPS-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (Documents found, the PRD's settings, the current phase's step line and the plan's phase rows gain this change's section, skipped marks and row lines, as its mockups draw them; the rest of each layout remains)
   - Superseded in part by: AC-UPD-03 in `docs/changes/kiln-update-notice/kiln-update-notice-prd.md` (every screen carries the strip under its top bar while a newer release is out)
+  - Superseded in part by: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a run's page shows the held-instruction card above everything else while a held instruction has nothing running for it; the rest of each layout remains).
+  - Superseded in part by: AC-PAGE-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (the stopped delivery audit and test audit pages follow that change's layout and mockups; the other Needs you screens remain).
   - Superseded in part by: AC-SAME-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the pages this change draws follow its mockups; the rest remains)
 - [ ] **AC-LOOK-02 — The feature name identifies every browser screen.** The feature name is the largest text except on Phase detail, where it is compact context and the phase title is largest. Phase detail has a clearly outlined back link with a comfortable click target.
   - Superseded in part by: AC-PAGE-02 in [Kiln Needs you handoff](../../changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md) (the phase-focused Needs you headline; feature identity stays visible).

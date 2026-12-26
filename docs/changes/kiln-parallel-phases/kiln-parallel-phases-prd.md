@@ -267,6 +267,7 @@ The page shows every phase working, and the plan says why each phase that hasn't
 - [ ] **AC-PAGE-02 — A phase bringing in another's work says so.** While a phase is at Merge back and another phase has merged back since it started, its card names the phases whose work it is bringing in and says it re-runs the tests before it merges back (mockup 7).
 
 - [ ] **AC-PAGE-03 — The header says how many phases are running and what comes next.** While more than one phase holds a place, the state row reads as today's for the first of these states that any of them is in:
+  - Superseded in part by: AC-RETRY-02 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (while a failed launch's process is still running, that phase counts as a session Kiln can't confirm; the rest remains).
   - Superseded in part by: AC-PARALLEL-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (what comes next stands over the cards, not beside the state, with the maximum on the button there, and the state names the phases running, not how many; the rest remains)
 
   1. Needs the person

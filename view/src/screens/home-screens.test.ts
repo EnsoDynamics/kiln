@@ -375,3 +375,24 @@ it("shows each line's facts, a change in the last day brighter, and a folder Kil
   expect(lineOf("photos")).toMatch(/data-summary.*data-kind.*source-material\//s);
   expect(text(lineOf("photos"))).toContain("Documents source-material/photos/ Needs you Name the brief.");
 });
+
+// Catches the home screen keeping spinners, running time, live counts or green running tracks after losing its Kiln (AC-LIVE-01).
+it("stops spinning, freezes times and softens working wording when the home screen loses connection", () => {
+  const disconnectedList = list({
+    fetch: { state: "fetching", unreachable: [] },
+    plan: { status: "reading" },
+  });
+  const html = render(Home, { props: { config: { token: "t", base: "/home" }, initial: disconnectedList, connected: false, now: Date.parse("2026-12-03T15:00:00Z"), lastSeenAt: Date.parse("2026-12-03T14:30:00Z") } }).body;
+  const words = text(html);
+  expect(html).not.toMatch(/class="[^"]*\bspin\b/);
+  expect(html).not.toContain("data-reading-mark");
+  expect(html).not.toContain('data-testid="counts"');
+  expect(words).toContain("Last known: Implementing phase 3");
+  expect(words).not.toContain("on this step");
+  expect(words).toContain("Last known: Running now");
+  expect(words).toContain("Last known: Checking next step");
+  expect(words).toContain("Last known: Fetching origin");
+  // Track step is not drawn as live green while disconnected.
+  expect(html).not.toMatch(/class="shape running_now[^"]*\bgreen\b/);
+  expect(html).toContain("Last known: Running now.");
+});

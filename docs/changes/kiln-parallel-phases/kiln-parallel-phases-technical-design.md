@@ -324,6 +324,8 @@ Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-ru
 
 ### HTTP
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §HTTP (while the run couldn’t be read after Kiln stopped waiting for an instruction, `POST /api/check-again` without `X-Kiln-Phase` reads it again).
+
 | Route | Change |
 |---|---|
 | `POST /api/settings` | Accepts `phasesRun: { choice?: "one_at_a_time" \| "in_parallel", atMost?: 2 \| 3 }`, before and after Start, by `kiln settings`' rules: at least one field; any other key or value, or `atMost` with `one_at_a_time`, is a 400; `in_parallel` alone sets 2 or keeps a saved maximum; `atMost` alone is refused while One at a time is chosen. After Start it goes through the settings instruction as `phases_run` and `at_most`, whose input check refuses the same combinations, and the receipt's settings echo carries both. The check that needs the saved choice is made where the setting is applied, so the page, the command and a script meet the same refusal |
@@ -333,6 +335,10 @@ Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-ru
 | `/<PRD folder>/phase/<phaseId>` | While more than one phase holds a place, this page shows that phase's screen for its state, built from its `inProgress` entry, with the actions that screen has today; the page of the phase the billing hold is on says its launch waits on the billing approval. A stop of the whole run is shown on the run's page, never on a phase's. Otherwise unchanged |
 
 ### Snapshot
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (while `restartReviewCheckFailed` is present the phase cards show a card for the whole run’s failed check, even beside one phase).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (an `inProgress` entry and a header phase add the state `unconfirmed`, which comes last in the header's order).
 
 | Field | Holds |
 |---|---|
@@ -349,6 +355,10 @@ Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-ru
 With one phase holding a place and the whole run not stopped, the existing single fields are filled as today and `inProgress` and `runStops` are absent. While `runStops` is present, the existing single fields carry the first of them.
 
 ### Command line (AC-CLI-01)
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (while the run couldn’t be read after Kiln stopped waiting for an instruction, `kiln check-again` takes no `--phase` and reads it again).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (an entry of `phases_in_progress` can have the state `unconfirmed`, with since when and why).
 
 - **`kiln status` and a run's detail** add `phases_run` (the choice and the maximum), `phases_in_progress[]` (each as today's report for one phase: activity, steps, stop, usage wait, controls with their availability, and its own `status_token`), `phases_waiting[]` (each phase that hasn't started with what it waits for), `run_stops[]` (as the snapshot's `runStops`, each as today's report of a stop) and the run's state as the header gives it. The existing single-phase fields stay, filled for the first of the run's stops while the whole run is stopped and otherwise for the first phase the header names, apart from `status_token`, which is the run's, so a script written for one phase still reads a true report.
 - **`--phase <id>`** on every command that acts on one phase: `message`, `reply`, `resume`, `carry-on`, `start-again`, `verify-and-advance`, `waive-and-advance`, `check-again`, `take-over`, `locate-repository`, `logs` and `handoff`. With one phase holding a place it may be left out. With more, a command without it changes nothing and fails with `phase_required`, listing each phase it can act on now with its status token. While the whole run is stopped, `check-again` and `waive-and-advance` without it act on the run's stops in the order of stops (§The Schedule, What holds the run; AC-CLI-01); `resume` without it is refused while the run's stop stands, and `locate-repository` without it is refused as today, since the run's stop asks for no repository. `--only-if-status-matches` takes the named phase's token.

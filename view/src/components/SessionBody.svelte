@@ -23,7 +23,7 @@
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { StopActions } from "../lib/stop-actions.svelte.js";
   import { clockTime, earlier, shortDuration, timingAt } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import CatchUpOffer from "./CatchUpOffer.svelte";
   import CodexSessionFacts from "./CodexSessionFacts.svelte";
   import LiveMessages from "./LiveMessages.svelte";
@@ -41,6 +41,7 @@
   // `line`: where to open the output. `asked`: the session of this work to open, when it isn't the latest. `opened`: counts the presses on this page that ask for that line. `carded`: its own card stands above, with what the person can do about it.
   let { snapshot, phaseId, progress, carded = false, connected, now, execution, line, asked, opened }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined; asked?: string | undefined; opened?: number | undefined } = $props();
   const { config, router, connection, recoveryPages } = viewContext();
+  const lock = instructionLock();
   const pages = recoveryPages ?? new RecoveryPages();
   const related = $derived(relatedSessions(snapshot, phaseId));
   const nowDate = $derived(new Date(now));
@@ -51,7 +52,7 @@
   const page = $derived(pages.of(card?.entryKey ?? phaseId));
   $effect(() => { if (card && snapshot.needsYou?.phaseId === phaseId) pages.follow(card.entryKey, snapshot.needsYou); });
   // A stop whose card is not on this page takes its reply here, with Resume, as the card does.
-  const actions = new StopActions(config, connection, () => ({ snapshot, page, connected }));
+  const actions = new StopActions(config, connection, () => ({ snapshot, page, connected: connected && !lock.on }));
   const waiting = $derived(snapshot.waiting?.phaseId === phaseId ? snapshot.waiting : undefined);
   const stopped = $derived(snapshot.needsYou?.phaseId === phaseId ? snapshot.needsYou : waiting);
   const current = $derived(stopped || snapshot.current?.phaseId !== phaseId ? undefined : snapshot.current);
@@ -84,12 +85,12 @@
   let picked = $derived.by<string | undefined>(() => { void opened; return asked; });
   const shownId = $derived(picked ?? session.id);
   const latest = $derived(shownId === session.id);
-  const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected && latest);
+  const live = $derived((current !== undefined || mergeRunning || pushRunning) && !card?.unconfirmed && connected && latest);
   const commits = $derived(session.repositories.flatMap((repository) => repository.commits));
   const stageRow = $derived(stageRows(snapshot).find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const timing = $derived(row?.timing ?? stageRow?.timing);
   const strip = $derived<WorkCardView["strip"]>(card && before ? { ...card.strip, ...(before.agent ? { agent: before.agent } : {}), model: before.model, ...(before.effort ? { effort: before.effort } : {}), ...(before.startedAt ? { startedAt: before.startedAt } : {}) } : card?.strip ?? { ...(identity?.agent ?? row?.model?.choice?.agent ? { agent: identity?.agent ?? row?.model?.choice?.agent } : mergeRunning ? { agent: inUseAgent(snapshot)?.agent } : {}), ...(session.model ? { model: session.model } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(session.startedAt ? { startedAt: session.startedAt } : {}), ...(timing ? { timing } : {}) } as WorkCardView["strip"]);
-  const moving = $derived(card ? card.state === "running" || card.state === "pausing" : mergeRunning || pushRunning);
+  const moving = $derived(card ? card.state === "running" || card.state === "pausing" && !card.ended : mergeRunning || pushRunning);
   // Finished work has the word its row on the plan has.
   const word = $derived(card ? stateWord(card.state, connected) : moving ? stateWord("running", connected) : row?.state === "done" ? donePill?.text ?? (row.waivedChecks ? "Complete" : "Done") : row?.state === "needs_you" ? "Needs you" : row?.state === "waiting" ? stateWord("waiting", connected) : "Interrupted");
   // The phase detail keeps an activity's fallback facts after it finishes (Kiln Phase Model Tiers AC-FALLBACK-03).
@@ -150,7 +151,7 @@
         <div class="words"><span class="eyebrow">{word} · {card?.eyebrow ?? phaseOfTotal(snapshot, phaseId)}{#if loopLabel}{" "}· {loopLabel}{/if}</span><h2>{isPreflight ? PREFLIGHT_TITLE : card?.title ?? row?.title ?? ""}</h2></div></div>
         {#if row?.state === "done" && (row.waivedChecks || row.warnings?.length)}<WaivedStatus {row} />{/if}
       </div>
-      {#if byHand}<p class="quiet">{byHandText(byHand)}</p>{:else}<WorkStrip {strip} state={card?.state ?? (moving ? "running" : "done")} {now} started {width} />{/if}
+      {#if byHand}<p class="quiet">{byHandText(byHand)}</p>{:else}<WorkStrip {strip} state={card?.state ?? (moving ? "running" : "done")} ended={card?.ended} {now} started {width} />{/if}
     </div>
     {#if chosen}<p class="fallback-note" data-launch-decision>{chosen}</p>{/if}
     {#if standIn}<p class="fallback-note">{standIn}</p>{/if}
@@ -220,6 +221,8 @@
           <dl>
             {#if shownId}<div><dt>Session ID</dt><dd class="mono id">{shownId}</dd></div>{/if}
             {#if stopped && "choiceSource" in stopped && stopped.choiceSource}<div><dt>Chosen from</dt><dd data-choice-source>{stopped.choiceSource}</dd></div>{/if}
+            <!-- Each launch Kiln made again by itself before the session began (Kiln Run It Again AC-RETRY-02). -->
+            {#each latest ? identity?.earlierLaunches ?? [] : [] as launch, index (index)}<div data-earlier-launch><dt>Earlier launch</dt><dd>Ended before it began, {clockTime(launch.at, nowDate, { afterWord: true })}. Kiln started the session again.<span class="mono found">{launch.found}</span></dd></div>{/each}
             {#if latest && session.endedAt}<div><dt>Ended</dt><dd>{clockTime(session.endedAt, nowDate)}{#if ending}{" "}· {ending}{/if}</dd></div>{/if}
             {#if latest && lastSkill && stopped}<div><dt>Last skill</dt><dd>{lastSkill.name}, {earlier(lastSkill.at, stopped.stoppedAt)}</dd></div>{/if}
             {#if waitedMs >= 60_000}<div><dt>Waiting for usage</dt><dd>{shortDuration(waitedMs)}</dd></div>{/if}
@@ -254,6 +257,7 @@
 {/snippet}
 
 <style>
+  .found { display: block; margin-top: 4px; font-size: 12px; color: var(--dim); }
   .revision { overflow-wrap: anywhere; }
   .fallback { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
   .fallback strong { font-size: 14px; color: var(--text); }

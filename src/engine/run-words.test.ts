@@ -122,3 +122,33 @@ it("names the row the phase plan marks Next as what follows the phases being imp
   const last = { ...running, phases: [...running.phases.map(row => row.id === "3" ? { ...row, state: "implementing" } : row.id === "4" || row.id === "2b" ? { ...row, state: "done" } : row), audit], inProgress: [card("3"), card("2b")] } as unknown as Snapshot;
   expect(runSteps(last).following).toEqual({ title: "Delivery audit", skill: "delivery-audit" });
 });
+
+// Catches a run whose session Kiln can't check still named by what it was doing (Kiln Run It Again AC-LIVE-01).
+it("says Checking session, which isn't working, while the run's one session can't be checked", () => {
+  const unconfirmed = { since: "2026-10-17T15:47:00Z", reason: "ps timed out" };
+  const running = runningSnapshot();
+  const checking = { ...running, current: { ...running.current!, unconfirmed } };
+  expect(runWords(checking)).toEqual({ kind: "unconfirmed", label: "Checking session" });
+  const pauseNow = { activityKey: "2b", phase: "pausing" };
+  expect(runWords({ ...checking, liveControl: { pauseNow } } as unknown as Snapshot).label).toBe("Checking session");
+  // The hold is released: the conversation is the person's, whatever is known of its process.
+  expect(runWords({ ...checking, liveControl: { pauseNow: { ...pauseNow, phase: "paused", releasedAt: "2026-10-17T15:48:00Z" } } } as unknown as Snapshot).label).toBe("Paused in phase 2b");
+  for (const after of [{ merge: { state: "unconfirmed" } }, { planPush: { state: "unconfirmed" } }]) expect(runWords({ ...running, feature: { ...running.feature, state: "complete" }, afterDelivery: { pullRequests: [], ...after } } as unknown as Snapshot).label).toBe("Checking session");
+  expect(wordsAreWorking("unconfirmed")).toBe(false);
+});
+
+// Catches a header or home line naming a phase, or counting as working, a run an instruction holds back; and one saying what comes next from a plan it couldn't read (Kiln Run It Again AC-HOLD-03).
+it("says Needs you while an instruction is held whatever the run is at, except a missing folder, and nothing of what comes next while the run is unread", () => {
+  const running = runningSnapshot();
+  const heldInstruction = { receiptId: "r", command: "model", label: "Change the Audits model", whether: "the Audits model changed", origin: "browser", at: "2026-12-22T17:04:00.000Z", stopWaiting: { available: true } } as const;
+  const held: Snapshot = { ...running, heldInstruction, feature: { ...running.feature, state: "needs_you", underlyingState: "implementing" } };
+  expect(runWords(held)).toEqual({ kind: "needs_you", label: "Needs you" });
+  const missing: Snapshot = { ...running, feature: { ...running.feature, state: "folder_missing" } };
+  expect(runWords({ ...missing, heldInstruction })).toEqual(runWords(missing));
+  const unread: Snapshot = { ...running, restartReviewCheckFailed: { error: "unreadable", releasedReceiptId: "r" }, feature: { ...running.feature, state: "paused" } };
+  expect(runWords(unread).kind).toBe("paused");
+  expect(nextWords(unread)).toBeUndefined();
+  expect(runSteps(unread)).toEqual({});
+  // Beside a phase that is confirmed working, what comes next is still said.
+  expect(nextWords({ ...unread, feature: running.feature })).toBe("phase 3");
+});

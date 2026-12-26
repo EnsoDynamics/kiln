@@ -8,8 +8,8 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT } from "../home/next-step.js";
-import { mergeHeldByExit, mergesByItself, planNumber, pullRequestsWait, settingUp, stageRow, unconfirmedPull } from "./run-state.js";
-import { headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
+import { finishedRunWaits, journalHoldsRun, mergeHeldByExit, mergesByItself, planNumber, pullRequestsWait, settingUp, stageRow, unconfirmedPull } from "./run-state.js";
+import { CHECKING_SESSION, headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
 import { phasesAdded } from "./new-phases-wording.js";
 
 export const PR_ID = "pr";
@@ -33,7 +33,7 @@ export function phaseName(id: string, snapshot?: Snapshot): string {
   return namedActivity(id) ? ((snapshot?.activities?.find(r => r.id === id)?.title ?? (activityKeyKind(id) === "preflight" ? "Preflight" : "This audit")).toLowerCase()) : id === PR_ID ? "the pull request" : `phase ${id}`;
 }
 
-export type RunWordsKind = "implementing" | "pausing" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "interrupted" | "setting_up" | "not_started";
+export type RunWordsKind = "implementing" | "pausing" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "interrupted" | "setting_up" | "not_started" | "unconfirmed";
 
 /** Requirements work as the header says it: a stage by its number in the plan, else its title, and work at a review by what it is for. */
 function stageWords(snapshot: Snapshot, row: RequirementsRow): string {
@@ -58,9 +58,11 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
 
 function stateWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
   const { feature } = snapshot;
-  // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract").
+  // An instruction Kiln can't tell the result of holds the run back, whatever its phases do (Kiln Run It Again AC-HOLD-03).
+  if (journalHoldsRun(snapshot) && feature.state !== "folder_missing") return NEEDS_YOU;
+  // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract"). In the restart review it waits for Resume Kiln.
   const acceptance = snapshot.continuation?.acceptance?.state;
-  if (acceptance === "preparing") return { kind: "setting_up", label: "Preparing additional work" };
+  if (acceptance === "preparing" && !snapshot.restartReview) return { kind: "setting_up", label: "Preparing additional work" };
   if (feature.state === "not_started" && settingUp(snapshot)) return { kind: "setting_up", label: feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…" };
   // Open with Start not yet pressed carries out nothing.
   if (feature.state === "not_started") return { kind: "not_started", label: "Not started" };
@@ -75,8 +77,11 @@ function stateWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
     const number = row && planNumber(snapshot, row);
     // Feedback and a review made again have no name of their own, so the state stands alone.
     const name = row && (row.task === "feedback" || row.refreshing) ? undefined : number ? `stage ${number}` : phaseName(pauseNow.activityKey, snapshot);
-    return pauseNow.phase === "paused" && pauseNow.releasedAt ? { kind: "paused", label: name ? `Paused in ${name}` : "Paused" } : { kind: "pausing", label: name ? `Pausing ${name}` : "Pausing" };
+    if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: name ? `Paused in ${name}` : "Paused" };
+    return snapshot.current?.unconfirmed ? CHECKING : { kind: "pausing", label: name ? `Pausing ${name}` : "Pausing" };
   }
+  // Its one session can't be checked: the run doesn't say it works, or on what (Kiln Run It Again AC-LIVE-01).
+  if (feature.state === "implementing" && snapshot.current?.unconfirmed) return CHECKING;
   const requirements = snapshot.requirements;
   if (requirements && ["implementing", "early_review", "final_review"].includes(feature.state)) {
     if (feature.state !== "implementing") return { kind: "review", label: "Needs you" };
@@ -85,7 +90,7 @@ function stateWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
     return { kind: "implementing", label: requirements.afterFinalFeedback ? "Working your feedback in" : "Starting the next requirements stage" };
   }
   switch (feature.state) {
-    case "needs_you": return { kind: "needs_you", label: "Needs you" };
+    case "needs_you": return NEEDS_YOU;
     case "waiting": return { kind: "waiting", label: "Waiting for usage" };
     // Kiln was reopened and waits for Resume Kiln: the work is interrupted, not paused by the person.
     case "paused": return snapshot.restartReview ? { kind: "interrupted", label: "Interrupted" } : { kind: "paused", label: "Paused" };
@@ -109,20 +114,22 @@ function startingWords(snapshot: Snapshot): string {
 
 /** A finished run: what it still does or waits for, then how its work was delivered. */
 function completeWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
+  if (finishedRunWaits(snapshot)) return { kind: "interrupted", label: "Interrupted" };
   const after = snapshot.afterDelivery;
   const push = after?.planPush && after.planPush.state !== "done" ? after.planPush.state : undefined;
   const merge = after?.merge && after.merge.state !== "done" ? after.merge.state : undefined;
   if (push === "accepting") return { kind: "implementing", label: "Checking for new phases" };
   if (push || merge) {
     const state = push ?? merge;
-    if (state === "stopped") return { kind: "needs_you", label: "Needs you" };
+    if (state === "stopped") return NEEDS_YOU;
     if (state === "interrupted") return { kind: "interrupted", label: "Interrupted" };
     if (state === "waiting") return { kind: "waiting", label: "Waiting for usage" };
+    if (state === "unconfirmed") return CHECKING;
     return { kind: "implementing", label: push ? "Pushing the plan" : "Merging" };
   }
-  if (snapshot.continuation?.acceptance?.state === "blocked") return { kind: "needs_you", label: "Needs you" };
+  if (snapshot.continuation?.acceptance?.state === "blocked") return NEEDS_YOU;
   // A pull request that waits, or was closed without merging, comes before what a check for new phases found (Kiln Follow Your Run UI AC-MERGE-01).
-  if (pullRequestsWait(snapshot)) return mergesByItself(snapshot) ? { kind: "implementing", label: "Merging" } : { kind: "needs_you", label: "Needs you" };
+  if (pullRequestsWait(snapshot)) return mergesByItself(snapshot) ? { kind: "implementing", label: "Merging" } : NEEDS_YOU;
   const found = planCheckWords(snapshot);
   if (found) return { kind: "complete", label: found };
   if (snapshot.pullRequests?.length) return { kind: "complete", label: "Merged" };
@@ -139,7 +146,9 @@ function planCheckWords(snapshot: Snapshot): string | undefined {
   return phasesAdded(check.result) ? "New phases found" : undefined;
 }
 
-const HEADER_KINDS: Record<HeaderPhaseState, RunWordsKind> = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting" };
+const NEEDS_YOU = { kind: "needs_you", label: "Needs you" } as const;
+const CHECKING = { kind: "unconfirmed", label: CHECKING_SESSION } as const;
+const HEADER_KINDS: Record<HeaderPhaseState, RunWordsKind> = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting", unconfirmed: "unconfirmed" };
 
 /**
  * The header's words beyond the pill while phases run side by side (Kiln Parallel Phases
@@ -152,7 +161,8 @@ const HEADER_KINDS: Record<HeaderPhaseState, RunWordsKind> = { needs_you: "needs
 export function headerLine(snapshot: Snapshot): { label: string; subject?: string; stoppedAt?: string; additions: string[] } | undefined {
   const header = snapshot.parallelHeader;
   if (!header) return undefined;
-  const state = header.state;
+  // Held back by an instruction, the whole run needs the person: no phase is named for it, and what is under way stays in the additions.
+  const state = journalHoldsRun(snapshot) ? undefined : header.state;
   const subject = state ? headerSubject(state) : undefined;
   const stoppedAt = state?.runStop?.stoppedAt ?? state?.stoppedAt;
   return { label: state ? headerLabel(state) : runWords(snapshot).label, ...(subject ? { subject } : {}), ...(stoppedAt ? { stoppedAt } : {}), additions: headerAdditions(header) };
@@ -160,6 +170,9 @@ export function headerLine(snapshot: Snapshot): { label: string; subject?: strin
 
 /** Whether these words are a run carrying out a step (technical design, "What working means"). */
 export const wordsAreWorking = (kind: RunWordsKind) => kind === "implementing" || kind === "pausing" || kind === "waiting" || kind === "setting_up";
+
+/** Whether the run couldn't be read again and nothing of it is running: what comes next was read before, so it isn't said. */
+const unread = ({ feature, restartReviewCheckFailed }: Snapshot) => !!restartReviewCheckFailed && (feature.underlyingState ?? feature.state) === "paused";
 
 /**
  * The run's name for what comes after the activity it is on (technical design, "What comes next
@@ -170,6 +183,7 @@ export const wordsAreWorking = (kind: RunWordsKind) => kind === "implementing" |
  *   nextWords(building)  // "phase 4"
  */
 export function nextWords(snapshot: Snapshot): string | undefined {
+  if (unread(snapshot)) return undefined;
   const { feature } = snapshot;
   const requirements = snapshot.requirements;
   if (requirements?.afterFinalFeedback) return requirements.afterFinalFeedback === "build" ? "build" : "final stakeholder review";
@@ -192,7 +206,7 @@ export function nextWords(snapshot: Snapshot): string | undefined {
   const at = current ? rows.findIndex(row => row.id === current) : -1;
   // While paused between activities, the row the Paused page names next: the first not yet done.
   // Before Start the plan lists the audits' rows too (Kiln Accounts and Usage AC-MODELS-03); they are never what a run not yet started does next.
-  const beforeStart = feature.state === "not_started";
+  const beforeStart = (feature.underlyingState ?? feature.state) === "not_started";
   const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity));
   return next ? phaseName(next.id, snapshot) : undefined;
 }
@@ -221,6 +235,7 @@ const requirementsStep = (row: RequirementsRow): NamedStep => row.key === "build
  *   runSteps(building)  // { current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } }
  */
 export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?: NamedStep } {
+  if (unread(snapshot)) return {};
   const requirements = snapshot.requirements;
   if (requirements?.afterFinalFeedback) {
     return {
@@ -252,7 +267,7 @@ export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?:
   const pauseNow = snapshot.liveControl?.pauseNow;
   const current = pauseNow?.activityKey ?? snapshot.feature.currentPhaseId ?? snapshot.current?.phaseId ?? snapshot.waiting?.phaseId;
   const at = current ? rows.findIndex(row => row.id === current) : -1;
-  const beforeStart = snapshot.feature.state === "not_started";
+  const beforeStart = (snapshot.feature.underlyingState ?? snapshot.feature.state) === "not_started";
   const named = (row: PhaseView): NamedStep => { const skill = activitySkill(row); return { title: capital(phaseName(row.id, snapshot)), ...(skill ? { skill } : {}) }; };
   const row = at >= 0 ? rows[at] : undefined;
   // Stopped by Pause now, the run takes the interrupted step up again: that step is what follows, not the row after it.

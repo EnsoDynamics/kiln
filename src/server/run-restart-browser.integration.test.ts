@@ -50,7 +50,7 @@ const whyDrawn = (page: BrowserPage) => page.evaluate<Record<string, unknown>>(`
 })()`);
 const WHY = { last: true, rule: ["1px", "solid", "14px"], box: ["rgba(0, 0, 0, 0)", "0px", "0px", "0px"], text: ["12.5px", "rgb(140, 133, 119)"], heading: "rgb(189, 182, 168)" };
 
-const launchFailure = { ran: "claude" as const, folder: "/w", sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "Couldn't start claude in ~/work/.worktrees/customer-returns/acme-shop: spawn claude EAGAIN", at: "2026-10-17T15:52:00Z" };
+const launchFailure = { ran: "claude" as const, folder: "/w", sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "Couldn't start claude in ~/work/.worktrees/customer-returns/acme-shop: spawn claude EAGAIN", at: "2026-10-17T15:52:00Z", launches: 1 };
 
 async function open(snapshot: Snapshot, width = 1200, carryOutcome = "session_started"): Promise<{ server: ViewFixtureServer; page: BrowserPage }> {
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async command => ({ status: 200, body: command.includes("carry-on") ? { ok: true, outcome: carryOutcome } : command.includes("start-again") ? { ok: true, outcome: "session_started" } : { ok: true } }) });

@@ -232,7 +232,7 @@ describe("the installed package", () => {
     // Requirements Stages adds the Home, feedback, final-review and saved stage model commands.
     expected.push("new", "feedback", "start-build", "model-defaults remember", "model-defaults forget");
     // Home Status and Navigation adds the home screen's commands and cancelling a run's exit.
-    expected.push("cancel-exit", "home", "home list", "home set-aside", "home put-back", "home fetch", "home exit", "home keep-open");
+    expected.push("cancel-exit", "stop-waiting", "run-audit-again", "home", "home list", "home set-aside", "home put-back", "home fetch", "home exit", "home keep-open");
     expect(inventory.map(c => c.path.join(" ")).sort()).toEqual([...expected].sort());
     // AC-HELP-01/02: root text names each people-facing command and counts the sessions' helpers;
     // the JSON and per-command help keep every command with its purpose.

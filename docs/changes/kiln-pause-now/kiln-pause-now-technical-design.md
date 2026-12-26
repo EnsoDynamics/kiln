@@ -69,6 +69,8 @@ Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-sta
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §After-Delivery Activities, "No live controls" (Pause now is withheld while the merge session runs, with the reason the page prints), and §Closing-Audit Names (an audit's label in the pause panel and the paused page's eyebrow).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Showing Working Only While It Is (once the pausing session's process has ended, the phase plan row leaves its running pill for a non-spinning Pausing pill, the header and session-page Pausing pills stop spinning while keeping the words "Pausing {activity}", and while Kiln can't confirm the session the pause panel shows that Kiln is checking the session rather than a running command).
+
 Replaces in part: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Snapshot and browser (the pause panel's heading, choices and narrow-screen order, and the requested and completed takeover wording, for a hold that is not delivery recovery).
 
 The engine projects one state for the activity under a takeover hold that is not delivery recovery:

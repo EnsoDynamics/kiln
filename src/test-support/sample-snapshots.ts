@@ -3,6 +3,7 @@
 
 import type { AgentView, PhaseView, RepositoryDetails, RepositoryRow, Snapshot, WaiverView } from "../engine/snapshot.js";
 import { billingHeading, cardReading, type BillingCard } from "../billing/cards.js";
+import type { StoppedAuditView } from "../engine/stopped-audit.js";
 import type { CheckItem, MarkCompleteOffer, WaiverRef } from "../engine/waivers.js";
 import { goingOnWords, type GoingOn } from "../engine/going-on.js";
 import type { CheckResult } from "../state/records.js";
@@ -1081,6 +1082,40 @@ export function storedLoopStopSnapshot(): Snapshot {
   snapshot.needsYou = { ...stop, phaseId: audit.id, kind: "loop_limit", checks: [], counts: { passed: 0, waived: 0, failed: 0 }, resumeOffered: false, resumeCommand: `cd ${WORKTREE} && claude --resume ${TEST_SESSION}`, sessionId: TEST_SESSION, markComplete: { offered: false, reason: "Kiln no longer stops at a loop limit. Check again to go on." } };
   snapshot.auditLoops = auditLoopsView({ delivery: { used: 2, limit: 4, closed: false, floor: 2, skipped: false }, test: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, position: { audit: "test", loop: 4, limit: 4 } });
   snapshot.activities = [audit];
+  return snapshot;
+}
+
+/**
+ * A stopped delivery audit (Kiln Run It Again mockup state 1): it ended with no report after adding
+ * a phase, and Claude Code kept no conversation. `audit` and `stop` change its facts for the other states.
+ */
+export function stoppedAuditSnapshot(audit: Partial<StoppedAuditView> = {}, stop: Partial<NonNullable<Snapshot["needsYou"]>> = {}): Snapshot {
+  const snapshot = needsYouMessageSnapshot();
+  const kind = audit.kind ?? "delivery_audit"; const test = kind === "test_audit";
+  const id = test ? "audit-ta1" : "audit-da1"; const title = test ? "Test audit" : "Delivery audit";
+  const stopped = snapshot.needsYou!; delete stopped.steps; delete stopped.resumeCommand;
+  const row: PhaseView = { id, activityId: id.slice(6), kind, title, file: "Loop 1 · max 4", round: 1, continuationIndex: 1, state: "needs_you", finishedByPerson: false, loops: [{ kind: test ? "test" : "delivery", number: 1, limit: 4 }] };
+  snapshot.phases = snapshot.phases.map(phase => ({ ...phase, state: "done" as const }));
+  snapshot.feature = { ...snapshot.feature, currentPhaseId: id, phasesDone: snapshot.phases.length };
+  snapshot.activities = [...snapshot.phases, row];
+  snapshot.needsYou = {
+    ...stopped, phaseId: id, resumeOffered: false, recheckRunsAll: true,
+    finalMessage: "I added phase 5 for the missing export. The staging job is still blocked, so I stopped here.",
+    checks: [
+      { name: "Audit result recorded", passed: false, facts: ["No audit report at docs/prds/customer-returns/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends."] },
+      { name: "Everything committed", passed: true, facts: ["Every assigned worktree is clean."] },
+      { name: "Pushed", passed: true, facts: ["Every assigned head matches origin."] },
+    ],
+    freshSessionPrompt: `Carry on with the assigned ${title}, round 1, of the whole governing PRD at \`docs/prds/customer-returns/customer-returns-prd.md\`.`,
+    ...stop,
+    audit: {
+      kind, began: true, mainCard: "run_again",
+      work: { repositories: [{ name: "acme-shop", commits: [{ sha: "5d81b37", subject: "docs(returns): add phase 5" }], uncommittedFiles: 0 }], completionPhases: [{ id: "5", title: "Export returns" }], reportExists: false, nothingYet: false },
+      reopen: { state: "unavailable", reason: "missing" },
+      runAgain: { available: true, startsFrom: "earlier_session", runsOn: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" } },
+      ...audit,
+    },
+  };
   return snapshot;
 }
 

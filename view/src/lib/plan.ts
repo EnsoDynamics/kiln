@@ -62,6 +62,7 @@ const LOOKS: Record<PlanRowState, PlanRowLook> = {
   merging: { circle: "implementing", pill: "red", icon: "spinner", spin: true },
   pausing: { circle: "amber", pill: "amber-outline", icon: "spinner", spin: true },
   needs_you: { circle: "amber", pill: "amber", icon: "warning" },
+  unconfirmed: { circle: "amber", pill: "amber-outline" },
   interrupted: { circle: "amber", pill: "amber-outline" },
   paused: { circle: "next", pill: "strong-outline", icon: "pause" },
   waiting: { circle: "next", pill: "strong-outline", icon: "clock" },
@@ -70,12 +71,13 @@ const LOOKS: Record<PlanRowState, PlanRowLook> = {
   skipped: { circle: "planned", pill: "dashed" },
   split: { circle: "split", pill: "outline" },
 };
-const MOVES: ReadonlySet<PlanRowState> = new Set(["running", "merging", "pausing", "waiting", "next"]);
+const MOVES: ReadonlySet<PlanRowState> = new Set(["running", "merging", "pausing", "waiting", "unconfirmed", "next"]);
 
-/** A row's circle and pill. With the connection lost, a state that can move on by itself is only the last known one and nothing spins. */
-export function planRowLook(row: PlanRowView, connected: boolean): PlanRowLook & { text: string } {
+/** A row's circle and pill. `ended`: a pause's session has ended, so nothing of it spins (Kiln Run It Again AC-LIVE-01). With the connection lost, a state that can move on by itself is only the last known one and nothing spins. */
+export function planRowLook(row: PlanRowView, connected: boolean, ended = false): PlanRowLook & { text: string } {
   const look = LOOKS[row.state];
   if (!connected && MOVES.has(row.state)) return { circle: look.circle === "implementing" ? "amber" : look.circle, pill: "amber-outline", text: `Last known: ${row.pill}` };
+  if (ended) return { circle: look.circle, pill: look.pill, text: row.pill };
   return { ...look, text: row.pill };
 }
 

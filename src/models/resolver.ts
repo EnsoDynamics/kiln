@@ -45,6 +45,8 @@ export interface ActivityChoice extends ResolvedChoice {
   noFallback?: true;
   /** The settings in force can't be read, so Kiln can't tell whether this choice would give way to its fallback: it can't be used, and changing it isn't the remedy. */
   settingsUnreadable?: true;
+  /** A person picked it for one audit when they had it run again, so nothing stands in for it (Kiln Run It Again AC-PAGE-04). */
+  forThisAudit?: true;
 }
 
 /** What the agent's model list reads now. `pending` while the first read hasn't finished. */

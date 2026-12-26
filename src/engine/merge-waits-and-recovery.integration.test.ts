@@ -10,8 +10,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHarness, finalPhaseRun, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
+import { heldAcrossRestart } from "../test-support/held-instruction.js";
+import { expectEndedByRestart } from "../test-support/launch-failures.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "./snapshot.js";
 import { STARTING } from "./terminal-view.js";
@@ -150,6 +153,7 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(status().after_delivery).toMatchObject({ merge: { state: "interrupted" } });
     // Its command goes by its own name, not final delivery's (Kiln Follow Your Run UI AC-CLI-01).
     expect(terminalText(status() as unknown as Record<string, unknown>)).toMatch(/^In a terminal, the merge \(reopens its conversation\):/);
+    await heldAcrossRestart(h!);
 
     // Resume (the page's button, and `kiln continue`, submit `continue`) reads GitHub again and resumes the same session.
     await control("continue");
@@ -164,6 +168,12 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(done.feature.timing!.advancing).toBeUndefined();
     expect(done.feature.timing!.asOf).toBe(h!.engine.record.afterDelivery!.merge!.closedAt);
     expect(done.feature.completeUntil).toBe(h!.engine.record.afterDelivery!.merge!.closedAt);
+  });
+
+  it("saves the end of a merge session Kiln was killed during, before anything says it works (Kiln Run It Again AC-LIVE-02)", async () => {
+    await finished([hanging()]);
+    await pressWhileRunning();
+    await expectEndedByRestart(h!, MERGE_KEY);
   });
 
   it("closes the activity at kiln run, with no review, when the merge was finished on GitHub meanwhile", async () => {
@@ -289,6 +299,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY });
+    expect(saidWorking(h!)).toEqual([]);
     // An approval can be given again while the merge activity is open (technical design, "Gates").
     await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await control("check-again");

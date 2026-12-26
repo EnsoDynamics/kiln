@@ -7,12 +7,13 @@
   import { atOnceWords } from "../lib/phases-at-once.js";
   import { pauseOffered } from "../lib/phases-in-progress.js";
   import { SettingsSaves } from "../lib/settings-saves.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import Icon from "./Icon.svelte";
   import PauseMenu from "./PauseMenu.svelte";
   import PhasesAtOnce from "./PhasesAtOnce.svelte";
 
   let { snapshot, connected }: { snapshot: Snapshot; connected: boolean } = $props();
+  const lock = instructionLock();
   const saves = new SettingsSaves(viewContext().config, () => snapshot);
   const uid = $props.id();
   let open = $state(false);
@@ -32,7 +33,7 @@
   {#if open && buildAhead}
     <section class="card" id="{uid}-modes" aria-labelledby="{uid}-name" data-at-once-choice>
       <h2 id="{uid}-name">How many phases to build at once</h2>
-      <fieldset disabled={!connected}><PhasesAtOnce {snapshot} {saves} /></fieldset>
+      <fieldset disabled={!connected || lock.on}><PhasesAtOnce {snapshot} {saves} /></fieldset>
     </section>
   {/if}
 {/if}

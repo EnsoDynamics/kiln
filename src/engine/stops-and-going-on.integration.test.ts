@@ -267,7 +267,7 @@ describe("a new session that couldn't start (AC-STOP-01)", () => {
     const failed = structuredClone(h.engine.latestSession("pr")!);
     const at = new Date().toISOString(), [run] = failed.runs;
     Object.assign(failed, { sessionId: "never-began", runs: [run] });
-    Object.assign(run!, { startedAt: at, endedAt: at, spawnError: "spawn claude ENOENT" });
+    Object.assign(run!, { startedAt: at, endedAt: at, handoff: "not_started", launchTry: 3, spawnError: { code: "ENOENT", message: "spawn claude ENOENT" } });
     delete failed.initModel; delete failed.firstResponseAt; delete run!.pid; delete run!.result; delete run!.control;
     writeSessionRecord(h.stateDirectory, failed);
     h.engine.record.phases.pr!.sessionIds.push(failed.sessionId);

@@ -152,12 +152,16 @@ describe("Cancel until the stop (AC-PAUSE-04)", () => {
 });
 
 describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
-  it("reads Pausing {activity} with the arc, last known while disconnected, and Paused in {activity} once paused", () => {
+  it("reads Pausing {activity} with the arc only while its session runs, last known while disconnected, and Paused in {activity} once paused", () => {
     expect(headerOf(running(pausingSnapshot({}, { exited: true })))).toMatch(/^Pausing phase 2b /);
     expect(headerOf(held(pausedHoldSnapshot()))).toBe("Paused in phase 2b Waiting for you Resume the run");
     const pausing = running(pausingSnapshot());
     expect(pausing).toMatch(/<span class="pill amber-outline[^"]* large"><svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing phase 2b<\/span>/);
     expect(headerOf(pausing)).toMatch(/^Pausing phase 2b /);
+    // Only a check that nothing is left running is under way by then (Kiln Run It Again AC-LIVE-01).
+    const ended = running(pausingSnapshot({}, { exited: true }));
+    expect(ended).toMatch(/<span class="pill amber-outline[^"]* large">Pausing phase 2b<\/span>/);
+    expect(ended).not.toMatch(/class="[^"]*\bspin\b/);
     expect(running(pausingSnapshot(), false)).toMatch(/<span class="pill amber-outline[^"]* large">Last known: Pausing phase 2b<\/span>/);
   });
 
@@ -170,6 +174,7 @@ describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
   it("reads Pausing while pausing, never Needs you, and marks the row Paused once paused (frame 3)", () => {
     const pausingRow = text(running(pausingSnapshot({}, { exited: true }), true));
     expect(pausingRow).toContain("2b Store credit phase-2b-store-credit.md 49m Pausing");
+    expect(running(pausingSnapshot({}, { exited: true }), false)).toMatch(/<span class="pill amber-outline[^"]*">Last known: Pausing<\/span>/);
     expect(pausingRow).not.toContain("Needs you 2b");
     expect(running(pausingSnapshot({}, { exited: true }), true)).not.toMatch(/>Needs you</);
     // The paused page itself, which is what a connected browser shows once paused, carries the plan.
@@ -180,10 +185,11 @@ describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
 });
 
 describe("the session page while pausing and once paused", () => {
-  it("shows Pausing with the arc, the running circle and the pausing panel after Claude has exited", () => {
+  it("shows Pausing with nothing spinning, the amber circle and the pausing panel after Claude has exited", () => {
     const html = detail(pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true }));
     expect(text(html)).toContain("Pausing · phase 2b of 5 Store credit");
-    expect(html).toMatch(/<span class="circle mono implementing[^"]*">2b<\/span>/);
+    expect(html).toMatch(/<span class="circle mono amber[^"]*">2b<\/span>/);
+    expect(html).not.toMatch(/class="[^"]*\bspin\b/);
     // Said once, whichever pause it is.
     expect(text(html).split("Pausing — Claude has stopped; Kiln is checking nothing is still running.")).toHaveLength(2);
     expect(text(html)).toContain("The command shows here once the session has stopped, so two sessions never work on it at once.");
@@ -201,7 +207,7 @@ describe("the session page while pausing and once paused", () => {
     expect(headerOf(offline)).toMatch(/^Last known: Pausing phase 2b /);
   });
 
-  it("shows the Pausing pill and panel on the leaf's page after a split, with the leaf in the header", () => {
+  it("shows the non-spinning Pausing pill and panel on the leaf's page after a split once Claude has exited, with the leaf in the header", () => {
     const snapshot = pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true });
     snapshot.liveControl!.target = { ...snapshot.liveControl!.target, activityKey: "2" };
     const html = detail(snapshot);

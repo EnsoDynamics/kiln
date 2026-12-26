@@ -6,6 +6,7 @@ import { reviewContinuationSpending } from "../test-support/continuation-executi
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles, prdWithClosedPhases } from "../test-support/fixture-documents.js";
+import { heldAcrossRestart } from "../test-support/held-instruction.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { resolveSkill } from "../audit/workflow.js";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ import { PREFLIGHT_PAUSE_REASON, PREFLIGHT_STOP_REASON, preflightSettled } from 
 import { withRunView } from "./run-view.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
 import { Engine } from "./engine.js";
+import { expectEndedByRestart } from "../test-support/launch-failures.js";
 import { saveSettings, useDefaults } from "../models/model-defaults-edit.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
@@ -528,6 +530,7 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
     const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as Record<string, unknown>;
     expect(status.pause).toMatchObject({ terminal_work: "the preflight", terminal_command: { kind: "reopens", command: expect.stringContaining(h.engine.latestSession(key)!.sessionId) } });
     expect(terminalText(status)).toMatch(/^In a terminal, the preflight \(reopens its conversation\):/);
+    await heldAcrossRestart(h);
     await h.engine.start();
     await h.engine.settled();
     expect(h.engine.record.preflight!.activities).toHaveLength(1);
@@ -546,6 +549,13 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
     await h.engine.settled();
     expect(h.engine.record.preflight!.activities.map(one => one.result?.outcome)).toEqual(["no_report", "ready"]);
     expect(h.engine.record.completedAt).toBeDefined();
+  });
+
+  it("saves the end of a preflight Kiln was killed during, before anything says it works (Kiln Run It Again AC-LIVE-02)", async () => {
+    const h = await fixture([{ actions: [{ text: "Reading the plan." }, { work: "npm test" }] }]);
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.engine.current?.processRunning === true && isPreflightKey(h.engine.current.phaseKey));
+    await expectEndedByRestart(h, h.engine.current!.phaseKey);
   });
 
   it("a session ending with no final message reads as No report and the run goes on", async () => {

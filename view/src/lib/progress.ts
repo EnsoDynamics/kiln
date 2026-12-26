@@ -52,14 +52,15 @@ export interface HeaderTotals {
  * Every session's running time and the rest of the time since the PRD started (AC-TOTAL-02),
  * with the counter the snapshot's timing marks as advancing carried on to `now` (AC-TOTAL-03).
  * Complete's timing advances neither, and says "started" in place of "since".
+ * `checking`: neither advances because Kiln can't check the session under way, not because the work is over.
  */
-export function headerTotals(feature: Snapshot["feature"], now: Date): HeaderTotals | undefined {
+export function headerTotals(feature: Snapshot["feature"], now: Date, checking = false): HeaderTotals | undefined {
   // Earlier executions count too, from the first start (time totals AC-TOTAL-02).
   const start = feature.timingSince ?? feature.startedAt;
   if (!feature.timing || !start) return undefined;
   const { running, waiting } = timingAt(feature.timing, now.getTime());
   // An open after-delivery activity keeps the totals counting on a finished run; once it closes, the totals stand still (Kiln After Delivery AC-MERGE-05).
-  const since = `${feature.state === "complete" && feature.completedAt && !feature.timing.advancing ? "started" : "since"} ${clockTime(start, now, { afterWord: true })}`;
+  const since = `${feature.state === "complete" && feature.completedAt && !feature.timing.advancing && !checking ? "started" : "since"} ${clockTime(start, now, { afterWord: true })}`;
   return { running: shortDuration(running), waiting: shortDuration(waiting), since };
 }
 

@@ -7,10 +7,11 @@
   import { readPlanAgain } from "../lib/api.js";
   import { planReadRouteText } from "../lib/models.js";
   import { clockTime } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const { config } = viewContext();
+  const lock = instructionLock();
   const requirements = $derived(snapshot.requirements!);
   const plan = $derived(requirements.plan);
   const ranOn = $derived(planReadRouteText({ ...plan, agent: plan.ranOnAgent }, plan.status));
@@ -43,7 +44,7 @@
   </ul>
   <!-- Where the plan shown came from, kept while it is read again or after a read fails (AC-PLAN-03). -->
   {#snippet shownSource()}Read from the Enso Method installed on this computer{#if plan.methodUpdatedAt}, last updated {day(plan.methodUpdatedAt)}{/if}. Kiln keeps no list of its own, so this is whatever your copy of the method does.{/snippet}
-  {#snippet readButton(label: string)}{#if plan.canReadAgain}<button type="button" class="button small" disabled={!connected || busy} onclick={again}>{label}</button>{/if}{/snippet}
+  {#snippet readButton(label: string)}{#if plan.canReadAgain}<button type="button" class="button small" disabled={!connected || lock.on || busy} onclick={again}>{label}</button>{/if}{/snippet}
   {#if plan.status === "read"}
     <div class="source" data-plan="read"><p>{@render shownSource()}</p>{@render readButton("Read again")}</div>
   {:else if plan.status === "reading"}

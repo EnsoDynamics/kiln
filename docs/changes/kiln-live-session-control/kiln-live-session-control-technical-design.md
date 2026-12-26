@@ -95,6 +95,8 @@ On eventual process exit, reconcile the entire attempt and its input ledger befo
 
 ### Uncertainty recovery
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Stop waiting and check the run (an unknown result that isn’t a live message can be released by `stop-waiting`; delivery review is unchanged).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Feedback: feedback to a requirements session takes no hold and asks no acknowledgement when its delivery is uncertain; it waits for a feedback session).
 
 Show each exact uncertain message, its receipt, output link and observation time. If still running, offer takeover under the same safe checkpoint rules. If ended, offer the existing terminal recovery only after release/history checks. Do not automatically launch a conversation to ask whether the message arrived.

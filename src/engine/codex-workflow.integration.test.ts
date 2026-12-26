@@ -23,6 +23,7 @@ import type { EngineOptions } from "./engine.js";
 import { sessionFiles } from "../session/claude-session.js";
 import { appendJsonLine } from "../state/state-files.js";
 import { CodexOutputReader } from "../session/codex-output.js";
+import { instruct } from "../test-support/launch-failures.js";
 import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 
@@ -80,7 +81,7 @@ it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an olde
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   const session = h.engine.latestSession("1")!;
   const run = session.runs[0]!;
-  if (mode === "dispatched") run.codex!.dispatch = { at: run.startedAt, previousTurnIds: [] };
+  if (mode === "dispatched") { run.codex!.dispatch = { at: run.startedAt, previousTurnIds: [] }; run.handoff = "send_intent"; }
   if (mode === "cleanup_unknown") run.codex!.cleanup = "unknown";
   writeSessionRecord(h.stateDirectory, session);
   // Reproduce the older version's saved implementing state and uncertain receipt.
@@ -102,8 +103,27 @@ it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an olde
     expect(buildSnapshot(h.engine).feature.state).toBe("needs_you");
   }
   expect(conversation()).toHaveLength(calls);
+  if (mode === "dispatched") {
+    // Its process is gone, so the instruction holds nothing up, and Kiln never says it had or hadn't arrived (Kiln Run It Again AC-HOLD-01).
+    expect(await h.engine.prepare()).toEqual({ ok: true });
+    expect(h.engine.commands.all().at(-1)).toMatchObject({ state: "failed", outcome: "dispatch_unconfirmed", effects: { session: "unknown" } });
+    expect(h.engine.commands.blocked).toBe(false);
+    expect(f.calls().filter(call => call.method === "turn/start")).toEqual([]);
+  }
 });
 
+
+it("ends a launch whose dispatch Codex never answered as not confirmed, makes it once, and takes the next instruction (Kiln Run It Again AC-RETRY-04, AC-HOLD-01)", async () => {
+  await setup({ dropDispatch: true });
+  await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+  expect(h.engine.phaseSessions("1")).toHaveLength(1);
+  expect(h.engine.latestSession("1")!.runs).toMatchObject([{ handoff: "send_intent", endedAt: expect.any(String) }]);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+  expect(h.engine.commands.all().at(-1)).toMatchObject({ state: "failed", outcome: "dispatch_unconfirmed", effects: { session: "unknown" }, reason: expect.any(String) });
+  expect(h.engine.commands.blocked).toBe(false);
+  expect(buildSnapshot(h.engine)).toMatchObject({ feature: { state: "needs_you" }, needsYou: { phaseId: "1" } });
+  expect(await instruct(h.engine, "settings", { keep_awake: false })).toMatchObject({ state: "completed" });
+});
 
 it("starts with only Codex, streams/saves native output, fixes the agent, and resumes the original pair after restart", async () => {
   const usage = { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimitsByLimitId: { codex: { credits: { balance: "50", hasCredits: true, unlimited: false } } } };
@@ -290,7 +310,12 @@ it("shows independent work and cleanup failures in the browser and blocks contin
 
 it("removes resume actions for unavailable conversations while retaining the fresh prompt and failed evidence", async () => {
   await setup(); await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
-  set({ missingThread: true }); await h.engine.checkAgain(recoveryRequest(h.engine, "verify")); await h.engine.settled();
+  const check = async () => { await h.engine.checkAgain(recoveryRequest(h.engine, "verify")); await h.engine.settled(); return buildSnapshot(h.engine).needsYou; };
+  // A conversation Codex still lists after its file has gone can't be resumed either; put back, it can.
+  set({ lostThreadFile: true });
+  expect(await check()).toMatchObject({ resumeOffered: false, resumeError: expect.stringContaining("no longer has this conversation's file") });
+  set({}); expect(await check()).toMatchObject({ resumeOffered: true });
+  set({ missingThread: true }); await check();
   expect(buildSnapshot(h.engine).needsYou).toMatchObject({ resumeOffered: false, freshSessionCommand: expect.stringContaining("codex"), resumeError: expect.stringContaining("cannot be opened") });
   expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
   expect(readPrdRecord(h.stateDirectory)!.completedAt).toBeUndefined();

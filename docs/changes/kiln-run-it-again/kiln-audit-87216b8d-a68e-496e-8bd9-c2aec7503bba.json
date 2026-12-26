@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "executionId": "29246572-fce6-46ee-b54d-a08d5baf0140",
+  "activityId": "87216b8d-a68e-496e-8bd9-c2aec7503bba",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "All 19 acceptance criteria now have adequate test evidence, graded by fresh reviewers, and no test work is left. This session closed the second and last batch of eight criteria, plus gaps the re-grading found in AC-LIVE-02, AC-HOLD-04 and AC-AGAIN-03. It fixed one fault this branch had introduced: after Pause & take over, Kiln could save an older copy of a session's record over the end it had just recorded, losing the exit code. The full suite ran once, before that fix (npm run verify, 1 h 40 min), with four failures, and all four tests have passed since. One was the fault fixed here. One came from Git failing to add two phase worktrees at the same moment, in code this branch doesn't change, so it can happen again. Two timed out waiting for parallel phases. The tests that cover the fix ran after it and pass. The last whole-PRD delivery audit found gaps that phases 12 to 14 then built, and no delivery audit has read the code since.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "No Cursor CLI session has run the live proof that Kiln launches a session again: Kiln has qualified only Cursor's Pro plan for it.",
+      "action": "Signed in to Cursor CLI on a Pro plan, run: npm run build && node scripts/proof-run/launch-again-provider-proof.mjs cursor"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": true
+}

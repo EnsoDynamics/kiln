@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln Run It Again mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0d0c0a;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+main.states{max-width:1320px;margin:0 auto;padding:32px 16px;display:flex;flex-direction:column;gap:40px}
+main.states>section>h2{margin:0 0 4px;font-size:18px;font-weight:600}
+.note{margin:0 0 12px;font-size:14px;color:#bdb6a8;max-width:1000px}
+.screen{overflow-x:auto;border:1px solid rgba(237,232,221,.18);border-radius:12px;background:#12110e}
+.page{width:1180px;box-sizing:border-box;padding:0 0 40px}
+.page.part{padding:32px}
+a{color:#e2694f}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.muted{color:#bdb6a8}.dim{color:#8c8577}.amber{color:#e6b450}.green{color:#9cc49a}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:14px;font-weight:600;box-sizing:border-box}
+.btn.solid{background:#ede8dd;color:#12110e;border-color:#ede8dd}
+.btn.off{opacity:.45}
+.link{color:#bdb6a8;font-size:14px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.head{display:flex;align-items:center;justify-content:space-between;padding:10px 32px;border-bottom:1px solid rgba(237,232,221,.12)}
+.head .right{display:inline-flex;align-items:center;gap:18px;font-size:14px;color:#bdb6a8}
+.dot{display:inline-block;width:8px;height:8px;border-radius:999px;background:#9cc49a;margin-right:8px}
+.body{padding:36px 32px 0;display:flex;flex-direction:column;gap:28px}
+.meta{display:flex;gap:20px;font-size:13px;color:#8c8577}
+.meta .mono{color:#ede8dd}
+h1.serif{margin:0;font-size:64px;line-height:1.05}
+.pillrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;font-size:14px;color:#bdb6a8}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;font-size:14px;font-weight:600;color:#12110e}
+.pill.needs{background:#e6b450}.pill.work{background:#e2694f}
+.cols{display:flex;align-items:flex-start;gap:28px}
+.maincol{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:20px}
+.side{flex:0 0 300px;display:flex;flex-direction:column;gap:14px}
+.card{display:flex;flex-direction:column;gap:16px;padding:28px;border-radius:18px;background:#1b1a16;border:1px solid rgba(237,232,221,.12)}
+.card.stop{border-color:rgba(230,180,80,.55);gap:18px}
+.card.now{border-color:#e2694f;gap:20px}
+.card.fold{padding:10px 28px;background:transparent}
+.card h2.serif{margin:0;font-size:40px;line-height:1.1}
+.card h3{margin:0;font-size:20px;font-weight:600;line-height:1.35}
+.card p{margin:0;color:#bdb6a8;line-height:1.6}
+.out{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:12px;background:#0d0c0a;border:1px solid rgba(237,232,221,.12);font-size:12.5px;line-height:1.6;color:#bdb6a8}
+pre.out{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;display:block}
+.rows{border-top:1px solid rgba(237,232,221,.12)}
+.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:10px 0;border-bottom:1px solid rgba(237,232,221,.12);font-size:13.5px}
+.check{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.check .t{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0}
+.check .t b{font-size:15px;font-weight:500}
+.check .t span{font-size:13px;color:#8c8577;overflow-wrap:anywhere}
+.check>span:last-child{font-size:13.5px;flex:0 0 auto}
+.ring{flex:0 0 auto;width:20px;height:20px;margin-top:2px;border-radius:999px;border:1.5px dashed #e6b450;box-sizing:border-box}
+.field{width:100%;min-height:64px;padding:12px 14px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;box-sizing:border-box}
+.lab{font-size:13px;color:#8c8577}
+.foldbtn{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:15px;font-weight:500}
+ol.steps{margin:0;padding:0 0 18px;list-style:none;display:flex;flex-direction:column;gap:20px}
+ol.steps li{display:flex;flex-direction:column;gap:8px}
+ol.steps b{font-size:15.5px;font-weight:600}
+ol.steps span{font-size:14px;color:#bdb6a8}
+.small{font-size:13px;color:#8c8577;line-height:1.5}
+.badge{width:44px;height:44px;border-radius:999px;background:#e2694f;color:#12110e;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:500}
+.band{display:flex;flex-direction:column;gap:12px;padding:22px 28px;border-radius:18px;background:#1b1a16;border:1px solid rgba(230,180,80,.55)}
+.band h3{margin:0;font-size:20px;font-weight:600}
+.band p{margin:0;color:#bdb6a8}
+</style>
+</head>
+<body>
+<main class="states">
+
+<section id="ran-and-exited">
+<h2>1. A stopped delivery audit whose session ran and exited</h2>
+<p class="note">The whole page. The session's conversation can't be reopened, so the main card is Have Kiln run the audit again, with the page's one solid button. Covers AC-PAGE-01, AC-PAGE-02, AC-PAGE-03, AC-PAGE-04, AC-PAGE-05 and AC-PAGE-06 (terminal steps closed).</p>
+<div class="screen"><div class="page">
+<div class="head"><span class="serif" style="font-size:28px;line-height:1">kiln</span><span class="right"><span>1 needs you</span><span><span class="dot"></span>Connected to Kiln</span><span>Exit Kiln</span></span></div>
+<div class="body">
+<div style="display:flex;flex-direction:column;gap:14px">
+<div class="meta"><span>Repository <span class="mono">acme-shop</span></span><span>PRD folder <span class="mono">docs/prds/gift-card-balance/</span></span></div>
+<h1 class="serif">Gift card balance</h1>
+<div class="pillrow"><span class="pill needs">Needs you</span><span>Delivery audit loop 1 · max 3</span><span>Stopped today 12:41 PM</span></div>
+</div>
+<div class="cols">
+<div class="maincol">
+
+<div class="card stop">
+<div style="display:flex;flex-direction:column;gap:8px">
+<h2 class="serif">The audit ended before its work was resolved.</h2>
+<p>The session exited after 38 minutes with no final message. These are the last lines it wrote.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<span class="eyebrow">Why Kiln stopped</span>
+<div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
+</div>
+<div class="out mono"><span>12:38 PM  Round 2 found one gap: AC-BAL-07, the balance email has no void notice</span><span>12:40 PM  Committed phase-5-complete-void-notice-in-the-balance-email.md</span><span>12:41 PM  Starting round 3</span></div>
+<a style="font-size:14.5px;font-weight:600;text-decoration:none">Full session output · 1,284 lines →</a>
+</div>
+
+<div class="card">
+<h3>Have Kiln run the audit again</h3>
+<p>Kiln starts a new session for this audit in the same worktree and tells it what the earlier one left. The completion phase already added stays, and none is added twice.</p>
+<div class="rows">
+<div class="row"><span class="dim">The audit’s work so far</span><span>1 completion phase added · 1 commit · no report</span></div>
+<div class="row"><span class="dim">It will run on</span><span style="display:inline-flex;gap:14px;align-items:center"><span>Claude Code · Opus 5.5 · high</span><span class="link">Change</span></span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px"><span class="lab">A note for the new session (optional)</span><div class="field"></div></div>
+<div><span class="btn solid">Run the delivery audit again</span></div>
+<span class="small">Kiln can’t reopen the earlier conversation: Claude Code has no saved conversation for this session.</span>
+</div>
+
+<div class="card fold"><span class="foldbtn">›&nbsp; Or run it yourself in a terminal</span></div>
+</div>
+
+<div class="side card" style="padding:24px">
+<span class="eyebrow">Also checked when Kiln stopped</span>
+<div class="rows">
+<div class="check"><span class="t"><b>Everything committed</b><span>Every assigned worktree is clean.</span></span><span class="green">Yes</span></div>
+<div class="check"><span class="t"><b>Pushed</b><span>Every assigned head matches origin.</span></span><span class="green">Yes</span></div>
+</div>
+<span class="btn">Check again</span>
+<span class="small">Checked when Kiln stopped, 12:41 PM. Check again runs all of delivery audit’s completion checks.</span>
+<div style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid rgba(237,232,221,.12)">
+<span style="font-size:16px;font-weight:600;line-height:1.35">Delivery audit is done, and Kiln’s check is wrong?</span>
+<span class="btn off">Mark delivery audit complete</span>
+<span class="small">Check again first. If a check still fails, this button becomes available.</span>
+</div>
+</div>
+</div>
+</div>
+</div></div>
+</section>
+
+<section id="never-began">
+<h2>2. The same page when the session never began</h2>
+<p class="note">The first two cards; the rest of the page is state 1’s. Kiln’s own tries all ended before the audit began, so the evidence is what Kiln found, the audit’s work so far is “Nothing yet”, and there is no line about an earlier conversation. Covers AC-PAGE-01, AC-PAGE-02, AC-PAGE-03, AC-PAGE-04 and AC-RETRY-03.</p>
+<div class="screen"><div class="page part" style="display:flex;flex-direction:column;gap:20px">
+<div class="card stop">
+<div style="display:flex;flex-direction:column;gap:8px">
+<h2 class="serif">The audit ended before its work was resolved.</h2>
+<p>The session ended before it began the audit, and so did the two Kiln started after it. Nothing was lost.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<span class="eyebrow">Why Kiln stopped</span>
+<div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<span class="eyebrow">What Kiln found</span>
+<pre class="out mono" style="color:#ede8dd">Reading the start time of process 74410 timed out.</pre>
+<span class="mono small">Kiln · launch failed · 12:04 PM · no conversation</span>
+</div>
+</div>
+<div class="card">
+<h3>Have Kiln run the audit again</h3>
+<p>Kiln starts the audit’s session again in the same worktree, exactly as it would have.</p>
+<div class="rows">
+<div class="row"><span class="dim">The audit’s work so far</span><span>Nothing yet</span></div>
+<div class="row"><span class="dim">It will run on</span><span style="display:inline-flex;gap:14px;align-items:center"><span>Claude Code · Opus 5.5 · high</span><span class="link">Change</span></span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px"><span class="lab">A note for the new session (optional)</span><div class="field"></div></div>
+<div><span class="btn solid">Run the delivery audit again</span></div>
+</div>
+</div></div>
+</section>
+
+<section id="terminal-open">
+<h2>3. Or run it yourself in a terminal, opened</h2>
+<p class="note">The folded section of states 1, 2 and 4 after a click, in the same place on each. Its steps are today’s for a fresh session. Covers AC-PAGE-06.</p>
+<div class="screen"><div class="page part">
+<div class="card fold">
+<span class="foldbtn">⌄&nbsp; Or run it yourself in a terminal</span>
+<ol class="steps">
+<li><b>1. Start a fresh Claude Code session in the worktree</b>
+<pre class="out mono">cd ~/code/.worktrees/gift-card-balance/acme-shop
+claude</pre>
+<pre class="out mono">Carry on with the assigned Delivery audit, round 3, of the whole governing PRD at `docs/prds/gift-card-balance/gift-card-balance-prd.md`. Reconcile existing completion phases rather than adding duplicates. Complete this audit only; Kiln owns the next activity.</pre>
+<div><span class="btn">Copy prompt</span></div></li>
+<li><b>2. Finish the assigned audit</b><span>The session writes, commits and pushes the audit report.</span></li>
+<li><b>3. Come back and press Check again</b><span>Kiln reads the report and carries on from it.</span></li>
+</ol>
+</div>
+</div></div>
+</section>
+
+<section id="test-audit">
+<h2>4. A stopped test audit</h2>
+<p class="note">The main card only. The page is state 1’s or state 2’s with the test audit named in place of the delivery audit, here after a session that ran and exited. Covers AC-PAGE-01, AC-PAGE-03 and AC-PAGE-04.</p>
+<div class="screen"><div class="page part">
+<div class="card">
+<h3>Have Kiln run the audit again</h3>
+<p>Kiln starts a new session for this audit in the same worktree and tells it what the earlier one left, so work already committed is kept and not done twice.</p>
+<div class="rows">
+<div class="row"><span class="dim">The audit’s work so far</span><span>2 commits · 3 files not committed · no report</span></div>
+<div class="row"><span class="dim">It will run on</span><span style="display:inline-flex;gap:14px;align-items:center"><span>Claude Code · Opus 5.5 · high</span><span class="link">Change</span></span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px"><span class="lab">A note for the new session (optional)</span><div class="field"></div></div>
+<div><span class="btn solid">Run the test audit again</span></div>
+<span class="small">Kiln can’t reopen the earlier conversation: the saved conversation has no messages Kiln can reopen.</span>
+</div>
+</div></div>
+</section>
+
+<section id="resume">
+<h2>5. A stopped audit whose conversation can be reopened</h2>
+<p class="note">The main column only; the side column is state 1’s. Today’s reply card leads with Resume, the page’s one solid button, and there is no Have Kiln run the audit again card. The terminal steps fold away here too, and open on the same conversation. Covers AC-PAGE-01, AC-PAGE-02, AC-PAGE-05 and AC-PAGE-06.</p>
+<div class="screen"><div class="page part" style="display:flex;flex-direction:column;gap:20px">
+<div class="card stop">
+<div style="display:flex;flex-direction:column;gap:8px">
+<h2 class="serif">The audit ended before its work was resolved.</h2>
+<p>The session exited after 38 minutes. This is its last message.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<span class="eyebrow">Why Kiln stopped</span>
+<div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
+</div>
+<div class="out"><span class="eyebrow">Last message from Claude Code</span><span style="font-size:14px;color:#ede8dd">Round 2 is recorded. I have not written the audit report yet: AC-BAL-08 needs a decision on whether a voided card shows a zero balance.</span></div>
+<a style="font-size:14.5px;font-weight:600;text-decoration:none">Full session output · 1,284 lines →</a>
+</div>
+<div class="card">
+<span class="eyebrow">Let Kiln carry on</span>
+<h3>Reply and continue in Kiln</h3>
+<p>Kiln checks the audit first. If it is unfinished, Resume sends your reply and the saved audit task to the same conversation.</p>
+<div style="display:flex;flex-direction:column;gap:6px"><span class="lab">Your reply (optional)</span><div class="field"></div></div>
+<div><span class="btn solid">Resume</span></div>
+</div>
+<div class="card fold"><span class="foldbtn">›&nbsp; Or run it yourself in a terminal</span></div>
+</div></div>
+</section>
+
+<section id="started-again">
+<h2>6. After Run the delivery audit again</h2>
+<p class="note">Today’s working card once the new session starts. While Kiln is quietly trying a launch again before a conversation begins, the run page shows today’s ordinary starting state instead, with no count of tries and no notice. Covers AC-AGAIN-01 and AC-RETRY-02.</p>
+<div class="screen"><div class="page part" style="display:flex;flex-direction:column;gap:20px">
+<div class="pillrow"><span class="pill work">Delivery audit loop 1 · max 3</span><span>4 of 4 phases done</span></div>
+<div class="card now">
+<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:24px">
+<div style="display:flex;align-items:center;gap:16px"><span class="badge mono">DA</span><div style="display:flex;flex-direction:column;gap:2px"><span class="eyebrow">Now auditing · Delivery audit</span><span style="font-size:26px;font-weight:600;line-height:1.2">Delivery audit</span></div></div>
+<div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:14px;color:#bdb6a8"><span>Claude Code · Opus 5.5 · high</span><span>New session started 12:52 PM · 1m running</span></div>
+</div>
+<div class="out mono"><span>12:52 PM  Reading what the earlier session left: 1 completion phase, no report</span><span>12:53 PM  Starting round 3 from AC-BAL-08</span></div>
+<a style="align-self:flex-end;font-size:15px;font-weight:600;text-decoration:none">Control live session →</a>
+</div>
+</div></div>
+</section>
+
+<section id="session-details">
+<h2>7. The session’s details after Kiln started it again by itself</h2>
+<p class="note">The Session card in a step’s details, with one new row. Covers AC-RETRY-02.</p>
+<div class="screen"><div class="page part">
+<div class="card" style="max-width:620px;gap:12px">
+<span class="eyebrow">Session</span>
+<div class="rows">
+<div class="row"><span class="dim">Session ID</span><span class="mono">8f1c2e7a-4b1d-4c0e-9d53-2a6f0b9e4c11</span></div>
+<div class="row"><span class="dim">Model and effort</span><span>Opus 5.5 · high</span></div>
+<div class="row"><span class="dim">Started</span><span>12:05 PM</span></div>
+<div class="row" style="align-items:flex-start"><span class="dim">Earlier launch</span><span style="max-width:380px;text-align:right">Ended before it began, 12:04 PM. Kiln started the session again.<br><span class="mono small">Reading the start time of process 74410 timed out.</span></span></div>
+</div>
+</div>
+</div></div>
+</section>
+
+<section id="held-instruction">
+<h2>8. An instruction Kiln can’t settle</h2>
+<p class="note">A card above everything else on the run’s page, with the page’s other buttons unavailable under it and Exit Kiln still offered in the header. What the button does is said above it. Covers AC-HOLD-02 and AC-HOLD-03.</p>
+<div class="screen"><div class="page part">
+<div class="band">
+<span class="eyebrow amber">Kiln is waiting on an instruction</span>
+<h3>Kiln can’t tell whether “Change the Audits model” finished.</h3>
+<p>Given from the command line at 12:04 PM. Nothing is running for it now. Kiln takes one instruction at a time, so it will take no other instruction that changes this run until this one is settled. Exit Kiln still works.</p>
+<p><b style="color:#ede8dd;font-weight:600">If you stop waiting:</b> Kiln records this instruction as not finished, reads the run again from its documents, git and processes, and shows you where the run stands, so you can see whether the Audits model changed. No session starts, and Kiln doesn’t make the change again by itself.</p>
+<div><span class="btn solid">Stop waiting and check the run</span></div>
+</div>
+</div></div>
+</section>
+
+</main>
+</body>
+</html>

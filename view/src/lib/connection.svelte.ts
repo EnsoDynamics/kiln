@@ -9,8 +9,7 @@ import { piecesInProgress } from "../../../src/engine/run-state.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import type { OutputLine, PartialText } from "../../../src/session/session-output.js";
 import type { PageConfig } from "./api.js";
-
-const HEARTBEAT_TIMEOUT_MS = 15_000;
+import { Heartbeat } from "./heartbeat.js";
 
 export type OutputEvent = { sessionId: string; lines: OutputLine[] };
 export type PartialEvent = { sessionId: string } & PartialText;
@@ -27,7 +26,7 @@ export class Connection {
   /** When the last event arrived, for "updated <n>s ago" and, once disconnected, "last seen". */
   lastEventAt = $state<number | undefined>(undefined);
   private source: EventSource | undefined;
-  private watchdog: ReturnType<typeof setTimeout> | undefined;
+  private readonly heartbeat = new Heartbeat(() => this.lost());
   private readonly outputListeners = new Set<(event: OutputEvent) => void>();
   private readonly partialListeners = new Set<(event: PartialEvent) => void>();
 
@@ -68,7 +67,7 @@ export class Connection {
   }
 
   close(): void {
-    clearTimeout(this.watchdog);
+    this.heartbeat.stop();
     this.source?.close();
   }
 
@@ -85,12 +84,11 @@ export class Connection {
   private alive(): void {
     this.connected = true;
     this.lastEventAt = Date.now();
-    clearTimeout(this.watchdog);
-    this.watchdog = setTimeout(() => this.lost(), HEARTBEAT_TIMEOUT_MS);
+    this.heartbeat.heard();
   }
 
   private lost(): void {
-    clearTimeout(this.watchdog);
+    this.heartbeat.stop();
     this.connected = false;
   }
 }

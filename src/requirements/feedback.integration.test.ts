@@ -862,6 +862,8 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
     // while the draft is in progress and Kiln offers feedback.
     await waitFor(() => existsSync(writing) && engine.controlView().controls.some(control => control.name === "feedback" && control.available));
     expect(buildSnapshot(engine).requirements?.feedbackTo).toBe("next_session");
+    // Codex has the turn before Kiln has its answer, and the start owns the journal until then.
+    await waitFor(() => !engine.commands.busy);
     const response = await post("feedback", { text: "Count crates too." });
     expect(response.status, JSON.stringify(response.body)).toBe(202);
     expect(buildSnapshot(engine).requirements?.feedback[0]).toMatchObject({ id: "m-1", state: "waiting" });

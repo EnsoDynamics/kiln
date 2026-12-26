@@ -10,13 +10,13 @@ import type { WorkCardView } from "../../../src/engine/work-cards.js";
 export const BILLING_LAUNCH_HOLD = "This phase’s launch waits for the run’s billing approval.";
 export const ACCOUNT_LAUNCH_HOLD = "This phase’s launch waits until Kiln can check your Claude Code account.";
 
-/** Whether the run's page shows a card per piece of work: more than one phase holds a place, or one does beside a preflight or while the whole run is stopped. */
+/** Whether the run's page shows a card per piece of work: more than one phase holds a place, or one does beside a preflight, or while the whole run is stopped or couldn't be read again. */
 export function showsCards(snapshot: Snapshot): boolean {
   const count = piecesInProgress(snapshot).length;
-  return count > 1 || count > 0 && !!snapshot.runStops?.length;
+  return count > 1 || count > 0 && (!!snapshot.runStops?.length || !!snapshot.restartReviewCheckFailed);
 }
 
-const STATE_WORDS: Record<WorkCardView["state"], string> = { next: "Next", running: "Now", pausing: "Pausing", paused: "Paused", needs_you: "Needs you", waiting: "Waiting for usage", interrupted: "Interrupted", done: "Finished" };
+const STATE_WORDS: Record<WorkCardView["state"], string> = { next: "Next", running: "Now", pausing: "Pausing", paused: "Paused", needs_you: "Needs you", waiting: "Waiting for usage", unconfirmed: "Checking session", interrupted: "Interrupted", done: "Finished" };
 const MOVES: ReadonlySet<WorkCardView["state"]> = new Set(["next", "running", "pausing", "waiting"]);
 /** The word before a card's place in the plan. A state that can move on by itself is only the last known one on a page that has lost Kiln. */
 export const stateWord = (state: WorkCardView["state"], connected: boolean): string =>

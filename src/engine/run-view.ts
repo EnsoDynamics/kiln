@@ -4,8 +4,8 @@
 // snapshots and the tests all call the same function.
 
 import type { ModelView, TierView } from "./activity-models.js";
-import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { countedStages, delivered, heldByPlan, mergeHeldByExit, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stopsAtEarlyReview, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
+import { CHECKING_SESSION, listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { countedStages, delivered, finishedRunWaits, heldByPlan, mergeHeldByExit, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stopsAtEarlyReview, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
 import { requirementsBegun, startCard, type EarlyMergeStop } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
@@ -143,11 +143,11 @@ export interface PlanView {
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 const phaseRow = (row: PhaseView) => (row.kind ?? "implementation") === "implementation";
 const isAudit = (row: PhaseView): boolean => row.kind === "delivery_audit" || row.kind === "test_audit";
-const PILLS: Record<PlanRowState, string> = { needs_you: "Needs you", interrupted: "Interrupted", running: "Running", pausing: "Pausing", paused: "Paused", waiting: "Waiting for usage", merging: "Merging", done: "Done", next: "Next", planned: "Planned", skipped: "Skipped", split: "Split" };
+const PILLS: Record<PlanRowState, string> = { needs_you: "Needs you", interrupted: "Interrupted", running: "Running", pausing: "Pausing", paused: "Paused", waiting: "Waiting for usage", unconfirmed: CHECKING_SESSION, merging: "Merging", done: "Done", next: "Next", planned: "Planned", skipped: "Skipped", split: "Split" };
 const isWork = (state: PlanRowState): state is WorkState | "merging" => state in STANDING;
-const STANDING: Record<WorkState | "merging", string> = { needs_you: "waiting for you", interrupted: "waiting for you", running: "running", pausing: "pausing", paused: "paused", waiting: "waiting for usage", merging: "merging" };
+const STANDING: Record<WorkState | "merging", string> = { needs_you: "waiting for you", interrupted: "waiting for you", running: "running", pausing: "pausing", paused: "paused", waiting: "waiting for usage", unconfirmed: "being checked", merging: "merging" };
 /** The states that can move on by themselves while the page can't hear from Kiln. */
-const MOVES: ReadonlySet<RunStateName> = new Set(["setting_up", "running", "pausing", "waiting", "nothing_in_progress"]);
+const MOVES: ReadonlySet<RunStateName> = new Set(["setting_up", "running", "pausing", "waiting", "unconfirmed", "nothing_in_progress"]);
 
 interface Reading { snapshot: Snapshot; facts: RunFacts; run: RunState; work: Map<string, WorkState>; requirements: RequirementsRow[]; held: boolean }
 
@@ -285,7 +285,7 @@ const TIER_WORDS: Partial<Record<TierView["value"], string>> = { demanding: "Dem
 
 /** The run's hold in the words of a row that would otherwise start. */
 function holdLine(run: RunState): string {
-  return run.runStop === "plan" ? "Waits until the phase plan is fixed" : run.runStop === "branch" ? "Waits until the feature branch is current" : run.runStop === "billing" ? "Waits for the billing decision" : run.runStop === "account" ? "Waits until Kiln can check the account" : run.runStop ? "Waits for the run's stop to be resolved" : "Waits for you to resume";
+  return run.runStop === "plan" ? "Waits until the phase plan is fixed" : run.runStop === "branch" ? "Waits until the feature branch is current" : run.runStop === "billing" ? "Waits for the billing decision" : run.runStop === "account" ? "Waits until Kiln can check the account" : run.runStop === "instruction" ? "Waits until the instruction Kiln lost track of is settled" : run.runStop === "storage" ? "Waits until Kiln is started again" : run.runStop ? "Waits for the run's stop to be resolved" : "Waits for you to resume";
 }
 
 const AFTER_WORDS: Partial<Record<WorkState, string>> = { needs_you: "need you", paused: "are paused", waiting: "are waiting for usage", interrupted: "are interrupted" };
@@ -448,7 +448,7 @@ function mergeSection(reading: Reading): PlanSection {
   const waits = complete && pullRequestsWait(snapshot);
   const merged = complete && !waits && !run.work.some(item => item.kind === "merge");
   const auto = mergesByItself(snapshot);
-  const state: PlanRowState = merged ? "done" : mergeHeldByExit(snapshot) ? "planned" : work ? work.kind === "merge" && work.state === "running" ? "merging" : work.state : !waits ? "planned" : auto ? "merging" : "needs_you";
+  const state: PlanRowState = merged ? "done" : mergeHeldByExit(snapshot) ? "planned" : work ? work.kind === "merge" && work.state === "running" ? "merging" : work.state : !waits ? "planned" : auto ? finishedRunWaits(snapshot) ? "planned" : "merging" : "needs_you";
   const base = snapshot.settings.baseBranch;
   const unconfirmed = unconfirmedPull(snapshot);
   const line = unconfirmed ? "None confirmed, and you went on without one" : pulls.length > 1 ? capital(pulls.map(one => `#${one.number} into ${one.base} in ${one.label ?? one.repository}`).join(", then "))
@@ -676,8 +676,8 @@ function auditsWords(audits: PlanSection): string {
   return next ? next.title : capital(kinds.map(kind => names[kind.kind]).join(", then "));
 }
 
-const STOP_WORDS = { plan: "the phase plan needs fixing", branch: "the feature branch isn't current", billing: "billing needs a decision", account: "your Claude Code account couldn’t be checked", other: "the run is stopped" } as const;
-const MARKER_LEAD: Record<WorkState, string> = { needs_you: "Needs you", interrupted: "Ready to resume", running: "Now", pausing: "Pausing", paused: "Paused", waiting: "Waiting for usage" };
+const STOP_WORDS = { plan: "the phase plan needs fixing", branch: "the feature branch isn't current", billing: "billing needs a decision", account: "your Claude Code account couldn’t be checked", instruction: "Kiln lost track of an instruction", storage: "Kiln can’t save this run", other: "the run is stopped" } as const;
+const MARKER_LEAD: Record<WorkState, string> = { needs_you: "Needs you", interrupted: "Ready to resume", running: "Now", pausing: "Pausing", paused: "Paused", waiting: "Waiting for usage", unconfirmed: CHECKING_SESSION };
 
 /** Which pull request a merge is on: "#118", "#118, the second of 2". */
 function mergeSubject(snapshot: Snapshot): string {
@@ -837,9 +837,10 @@ function mergedInto(reading: Reading): NonNullable<RunHeaderView["beside"]> {
 /** What Kiln is waiting for the person to do, the first thing first. */
 function waitingFor(reading: Reading): string | undefined {
   const { snapshot, run } = reading;
-  if (run.runStop) return { plan: "Fix the phase plan", branch: "Bring the feature branch up to date", billing: "Decide how to go on with billing", account: ACCOUNT_CHECK, other: "Resolve what stopped the run" }[run.runStop];
+  if (run.runStop) return { plan: "Fix the phase plan", branch: "Bring the feature branch up to date", billing: "Decide how to go on with billing", account: ACCOUNT_CHECK, instruction: "Settle the instruction Kiln lost track of", storage: "Start Kiln again", other: "Resolve what stopped the run" }[run.runStop];
   const stopped = run.work.filter(item => item.state === "needs_you" && !accountUnread(snapshot, item));
   if (stopped.length) return neededFor(reading, stopped);
+  if (snapshot.restartReviewCheckFailed) return "Check the run again";
   if (run.resumeKiln) return "Resume Kiln";
   if (snapshot.feature.state === "paused" || snapshot.pause.run && run.state === "paused") return "Resume the run";
   const held = run.work.filter(item => item.state === "paused");

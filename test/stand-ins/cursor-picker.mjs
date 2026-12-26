@@ -36,6 +36,10 @@ if (process.argv[2] === "--trust" && process.argv[3] === "--cwd" && process.argv
   mkdirSync(home, { recursive: true });
   // A scenario's `trustNothing` leaves the folder untrusted, as when the person's settings keep it so.
   const scenario = process.env.KILN_CURSOR_TEST_ROOT && existsSync(join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-scenario.json")) ? JSON.parse(readFileSync(join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-scenario.json"), "utf8")) : {};
+  // `trustCrashes` ends it before it answers, saying nothing.
+  if (scenario.trustCrashes) process.exit(1);
+  // `trustSays` has it refuse in those words.
+  if (scenario.trustSays) { console.error(scenario.trustSays); process.exit(1); }
   if (!scenario.trustNothing) appendFileSync(join(home, "trusted_folders.toml"), `[folders.${JSON.stringify(realpathSync(process.argv[4]))}]\ntrusted = true\n`);
   process.argv.splice(2, 3);
 }
@@ -75,7 +79,8 @@ switch (process.argv[2]) {
       switch (method) {
         case "initialize": case "authenticate": response = {}; break;
         case "cursor/list_available_models": {
-          if (process.env.KILN_CURSOR_FIXTURE === "unreadable") { result({ id, error: { code: -1 } }); continue; }
+          // KILN_CURSOR_FIXTURE_ERROR words the error an unreadable catalog answers with.
+          if (process.env.KILN_CURSOR_FIXTURE === "unreadable") { result({ id, error: { code: -1, message: process.env.KILN_CURSOR_FIXTURE_ERROR } }); continue; }
           // KILN_CURSOR_FIXTURE_GROK lists the models as Cursor CLI 2.0.13 did on 2026-12-07: settings with labelled values.
           if (process.env.KILN_CURSOR_FIXTURE_GROK) {
             const setting = (id, currentValue, values) => ({ id, currentValue, options: values.map(value => ({ value, name: value })) });

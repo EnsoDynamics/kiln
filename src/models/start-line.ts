@@ -67,9 +67,9 @@ export function codexNotDispatched(run: SessionRun): boolean {
   return !!run.endedAt && !!run.codex && !run.codex.dispatch && run.codex.reconciliation !== "ambiguous" && run.codex.cleanup === "tracked_processes_stopped";
 }
 
-/** Whether recovery must keep the conversation even without a recorded model response. */
+/** Whether recovery must keep the conversation even without a recorded model response. A launch that ended before it was sent its prompt says nothing of it. */
 export function retainsAttempt(session: SessionRecord | undefined): boolean {
-  const run = session?.runs.at(-1);
+  const run = session?.runs.findLast(one => !(one.endedAt && one.handoff === "not_started"));
   if (!session?.launch?.decisionId || !run || run.spawnError || !run.pid) return false;
   if (codexNotDispatched(run) || run.endedAt && run.preWorkRefusal) return false;
   return !run.endedAt || !!run.interruptedBy || !!run.limitRefusal || !run.result || run.result.isError === true;

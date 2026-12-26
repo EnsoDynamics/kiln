@@ -50,7 +50,9 @@ import { ROW_NAMES } from "../models/model-rows.js";
 import { AuditRefusal } from "../audit/contracts.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { homeMessageOf, type HomeLink } from "../home/home-link.js";
-import { runLine } from "../control/run-line.js";
+import { heldIn, type InstructionOrigin } from "../control/held-instruction.js";
+import { runLine, UNNAMED_STEP, type RunLine } from "../control/run-line.js";
+import { CHECKING_SESSION } from "../engine/parallel-view.js";
 import { strictJson, REPORT_LIMIT } from "../audit/storage.js";
 
 export interface LocalServerOptions {
@@ -137,15 +139,20 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const link = options.homeLink?.view();
     // The home that started this run waits to exit, and whether this run has stopped at that hold (technical design, "Exit after the current step").
     const home = link && link.startedHere && options.homeLink!.exitWaiting ? { ...link, exiting: true as const, ...(engine.heldForExit ? { held: true as const } : {}) } : link;
-    // The run's own exit page names what it is doing and since when, as its status `line.doing` gives them (AC-EXIT-08).
+    // The run's own exit page names what it is doing and since when, as its status `line` gives them (AC-EXIT-08), the step that
+    // goes on behind a held instruction included (Kiln Run It Again AC-HOLD-02).
     const line = runLine(engine, view);
-    const exit = view.exit ? { ...view.exit, working: line.working || engine.phaseWorking, modes: view.exit.available ? engine.exitModes() : [], ...(line.doing ? { doing: line.doing } : {}) } : undefined;
+    const doing = line.doing ?? (line.unconfirmed ? { text: CHECKING_SESSION } : named(line.going_on));
+    const exit = view.exit ? { ...view.exit, working: line.working || !!line.unconfirmed || engine.phaseWorking || engine.workingBehindWait, modes: view.exit.available ? engine.exitModes() : [], ...(doing ? { doing } : {}) } : undefined;
     return { ...view, ...(exit ? { exit } : {}), controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })), ...(home ? { home } : {}) };
   };
   /** The engine's readings of whether the run is working and what it is doing, from the run's status `line`, so the exit page, its modes and the home agree. */
   const probe = (target: Engine) => {
     target.workingProbe = () => runLine(target, buildSnapshot(target, target.resetDocuments() ?? documents)).working;
-    target.doingProbe = () => runLine(target, target.readingWork(() => buildSnapshot(target, target.resetDocuments() ?? documents), built => runLine(target, built).working)).doing?.text;
+    target.doingProbe = () => {
+      const line = runLine(target, target.readingWork(() => buildSnapshot(target, target.resetDocuments() ?? documents), built => runLine(target, built).working));
+      return (line.doing ?? (line.unconfirmed ? undefined : named(line.going_on)))?.text;
+    };
     target.startedByLiveHome = () => options.homeLink?.startedByLiveHome ?? false;
   };
   probe(engine);
@@ -212,6 +219,15 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     await next();
   });
 
+  // A route that isn't an instruction of its own is refused `busy` while one is held too, and says which (Kiln Run It Again AC-HOLD-03).
+  app.use("/api/*", async (c, next) => {
+    await next();
+    const held = c.res.status === 409 && c.req.method !== "GET" && !c.req.path.startsWith("/api/control/") ? engine.commands.heldBack : undefined;
+    if (!held) return;
+    const body = await c.res.clone().json() as Record<string, unknown>;
+    if (body.code === "busy" && body.held_by === undefined) c.res = c.json({ ...body, ...held }, 409);
+  });
+
   // The home's message (Kiln Home Status and Navigation, "Interfaces"): accepted from the home this run follows; answers whether the run is working.
   app.post("/api/control/v1/home", async (c) => {
     const message = homeMessageOf(await c.req.json().catch(() => undefined));
@@ -221,7 +237,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     followHomeExit();
     const view = engine.readingWork(() => buildSnapshot(engine, engine.resetDocuments() ?? documents), built => runLine(engine, built).working);
     const line = runLine(engine, view);
-    return c.json({ ok: true, accepted, working: line.working || engine.phaseWorking, held: line.held });
+    return c.json({ ok: true, accepted, working: line.working || engine.phaseWorking || engine.workingBehindWait, held: line.held });
   });
   const offHome = options.homeLink?.onChange(() => { followHomeExit(); for (const subscription of subscriptions.values()) subscription.send(); });
   // The home that started this run stops it as Ctrl+C would (technical design, "Stopping a run"): accepted only from that home.
@@ -235,7 +251,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     return c.json({ ok: true }, 202);
   });
 
-  await installInspectionRoutes(app, () => engine, () => inspectionCacheError, () => options.homeLink?.follows ?? false, undefined, body => saveModelDefaults(body));
+  await installInspectionRoutes(app, () => engine, () => inspectionCacheError, () => options.homeLink?.follows ?? false, undefined, body => saveModelDefaults(body, "command_line"));
 
   app.get("/api/delivery/evidence/:digest", c => {
     const digest = c.req.param("digest");
@@ -303,7 +319,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       try { const result = await engine.authorizeContinuationTarget(body); return c.json(result, result.status); }
       catch (error) { return c.json({ ok: false, reason: (error as Error).message }, 503); }
     }
-    const result = engine.authorizeDevelopmentTarget(body);
+    const result = engine.changeRefusal ?? engine.authorizeDevelopmentTarget(body);
     return result.ok ? c.json({ authorization: engine.deliveryStatus().authorization }) : commandRefused(c, result);
   });
 
@@ -453,9 +469,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     // Message Claude aimed at a requirements session joins the feedback list: it never takes a delivery hold (Kiln Requirements Stages, "Feedback").
     if (engine.requirementsOpen) return feedbackControl(c, body.instructionId, { text: body.text });
     try {
-      const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "message", inputs: { target: body.target, text: body.text } });
+      const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "message", inputs: { target: body.target, text: body.text } }, "caller", false, "browser");
       const receipt = answer.operation as Receipt | undefined;
-      if (!answer.ok && receipt?.state === "refused") return c.json({ ok: false, code: answer.errors[0]?.code === "stale_status_token" ? "stale_target" : answer.errors[0]?.code === "control_unavailable" ? "input_unavailable" : answer.errors[0]?.code, reason: answer.errors[0]?.message, receipt, observedAt: new Date().toISOString(), remedy: "Retain the text and refresh this conversation before a new instruction." }, 409);
+      if (!answer.ok && receipt?.state === "refused") return c.json({ ok: false, code: answer.errors[0]?.code === "stale_status_token" ? "stale_target" : answer.errors[0]?.code === "control_unavailable" ? "input_unavailable" : answer.errors[0]?.code, reason: answer.errors[0]?.message, ...heldIn(answer), receipt, observedAt: new Date().toISOString(), remedy: "Retain the text and refresh this conversation before a new instruction." }, 409);
       // A replay of accepted but uncertain delivery is still that original receipt,
       // never a pre-admission refusal and never a new write.
       return c.json({ ok: true, receipt }, 202);
@@ -475,9 +491,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = await liveBody(c);
     if (!body || Object.keys(body).sort().join() !== "instructionId,receiptIds,target" || typeof body.instructionId !== "string" || !validLiveTarget(body.target)) return c.json({ ok: false, code: "invalid_request", reason: "Supply exact target and uncertain receipt IDs." }, 400);
     try {
-      const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "message-review", inputs: { target: body.target, receipt_ids: body.receiptIds } });
-      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "message-review", inputs: { target: body.target, receipt_ids: body.receiptIds } }, "caller", false, "browser");
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message, ...heldIn(answer) }, 409);
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason }, 409);
       return c.json({ ok: true, receipt, receipts: engine.messageReceipts(body.target).map(r => engine.commands.lookup(r.command_id).operation) });
@@ -488,9 +504,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = await liveBody(c);
     if (!body || Object.keys(body).sort().join() !== "instructionId,target" || typeof body.instructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.instructionId) || !validLiveTarget(body.target)) return c.json({ ok: false, code: "invalid_request", reason: "Supply instructionId and the exact live target.", observedAt: new Date().toISOString(), remedy: "Refresh the current session." }, 400);
     try {
-      const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "take-over", inputs: { target: body.target } });
-      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "take-over", inputs: { target: body.target } }, "caller", false, "browser");
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message, ...heldIn(answer) }, 409);
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
       return c.json({ ok: true, receipt, takeover: engine.forPhase(body.target.activityKey, () => engine.liveView()?.takeover) }, 202);
@@ -501,9 +517,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = await liveBody(c);
     if (!body || Object.keys(body).sort().join() !== "instructionId,takeoverInstructionId,target" || typeof body.instructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.instructionId) || typeof body.takeoverInstructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.takeoverInstructionId) || !validLiveTarget(body.target)) return c.json({ ok: false, code: "invalid_request", reason: "Supply instructionId, takeoverInstructionId and the exact live target.", observedAt: new Date().toISOString(), remedy: "Refresh the current session." }, 400);
     try {
-      const answer = engine.commands.submitInternal({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "cancel-take-over", inputs: { target: body.target, takeover_instruction_id: body.takeoverInstructionId } }, false);
-      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      const answer = engine.commands.submitInternal({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "cancel-take-over", inputs: { target: body.target, takeover_instruction_id: body.takeoverInstructionId } }, false, "browser");
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message, ...heldIn(answer) }, 409);
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
       return c.json({ ok: true, receipt, outcome: "takeover_withdrawn" }, 202);
@@ -516,9 +532,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!body || Object.keys(body).sort().join() !== keys || typeof body.instructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.instructionId) || !Array.isArray(body.targets) || body.targets.length > 3 || !body.targets.every(validLiveTarget) || action === "cancel-pause-run" && (typeof body.runInstructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.runInstructionId))) return c.json({ ok: false, code: "invalid_request", reason: action === "pause-run" ? "Supply instructionId and the live targets the page saw." : "Supply instructionId, runInstructionId and the live targets the page saw.", observedAt: new Date().toISOString(), remedy: "Refresh the page." }, 400);
     try {
       const inputs = action === "pause-run" ? { targets: body.targets } : { targets: body.targets, run_instruction_id: body.runInstructionId };
-      const answer = engine.commands.submitInternal({ command_id: body.instructionId, execution_id: engine.record.executionId, status_token: "run-pause", action, inputs }, false);
-      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      const answer = engine.commands.submitInternal({ command_id: body.instructionId, execution_id: engine.record.executionId, status_token: "run-pause", action, inputs }, false, "browser");
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message, ...heldIn(answer) }, 409);
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
       return c.json({ ok: true, receipt, outcome: receipt.outcome }, 202);
@@ -592,12 +608,13 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     try {
       const view = engine.controlView();
-      const answer = engine.commands.submit({ command_id: id, execution_id: liveTarget?.executionId ?? (c.req.header("X-Kiln-Status") ?? view.token).split(":")[0], status_token: liveTarget ? JSON.stringify(canonicalLiveTarget(liveTarget)) : c.req.header("X-Kiln-Status") ?? view.token, action, inputs, ...namedPhase(c) });
-      if (!answer.ok) return c.json({ ok: false, ...(c.req.header("X-Kiln-Command-Id") || answer.errors[0]!.code !== "control_unavailable" ? { code: answer.errors[0]!.code } : {}), reason: answer.errors[0]!.message }, 409);
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: id, execution_id: liveTarget?.executionId ?? (c.req.header("X-Kiln-Status") ?? view.token).split(":")[0], status_token: liveTarget ? JSON.stringify(canonicalLiveTarget(liveTarget)) : c.req.header("X-Kiln-Status") ?? view.token, action, inputs, ...namedPhase(c) }, "caller", false, "browser");
+      if (!answer.ok) return c.json({ ok: false, ...(c.req.header("X-Kiln-Command-Id") || answer.errors[0]!.code !== "control_unavailable" ? { code: answer.errors[0]!.code } : {}), reason: answer.errors[0]!.message, ...heldIn(answer) }, 409);
+      await engine.commands.settled(id);
       const saved = engine.commands.lookup(id); const op = saved.operation as Receipt;
       const bound = JSON.parse(op.target) as unknown; const responseTarget = validRecoveryTarget(bound) ? bound : undefined;
-      if (op.outcome === "dispatch_not_started" && responseTarget) return c.json({ ok: true, outcome: "resume_requested", target: responseTarget, ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
+      // A launch that failed, or that billing holds, has stopped its step again, which the page shows. One called off left the stop as it was, so the answer says why.
+      if ((op.outcome === "dispatch_not_started" || op.outcome === "billing_hold") && responseTarget && !sameRecoveryTarget(engine.phaseRecoveryTarget(), responseTarget)) return c.json({ ok: true, outcome: "resume_requested", target: responseTarget, ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
       // A settled pre-dispatch failure can be evaluated again after the user repairs the plan.
       if (op.state === "failed" && op.outcome === "check_unavailable" && op.effects.session === "not_started" && op.effects.plan === "not_advanced" && (op.effects.reply === "not_sent" || op.effects.reply === "not_applicable")) {
         return c.json({ ok: false, code: op.outcome, reason: op.reason, retryWithNewCommand: true, controlToken: engine.controlView().token }, 503);
@@ -614,6 +631,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/settings", async (c) => {
     let body = await jsonBody(c);
     if (body === undefined) return refuse(c, 400, "The body must be a JSON object.");
+    if (engine.reviewCheckFailedReason) return c.json({ ok: false, code: "control_unavailable", reason: engine.reviewCheckFailedReason }, 409);
     // Where Kiln starts from (run restart "Interfaces"): saved with the settings, before Start.
     if (body.start !== undefined) {
       const start = body.start as Record<string, unknown> | null;
@@ -689,7 +707,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
    * (AC-MODELS-03; Kiln Follow Your Run UI AC-PLAN-02): checked before anything is written, then the
    * settings file and the record with nothing awaited between them.
    */
-  const saveModelDefaults = async (body: Record<string, unknown> | undefined): Promise<{ status: 200 | 400 | 409 | 422 | 500; body: Record<string, unknown> }> => {
+  const saveModelDefaults = async (body: Record<string, unknown> | undefined, origin: InstructionOrigin): Promise<{ status: 200 | 400 | 409 | 422 | 500; body: Record<string, unknown> }> => {
     const refused = (status: 400 | 422 | 500, reason: string) => ({ status, body: { ok: false, reason } });
     const { revision, ...operation } = body ?? {};
     if (revision !== undefined && typeof revision !== "string") return refused(400, "revision must be a string.");
@@ -705,6 +723,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const problem = await engine.loadCursorChoices([save.changes.oneModel, ...Object.values(save.changes.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []])]);
       if (problem) return refused(422, problem);
     }
+    const refusal = save?.target === "this_prd" || "useDefaults" in request || "saveAsDefaults" in request ? engine.changeRefusal : undefined;
+    if (refusal) return { status: 409, body: { ok: false, code: refusal.code ?? "control_unavailable", reason: refusal.reason, ...(engine.commands.heldBack ? { held_by: engine.commands.heldBack.held_by } : {}) } };
     // Once the build is over the Models tab has neither button, so a press from a page drawn before then changes nothing (Kiln Follow Your Run UI AC-DEFAULTS-02).
     if ("saveAsDefaults" in request || "useDefaults" in request) {
       const modelsTab = engine.modelsTab.view();
@@ -728,7 +748,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     // A page drawn before the last change gets the tab as it stands now, beside why its press did nothing (Kiln Follow Your Run UI, "HTTP").
     if (!answer.ok && answer.code) return { status: 409, body: { ok: false, code: answer.code, reason: answer.reason, modelsTab: engine.modelsTab.view() } };
     if (!answer.ok) return { status: answer.status, body: { ok: false, ...(answer.status === 409 ? unread(answer) : { reason: answer.reason }), ...(answer.committed ? { committed: true, transactionId: answer.transactionId } : {}) } };
-    const row = returned.length ? await engine.returnToRows(returned) : undefined;
+    const row = returned.length ? await engine.returnToRows(returned, origin) : undefined;
     if (!row) engine.modelChoicesChanged();
     if (row && !row.ok) {
       engine.modelChoicesChanged();
@@ -742,12 +762,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     return { status: 200, body: { ...view.view, table: modelsTable(view.view), starts: rowStarts(engine.modelContext.lists), modelsTab: engine.modelsTab.view(), ...("notice" in answer && answer.notice ? { notice: answer.notice } : {}), ...(target ? { saved: { target, ...(followsAgain ? { followsAgain: true } : {}) } } : {}) } };
   };
   app.post("/api/model-defaults", async (c) => {
-    const answer = await saveModelDefaults(await jsonBody(c));
+    const answer = await saveModelDefaults(await jsonBody(c), "browser");
     return c.json(answer.body, answer.status);
   });
   // Read again (Kiln Requirements Stages AC-PLAN-03): starts a plan read; 409 while one runs, or while billing approval is needed and not given.
   app.post("/api/requirements-plan/read", async (c) => {
-    const result = await engine.readPlanAgain();
+    const result = engine.changeRefusal ?? await engine.readPlanAgain();
     return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
   });
   // One phase's model, or this PRD's Audits, Preflight or Pull request choice (AC-PICK-03, AC-OTHER-01, Kiln Preflight and Pull Request Models AC-SPLIT-01): applied directly before Start, through the instruction journal in a run.
@@ -793,6 +813,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       let body: unknown;
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new BillingError("invalid_request", "A JSON billing request is required.", 400); }
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new BillingError("invalid_request", "A JSON object is required.", 400);
+      const refusal = engine.changeRefusal;
+      if (refusal) return commandRefused(c, refusal);
       const billing = await engine.billingCommand("approval", body as Record<string, unknown>);
       return c.json({ ok: true, decisionId: billing.decisionId, billing, ...(c.req.header("X-Kiln-Command-Id") ? { controlToken: engine.controlView().token } : {}) });
     } catch (error) {
@@ -805,9 +827,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const feedbackControl = async (c: Context, id: string, inputs: Record<string, unknown>) => {
     try {
       const statusToken = inputs.start_build === true ? (c.req.header("X-Kiln-Status") ?? engine.controlView().token) : engine.controlView().token;
-      const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: statusToken, action: "feedback", inputs });
-      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]!.code, reason: answer.errors[0]!.message }, answer.errors[0]!.code === "invalid_input" ? 400 : 409);
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: statusToken, action: "feedback", inputs }, "caller", false, "browser");
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]!.code, reason: answer.errors[0]!.message, ...heldIn(answer) }, answer.errors[0]!.code === "invalid_input" ? 400 : 409);
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "not_applied", reason: op.reason }, 409);
       return c.json({ ok: true, outcome: op.outcome, receipt: op, controlToken: engine.controlView().token }, 202);
@@ -865,10 +887,10 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   });
   app.post("/api/start", async (c) => {
     const body = (await jsonBody(c)) ?? {};
-    if (engine.record.pause.activeSince || engine.restartReview) return legacyControl(c, "continue");
+    if (engine.record.pause.activeSince || engine.restartReview || engine.reviewCheckFailed) return legacyControl(c, "continue");
     // A press waits for a command that is already being applied (run restart AC-FROM-06).
-    if (!await engine.idleWithin(() => engine.commands.busy)) return c.json({ ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try again in a moment." }, 409);
-    if (engine.record.pause.activeSince || engine.restartReview) return legacyControl(c, "continue");
+    if (engine.commands.heldBack || !await engine.idleWithin(() => engine.commands.busy)) return c.json({ ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try again in a moment." }, 409);
+    if (engine.record.pause.activeSince || engine.restartReview || engine.reviewCheckFailed) return legacyControl(c, "continue");
     if (body.previewId !== undefined && typeof body.previewId !== "string") return refuse(c, 400, "previewId must be text.");
     const result = await engine.start({ ...(body.refinementConfirmed === true ? { refinementConfirmed: true } : {}), ...(typeof body.previewId === "string" ? { previewId: body.previewId } : {}) });
     return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
@@ -891,9 +913,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const status = c.req.header("X-Kiln-Status") ?? engine.controlView().token;
     const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "locate-repository", inputs: { repository, folder }, ...namedPhase(c) }, "caller", true);
-      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "locate-repository", inputs: { repository, folder }, ...namedPhase(c) }, "caller", true, "browser");
+      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409); }
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, controlToken: engine.controlView().token };
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "control_unavailable", reason: op.reason, ...extra }, op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
@@ -964,7 +986,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (c.req.header("X-Kiln-Phase") === undefined && !Object.keys(body).length) {
       const id = c.req.header("X-Kiln-Command-Id");
       const prior = id === undefined ? undefined : engine.commands.all().find(receipt => receipt.command_id === id);
-      if (prior ? prior.instruction.action === "check-again" : engine.wholeRunStops.length) return legacyControl(c, "check-again");
+      if (prior ? prior.instruction.action === "check-again" : engine.reviewCheckFailed || engine.wholeRunStops.length) return legacyControl(c, "check-again");
     }
     const named = "target" in body || "intent" in body;
     return onPhase(c, named ? "verify-and-advance" : "check-again", () => legacyControl(c, engine.phaseRecoveryTarget() || named ? "verify-and-advance" : "check-again", body.withoutSendingReply === true ? { without_sending_reply: true } : {}, body), targetIn(body));
@@ -982,13 +1004,13 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
   // Send reply & continue and Start Phase N again (run restart "Interfaces"): journal actions admitted
   // only against the page's own full status token, as Mark complete is, and answered once settled.
-  const startingControl = async (c: Context, action: "carry-on" | "start-again", inputs: Record<string, unknown>) => {
+  const startingControl = async (c: Context, action: "carry-on" | "start-again" | "run-audit-again", inputs: Record<string, unknown>) => {
     const status = c.req.header("X-Kiln-Status"); const id = c.req.header("X-Kiln-Command-Id");
     if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "This action needs the page's status token and command id." }, 400);
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs, ...namedPhase(c) }, "caller", true);
-      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs, ...namedPhase(c) }, "caller", true, "browser");
+      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409); }
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, operation: op, controlToken: engine.controlView().token };
       if (op.state === "indeterminate") return c.json({ ok: false, code: "operation_indeterminate", reason: op.reason, ...extra }, 503);
@@ -1021,6 +1043,22 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (body === undefined || Object.keys(body).some(k => k !== "bringUpToDate") || body.bringUpToDate !== undefined && typeof body.bringUpToDate !== "boolean") return c.json({ ok: false, code: "invalid_request", reason: "Start again takes only bringUpToDate." }, 400);
     return onPhase(c, "start-again", () => startingControl(c, "start-again", branchInputs(body.bringUpToDate as boolean | undefined)));
   });
+  // Run the delivery audit again and Run the test audit again (Kiln Run It Again AC-AGAIN-01), and whether
+  // the choice Change holds could launch, which reads only and never enters the journal (AC-PAGE-04).
+  app.post("/api/run-audit-again", async (c) => {
+    const body = await recoveryBody(c);
+    const choice = body?.choice === undefined ? undefined : launchChoiceOf(body.choice);
+    if (body === undefined || Object.keys(body).some(k => k !== "note" && k !== "choice") || body.note !== undefined && typeof body.note !== "string") return c.json({ ok: false, code: "invalid_request", reason: "Run the audit again takes note and choice." }, 400);
+    if (typeof choice === "string") return c.json({ ok: false, code: "invalid_request", reason: choice }, 400);
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    return onPhase(c, "run-audit-again", () => startingControl(c, "run-audit-again", { ...(note ? { message: note } : {}), ...(choice ? choiceInputs(choice) : {}) }));
+  });
+  app.post("/api/run-audit-again/preview", async (c) => {
+    const body = await recoveryBody(c);
+    const choice = body === undefined || Object.keys(body).join() !== "choice" ? "The preview takes choice." : launchChoiceOf(body.choice);
+    if (typeof choice === "string") return c.json({ ok: false, code: "invalid_request", reason: choice }, 400);
+    return onPhase(c, "run-audit-again", async () => { const answer = await engine.previewAuditAgain(choice); return c.json(answer, answer.ok ? 200 : answer.status); });
+  });
   // Check again on the carry-on card: Codex reads the thread once; a held page reruns takeover reconciliation (run restart "Interfaces").
   app.post("/api/reopen-check", (c) => onPhase(c, "carry-on", async () => {
     await engine.reopenCheckAgain();
@@ -1036,9 +1074,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "Reset needs the page's status token and command id." }, 400);
     const admitting = engine;
     try {
-      const answer = admitting.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "reset", inputs: {} }, "caller", true);
-      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await admitting.commands.settled();
+      const answer = admitting.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "reset", inputs: {} }, "caller", true, "browser");
+      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409); }
+      await admitting.commands.settled(id);
       const outcome = await admitting.resetOutcome;
       if (outcome && !outcome.ok) return c.json({ ok: false, code: "restart_required", reason: outcome.reason }, 500);
       // A retry once the new engine is published returns the kept receipt from the new journal.
@@ -1057,9 +1095,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const status = c.req.header("X-Kiln-Status"); const id = c.req.header("X-Kiln-Command-Id");
     if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "Merge needs the page's status token and command id." }, 400);
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "merge", inputs: { via: "browser" } }, "caller", true);
-      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "merge", inputs: { via: "browser" } }, "caller", true, "browser");
+      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409); }
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "operation_indeterminate", reason: op.reason }, op.state === "indeterminate" ? 500 : 409);
       return c.json({ ok: true, outcome: op.outcome, controlToken: engine.controlView().token });
@@ -1079,13 +1117,34 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const mode = body.mode;
     if (action === "exit" && mode !== undefined && !["after_current_step", "now", "nothing_working"].includes(mode as string)) return c.json({ ok: false, code: "invalid_request", reason: "mode is after_current_step, now or nothing_working." }, 400);
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs: action === "exit" ? { via: "browser", ...(mode !== undefined ? { mode } : {}) } : {} }, "caller", true);
-      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs: action === "exit" ? { via: "browser", ...(mode !== undefined ? { mode } : {}) } : {} }, "caller", true, "browser");
+      if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409); }
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "operation_indeterminate", reason: op.reason }, op.state === "indeterminate" ? 500 : 409);
       // The token of the state this exit or Keep Kiln open left, as every control answers, so the page's next choice isn't refused as stale before its next snapshot arrives.
       return c.json({ ok: true, outcome: op.outcome, controlToken: engine.controlView().token });
+    } catch (error) {
+      if (error instanceof ControlFailure && ["invalid_input", "command_id_conflict"].includes(error.code)) return c.json({ ok: false, code: error.code, reason: error.message }, 400);
+      return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500);
+    }
+  });
+
+  // Stop waiting and check the run (Kiln Run It Again AC-HOLD-03): the `stop-waiting` journal action, admitted only against the page's own
+  // status token. The instruction it releases stays released when the run then can't be read, so that answer names it too.
+  app.post("/api/stop-waiting", async (c) => {
+    const status = c.req.header("X-Kiln-Status"); const id = c.req.header("X-Kiln-Command-Id");
+    if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "Stop waiting needs the page's status token and command id." }, 400);
+    try {
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "stop-waiting", inputs: {} }, "caller", true, "browser");
+      // A replay of one whose check could not finish is that saved receipt: it answers as the first submission did, below.
+      if (!answer.ok && answer.errors[0]!.code !== "check_unavailable") { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
+      await engine.commands.settled(id);
+      const op = engine.commands.lookup(id).operation as Receipt;
+      const extra = { ...(op.released ? { released: op.released } : {}), command_id: id, operation: op, controlToken: engine.controlView().token };
+      if (op.state === "completed") return c.json({ ok: true, outcome: op.outcome, ...extra });
+      if (op.state === "indeterminate") return c.json({ ok: false, code: "operation_indeterminate", reason: op.reason, ...extra }, 503);
+      return c.json({ ok: false, code: op.outcome ?? "control_unavailable", reason: op.reason, ...extra }, op.outcome === "state_write_failed" ? 500 : op.outcome === "check_unavailable" ? 503 : 409);
     } catch (error) {
       if (error instanceof ControlFailure && ["invalid_input", "command_id_conflict"].includes(error.code)) return c.json({ ok: false, code: error.code, reason: error.message }, 400);
       return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500);
@@ -1114,14 +1173,14 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     const inputs: Record<string, unknown> = { check_run_id: body.checkRunId, via: "browser", ...(live ? { live_target: live } : {}), ...(body.reviewedReceiptIds !== undefined ? { reviewed_receipt_ids: body.reviewedReceiptIds } : {}), ...(body.withoutSendingReply === true ? { without_sending_reply: true } : {}) };
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "waive-and-advance", inputs, ...namedPhase(c) }, "caller", true);
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "waive-and-advance", inputs, ...namedPhase(c) }, "caller", true, "browser");
       // A replay of a rerun that could not finish is that saved receipt: it answers as the first submission did, below.
       if (!answer.ok && answer.errors[0]!.code !== "check_unavailable") {
         const refusal = answer.errors[0]!;
         // The token covers the check run, so a page that missed a newer run is refused as a stale check run.
-        return c.json({ ok: false, code: refusal.code === "stale_status_token" ? "stale_check_run" : refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409);
+        return c.json({ ok: false, code: refusal.code === "stale_status_token" ? "stale_check_run" : refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409);
       }
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, operation: op, controlToken: engine.controlView().token };
       if (op.outcome === "check_unavailable") return c.json({ ok: false, outcome: "check_unavailable", code: "check_unavailable", reason: op.reason, ...extra }, 503);
@@ -1215,8 +1274,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   };
 }
 
-/** The routes that act while a folder is missing: the page's own checks, choices and start, its models table, refreshing agent information, and Reset. */
-const FOLDER_MISSING_ROUTES = new Set(["/api/folder-setup/check", "/api/folder-setup/panel", "/api/folder-setup/start", "/api/metadata/refresh", "/api/model-defaults", "/api/reset"]);
+/** The routes that act while a folder is missing: the page's own checks, choices and start, its models table, refreshing agent information, Reset, and releasing a held instruction. */
+const FOLDER_MISSING_ROUTES = new Set(["/api/folder-setup/check", "/api/folder-setup/panel", "/api/folder-setup/start", "/api/metadata/refresh", "/api/model-defaults", "/api/reset", "/api/stop-waiting"]);
+
+/** A step that goes on behind a held instruction, when the run has words for it: an exit page leaves out one it can't name. */
+const named = (step: RunLine["going_on"]) => step?.text === UNNAMED_STEP ? undefined : step;
 
 function tokenMatches(given: string | undefined, token: string): boolean {
   if (given === undefined) return false;
@@ -1374,6 +1436,18 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
   }
   const choice = modelChoiceOf(body.choice, "model");
   return typeof choice === "string" ? choice : { target: parsedTarget, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
+}
+
+/** The exact choice a launch takes, as `POST /api/model` takes one; a string is why it was refused. */
+function launchChoiceOf(raw: unknown): ModelChoice | string {
+  if (isRecord(raw) && raw.agentId === "cursor") return cursorChoice(raw) ?? "A Cursor choice takes model and parameters.";
+  const choice = modelChoiceOf(raw, "model");
+  return typeof choice === "string" ? choice : { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) };
+}
+
+/** A choice as an instruction's inputs carry it. */
+function choiceInputs(choice: ModelChoice): Record<string, unknown> {
+  return { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) };
 }
 
 /** The work a choice made on the plan is for, as a save that couldn't give it up says it. */

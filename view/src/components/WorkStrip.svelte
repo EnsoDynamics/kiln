@@ -6,8 +6,8 @@
   import { clockTime, shortDuration, timingAt } from "../lib/time.js";
 
   // `width`: the room it has, once that is measured.
-  let { strip, state, now, started = false, tight = false, width = 0 }: { strip: WorkCardView["strip"]; state: WorkCardView["state"]; now: number; started?: boolean; tight?: boolean; width?: number } = $props();
-  const moving = $derived(state === "running" || state === "pausing");
+  let { strip, state, ended = false, now, started = false, tight = false, width = 0 }: { strip: WorkCardView["strip"]; state: WorkCardView["state"]; ended?: boolean | undefined; now: number; started?: boolean; tight?: boolean; width?: number } = $props();
+  const moving = $derived(state === "running" || state === "pausing" && !ended);
   const ran = $derived(strip.timing ? timingAt(strip.timing, now).running : strip.startedAt && moving ? Math.max(0, now - Date.parse(strip.startedAt)) : undefined);
   const cells = $derived([
     ...(strip.agent ? [["Agent", strip.agent]] : []),

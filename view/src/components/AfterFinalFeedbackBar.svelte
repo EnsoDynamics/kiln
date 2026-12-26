@@ -2,9 +2,10 @@
   // What Kiln will do once feedback sent at the final review is worked in, with one button to switch
   // before the session finishes (Kiln Requirements Stages AC-FINAL-03).
   import { switchAfterFinalFeedback } from "../lib/api.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
 
   let { after, hasOverview = false, needsConfirmation = false, connected, standalone = false }: { after: "review" | "build"; hasOverview?: boolean; needsConfirmation?: boolean; connected: boolean; standalone?: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   let busy = $state(false);
   let confirmed = $state(false);
@@ -32,12 +33,12 @@
       ? "On the phase plan as your feedback leaves it. If the build can’t start, Kiln stops at the final review and says why."
       : `${hasOverview ? "With both pages refreshed" : "With the review refreshed"} and the phase plan as it then stands.`}</span>
     {#if needsConfirmation && after === "review"}
-      <label class="confirm-inline"><input type="checkbox" bind:checked={confirmed} disabled={!connected || busy} /><span>I confirm the documents have been through requirements refinement.</span></label>
+      <label class="confirm-inline"><input type="checkbox" bind:checked={confirmed} disabled={lock.on || !connected || busy} /><span>I confirm the documents have been through requirements refinement.</span></label>
     {:else if needsConfirmation && after === "build"}
       <span class="after-work-warn">Refinement confirmation has not been ticked, so Kiln will stop at the final review to ask for it unless confirmed.</span>
     {/if}
   </div>
-  <button type="button" class="button" data-action="switch-after-feedback" disabled={!connected || busy || (after === "review" && needsConfirmation && !confirmed)} onclick={flip}>
+  <button type="button" class="button" data-action="switch-after-feedback" disabled={lock.on || !connected || busy || (after === "review" && needsConfirmation && !confirmed)} onclick={flip}>
     {after === "build" ? "Stop at the final review instead" : "Start the build instead"}
   </button>
 </div>

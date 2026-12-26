@@ -46,6 +46,8 @@ Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-tec
 
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start and §Phases in Progress, Restart (while phases hold places, a due preflight holds every phase start and automatic resume and is submitted once no phase's session is running or starting; Resume Kiln sets the `resume` mark whenever it acts on any phase; a person's instruction that would launch is refused from the preflight's submission until it finishes).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a preflight launch that ended before it began is launched again, up to three launches in all).
+
 An execution's preflight is **settled** once one of its preflight activities has `doneAt` and no `no_report` result: it reported ready, or Mark complete finished it at a preflight or launch-check stop before any report was read. So "marked complete" in AC-PREFLIGHT-01 means a Mark complete that finished the preflight: a waived Codex-safety check followed by no report leaves the preflight finished but not settled, and a later Resume runs one (AC-PREFLIGHT-06, Reading the Result).
 
 These entry points set `preflight.due` in the same record write that records the action, with the `trigger` shown (Data Models):
@@ -92,6 +94,8 @@ The prompt carries neither the branch catch-up sentences nor the adopted-worktre
 Commits a person makes in a preflight's terminal conversation are theirs to push and are not tracked as a range of their own. Ahead of an interrupted phase they follow that phase's start commit and show among that phase's commits; ahead of a fresh phase they come before its start commit. Both are display only.
 
 ## Reading the Result (AC-PREFLIGHT-02, AC-PREFLIGHT-03, AC-PREFLIGHT-06)
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §The last launch (when all three launches ended before they began, the preflight finishes as `no_report` with what Kiln found on the last one and that Kiln tried again, and the run still goes on).
 
 When a preflight session's run ends, Kiln reads that run's final assistant message, the same text AC-STOP-02 shows as the last message, and takes its first non-blank line with surrounding whitespace removed.
 

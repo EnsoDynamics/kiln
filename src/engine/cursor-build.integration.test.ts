@@ -1,6 +1,9 @@
 import { AgentActivity } from "../session/agent-activity.js";
-import { afterEach, expect, it } from "vitest";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { afterEach, expect, it, vi } from "vitest";
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
@@ -8,6 +11,10 @@ import { configureCursorOnly, installCursorPicker } from "../test-support/cursor
 import { findExecutable } from "../platform/helper-process.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
 import { sessionFiles } from "../session/claude-session.js";
+import { LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, type LaunchControls } from "../session/launch-end.js";
+import { sentForms } from "../session/prompts.js";
+import { readPendingLaunch } from "../state/pending-launch.js";
+import { blindToLeftovers, expectCarriedOnFromEarlier, expectedEarlier, expectEndedWhenItFailed, expectLaunchedAgain, expectWaitedToLook, failingLaunches, instruct, leftByEarlierKiln, processRunning, recordsOf, slowTerminalChecks } from "../test-support/launch-failures.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
@@ -17,7 +24,7 @@ import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { runPrdOn, writePrdSettings } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
-afterEach(async () => { await h?.cleanup(); });
+afterEach(async () => { vi.restoreAllMocks(); await h?.cleanup(); });
 const phaseCard = (engine: Harness["engine"]) => buildSnapshot(engine).work!.find(one => one.key === "1")!;
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each(["manual", "automatic"] as const)("resumes a Cursor-only phase on the exact conversation after a confirmed quota refusal (%s)", async mode => {
   h = await createHarness({ sessions: [] });
@@ -32,6 +39,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const first = engine.latestSession("1");
   expect(first?.runs[0]?.cursor, JSON.stringify({ stop: engine.record.phases["1"]?.stop?.kind, cursor: first?.runs[0]?.cursor?.failure, result: first?.runs[0]?.result })).toMatchObject({ settled: true, terminal: true });
   expect(first?.runs[0]?.limitRefusal).toMatchObject({ agentId: "cursor" });
+  // An error Cursor itself answered with stays the result, unlike Kiln's account of an end (Kiln Run It Again AC-PAGE-01, AC-AGAIN-01).
+  expect(first?.runs[0]?.result).toMatchObject({ subtype: "error_during_execution", isError: true, text: expect.stringContaining("Usage limit reached") });
   if (mode === "automatic") {
     await waitFor(() => engine.latestSession("1")?.runs.length === 2, 30000);
     await engine.settled();
@@ -67,6 +76,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const interrupted = engine.latestSession("1")!;
   expect(interrupted.cursor?.chatId).toBe(first!.cursor!.chatId);
   expect(interrupted.runs.at(-1)).toMatchObject({ exitCode: 1, cursor: { settled: true }, result: { text: expect.stringContaining("Cursor exited before reporting a terminal result") } });
+  // Cursor said nothing in that run, so Kiln's own sentence is never shown as its last message (Kiln Run It Again AC-PAGE-01).
+  expect(buildSnapshot(engine).needsYou!.finalMessage ?? "").not.toContain("Cursor exited");
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   writeFileSync(scenario, JSON.stringify({ status: "success" }));
   expect(await engine.resume({ ...recoveryRequest(engine), note: "Finish in this conversation." })).toMatchObject({ ok: true });
@@ -86,9 +97,9 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 // AC-USAGE-03: a reset instant schedules nothing when automatic recovery is off, and a
 // billing-cycle date alone schedules nothing when it is on; both stop with the limit and keep the chat.
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
-  ["automatic recovery is off", false, { resetInSeconds: 5 }],
+  ["automatic recovery is off", false, { resetInSeconds: 8 }],
   ["only a billing-cycle date is given", true, { error: "You've reached your monthly usage limit. Your usage resets at 2026-12-15 with your billing cycle." }],
-  ["the refusal's text comes only as Cursor's last message", false, { errorInMessage: true, resetInSeconds: 5 }],
+  ["the refusal's text comes only as Cursor's last message", false, { errorInMessage: true, resetInSeconds: 8 }],
 ] as const)("makes no automatic Cursor retry when %s", async (_case, automatic, refusal) => {
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
@@ -162,7 +173,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 });
 
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("stops at Needs you when Cursor never takes the launch prompt, instead of waiting", async () => {
-  h = await createHarness({ sessions: [] });
+  // Each of the three launches (Kiln Run It Again AC-RETRY-01) waits for its prompt to be taken.
+  h = await createHarness({ sessions: [], engineOptions: { launchControls: { ...LAUNCH_CONTROLS, submitMs: 3000 } } });
   writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", launchSwallowEnter: 9 }));
   const engine = await configureCursorOnly(h);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
@@ -173,7 +185,132 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(engine.commands.blocked).toBe(false);
   expect(existsSync(join(h.sandbox.root, "cursor-turns.jsonl"))).toBe(false);
   expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
+  expect(engine.phaseSessions("1")).toHaveLength(3);
+  expect(buildSnapshot(engine).needsYou?.launchFailure).toMatchObject({ ran: "agent", launches: 3, error: expect.stringMatching(/never sent it/) });
 }, 60_000);
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("lists a launch that ended before it began as soon as the next one is working, and opens a conversation again the same way, each once Kiln can tell that nothing is left running (AC-RETRY-01, AC-RETRY-02)", async () => {
+  const launches = failingLaunches(["fails", "ok", "fails"]);
+  h = await createHarness({ sessions: [], engineOptions: { launchControls: launches.controls, processWatchMs: 50 } });
+  const release = join(h.sandbox.root, "release");
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ live: { tools: [{ command: "first", waitFor: release }] } }));
+  const engine = await configureCursorOnly(h);
+  const { couldLook } = blindToLeftovers(engine, launches);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => launches.pids.length === 2 && recordsOf(engine, "1").at(-1)?.runs[0]?.control?.submitted === true, 30_000);
+  expectLaunchedAgain(engine, "1");
+  const [ended, next] = recordsOf(engine, "1"); expectEndedWhenItFailed(ended!.runs[0]!, launches, Date.parse(next!.runs[0]!.startedAt));
+  expect(buildSnapshot(engine).activities!.find(one => one.id === "1")!.details!.earlierLaunches).toEqual(expectedEarlier(engine, "1"));
+  writeFileSync(release, "");
+  await engine.settled();
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const reopened = () => recordsOf(engine, "1")[1]!; let prompt: string | undefined;
+  engine.onChange(() => { if (reopened().runs.length === 2) prompt ??= readPendingLaunch(h!.stateDirectory, reopened())?.prompt; });
+  expect(await engine.resume({ ...recoveryRequest(engine), note: "The orders table." })).toMatchObject({ ok: true });
+  await engine.settled();
+  // A Kiln started again would know what that launch was to send by its saved digest (AC-HOLD-04).
+  expect(sentForms(prompt!, "cursor", "phase", [], true).map(sent => createHash("sha256").update(sent).digest("hex"))).toContain(reopened().runs[1]!.control!.promptDigest);
+  expect(recordsOf(engine, "1")[1]!.runs.map(run => [run.launchTry, run.handoff])).toEqual([[2, "confirmed"], [1, "not_started"], [2, "confirmed"]]);
+  expect(cursorTurns(h.sandbox.root).filter(turn => turn.prompt.includes("The orders table."))).toHaveLength(1);
+  expectWaitedToLook(engine, couldLook);
+  expect(launches.pids.filter(processRunning)).toEqual([]);
+}, 60_000);
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("goes on with the launches of a phase that an earlier Kiln left (Kiln Run It Again AC-HOLD-04)", async () => {
+  const launches = failingLaunches(["fails"]);
+  h = await createHarness({ sessions: [], engineOptions: { launchControls: launches.controls, launchBackoffMs: [60_000, 60_000], processWatchMs: 50 } });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => { const run = engine.record.phases["1"]?.sessionIds.length ? recordsOf(engine, "1")[0]!.runs[0] : undefined; return run?.launchError !== undefined && run.endedAt !== undefined; }, 30_000);
+  await leftByEarlierKiln(h, "1");
+  await expectCarriedOnFromEarlier(h, "1");
+});
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("saves why a launch ended when Kiln stops before its prompt was sent (Kiln Run It Again AC-RETRY-04)", async () => {
+  let stopped: Promise<unknown> | undefined;
+  const launchControls: LaunchControls = { ...LAUNCH_CONTROLS, readIdentity: (...looked) => { stopped ??= h!.engine.stop("sigint"); return LAUNCH_CONTROLS.readIdentity(...looked); } };
+  h = await createHarness({ sessions: [], engineOptions: { launchControls } });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => stopped !== undefined, 30_000); await stopped;
+  expect(recordsOf(engine, "1").flatMap(one => one.runs)).toMatchObject([{ endedAt: expect.any(String), handoff: "not_started", launchError: LAUNCH_STOPPED_FIRST }]);
+  expect(cursorTurns(h.sandbox.root)).toEqual([]);
+});
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("launches again after its own folder couldn't be made, a folder's trust or a check for a terminal got no answer, but not while a terminal has the conversation open (Kiln Run It Again AC-RETRY-01, AC-RETRY-04)", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root, scenario = join(root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", trustCrashes: true }));
+  const engine = await configureCursorOnly(h);
+  // Beside the worktree, so the launch adds the folder and has Cursor CLI trust it.
+  engine.record.settings.workspaceFolder = join(root, "beside");
+  const runs = () => (engine.record.phases["1"]?.sessionIds.length ? recordsOf(engine, "1") : []).flatMap(one => one.runs);
+  let answers = false;
+  engine.onChange(() => {
+    if (answers || !runs()[1]?.endedAt) return;
+    answers = true; // Once, since the third launch reads the file.
+    writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  });
+  // The folder is made in /tmp itself, which a test can't fill up.
+  const { mkdtempSync } = fs;
+  try {
+    fs.mkdtempSync = ((prefix: string, ...more: []) => {
+      if (prefix === "/tmp/kiln-cr-" && !runs()[0]?.endedAt) throw Object.assign(new Error("ENOSPC: no space left on device, mkdtemp"), { code: "ENOSPC" });
+      return mkdtempSync(prefix, ...more);
+    }) as typeof mkdtempSync;
+    syncBuiltinESMExports();
+    expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    await engine.settled();
+  } finally { fs.mkdtempSync = mkdtempSync; syncBuiltinESMExports(); }
+  expect(runs(), JSON.stringify(buildSnapshot(engine).needsYou)).toMatchObject([
+    { launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("ENOSPC"), cursor: { settled: true } },
+    { launchTry: 2, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("could not trust"), cursor: { settled: true } },
+    { launchTry: 3, handoff: "confirmed" },
+  ]);
+  expect(buildSnapshot(engine).needsYou!.earlierLaunches).toHaveLength(2);
+  const slow = slowTerminalChecks(() => runs().length === 4 && !runs()[3]!.endedAt);
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(slow.count).toBe(1);
+  expect(runs().slice(3)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("Cannot check whether another terminal") }, { launchTry: 2, handoff: "confirmed" }]);
+  expect(cursorTurns(root)).toHaveLength(2);
+  const elsewhere = join(root, "elsewhere"); mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, "agent"), "setInterval(() => {}, 1 << 30);\n");
+  const terminal = spawn(process.execPath, [join(elsewhere, "agent"), "--resume", engine.latestSession("1")!.cursor!.chatId!], { stdio: "ignore" });
+  try {
+    await engine.resume(recoveryRequest(engine));
+    await engine.settled();
+    expect(runs().slice(5)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchRefusal: { kind: "reopen" } }]);
+    expect(cursorTurns(root)).toHaveLength(2);
+  } finally { terminal.kill("SIGKILL"); }
+}, 60_000);
+
+// Kiln refuses a launch it can't set up before Cursor's own facts are recorded, which leaves the conversation as it was.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("ends a resume it can't set up with the reason, once, and resumes the conversation afterwards (Kiln Run It Again AC-RETRY-04, AC-HOLD-01)", async () => {
+  h = await createHarness({ sessions: [] });
+  const scenario = join(h.sandbox.root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  const path = h.env.PATH;
+  h.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+  await engine.resume(recoveryRequest(engine));
+  await engine.settled();
+  const [session, ...others] = recordsOf(engine, "1");
+  expect(others).toEqual([]);
+  expect(session!.runs).toHaveLength(2);
+  expect(session!.runs[1]).toMatchObject({ handoff: "not_started", endedAt: expect.any(String), launchError: "Install tmux to run Cursor sessions.", launchRefusal: { kind: "session" } });
+  expect(engine.commands.blocked).toBe(false);
+  h.env.PATH = path;
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(recordsOf(engine, "1")[0]!.runs.at(-1)).toMatchObject({ exitCode: 0, handoff: "confirmed", cursor: { settled: true } });
+});
 
 // Cursor saves a prompt with its whitespace normalized, so a note with a tab or a run of blank
 // lines, or an embedded audit report ending in a newline, must not read as a different prompt.
@@ -401,9 +538,10 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(run, JSON.stringify(run.cursor?.failure)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining(message) } });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.phases["1"]?.stop).toBeDefined();
-  // Kiln's own sentence for the failure is never what Cursor said (Kiln Follow Your Run UI AC-STOP-01).
+  // The page and the prompt carry what Cursor said, not Kiln's account of the end (Kiln Run It Again AC-PAGE-01, AC-AGAIN-01, Kiln Follow Your Run UI AC-STOP-01).
+  expect(run.result!.agentText).toBe("Fixture build progress.");
+  expect(buildSnapshot(engine).needsYou!.finalMessage).toBe("Fixture build progress.");
   expect(phaseCard(engine).said?.text ?? "").not.toContain(message);
-  expect(buildSnapshot(engine).needsYou!.lastLines?.length).toBeGreaterThan(0);
 });
 
 // AC-RUN-02: a blocking question stops the phase with the question, never marks it complete, and sends nothing more.
@@ -414,7 +552,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await engine.settled();
   const run = engine.latestSession("1")!.runs[0]!;
-  expect(run).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor needs an answer. Which database should the import use?") } });
+  expect(run).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor needs an answer. Which database should the import use?"), agentText: "Which database should the import use?" } });
   expect(run.question).toContain("Which database should the import use?");
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
@@ -517,6 +655,12 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const run = engine.latestSession("1")!.runs.at(-1)!;
   expect(run.cursor?.failure).toMatch(/^Cursor CLI could not open the conversation: \S+: not trusted; run grok there with `--trust` to trust it$/);
   expect(Date.now() - startedAt).toBeLessThan(30_000);
+  expect(engine.phaseSessions("1")).toHaveLength(1);
+  // Nor is a folder Cursor CLI refuses to trust, in its own words, tried again.
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", trustSays: "You are not authorized to use this workspace." }));
+  expect(await instruct(engine, "start-again")).toMatchObject({ state: "failed", effects: { session: "not_started" } });
+  await engine.settled();
+  expect(recordsOf(engine, "1").slice(1).flatMap(one => one.runs)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchRefusal: { kind: "access", message: expect.stringContaining("could not trust") } }]);
   expect(cursorTurns(root)).toHaveLength(0);
 });
 
@@ -540,7 +684,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 });
 
 // AC-MODEL-02: a substitution Cursor's session store reports, or no record of the model at all, stops the work before the prompt and names it, keeping the conversation.
-// The missing record waits out the 10 s Kiln gives the CLI to write it.
+// The missing record waits out the 10 s Kiln gives the CLI on each launch.
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
   ["reports a substituted setting", { askedModel: "composer-2.5[fast=true]" }, "Cursor started composer-2.5 with fast=true in place of the saved fast=false."],
   ["records no model", { noAskedModel: true }, "Cursor did not confirm the saved model before its prompt."],
@@ -552,10 +696,13 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await engine.settled();
   const session = engine.latestSession("1")!;
-  expect(session.runs.at(-1)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining(message) } });
+  expect(session.runs.at(-1)).toMatchObject({ exitCode: 1, handoff: "not_started", launchError: expect.stringContaining(message) });
+  expect(session.runs.at(-1)?.result).toBeUndefined();
   const chat = session.cursor!.chatId;
   expect(chat).toBeTruthy();
   expect(cursorTurns(root)).toHaveLength(0);
+  // Only a recorded substitution refuses the launch (Kiln Run It Again AC-RETRY-01).
+  expect(recordsOf(engine, "1").flatMap(one => one.runs).map(run => run.launchTry)).toEqual("noAskedModel" in scenario ? [1, 2, 3] : [1]);
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(buildSnapshot(engine).phases.find(phase => phase.id === "1")?.details).toMatchObject({ agentId: "cursor", providerSessionId: chat, requested: { model: "composer-2.5[fast=false]" }, failure: expect.stringContaining(message) });
 });

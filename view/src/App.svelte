@@ -27,6 +27,7 @@
   import StartPage from "./screens/StartPage.svelte";
   import ModelDefaults from "./screens/ModelDefaults.svelte";
   import RunExit from "./screens/RunExit.svelte";
+  import RunHeld from "./components/RunHeld.svelte";
   import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
   import { exitedLabel, runExitHref } from "./lib/exit.js";
   import { focusPhase } from "./lib/api.js";
@@ -39,12 +40,16 @@
   // svelte-ignore state_referenced_locally
   const router = new Router(config.base);
   // svelte-ignore state_referenced_locally
-  setViewContext({ config, router, connection, planSections: new PlanSections(), recoveryPages: new RecoveryPages() });
+  setViewContext({ config, router, connection, shown: () => connection.snapshot, planSections: new PlanSections(), recoveryPages: new RecoveryPages() });
   let now = $state(Date.now());
   let ticker: ReturnType<typeof setInterval> | undefined;
   let stopRouting: (() => void) | undefined;
 
-  const snapshot = $derived(connection.snapshot);
+  // A held instruction has the run read Needs you, and its card says why: every screen beneath shows what the run is at (Kiln Run It Again, "What is held").
+  const snapshot = $derived.by(() => {
+    const now = connection.snapshot;
+    return now?.feature.underlyingState ? { ...now, feature: { ...now.feature, state: now.feature.underlyingState } } : now;
+  });
   const connected = $derived(connection.connected);
 
   const preparation = $derived(snapshot?.continuation?.preparation && !snapshot.phases.find(phase => phase.id === snapshot.continuation?.preparation?.phaseId)?.doneAt ? snapshot.continuation.preparation : undefined);
@@ -143,7 +148,8 @@
         <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
       {/if}
       {#if preparation}
-        <PageNotice tone="working" title="Phase {preparation.phaseId} · {preparation.stage === "preparation" ? "Preparing prerequisites" : preparation.stage === "verification" ? "Verifying prepared work" : "Implementing additional work"}" stacked>
+        {@const prepRunning = connected && preparation.active === true}
+        <PageNotice tone={prepRunning ? "working" : "info"} title="Phase {preparation.phaseId} · {preparation.stage === "preparation" ? (prepRunning ? "Preparing prerequisites" : "Prerequisite preparation") : preparation.stage === "verification" ? (prepRunning ? "Verifying prepared work" : "Preparation verification") : (prepRunning ? "Implementing additional work" : "Additional work")}" stacked>
           {#if preparation.reason}<p>{preparation.reason}</p>{/if}
           {#each preparation.checks as check}<p class="mono">{check.argv.join(" ")}: {check.outcome} · <a href={check.output}>Check output</a></p>{/each}
         </PageNotice>
@@ -161,6 +167,8 @@
     <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
   {:else}
   {#if snapshot}
+    <!-- Every page of the PRD has the card of a held instruction under its bar; these two pages have no bar. -->
+    {#if router.route.screen === "model-defaults" || router.route.screen !== "exit" && phaseScreen === undefined && snapshot.feature.state === "folder_missing"}<div class="notices"><RunHeld {snapshot} {connected} now={shownNow} /></div>{/if}
     {#if router.route.screen === "exit"}
       <!-- A run's own exit page (Kiln Home Status and Navigation AC-EXIT-08). -->
       <RunExit {snapshot} {config} {router} {connected} {now} />

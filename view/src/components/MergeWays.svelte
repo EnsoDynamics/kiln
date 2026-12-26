@@ -9,7 +9,7 @@
   import { NEXT_WORDS } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { atTime } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import Icon from "./Icon.svelte";
   import RowModel from "./RowModel.svelte";
   import TerminalWays from "./TerminalWays.svelte";
@@ -17,6 +17,7 @@
   // `check`: the finished page's own check, which Check now makes again. `reading`: the card stands on the session's own page.
   let { snapshot, card, merge, check, connected, now, reading = false }: { snapshot: Snapshot; card: WorkCardView; merge: NonNullable<WorkCardView["merge"]>; check?: NewPhasesCheck | undefined; connected: boolean; now: number; reading?: boolean } = $props();
   const { config, router } = viewContext();
+  const lock = instructionLock();
   const path = $derived(phasePath(config.base, card.key));
   // The strip names what the merge runs on; this says why, when that isn't simply its first choice (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
   const model = $derived(snapshot.afterDelivery?.mergeModel);
@@ -24,7 +25,7 @@
   let pressing = $state(false);
   let problem = $state<string | undefined>();
   async function press() {
-    if (!connected || pressing) return;
+    if (!connected || lock.on || pressing) return;
     pressing = true; problem = undefined;
     try { const answer = await pressMerge(config); if (!answer.ok) problem = answer.reason; }
     finally { pressing = false; }
@@ -40,7 +41,7 @@
     {#if merge.held}<div class="held" data-auto-merge-held><strong>Not merged automatically</strong><p>{merge.held}</p></div>{/if}
     {#if merge.sentence}<p class="sentence">{merge.sentence}</p>{/if}
     <div class="row">
-      {#if merge.press}<button type="button" class="button solid primary" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || !merge.press.available} title={merge.press.reason} data-merge onclick={press}>{pressing ? "Starting…" : merge.press.label}</button>{/if}
+      {#if merge.press}<button type="button" class="button solid primary" class:busy={pressing} aria-busy={pressing} disabled={!connected || lock.on || pressing || !merge.press.available} title={merge.press.reason} data-merge onclick={press}>{pressing ? "Starting…" : merge.press.label}</button>{/if}
       {@render links(!merge.press)}
     </div>
     {#if merge.press && model && explained}<div data-merge-model><RowModel {model} underway={true} /></div>{/if}
@@ -48,7 +49,7 @@
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <TerminalWays answer={card.terminal} />
     {#if merge.checkNow && check}
-      <p class="quiet">{#if merge.press}Merged it yourself?{" "}{/if}<button class="link" type="button" disabled={!connected || check.busy} data-check-now onclick={() => check.now(true)}>{check.busy ? "Checking…" : "Check now"}</button></p>
+      <p class="quiet">{#if merge.press}Merged it yourself?{" "}{/if}<button class="link" type="button" disabled={!connected || lock.on || check.busy} data-check-now onclick={() => check.now(true)}>{check.busy ? "Checking…" : "Check now"}</button></p>
       {#if check.problem}<p class="problem" role="alert">{check.problem}</p>{/if}
     {/if}
   {:else if merge.stage === "merging"}
