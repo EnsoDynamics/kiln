@@ -236,6 +236,7 @@ An added repository's base is fixed as [Data Models](#data-models) gives.
 ### Named after Start (AC-ADD-04)
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Normal Order Under a Waived Problem (skipping a phase whose repository cannot be added).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Starting the Build (a repository the plan names at the final review is set up by Start the build).
 
 Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Where a Feature Stands (engine loop: names are added before a phase starts)
 

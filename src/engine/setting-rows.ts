@@ -64,6 +64,8 @@ export interface SettingMoments {
   startFrom?: true;
   /** A Start that failed partway had already set a repository up: the branch and its folders are fixed, and with `bases` every base too. */
   branchFixed?: "names" | "bases";
+  /** At the final review, and while its feedback is worked in, some repository's base branch can still be chosen (Kiln Start the Build Repositories AC-LIST-02). */
+  basesOpen?: true;
   /** Kiln is setting the run up: nothing changes until it is done. */
   settingUp?: boolean;
   /** Keep this computer awake isn't shown on a cloud server. */
@@ -91,6 +93,9 @@ export const NEW_PHASES_ACCEPTED = "Set until the new phases start";
 export const SETTING_RUN_UP = "Kiln is setting the run up";
 /** What the Branch row says of the branch and folders a Start that failed partway had already made. */
 export const BRANCH_MADE = "Set when Kiln made the branch";
+/** When a repository's base branch was set, as its row says it; `session`: with the repository, which a requirements session added. */
+export const BASE_SET = { run_start: "Set when the run started", build_start: "Set when you pressed Start the build", session: "Set when a session added it" } as const;
+export type BaseSet = keyof typeof BASE_SET;
 /** What the Final pull request row says while the merge waits for Kiln to exit first. */
 export const MERGE_AFTER_EXIT = "The merge waits until Kiln is opened again";
 /** What decides the branch of the new phases: the offer's own control, or without one nothing but the base. */
@@ -152,7 +157,7 @@ export function settingRows(values: SettingValues, moments: SettingMoments): Set
     loop("test_audit_loops", values.auditLoops.testLimit, moments.loopFloor.test),
     { key: "resume_after_usage_limit", value: values.resumeAfterUsageLimit, choices: [true, false], ...running() },
     ...(moments.cloud ? [] : [{ key: "keep_awake" as const, value: values.keepAwake, choices: [true, false] as const, ...running() }]),
-    { key: "branch", ...(offer ? fixed(moments.startFrom ? BRANCH_BY_START_FROM : BRANCH_CUT_FROM_BASE) : moments.runStarted ? fixed("Set when the run started") : moments.branchFixed === "bases" ? fixed(BRANCH_MADE) : { canChange: true, ...(moments.branchFixed ? { reason: BRANCH_MADE } : {}) }) },
+    { key: "branch", ...(offer ? fixed(moments.startFrom ? BRANCH_BY_START_FROM : BRANCH_CUT_FROM_BASE) : moments.runStarted ? moments.basesOpen ? { canChange: true, reason: BASE_SET.run_start } : fixed(BASE_SET.run_start) : moments.branchFixed === "bases" ? fixed(BRANCH_MADE) : { canChange: true, ...(moments.branchFixed ? { reason: BRANCH_MADE } : {}) }) },
   ];
   return moments.settingUp ? rows.map(row => row.canChange ? { ...row, ...fixed(SETTING_RUN_UP) } : row) : rows;
 }

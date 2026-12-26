@@ -226,6 +226,7 @@ A stage session's expected stage, for its row and its model, is the plan's entry
 
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a requirements stage launch that ended before it began is launched again, up to three launches in all, before it goes to Needs you).
 Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Answer for Every Stop (a stop for a step before the PRD has a terminal command).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Starting the Build (the committed check and the push cover the PRD's repository, not one a partial setup left).
 
 When a requirements session ends, Kiln reads the report from its final message and runs Everything committed. The first row that fits:
 
@@ -298,6 +299,8 @@ Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-ru
 **The wait** is the PRD setting `waitAtEarlyReview` (AC-EARLY-05), changeable until a report says `prd_refined`. When it is off, the driver still has the review made, marks the early review held and goes on (AC-EARLY-05).
 
 ## Starting the Build (AC-FINAL-04 to 06)
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Starting the Build (the repository check, and the setup before the requirements close).
 
 **Start the build** is offered only at the final review, and also runs automatically once final-review feedback (and any review refresh it needed) finishes when the person chose **Start the build** at the final review or while that feedback was being worked in (AC-FINAL-03). When triggered after feedback, a refusal leaves the run stopped at the final review with the refusal recorded in `finalBuildRefusal` (shown beside **Start the build**, as a refused direct press is) and opens the stakeholder review. It is one instruction that:
 

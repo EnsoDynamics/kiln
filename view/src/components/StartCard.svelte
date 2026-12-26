@@ -4,6 +4,9 @@
   // with the way to the tab that changes each, what Kiln checked in finished documents, whatever
   // holds the start with what settles it, the refinement confirmation, and the one red button. A
   // start whose choices changed while Kiln set up asks once more, with Start anyway in the button's place.
+  // For a PRD in several repositories it says where they stand, with the way to the row that settles
+  // each thing one of them needs (Kiln Start the Build Repositories AC-CARD-01, AC-HOLD-01).
+  import { tick } from "svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { REFINEMENT_TICK, type StartHold } from "../../../src/engine/start-card.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
@@ -34,7 +37,9 @@
   let checking = $state(false);
   let reason = $state<string | undefined>(undefined);
   let documentsOpen = $state(false);
-  const presses = $derived(connected && !lock.on && !card.holds.length && !unconfirmed && !pressing && !checking && !saving && !card.starting && (!waits || !!waits.startsAfter));
+  // Going on to the build once feedback is in waits for nothing listed here: that press checks for itself.
+  const held = $derived(!waits?.startsAfter && card.holds.length > 0);
+  const presses = $derived(connected && !lock.on && !held && !unconfirmed && !pressing && (!checking || !!waits?.startsAfter) && !saving && !card.starting && (!waits || !!waits.startsAfter));
   // A refusal the holds already say isn't said twice.
   const refused = $derived([reason, paused ? undefined : card.refused].find(text => text && !card.holds.some(hold => text.includes(hold.text) || hold.text.includes(text))));
 
@@ -63,10 +68,16 @@
     checking = false;
     if (!answer.ok) reason = answer.reason;
   }
-  function open(event: MouseEvent, to: PageTab) {
+  /** Goes to a tab, or with `row` to one repository's row there, `""` being the whole list. */
+  async function open(event: MouseEvent, to: PageTab, row?: string) {
     if (!router || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     router.go(tabPath(config.base, to));
+    if (row !== undefined) {
+      await tick();
+      document.querySelector(row === "" ? "[data-repositories]" : `[data-repository="${CSS.escape(row)}"]`)?.scrollIntoView({ block: row === "" ? "start" : "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      return;
+    }
     const tabs = document.querySelector("[role=tablist]");
     const top = tabs?.getBoundingClientRect().top ?? 0;
     if (top < 0 || top > innerHeight / 2) tabs?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -76,9 +87,11 @@
 </script>
 
 {#snippet link(to: PageTab, words: string)}<a class="link" class:here={tab === to} aria-hidden={tab === to} tabindex={tab === to ? -1 : undefined} data-opens={to} href={tabPath(config.base, to)} onclick={(event) => open(event, to)}>{words}</a>{/snippet}
+{#snippet repository(row: string, words: string)}<a class="link" data-opens="repository" href={tabPath(config.base, "settings")} onclick={(event) => open(event, "settings", row)}>{words}</a>{/snippet}
 {#snippet again()}<button type="button" class="button again" data-action="check-start" disabled={checking || lock.on} onclick={checkAgain}>{checking ? "Checking…" : "Check again"}</button>{/snippet}
 {#snippet settles(hold: StartHold)}
-  {#if hold.settle?.tab}{@render link(hold.settle.tab, SETTLES[hold.settle.tab]!)}{/if}
+  {#if hold.repository !== undefined}{@render repository(hold.repository, hold.settle?.link ?? SETTLES.settings!)}
+  {:else if hold.settle?.tab}{@render link(hold.settle.tab, SETTLES[hold.settle.tab]!)}{/if}
   {#if hold.settle?.accounts}<a class="link" href="#accounts" onclick={(event) => { event.preventDefault(); document.querySelector("[data-accounts]")?.scrollIntoView({ block: "center" }); }}>See Accounts</a>{/if}
 {/snippet}
 
@@ -91,6 +104,7 @@
   <div class="parts">
     <div class="part" data-kept="models"><div class="head"><h3>Models</h3>{@render link("models", "Change models")}</div><span>{card.models}</span></div>
     <div class="part" data-kept="settings"><div class="head"><h3>Settings</h3>{@render link("settings", "Change settings")}</div>{#each card.settings as line (line)}<span>{line}</span>{/each}</div>
+    {#if card.repositories}<div class="part" data-kept="repositories"><div class="head"><h3>Repositories</h3>{@render repository("", "Change repositories")}</div><span role="status">{card.repositories.line}</span></div>{/if}
     {#if card.checked}
       {@const checked = card.checked}
       <div class="part" data-kept="documents">
@@ -131,7 +145,7 @@
   {/if}
   {#if (pressing || card.starting) && !waits && card.from !== "early_review"}<BusyStatus text={card.from === "final_review" ? `Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.` : `Setting up the run and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
   {#each waiting as hold (hold.key + hold.text)}<p class="under" role="status" data-hold={hold.key}>{hold.text}</p>{/each}
-  {#if unconfirmed && !checks.length && !others.length && !snapshot.settingsRows.unreadable?.holdsStart}<p class="under">Confirm the refinement to start.</p>{/if}
+  {#if unconfirmed && (waits?.startsAfter || !checks.length && !others.length) && !snapshot.settingsRows.unreadable?.holdsStart}<p class="under">Confirm the refinement to start.</p>{/if}
   {#if waits?.under}<p class="under" role="status">{waits.under}</p>{/if}
   {#if refused}<div class="box" role="alert" data-refused><strong>{card.from === "early_review" ? "Kiln didn’t carry on" : card.from === "final_review" ? "Kiln didn’t start the build" : "Kiln didn’t start"}</strong><p>{refused}</p></div>{/if}
 </section>

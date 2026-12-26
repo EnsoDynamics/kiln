@@ -901,7 +901,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/repository-location", async (c) => {
     const body = await jsonBody(c);
     if (typeof body?.repository !== "string" || body.repository.trim() === "" || typeof body.folder !== "string") return refuse(c, 400, "The body must be { \"repository\": \"<address path>\", \"folder\": \"<folder>\" }.");
-    // At a stop after Start it is the `locate-repository` action, with the page's status token and command id (AC-ASK-07).
+    // At a stop after Start, and at the final review, it is the `locate-repository` action, with the page's status token and command id (AC-ASK-07); the review's names no phase.
     if (engine.record.startedAt !== undefined) { const { repository, folder } = body as { repository: string; folder: string }; return onPhase(c, "locate-repository", () => locateAtStop(c, repository.trim(), folder)); }
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.locateRepository(body.repository.trim(), body.folder);

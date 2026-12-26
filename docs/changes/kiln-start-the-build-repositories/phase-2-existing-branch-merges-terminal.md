@@ -19,3 +19,9 @@ Nothing later; this is the last planned phase.
 ## Carried forward from stakeholder feedback, 2026-12-26
 - AC-SAME-01: before a start from finished documents, the question where a repository is gives the same clone command, and the card's sentence says the repository can be cloned.
 - AC-CLI-01: `kiln status` gives that command and the folder it makes. Technical design: "Command Line".
+
+## Carried forward from Phase 1
+- AC-SETUP-04: on an existing branch the repository check leaves out what the branch, its worktree and its folder mean (`existingBranch` in `src/engine/repository-check.ts`), and **Start the build** sets up no other repository. When Kiln stopped during a setup, `settleUnfinishedSetup` in `src/engine/build-setup.ts` counts a worktree git had finished as set up. On an existing branch the technical design has every unfinished entry treated as a failure instead.
+- AC-SETUP-04: the `Superseded in part by:` lines on AC-SETTINGS-01 and on §Rows and When They Can Change in the Follow Your Run UI documents name only the base branches so far. Add the offer to bring the branch up to date to both.
+- AC-SAME-01: the page already draws the clone command wherever a question carries one, and only the final review's check gives it (`cloneOffers` in `src/engine/repository-cloning.ts`). The card's line comes from `repositoriesStand` in `src/engine/start-card.ts`, which reads each row's needs. A start from finished documents gives its rows none yet.
+- AC-SAME-01, AC-CLI-01: the Unreleased entries in `CHANGELOG.md` on the clone command and the repositories speak of the final review only. Extend them rather than adding others.

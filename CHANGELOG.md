@@ -18,6 +18,8 @@ section to the new version.
   each piece of work.
 - One start page offers every model and setting before anything runs, through to the merge.
 - A PRD can build its phases two or three at a time, and Kiln says what that saves and costs.
+- A PRD whose plan spans several repositories lets you choose each one's base branch before the
+  build starts, and says everything any of them still needs, all at once.
 - Settings and models can be saved as your defaults from any PRD.
 - A pull request that waits or merges shows what GitHub itself says of it.
 - When a session ends before the agent has its instructions, which can happen on a busy computer,
@@ -105,9 +107,23 @@ section to the new version.
   conversation can be reopened, its card offers **Resume** as before.
 - `kiln run-audit-again` does the same from the command line, with an optional note and
   `--agent`, `--model` and `--effort`.
+- At the final review of a run from source material, the Settings tab lists every repository the
+  phase plan names. Choose the branch each one starts from and its pull request merges into. The
+  card beside **Start the build** says in one line where they stand, such as "3 from develop, 1 from
+  main", and lists everything any of them still needs, each linked to its row. **Start the build**
+  waits until nothing is needed.
+- There, a repository Kiln can't find on your computer comes with the command that clones it, the
+  folder that makes and **Check again**.
+- When a repository already has a branch with the feature branch's name, its row says where the
+  branch is, how many commits it has and when the last one was made, and gives one command that
+  renames it to a free name, on origin too, without losing a commit. If the branch belongs to
+  another PRD that Kiln has started, the row says so.
 
 ### Changed
 
+- **Start the build** makes the branch and worktree of every repository the phase plan names, from
+  the base branches you chose, instead of adding each one just before its first phase. If one can't
+  be set up, Kiln says which and why, and the next press makes only what's missing.
 - One start page with **Plan**, **Models** and **Settings** tabs replaces Documents found, the
   requirements plan and the review screens, and the run's page keeps the same three tabs. At a
   review a fourth, **Review**, holds the review and your feedback. Settings that can't change any

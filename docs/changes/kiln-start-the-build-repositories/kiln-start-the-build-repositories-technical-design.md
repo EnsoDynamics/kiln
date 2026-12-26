@@ -109,7 +109,7 @@ There is no `taken` need on such a run (AC-TAKEN-03).
 The rows are open at the final review and while its feedback is worked in. They close while a press is under way (§Starting the Build) and once the build has started.
 
 - **Base branch.** Open until the repository is set up, or until Kiln has made its branch. A choice must be one of the branches last read from origin, and is saved at once. When Kiln hasn't been able to read that origin since it opened, the choice is refused with what git said.
-- **When it was set.** A fixed row says "Set when the run started" for the PRD's repository and "Set when you pressed Start the build" for the others.
+- **When it was set.** A fixed row says "Set when the run started" for the PRD's repository and "Set when you pressed Start the build" for the others, or "Set when a session added it" for one a requirements session added before the build.
 - **The checkout.** The question, the picking of a checkout, the check of an answer and the remembering are today's. **Change** is offered on a row whose checkout came from an answer, and asks again with the folder filled in. Until it is answered, the row needs an answer like any other, and the build waits. As today, the row goes back to the remembered answer when **Check again** is pressed, when any page connects and its check starts, or when Kiln is opened again. No other check ends the question. As before a start from finished documents, **Change** goes once the repository is set up or Kiln has made its branch in that checkout.
 - **Cloning.** Before a build has started, the question where a repository is ends with what to do when it isn't on this computer: the command that clones it, with a copy icon, the folder it makes and **Check again**, in the mockup's words. **Check again** there and on the card do the same thing. The search already looks beside the PRD's repository first, so the clone is found without an answer. When the search had found a checkout of it on another host too, Kiln asks which to use. Kiln never runs the command. A question opened by **Change** gives no command, and its sentence on the card leaves out "or clone it", since the repository is already on this computer. The stops during a build ask as they do today.
 
@@ -125,7 +125,7 @@ The Branch row stays in the Settings tab with its feature branch and folders fix
 
 ## A Branch Name Already in Use (AC-TAKEN-01 to 03)
 
-On a run with a new feature branch, the name is in use when the checkout or origin has a branch with it, unless that branch is one Kiln made there for this PRD. Kiln's own is known as today: the entry records the branch and its commit, the local branch is still at that commit and in no worktree, and origin doesn't have it. One case is new: a worktree git left half made at the entry's own folder already holds the branch. That branch is still Kiln's, so the row gives only the `other` need, with today's command to remove the worktree.
+On a run with a new feature branch, the name is in use when the checkout or origin has a branch with it, unless that branch is one Kiln made there for this PRD. Kiln's own is known as today: the entry records the branch and its commit, the local branch is still at that commit and in no worktree, and origin doesn't have it. Two cases are new, both with a worktree at the entry's own folder that already holds the branch, which is still Kiln's. When git left that worktree half made, the row gives only the `other` need, with today's command to remove it. When git finished it after Kiln had recorded a failure, as when a hook of the repository's own fails, the row needs nothing while the branch is at the recorded commit, and the next press uses that worktree.
 
 The row says what has the name and where it is (AC-TAKEN-01). It then gives the commits that either copy holds and the chosen base branch on origin lacks: how many, and the date of the newest. With none, it says that the branch holds nothing the base branch doesn't. While no base branch can be compared with, it says only where the branch is. Reading origin's copy brings in its commits and changes no branch or remote-tracking name.
 
@@ -135,7 +135,7 @@ The free name is the taken one with `-old`, then `-old-2` and so on, the first t
 
 | The name is | Steps |
 |---|---|
-| In the checkout | `git branch -m <name> <free>` |
+| In the checkout | `git branch -m <name> <free>`. When the local branch follows one of that name that origin no longer has, as after a merged pull request, a last step, `git branch --unset-upstream <free>`, keeps it from following the branch Kiln pushes |
 | On origin | `git fetch origin <name>`, then `git push --atomic --force-with-lease=<name>:<commit> origin <commit>:refs/heads/<free> :refs/heads/<name>` |
 | In both | Origin's two steps, then the checkout's. When the local branch follows origin's, a last step, `git branch -u origin/<free> <free>`, makes it follow the new name |
 
@@ -157,7 +157,7 @@ One function works the card out from the rows, for the final review and for a st
 | A check the person waits for is running | "Checking 4 repositories…" |
 | Every need is a `where` | "4, and Kiln can't find 1 of them" |
 | Any other needs | "4, and 1 needs an answer", counting repositories, not needs |
-| No needs, one base branch | "All 4 start from develop" |
+| No needs, one base branch | "All 4 start from develop", or "Both start from develop" for two |
 | No needs, several base branches | "3 from develop, 1 from main", in the order the list first has them |
 
 On an existing branch the last two change as AC-CARD-01 says.
@@ -256,7 +256,7 @@ Every route keeps its token, origin rules and answer's shape.
 |---|---|
 | `repositories[]` | At the final review and while its feedback is worked in, every row of the list. Otherwise as today |
 | `repositories[].needs` | Each need: `kind`, `text` and, for `taken`, the branch, where it is, the commit count and last date, the free name, the command, whether it renames on origin and the other PRD whose branch it is, if any |
-| `repositories[].baseSet` | On a fixed row: `run_start` or `build_start` |
+| `repositories[].baseSet` | On a fixed row: `run_start`, `build_start`, or `session` for a repository a requirements session added before the build |
 | `repositories[].question.clone` | While cloning is offered: the command, and the folder it makes |
 | `feature.multiRepository` | Also true when the final review's list holds several |
 | `requirements.start` | On an existing branch, also at the final review and while its feedback is worked in: the offer (`catchUp`), its tick (`bringUpToDate`) and, for each repository not set up yet, whether it has the branch, and the worktree Kiln will use with its count of uncommitted files |

@@ -14,7 +14,7 @@ import { isAncestorOf } from "../plan/phase-ids.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { PlanSource } from "./plan-reconciliation.js";
 import { giveNames, labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
-import { lastPart, parseRemoteAddress, readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
+import { lastPart, parseRemoteAddress, readRepositoryName, sameAddressPath, wholePathForm } from "../plan/repository-names.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -46,6 +46,26 @@ export interface PlanRepositoriesInput {
    * are weighed against each other (AC-FOLDER-01).
    */
   foundOnly?: boolean;
+  /**
+   * The repositories listed before, by the names they have. While a name on the plan reaches
+   * nothing, each one it may be keeps its name, which goes to no other (Kiln Start the Build
+   * Repositories, "Which Repositories, and When").
+   */
+  listed?: { name: string; address: string }[];
+}
+
+/** What the plan's names reached, as {@link resolvePlanRepositories} reads them. */
+export interface PlanRepositories {
+  named: NamedRepositoryRow[];
+  problems: string[];
+  entries: string[];
+  byName: Map<string, PlanReach>;
+  /** The names, as written, whose repository Kiln can't use, each with a line in `problems`. */
+  unusable: string[];
+  /** The repositories can't be given names apart, so none has one here. */
+  unnamed?: true;
+  /** Those of `listed` that keep their names because a name on the plan reaches nothing. */
+  kept: { name: string; address: string }[];
 }
 
 /**
@@ -67,7 +87,7 @@ export function planNames(phases: { fileName: string; repositories: string[] }[]
  * Resolves the plan's names and gives each repository not yet set up its name, the PRD's
  * repository and the entries already written counted first.
  */
-export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<{ named: NamedRepositoryRow[]; problems: string[]; entries: string[]; byName: Map<string, PlanReach>; /** The names, as written, whose repository Kiln can't use, each with a line in `problems`. */ unusable: string[] }> {
+export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<PlanRepositories> {
   const names = planNames(input.phases, input.prd.name);
   const resolution = await resolveNames({
     git: input.git,
@@ -82,13 +102,16 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
   });
   const written = input.entries.filter((entry) => entry.name !== input.prd.name);
   const weighed = resolution.repositories.filter((repository) => !input.foundOnly || repository.found);
-  const given = giveNames(written, [
+  const unreached = [...resolution.byName.values()].some((reached) => reached.kind === "problem");
+  const kept = !unreached ? [] : (input.listed ?? []).filter(({ address }) =>
+    ![input.prd.github, ...input.entries.map((entry) => entry.github), ...resolution.repositories.map((repository) => repository.addressPath)].some((one) => sameAddressPath(one, address)));
+  const given = giveNames([...written, ...kept.map(({ name, address }) => ({ name, github: address, ...(name === wholePathForm(address) ? { shortName: lastPart(address) } : {}) }))], [
     { shortName: input.prd.name, addressPath: input.prd.github, prd: true },
     ...weighed.map((repository) => ({ shortName: repository.shortName, addressPath: repository.addressPath })),
   ]);
   // Where no name could be given, whatever isn't the PRD's or an entry can't be used.
   const unusable = names.filter(({ name }) => { const kind = resolution.byName.get(name)?.kind; return kind === "problem" || !given.ok && kind === "repository"; }).map(({ name }) => name);
-  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map(), unusable };
+  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map(), unusable, unnamed: true, kept };
   const rows = resolution.repositories.map((repository): NamedRepositoryRow => {
     // One left out is not named here: it is named when it is set up, before the phase that names it.
     const index = weighed.indexOf(repository);
@@ -114,7 +137,7 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     byName.set(writtenName, { kind: "repository", row });
     if (!named.includes(row)) named.push(row);
   }
-  return { named, problems: resolution.problems, entries: resolution.entries, byName, unusable };
+  return { named, problems: resolution.problems, entries: resolution.entries, byName, unusable, kept };
 }
 
 /**

@@ -73,8 +73,15 @@ export interface RequirementsState {
   afterFinalFeedback?: "review" | "build";
   /** Whether refinement was confirmed when choosing Start the build after final-review feedback. */
   afterFinalFeedbackConfirmed?: true;
-  /** Why an automatic Start the build after final-review feedback could not start (AC-FINAL-03). */
+  /** Why the build didn't start: after final-review feedback that was to go on to it (AC-FINAL-03), or because its setup stopped (Kiln Start the Build Repositories AC-SETUP-03). */
   finalBuildRefusal?: string;
+  /** That refusal is about what a repository needs, so the first check that finds nothing needed takes it away (Kiln Start the Build Repositories AC-PLAN-02). */
+  finalBuildNeeds?: true;
+  /**
+   * The repositories the final review's latest check listed, the PRD's among them, and any listed
+   * before that it couldn't look for, each by Kiln's name for it. `settings.bases` goes by these names.
+   */
+  repositories?: { name: string; address: string }[];
   refreshAsked?: true;
   /** The review Kiln made before and makes again next, because what followed it left its pages out of date. */
   reviewAgain?: "early" | "final";

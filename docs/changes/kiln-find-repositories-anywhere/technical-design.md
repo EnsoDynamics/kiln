@@ -136,6 +136,7 @@ No count or time limit is set beyond these. A count-only walk of one home folder
 ## Asking Before Start (AC-ASK-01, AC-ASK-02, AC-SEE-01, AC-SEE-02)
 
 Replaces in part: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Settings before Start (a repository's row can ask, and shows its address path and checkout); §Command line (the summary line)
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Repository Check (the final review asks too, and there the question gives the clone command).
 
 The start checks return, for each named repository, either its checkout or its question. When any other check fails, Kiln reports those failures as today, in the terminal or, after a reset, on Documents found, and says nothing about questions. Otherwise Kiln opens Documents found.
 
@@ -149,6 +150,8 @@ The start checks return, for each named repository, either its checkout or its q
 The plan a chosen existing branch gives (Kiln run restart, Starting From a Branch) is resolved the same way.
 
 ### The answer (AC-ASK-03, AC-ASK-04, AC-ASK-05)
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §What the Person Can Change (the final review also takes an answer and offers **Change**).
 
 An answer is a folder: typed, or the folder of a listed checkout. Either gets these checks in order, and the first failure is the field's message, in the mockup's words:
 
@@ -174,6 +177,8 @@ Another running Kiln reads the answer only the next time it looks for its reposi
 **Change** asks again without forgetting. Change shows the question the search's result gives, as if nothing were remembered, except that one checkout found on GitHub is asked about too, as `Kiln found one checkout of <address path>. Which should it use?` `<n>` counts only the checkouts the search found. The remembered folder is listed even when the search didn't reach it, marked `You told Kiln where this is` in the not-pickable note's type, and stays pickable. When the search finds nothing, Change shows the "Where is it on this computer?" question with the remembered folder already in the field, as mockup state 2 draws it. The remembered answer stands until another is accepted. Picking the remembered folder, or submitting it unchanged in the field, accepts it again like any answer: the checks run, `answeredAt` is rewritten and the Located line prints. That is how to keep it, and there is no Cancel: a view connecting resolves the names again from the store, so a reload also returns the row to its remembered answer. A folder the search also found is listed once, with the mark. Once Kiln has set a repository up for a PRD, its entry holds its checkout and that PRD never reads the store for it again, so a later Change reaches only repositories set up after it.
 
 ## After Start (AC-ASK-07, AC-ASK-06, AC-SESSION-01)
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Repository Check (a run from source material also asks at the final review and while its feedback is worked in, before any phase).
 
 ### A session's request
 

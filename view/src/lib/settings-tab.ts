@@ -100,7 +100,9 @@ export function phasesNamed(ids: readonly string[]): string {
 
 /** What a repository of the PRD is there for: that it holds the PRD, the phase that added it, and the phases that change it. */
 export function repositoryWork(snapshot: Snapshot, row: RepositoryRow): string {
+  // The final review's rows say themselves which phases name them.
   const planned = snapshot.documents?.plan?.phases ?? snapshot.phases.filter(phase => phase.kind === undefined || phase.kind === "implementation");
   const changed = planned.filter(phase => phase.splitInto === undefined && (phase.repositories?.length ? phase.repositories.includes(row.label) || phase.repositories.includes(row.name) : row.kind === "prd")).map(phase => phase.id);
-  return [row.kind === "prd" ? "Holds the PRD." : undefined, row.addedInPhase === undefined ? undefined : `Added in phase ${row.addedInPhase}.`, changed.length ? phasesNamed(changed) : undefined].filter(Boolean).join(" ").replace(/\.$/, "");
+  const phases = row.phases ?? changed;
+  return [row.kind === "prd" ? "Holds the PRD." : undefined, row.addedInPhase === undefined ? undefined : `Added in phase ${row.addedInPhase}.`, phases.length ? phasesNamed(phases) : undefined].filter(Boolean).join(" ").replace(/\.$/, "");
 }

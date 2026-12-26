@@ -1,0 +1,322 @@
+// The repository check at the final review (Kiln Start the Build Repositories AC-LIST-01 to 04,
+// AC-HOLD-01 to 03, AC-TAKEN-01 to 03; technical design, "The Repository Check"): every
+// repository the build uses, each with its base branch and what it still needs from the person.
+// It reads, and brings commits in from origin; it makes nothing.
+
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { lastPart, readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
+import type { RepositoryEntry, RepositoryKind, Settings } from "../state/records.js";
+import { readBranchNameInUse, type BranchNameInUse } from "./branch-name-in-use.js";
+import { gitError, isAncestor, listWorktrees, localBranchCommit, originBranches, runGit, type GitContext, type OriginBranches } from "./git-reads.js";
+import type { PlanRepositories } from "./plan-repositories.js";
+import { cloneOffers, type CloneOffer } from "./repository-cloning.js";
+import type { Located, Question } from "./repository-finding.js";
+import { repositoriesParent } from "./repositories.js";
+import { labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
+import type { BaseSet } from "./setting-rows.js";
+import type { OtherPrdBranch } from "./start-from.js";
+import { pruneWorktreesCommand } from "./terminal-commands.js";
+import { baseBranchChoices, comparable, defaultBaseBranch, displayPath, expandHome, fetchIfMissing, halfMadeMessage, holdsSomething, insideCheckout, isOwnBranchAt, realPathOfNearestAncestor, worktreePathFor, type OriginRead } from "./worktree-setup.js";
+
+/** What a repository can need before the build can start, one entry for each. */
+export type NeedKind = "where" | "which" | "origin" | "base" | "taken" | "other";
+
+export interface RepositoryNeed {
+  kind: NeedKind;
+  /** The start card's sentence, and a refused press's. */
+  text: string;
+  /** What the repository's own row says, where that isn't the question or the branch in use. */
+  detail?: string;
+  /** `taken` only. */
+  taken?: BranchNameInUse;
+}
+
+/** One repository the build uses, as the last check read it. */
+export interface ReviewRepository {
+  /** Kiln's name for it; what the phase documents write, for one whose name reaches nothing. */
+  name: string;
+  /** Kept only when it isn't `name`. */
+  shortName?: string;
+  label: string;
+  kind: RepositoryKind;
+  /** The names the phase documents write for it. */
+  written: string[];
+  /** Absent while its name reaches nothing. */
+  addressPath?: string;
+  /** Absent while Kiln asks where it is, or its name reaches nothing. */
+  mainCheckoutPath?: string;
+  located?: Located;
+  question?: Question & { clone?: CloneOffer };
+  setUp: boolean;
+  /** Set up, or Kiln already made its branch. */
+  baseFixed: boolean;
+  /** Empty while there is none to fill in. */
+  baseBranch: string;
+  /** The branches last read from its origin; absent while that couldn't be read. */
+  baseBranches?: string[];
+  /** The base branch Kiln fills in, from the same reading. */
+  defaultBase?: string;
+  /** Where its branch starts: the base branch's tip on origin, or the branch Kiln already made. */
+  startCommit?: string;
+  needs: RepositoryNeed[];
+}
+
+export interface RepositoryCheckInput {
+  git: GitContext;
+  prd: { name: string; mainCheckoutPath: string; github: string };
+  /** Every repository on record, set up or holding only the branch Kiln made there. */
+  entries: RepositoryEntry[];
+  /** What the names on the plan reached; never one whose repositories can't be named apart. */
+  reached: PlanRepositories;
+  settings: Settings;
+  /** The base branch chosen for a repository before, by its address. */
+  chosenBase: (addressPath: string) => string | undefined;
+  /** The run works on a branch that already existed, so none is in the way of its own name. */
+  existingBranch: boolean;
+  /** Other PRDs' branches Kiln has started. */
+  others: readonly OtherPrdBranch[];
+  /** A press of Start the build: the commits the setup starts from are brought in too. */
+  press?: boolean;
+}
+
+const again = "then check again.";
+/** Ends a reason that may be git's own words, so a sentence can follow it. */
+const sentence = (text: string) => /[.!?]$/.test(text) ? text : `${text}.`;
+
+/**
+ * Reads every repository side by side: the PRD's first, then each the plan names, in plan order,
+ * then any set up that it no longer names.
+ *
+ *   (await checkRepositories(input)).map(row => [row.label, row.baseBranch, row.needs.map(need => need.text)])
+ *   // [["acme-shop", "develop", []], ["loyalty-api", "", ["Tell Kiln where acme/loyalty-api is, or clone it."]]]
+ */
+export async function checkRepositories(input: RepositoryCheckInput): Promise<ReviewRepository[]> {
+  const rows = listRepositories(input);
+  const checkouts = rows.flatMap((row) => row.mainCheckoutPath === undefined ? [] : [{ name: row.name, mainCheckoutPath: row.mainCheckoutPath, label: row.label }]);
+  // Only a question Kiln itself asks: Change asks about one that is on this computer already.
+  const missing = rows.filter((row) => row.question?.kind === "where" && row.question.field === undefined);
+  const [offers] = await Promise.all([
+    cloneOffers(input.git, input.prd.mainCheckoutPath, missing.map((row) => row.question!.repository)),
+    ...rows.map(async (row) => {
+      const entry = input.entries.find((one) => one.name === row.name);
+      if (row.setUp) await readSetUp(input, row, entry!);
+      else if (row.mainCheckoutPath !== undefined) await readFound(input, row, entry, checkouts);
+    }),
+  ]);
+  for (const row of missing) {
+    const clone = offers.get(row.question!.repository);
+    if (clone) row.question!.clone = clone;
+  }
+  return rows;
+}
+
+/**
+ * The repositories in the list's order, before any is read: a repository whose checkout Kiln
+ * asks about, or whose name reaches nothing, already has that need.
+ */
+export function listRepositories(input: Pick<RepositoryCheckInput, "prd" | "entries" | "reached" | "settings" | "chosenBase">): ReviewRepository[] {
+  const rows: ReviewRepository[] = [];
+  const add = (row: ReviewRepository, written?: string) => {
+    const same = rows.find((one) => one.name === row.name) ?? row;
+    if (same === row) rows.push(row);
+    if (written !== undefined) same.written.push(written);
+  };
+  const prd = input.entries.find((entry) => entry.kind === "prd");
+  if (!prd) throw new Error("Kiln has no record of the PRD's repository.");
+  add(entryRow(prd), prd.name);
+  const parent = repositoriesParent(input.prd.mainCheckoutPath);
+  for (const [written, reach] of input.reached.byName) {
+    if (reach.kind === "prd") add(rows[0]!, written);
+    else if (reach.kind === "entry") {
+      const entry = input.entries.find((one) => one.name === reach.name)!;
+      const row = entryRow(entry);
+      if (!row.setUp && !row.baseFixed) row.baseBranch = input.chosenBase(entry.github) ?? "";
+      add(row, written);
+    } else if (reach.kind === "problem") {
+      const gone = readRepositoryName(written).kind === "folder" && !existsSync(join(parent, written));
+      rows.push({ name: written, label: written, kind: "named", written: [written], setUp: false, baseFixed: false, baseBranch: "", needs: [unreachedNeed(written, reach.problem, gone)] });
+    } else {
+      const { row } = reach;
+      add({
+        name: row.name, ...(row.shortName === row.name ? {} : { shortName: row.shortName }), label: row.name, kind: "named", written: [], addressPath: row.found?.github ?? row.addressPath,
+        ...(row.found ? { mainCheckoutPath: expandHome(row.found.mainCheckoutPath), located: row.found.located } : {}), ...(row.question ? { question: row.question } : {}),
+        setUp: false, baseFixed: false, baseBranch: input.chosenBase(row.addressPath) ?? "", needs: row.question ? [questionNeed(row.question)] : [],
+      }, written);
+    }
+  }
+  for (const entry of input.entries) if (entry.setupCompletedAt !== undefined && !rows.some((row) => row.name === entry.name)) add(entryRow(entry));
+  // A name that reaches nothing gives way to a repository Kiln calls the same.
+  for (const row of rows) if (row.addressPath === undefined && rows.some((other) => other !== row && other.name === row.name)) row.name = `${row.name} (not found)`;
+  giveLabels(rows);
+  return rows;
+}
+
+/**
+ * The list while no check has read it yet: by the repositories kept on record, or else by the
+ * names on the plan. Each has the base branch saved for it, if any, and needs nothing so far.
+ */
+export function unreadRepositories(entries: RepositoryEntry[], known: readonly { name: string; address: string }[] | readonly string[], chosenBase: (addressPath: string) => string | undefined): ReviewRepository[] {
+  const rows = entries.filter((entry) => entry.kind === "prd").map(entryRow);
+  for (const one of known) {
+    const read = typeof one === "string" ? readRepositoryName(one) : undefined;
+    const [name, addressPath] = typeof one === "string" ? [one, read!.kind === "path" ? read!.addressPath : undefined] : [one.name, one.address];
+    if (rows.some((row) => row.name === name || row.addressPath !== undefined && addressPath !== undefined && sameAddressPath(row.addressPath, addressPath))) continue;
+    const entry = entries.find((candidate) => addressPath === undefined ? candidate.name === name : sameAddressPath(candidate.github, addressPath));
+    rows.push(entry ? entryRow(entry) : { name, label: addressPath === undefined ? name : lastPart(addressPath), kind: "named", written: [name], ...(addressPath === undefined ? {} : { addressPath }), setUp: false, baseFixed: false, baseBranch: addressPath === undefined ? "" : chosenBase(addressPath) ?? "", needs: [] });
+  }
+  for (const entry of entries) if (entry.setupCompletedAt !== undefined && !rows.some((row) => row.name === entry.name)) rows.push(entryRow(entry));
+  giveLabels(rows);
+  return rows;
+}
+
+/** When a repository's base branch was fixed. */
+export const baseSetAt = (row: Pick<ReviewRepository, "kind">): BaseSet => row.kind === "prd" ? "run_start" : row.kind === "added" ? "session" : "build_start";
+
+/** Whether a name a phase document writes is this repository's. */
+export function isNamed(row: Pick<ReviewRepository, "name" | "written" | "addressPath">, written: string): boolean {
+  const read = readRepositoryName(written);
+  return row.written.includes(written) || row.name === written || row.addressPath !== undefined && read.kind === "path" && sameAddressPath(read.addressPath, row.addressPath);
+}
+
+const entryRow = (entry: RepositoryEntry): ReviewRepository => ({
+  name: entry.name, ...(entry.shortName === undefined ? {} : { shortName: entry.shortName }), label: entry.name, kind: entry.kind, written: [],
+  addressPath: entry.github, mainCheckoutPath: expandHome(entry.mainCheckoutPath), setUp: entry.setupCompletedAt !== undefined,
+  baseFixed: entry.setupCompletedAt !== undefined || entry.createdBranch !== undefined, baseBranch: entry.baseBranch, needs: [],
+});
+
+/** Each repository by its short name, or by its address while another shares that. */
+function giveLabels(rows: ReviewRepository[]): void {
+  const labelled: Labelled[] = rows.flatMap((row) => row.addressPath === undefined ? [] : [{ shortName: shortNameOf(row), addressPath: row.addressPath }]);
+  for (const row of rows) if (row.addressPath !== undefined) row.label = labelAmong({ shortName: shortNameOf(row), addressPath: row.addressPath }, labelled);
+}
+
+function questionNeed(question: Question): RepositoryNeed {
+  if (question.kind === "which") return { kind: "which", text: `Choose which checkout of ${question.repository} Kiln uses.` };
+  return { kind: "where", text: question.field === undefined ? `Tell Kiln where ${question.repository} is, or clone it.` : `Tell Kiln where ${question.repository} is.` };
+}
+
+/** A name on the plan that reaches no repository; `gone`: the folder it names isn't there. */
+function unreachedNeed(written: string, problem: string, gone: boolean): RepositoryNeed {
+  const detail = `${sentence(problem)} ${gone ? "Put its checkout there" : "Fix that"}, ${again}`;
+  return { kind: "other", text: `${written}: ${detail}`, detail };
+}
+
+const other = (row: ReviewRepository, detail: string): RepositoryNeed => ({ kind: "other", text: `${row.label}: ${detail}`, detail });
+
+/** An origin Kiln can't read, said about the base branch while the person can still choose one. */
+const originNeed = (row: ReviewRepository, detail: string): RepositoryNeed => ({ kind: "origin", text: `${row.label}${row.baseFixed ? "" : "’s base branch"}: ${detail}`, detail });
+
+/** A repository set up already: its worktree is on the feature branch, and holds what origin's copy does. */
+async function readSetUp(input: RepositoryCheckInput, row: ReviewRepository, entry: RepositoryEntry): Promise<void> {
+  const { git } = input;
+  const branch = input.settings.featureBranch;
+  const worktree = expandHome(entry.worktreePath);
+  const [on, local, origin] = await Promise.all([runGit(git, worktree, ["branch", "--show-current"]), localBranchCommit(git, worktree, branch), originBranches(git, worktree)]);
+  if (on.exitCode !== 0) row.needs.push(other(row, `Kiln couldn’t read its worktree at ${displayPath(worktree)}: ${sentence(gitError(on))} Fix that, ${again}`));
+  else if (on.stdout.trim() !== branch) row.needs.push(other(row, `its worktree at ${displayPath(worktree)} must be on ${branch}. Switch it to that branch, ${again}`));
+  if (!origin.ok) { row.needs.push(originNeed(row, `Couldn’t reach origin: ${origin.error}`)); return; }
+  const onOrigin = origin.value.branches.get(branch);
+  if (local !== undefined && onOrigin !== undefined && onOrigin !== local && !await isAncestor(git, worktree, onOrigin, local)) {
+    row.needs.push(other(row, `${branch} on origin has commits that its worktree doesn’t. Bring them in with git pull --no-rebase origin ${branch} in ${displayPath(worktree)}, ${again}`));
+  }
+}
+
+/** A repository the build will set up: its base branch, then the branch's name, then the worktree's folder. */
+async function readFound(input: RepositoryCheckInput, row: ReviewRepository, entry: RepositoryEntry | undefined, checkouts: { name: string; mainCheckoutPath: string; label: string }[]): Promise<void> {
+  const { git, settings } = input;
+  const checkout = row.mainCheckoutPath!;
+  const branch = settings.featureBranch;
+  const origin: OriginRead = await originBranches(git, checkout);
+  // On an existing branch, what the branch and its worktree mean for the setup isn't read here.
+  const folder = input.existingBranch ? undefined : await readFolder(input, row, entry, checkouts);
+  if (!origin.ok) row.needs.push(originNeed(row, `Couldn’t reach origin: ${origin.error}`));
+  else {
+    row.baseBranches = baseBranchChoices(origin.value);
+    row.defaultBase = defaultBaseBranch(origin.value);
+    if (row.baseBranch === "") row.baseBranch = row.defaultBase;
+    const tip = origin.value.branches.get(row.baseBranch);
+    if (!row.baseFixed && tip === undefined) {
+      const detail = row.baseBranch === "" ? "Choose a base branch." : `${row.baseBranch} isn’t on origin.`;
+      row.needs.push({ kind: "base", text: `${row.label}’s base branch: ${detail}`, detail });
+    }
+    const made = entry?.createdBranch?.name === branch ? entry.createdBranch.commit : undefined;
+    // A worktree at the entry's own folder holds the branch, which is still Kiln's: one git left half made, or one it finished after Kiln had recorded a failure, as when a hook of the repository's fails.
+    const own = folder?.halfMade === true || made !== undefined && (folder?.finished === made ? !origin.value.branches.has(branch) : await isOwnBranchAt(git, checkout, branch, made, origin.value, undefined));
+    const commit = own ? made ?? tip : tip;
+    if (commit !== undefined) row.startCommit = commit;
+    if (!input.existingBranch && !own) await readName(input, row, origin.value);
+    const start = own ? undefined : tip;
+    const unread = !input.press || start === undefined ? undefined : await fetchIfMissing(git, checkout, row.baseBranch, start);
+    if (unread !== undefined && !row.needs.some((need) => need.kind === "origin")) row.needs.push(originNeed(row, unread));
+  }
+  if (folder?.need) row.needs.push(folder.need);
+}
+
+/** Whether another branch has the build's branch name in this repository. */
+async function readName(input: RepositoryCheckInput, row: ReviewRepository, origin: OriginBranches): Promise<void> {
+  const taken = await readBranchNameInUse({ git: input.git, checkout: row.mainCheckoutPath!, branch: input.settings.featureBranch, base: row.baseBranch, origin, others: input.others });
+  if (taken === undefined) return;
+  if ("unread" in taken) row.needs.push(originNeed(row, `Couldn’t reach origin: ${taken.unread}`));
+  else row.needs.push({ kind: "taken", text: `Free the branch name ${taken.branch} in ${row.label}.`, taken });
+}
+
+/**
+ * What is in the way at the worktree's folder. The workspace folder can't be changed by now, so
+ * what holds it is what has to go. `finished`: nothing is, since Kiln's own worktree is there
+ * already, at this commit of the branch Kiln made, and the setup uses it.
+ */
+async function readFolder(input: RepositoryCheckInput, row: ReviewRepository, entry: RepositoryEntry | undefined, checkouts: { name: string; mainCheckoutPath: string; label: string }[]): Promise<{ need?: RepositoryNeed; halfMade?: true; finished?: string }> {
+  const { git } = input;
+  const checkout = row.mainCheckoutPath!;
+  const path = worktreePathFor(row.name, "named", input.settings, true);
+  const shown = displayPath(path);
+  const worktrees = await listWorktrees(git, checkout);
+  if (!worktrees.ok) return { need: other(row, `Kiln couldn’t list its worktrees: ${sentence(worktrees.error)} Fix that, ${again}`) };
+  const at = comparable(realPathOfNearestAncestor(resolve(path)));
+  const existing = worktrees.worktrees.find((worktree) => comparable(worktree.path) === at || comparable(realPathOfNearestAncestor(resolve(worktree.path))) === at);
+  if (entry && existing?.locked === "initializing") {
+    const detail = halfMadeMessage({ ...entry, worktreePath: path }, again, row.label);
+    return { halfMade: true, need: { kind: "other", text: detail, detail } };
+  }
+  if (existing?.prunable !== undefined && !existsSync(path)) return { need: other(row, `git still lists a worktree at ${shown}, though that folder is gone. Clear it with ${pruneWorktreesCommand(checkout)}, ${again}`) };
+  const branch = input.settings.featureBranch;
+  if (existing?.branch === branch && existing.prunable === undefined && entry?.createdBranch?.name === branch) {
+    const commit = await localBranchCommit(git, checkout, branch);
+    if (commit === entry.createdBranch.commit) return { finished: commit };
+  }
+  const unable = `Kiln can’t make its worktree at ${shown}, because that folder`;
+  if (holdsSomething(path)) return { need: other(row, `${unable} already exists and isn’t empty. Move or delete it, ${again}`) };
+  for (const one of checkouts) {
+    const inside = await insideCheckout(git, one.mainCheckoutPath, path);
+    if (inside === "error") return { need: other(row, `Kiln couldn’t list ${one.label}’s worktrees, to see whether ${shown} is inside one. Fix that, ${again}`) };
+    if (inside) return { need: other(row, `${unable} is inside a checkout of ${one.label}. Move that checkout, ${again}`) };
+  }
+  return {};
+}
+
+/** What the record keeps of a check's list: every repository with an address, then those that keep their place meanwhile. */
+export function listedRepositories(rows: readonly ReviewRepository[], kept: readonly { name: string; address: string }[]): { name: string; address: string }[] {
+  return [...rows.flatMap((row) => row.addressPath === undefined ? [] : [{ name: row.name, address: row.addressPath }]), ...kept];
+}
+
+/**
+ * The base branches to save after a check, by Kiln's name for each repository: the one each row
+ * has now, and, until every name on the plan reaches a repository, those of the ones that keep
+ * their place. The PRD's repository's is saved apart.
+ */
+export function basesAfter(rows: readonly ReviewRepository[], kept: readonly { name: string; address: string }[], chosenBase: (addressPath: string) => string | undefined): Record<string, string> {
+  const bases: Record<string, string> = {};
+  for (const row of rows) if (row.kind !== "prd" && row.addressPath !== undefined && row.baseBranch !== "") bases[row.name] = row.baseBranch;
+  for (const { name, address } of kept) {
+    const base = chosenBase(address);
+    if (base !== undefined) bases[name] = base;
+  }
+  return bases;
+}
+
+/** The base branch saved for a repository, by its address, from what the last check listed. */
+export function savedBase(listed: readonly { name: string; address: string }[] | undefined, bases: Record<string, string>, addressPath: string): string | undefined {
+  const name = listed?.find((one) => sameAddressPath(one.address, addressPath))?.name;
+  return (name === undefined ? undefined : bases[name]) || undefined;
+}

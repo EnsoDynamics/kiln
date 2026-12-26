@@ -87,6 +87,7 @@ A new PRD, a stakeholder review and documents that are already finished all star
   - Replaces in part: AC-BEGIN-06 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (before Start, the person can also choose the base branch, the worktree and a feature branch that already exists; the rest remains).
 
 - [ ] **AC-START-04 — The start card sums up what the run will use.** It asks the person to look over the models and settings first. For models it says that they are the person's defaults, how many changes this PRD's Models tab has, or the one model it uses for everything. For settings it says how many phases at once, with the time that saves once the phases are planned; the most audit loops; any step that is turned off; where Kiln waits for the person; and, when early merges are allowed, that Kiln may merge during the build. **Change models** and **Change settings** open those tabs; the link for the open tab isn't shown, and nothing else on the card moves (mockups 1.1 to 1.3).
+  - Superseded in part by: AC-CARD-01 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (the card gains **Repositories** for a PRD in several repositories; the rest remains).
 
   | Starting from | The card's heading | Its button |
   |---|---|---|
@@ -164,6 +165,7 @@ One tab holds every model a PRD uses, before the run and during it.
 Every setting of a PRD stands in a row of its own on one tab.
 
 - [ ] **AC-SETTINGS-01 — Every setting has its own row, and none is folded away.** Each row has a name and one line saying what it does. A change made during a run applies to what hasn't started. A row that can't be changed stays in its place and says why, as in **Done**, **Set when the run started** or **Waiting for you now** (mockups 1.3, 2.2, 3.2, 6.6 and 7.8).
+  - Superseded in part by: AC-LIST-01 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review and while its feedback is worked in, the **Branch** row's list holds every repository the plan names, and the person can still change a base branch not yet fixed; the rest remains).
 
   | Row | Choices | Can be changed until |
   |---|---|---|

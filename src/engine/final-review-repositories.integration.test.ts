@@ -1,0 +1,351 @@
+// The repositories a build uses, checked and set up at the final review, on real repositories with
+// their own origins and without a run around them (Kiln Start the Build Repositories AC-LIST-01 to
+// 04, AC-HOLD-01 to 03, AC-SETUP-01, AC-SETUP-03; technical design, "The Repository Check",
+// "Starting the Build").
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { PrdRecord, RepositoryEntry, Settings } from "../state/records.js";
+import { createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import { runInTerminal, terminalShells } from "../test-support/terminal.js";
+import { settleUnfinishedSetup, setUpForBuild, type BuildSetupHost } from "./build-setup.js";
+import type { GitContext } from "./git-reads.js";
+import { resolvePlanRepositories } from "./plan-repositories.js";
+import { baseSetAt, checkRepositories, type ReviewRepository } from "./repository-check.js";
+import { displayPath } from "./worktree-setup.js";
+
+const BRANCH = "prd/customer-returns";
+let sandbox: Sandbox;
+beforeAll(() => { sandbox = createSandbox(); });
+afterAll(() => sandbox.cleanup());
+
+let made = 0;
+/** A folder of checkouts with the PRD's repository in it, its run started: `shop`, on its feature branch in its own worktree. */
+function workspace(folder = "") {
+  const owner = `acme${++made}`;
+  const root = join(sandbox.root, folder || owner);
+  mkdirSync(root, { recursive: true });
+  /** A repository on GitHub with `develop` and `main`, and its checkout, here unless `at` puts it elsewhere or nowhere. */
+  const repository = (name: string, at: string | undefined = name) => {
+    const origin = createGithubOrigin(sandbox, owner, name);
+    const checkout = createRepository(sandbox, join(folder || owner, at ?? `.seed-${name}`), origin.url);
+    git(sandbox, checkout, "push", "-q", "origin", "develop", "develop:refs/heads/main");
+    return { address: `${owner}/${name}`, bare: origin.bare, checkout, git: (...args: string[]) => git(sandbox, checkout, ...args).trim() };
+  };
+  const shop = repository("shop");
+  const workspaceFolder = join(root, ".worktrees", "customer-returns");
+  shop.git("worktree", "add", "-q", "--no-track", "-b", BRANCH, join(workspaceFolder, "shop"), "develop");
+  const settings = { workspaceFolder, worktreePath: join(workspaceFolder, "shop"), featureBranch: BRANCH, baseBranch: "develop", bases: {} } as unknown as Settings;
+  const entries: RepositoryEntry[] = [{ name: "shop", kind: "prd", mainCheckoutPath: shop.checkout, github: shop.address, baseBranch: "develop", worktreePath: join(workspaceFolder, "shop"), baseCommit: shop.git("rev-parse", "develop"), setupCompletedAt: "2026-12-14T14:05:00.000Z" }];
+  const record = { repositories: entries, settings, requirements: { phase: "final_review" } } as unknown as PrdRecord;
+  const context: GitContext = { git: "git", env: sandbox.env };
+  const bases: Record<string, string> = {};
+  /** Checks the repositories the plan names, as the final review does. */
+  const check = async (named: string[], options: { changing?: string[]; press?: boolean; existingBranch?: boolean } = {}): Promise<ReviewRepository[]> => {
+    const prd = { name: "shop", mainCheckoutPath: shop.checkout, github: shop.address };
+    const reached = await resolvePlanRepositories({ git: context, env: { ...sandbox.env, XDG_STATE_HOME: join(root, ".state") }, prd, entries: record.repositories, phases: [{ fileName: "phase-1-intake.md", repositories: named }], home: sandbox.root, ...(options.changing ? { changing: options.changing } : {}) });
+    return checkRepositories({ git: context, prd, entries: record.repositories, reached, settings, chosenBase: address => bases[address], existingBranch: options.existingBranch ?? false, others: [], ...(options.press ? { press: true } : {}) });
+  };
+  let saves = 0;
+  const host = (over: Partial<BuildSetupHost> = {}): BuildSetupHost => ({ git: context, record, stopping: () => false, now: () => new Date("2026-12-26T12:00:00Z"), save: () => { saves++; }, changed: () => {}, labelOf: entry => entry.name, ...over });
+  const entry = (name: string) => record.repositories.find(one => one.name === name);
+  return { root, owner, shop, repository, workspaceFolder, settings, record, bases, check, host, entry, saves: () => saves };
+}
+const needs = (rows: ReviewRepository[]) => Object.fromEntries(rows.filter(row => row.needs.length).map(row => [row.label, row.needs.map(need => [need.kind, need.text])]));
+/** Makes git fail once it has made a checkout's branch, as a full disk does while it writes the files. */
+function failsToCheckOut(checkout: string) {
+  mkdirSync(join(checkout, ".git", "info"), { recursive: true });
+  writeFileSync(join(checkout, ".git", "info", "attributes"), "* filter=full-disk\n");
+  git(sandbox, checkout, "config", "filter.full-disk.smudge", "exit 1");
+  git(sandbox, checkout, "config", "filter.full-disk.required", "true");
+  return () => rmSync(join(checkout, ".git", "info", "attributes"));
+}
+
+describe("the list (AC-LIST-01 to 04)", () => {
+  it("holds the PRD's repository, then every one a phase names in plan order, then one set up that the plan no longer names", async () => {
+    const w = workspace();
+    const [notifications, docs] = [w.repository("notifications"), w.repository("docs")];
+    w.record.repositories.push({ ...w.record.repositories[0]!, name: "legacy", kind: "added", github: `${w.owner}/legacy`, mainCheckoutPath: w.shop.checkout });
+    const rows = await w.check([docs.address, "notifications", notifications.address]);
+    expect(rows.map(row => [row.label, row.addressPath, row.written, row.baseFixed, row.baseBranch, row.located])).toEqual([
+      ["shop", w.shop.address, ["shop"], true, "develop", undefined],
+      ["docs", docs.address, [docs.address], false, "develop", expect.anything()],
+      ["notifications", notifications.address, ["notifications", notifications.address], false, "develop", expect.anything()],
+      ["legacy", `${w.owner}/legacy`, [], true, "develop", undefined],
+    ]);
+    expect(rows[1]!.baseBranches).toEqual(expect.arrayContaining(["develop", "main"]));
+    // When a fixed one was set: at the start, by a session that asked for it, or by Start the build (AC-LIST-03).
+    expect(rows.map(baseSetAt)).toEqual(["run_start", "build_start", "build_start", "session"]);
+  });
+
+  it("fills in origin's default branch where there is no develop", async () => {
+    const w = workspace();
+    const docs = w.repository("docs");
+    git(sandbox, docs.bare, "symbolic-ref", "HEAD", "refs/heads/main");
+    docs.git("push", "-q", "origin", ":develop");
+    expect((await w.check([docs.address]))[1]).toMatchObject({ baseBranch: "main", needs: [] });
+  });
+});
+
+describe("what a repository needs before the build can start (AC-HOLD-01)", () => {
+  const cases: [string, (w: ReturnType<typeof workspace>) => { named: string[]; needs: Record<string, [string, unknown][]>; settle?: () => void }][] = [
+    ["no checkout", w => ({ named: [`${w.owner}/gone`], needs: { gone: [["where", `Tell Kiln where ${w.owner}/gone is, or clone it.`]] }, settle: () => { w.repository("gone"); } })],
+    ["several checkouts", w => {
+      const api = w.repository("api", "one/api");
+      git(sandbox, w.root, "clone", "-q", api.git("remote", "get-url", "origin"), "two/api");
+      return { named: [api.address], needs: { api: [["which", `Choose which checkout of ${api.address} Kiln uses.`]] }, settle: () => rmSync(join(w.root, "two"), { recursive: true }) };
+    }],
+    ["an origin that can't be reached", w => {
+      const docs = w.repository("docs");
+      renameSync(docs.bare, `${docs.bare}.away`);
+      return { named: [docs.address], needs: { docs: [["origin", expect.stringMatching(/^docs’s base branch: Couldn’t reach origin: ./)]] }, settle: () => renameSync(`${docs.bare}.away`, docs.bare) };
+    }],
+    ["a base branch that is no longer on origin", w => {
+      const docs = w.repository("docs");
+      w.bases[docs.address] = "release/2.4";
+      return { named: [docs.address], needs: { docs: [["base", "docs’s base branch: release/2.4 isn’t on origin."]] }, settle: () => { docs.git("push", "-q", "origin", "develop:refs/heads/release/2.4"); } };
+    }],
+    ["the branch's name in use", w => {
+      const notifications = w.repository("notifications");
+      notifications.git("branch", BRANCH);
+      return { named: ["notifications"], needs: { notifications: [["taken", `Free the branch name ${BRANCH} in notifications.`]] }, settle: () => { notifications.git("branch", "-m", BRANCH, `${BRANCH}-old`); } };
+    }],
+    ["a folder the plan names that isn't there", w => ({ named: ["reports"], needs: { reports: [["other", expect.stringMatching(/^reports: .*Put its checkout there, then check again\.$/)]] }, settle: () => { w.repository("reports"); } })],
+    ["something in the folder of its worktree", w => {
+      w.repository("docs");
+      const folder = join(w.workspaceFolder, "docs");
+      mkdirSync(folder); writeFileSync(join(folder, "notes.txt"), "mine");
+      return { named: ["docs"], needs: { docs: [["other", `docs: Kiln can’t make its worktree at ${displayPath(folder)}, because that folder already exists and isn’t empty. Move or delete it, then check again.`]] }, settle: () => renameSync(folder, `${folder}-mine`) };
+    }],
+    ["a base branch not chosen, where origin has neither a develop nor a default branch", w => {
+      const docs = w.repository("docs");
+      git(sandbox, docs.bare, "symbolic-ref", "HEAD", "refs/heads/gone");
+      docs.git("push", "-q", "origin", ":develop");
+      return { named: [docs.address], needs: { docs: [["base", "docs’s base branch: Choose a base branch."]] }, settle: () => { w.bases[docs.address] = "main"; } };
+    }],
+    ["a worktree git still lists though its folder is gone", w => {
+      const docs = w.repository("docs");
+      const folder = join(w.workspaceFolder, "docs");
+      docs.git("worktree", "add", "-q", "--detach", folder); rmSync(folder, { recursive: true });
+      return { named: ["docs"], needs: { docs: [["other", expect.stringMatching(/^docs: git still lists a worktree at .+, though that folder is gone\. Clear it with git .+ worktree prune, then check again\.$/)]] }, settle: () => { docs.git("worktree", "prune"); } };
+    }],
+    ["a repository set up already whose branch has moved on on origin", w => {
+      w.repository("docs");
+      const { worktreePath } = w.settings;
+      git(sandbox, worktreePath, "commit", "-q", "--allow-empty", "-m", "elsewhere"); git(sandbox, worktreePath, "push", "-q", "origin", BRANCH); git(sandbox, worktreePath, "reset", "-q", "--hard", "HEAD~");
+      return { named: ["docs"], needs: { shop: [["other", `shop: ${BRANCH} on origin has commits that its worktree doesn’t. Bring them in with git pull --no-rebase origin ${BRANCH} in ${displayPath(worktreePath)}, then check again.`]] }, settle: () => { git(sandbox, worktreePath, "pull", "-q", "--no-rebase", "origin", BRANCH); } };
+    }],
+    ["a repository set up already whose origin can't be reached", w => {
+      w.repository("docs");
+      renameSync(w.shop.bare, `${w.shop.bare}.away`);
+      return { named: ["docs"], needs: { shop: [["origin", expect.stringMatching(/^shop: Couldn’t reach origin: ./)]] }, settle: () => renameSync(`${w.shop.bare}.away`, w.shop.bare) };
+    }],
+    ["a repository set up already whose worktree is on another branch", w => {
+      git(sandbox, w.settings.worktreePath, "switch", "-q", "-c", "aside");
+      w.repository("docs");
+      return { named: ["docs"], needs: { shop: [["other", `shop: its worktree at ${displayPath(w.settings.worktreePath)} must be on ${BRANCH}. Switch it to that branch, then check again.`]] }, settle: () => { git(sandbox, w.settings.worktreePath, "switch", "-q", BRANCH); } };
+    }],
+  ];
+  it.each(cases)("%s is said in one sentence, and is gone once it is settled", async (_what, arrange) => {
+    const w = workspace();
+    const { named, needs: expected, settle } = arrange(w);
+    expect(needs(await w.check(named))).toEqual(expected);
+    settle!();
+    expect(needs(await w.check(named))).toEqual({});
+  });
+
+  it("on an existing branch, holds nothing for a branch or a folder that is there already (AC-TAKEN-03)", async () => {
+    const w = workspace();
+    const docs = w.repository("docs");
+    docs.git("branch", BRANCH);
+    mkdirSync(join(w.workspaceFolder, "docs")); writeFileSync(join(w.workspaceFolder, "docs", "notes.txt"), "mine");
+    expect((await w.check(["docs"]))[1]!.needs.map(need => need.kind)).toEqual(["taken", "other"]);
+    expect((await w.check(["docs"], { existingBranch: true }))[1]).toMatchObject({ baseBranch: "develop", needs: [] });
+  });
+
+  it("says every need at once: two in one repository, and others in others", async () => {
+    const w = workspace();
+    const notifications = w.repository("notifications");
+    notifications.git("branch", BRANCH);
+    w.bases[notifications.address] = "gone";
+    w.repository("docs");
+    const rows = await w.check(["notifications", `${w.owner}/loyalty-api`, "docs"]);
+    expect(rows.map(row => row.needs.map(need => need.kind))).toEqual([[], ["base", "taken"], ["where"], []]);
+    // With no base branch to compare with, the row says only where the branch is.
+    expect(rows[1]!.needs[1]!.taken).not.toHaveProperty("commits");
+  });
+});
+
+describe("the clone command (AC-HOLD-03)", () => {
+  /** The person's terminal reaches GitHub at every address; here each is served from this machine. */
+  const online = (): NodeJS.ProcessEnv => {
+    const places = ["git@github.com:", "ssh://git@github.com/", "https://github.com/", "work-github:"];
+    return { ...sandbox.env, GIT_CONFIG_COUNT: String(places.length), ...Object.fromEntries(places.flatMap((place, n) => [[`GIT_CONFIG_KEY_${n}`, `url.${join(sandbox.root, "github").replaceAll("\\", "/")}/.insteadOf`], [`GIT_CONFIG_VALUE_${n}`, place]])) };
+  };
+  const cloneOf = (row: ReviewRepository) => { if (!row.question?.clone) throw new Error(`No clone command for ${row.label}`); return row.question.clone; };
+  const [shell] = terminalShells(process.env);
+  /** Repositories on GitHub that aren't on this computer. */
+  const elsewhere = (w: ReturnType<typeof workspace>, owner: string, name: string) => {
+    const { bare } = createGithubOrigin(sandbox, owner, name);
+    git(sandbox, w.shop.checkout, "push", "-q", bare, "develop");
+    return `${owner}/${name}`;
+  };
+
+  it.each([
+    ["git@github.com:%/shop.git", "git@github.com:"], ["ssh://git@github.com/%/shop.git", "ssh://git@github.com/"], ["https://github.com/%/shop", "https://github.com/"], ["https://ada:t0ken@github.com/%/shop.git", "https://github.com/"],
+  ])("from %s clones it beside the PRD's repository, where the next check finds it", async (form, from) => {
+    const w = workspace();
+    const missing = elsewhere(w, w.owner, "loyalty-api");
+    // Kiln reads the address and never connects to it here: the PRD's repository stays set up over its own.
+    const own = w.shop.git("remote", "get-url", "origin");
+    w.shop.git("remote", "set-url", "origin", form.replace("%", w.owner));
+    const clone = cloneOf((await w.check([missing]))[1]!);
+    w.shop.git("remote", "set-url", "origin", own);
+    expect(clone).toEqual({ command: expect.stringContaining(`${from}${missing}`), folder: join(w.root, "loyalty-api") });
+    expect(clone.command).not.toContain("t0ken");
+    expect(runInTerminal(shell!, clone.command, sandbox.root, online())).toMatchObject({ ok: true });
+    // Found with no answer from the person. Its origin is the person's own way in, which only their terminal has here.
+    const found = (await w.check([missing]))[1]!;
+    expect([found.mainCheckoutPath, found.question, found.needs.filter(need => need.kind !== "origin")]).toEqual([clone.folder, undefined, []]);
+  });
+
+  it.each(terminalShells(process.env))("goes to a folder of its own for each of two with one short name, a name already taken and a dotted name, under a path with a space, in %s", async terminal => {
+    const w = workspace(`acme shop ${made}`);
+    mkdirSync(join(w.root, "taken"));
+    const missing = [elsewhere(w, w.owner, "taken"), elsewhere(w, w.owner, "api"), elsewhere(w, `${w.owner}-labs`, "api"), elsewhere(w, w.owner, ".github")];
+    const rows = (await w.check(missing)).slice(1);
+    const folders = rows.map(row => cloneOf(row).folder);
+    expect(new Set(folders).size).toBe(4);
+    expect(folders.every(folder => !existsSync(folder) && !folder.slice(w.root.length + 1).startsWith("."))).toBe(true);
+    expect(folders[1]).toBe(join(w.root, "api"));
+    for (const row of rows) expect(runInTerminal(terminal, cloneOf(row).command, sandbox.root, online())).toMatchObject({ ok: true });
+    expect((await w.check(missing)).slice(1).map(row => [row.mainCheckoutPath, row.needs])).toEqual(folders.map(folder => [folder, []]));
+  });
+});
+
+describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
+  it("gives each its branch from the chosen base as origin has it now, and its worktree in the workspace folder", async () => {
+    const w = workspace();
+    const [api, docs] = [w.repository("api"), w.repository("docs")];
+    w.bases[docs.address] = "main";
+    // Someone else moved both on since these checkouts last fetched.
+    const other = join(w.root, "other", "docs");
+    git(sandbox, w.root, "clone", "-q", "-b", "main", docs.git("remote", "get-url", "origin"), other);
+    git(sandbox, other, "commit", "-q", "--allow-empty", "-m", "on main"); git(sandbox, other, "push", "-q");
+    rmSync(other, { recursive: true });
+    const rows = await w.check([api.address, docs.address], { press: true });
+    expect(await setUpForBuild(w.host(), rows)).toEqual({ ok: true });
+    expect(w.record.repositories.map(one => [one.name, one.kind, one.baseBranch, one.worktreePath, one.setupCompletedAt !== undefined])).toEqual([
+      ["shop", "prd", "develop", join(w.workspaceFolder, "shop"), true], ["api", "named", "develop", join(w.workspaceFolder, "api"), true], ["docs", "named", "main", join(w.workspaceFolder, "docs"), true]]);
+    const head = (name: string) => git(sandbox, join(w.workspaceFolder, name), "rev-parse", "HEAD").trim();
+    expect([head("api"), head("docs")]).toEqual([api.git("rev-parse", "develop"), git(sandbox, docs.bare, "rev-parse", "main").trim()]);
+    expect(git(sandbox, join(w.workspaceFolder, "docs"), "branch", "--show-current").trim()).toBe(BRANCH);
+    // Set up, they need nothing, and their base branches are fixed.
+    expect((await w.check([api.address, docs.address])).map(row => [row.baseFixed, row.needs])).toEqual([[true, []], [true, []], [true, []]]);
+  });
+
+  it("stops at one git can't make, says why, keeps what it made, and makes only what is missing the next time", async () => {
+    const w = workspace();
+    const [notifications, api, docs] = [w.repository("notifications"), w.repository("loyalty-api"), w.repository("docs")];
+    const plan = [notifications.address, api.address, docs.address];
+    const space = failsToCheckOut(api.checkout);
+    const stopped = await setUpForBuild(w.host(), await w.check(plan, { press: true }));
+    expect(stopped).toEqual({ ok: false, reason: expect.stringMatching(/^Kiln made loyalty-api’s branch, but couldn’t make its worktree\. git said: .+ notifications is set up\. Start the build again, and Kiln makes only what’s missing\.$/s) });
+    expect(w.record.requirements!.finalBuildRefusal).toBe((stopped as { reason: string }).reason);
+    const cut = api.git("rev-parse", BRANCH);
+    // Its branch is Kiln's own: never a name in use, and its base branch is fixed (AC-LIST-03, AC-TAKEN-03). The one after it is as it was.
+    const rows = await w.check(plan);
+    expect(rows.map(row => [row.label, row.setUp, row.baseFixed, row.needs])).toEqual([["shop", true, true, []], ["notifications", true, true, []], ["loyalty-api", false, true, []], ["docs", false, false, []]]);
+    expect([w.entry("docs"), docs.git("branch", "--list", BRANCH)]).toEqual([undefined, ""]);
+    space();
+    // The base moves on meanwhile: the branch Kiln made stays where it is.
+    api.git("commit", "-q", "--allow-empty", "-m", "later"); api.git("push", "-q", "origin", "develop");
+    const before = { ...w.entry("notifications")! };
+    expect(await setUpForBuild(w.host(), await w.check(plan, { press: true }))).toEqual({ ok: true });
+    expect(w.entry("notifications")).toEqual(before);
+    expect(git(sandbox, join(w.workspaceFolder, "loyalty-api"), "rev-parse", "HEAD").trim()).toBe(cut);
+    expect(w.record.repositories.map(one => [one.name, one.setupCompletedAt !== undefined, one.createdBranch])).toEqual(["shop", "notifications", "loyalty-api", "docs"].map(name => [name, true, undefined]));
+  });
+
+  it("uses the worktree git finished though a hook of the repository's failed after it, and never calls its branch someone else's (AC-TAKEN-03)", async () => {
+    const w = workspace();
+    const api = w.repository("api");
+    const hook = join(api.checkout, ".git", "hooks", "post-checkout");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\necho 'git-lfs was not found on your path' >&2\nexit 2\n", { mode: 0o755 });
+    expect(await setUpForBuild(w.host(), await w.check([api.address], { press: true }))).toEqual({ ok: false, reason: expect.stringContaining("git-lfs was not found on your path") });
+    const [, row] = await w.check([api.address], { press: true });
+    expect(row).toMatchObject({ setUp: false, baseFixed: true, needs: [] });
+    expect(await setUpForBuild(w.host(), await w.check([api.address], { press: true }))).toEqual({ ok: true });
+    expect(w.entry("api")).toMatchObject({ setupCompletedAt: expect.any(String), baseCommit: api.git("rev-parse", "develop") });
+    // One that has moved on since is work Kiln didn't record, so it is said as any branch with the name is.
+    const w2 = workspace();
+    const docs = w2.repository("docs");
+    writeFileSync(join(docs.checkout, ".git", "hooks", "post-checkout"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+    await setUpForBuild(w2.host(), await w2.check([docs.address], { press: true }));
+    git(sandbox, join(w2.workspaceFolder, "docs"), "commit", "-q", "--allow-empty", "-m", "someone's");
+    expect((await w2.check([docs.address]))[1]!.needs.map(need => need.kind)).toEqual(["taken", "other"]);
+  });
+
+  it("makes nothing in git when the record can't be saved first", async () => {
+    const w = workspace();
+    const api = w.repository("api");
+    const rows = await w.check([api.address], { press: true });
+    await expect(setUpForBuild(w.host({ save: () => { throw new Error("The disk is full."); } }), rows)).rejects.toThrow("The disk is full.");
+    expect([w.record.repositories.map(one => one.name), api.git("branch", "--list", BRANCH), readdirSync(w.workspaceFolder)]).toEqual([["shop"], "", ["shop"]]);
+  });
+
+  describe("Kiln stopped during it", () => {
+    /** Two repositories saved as being set up, and what git had made of them by then. */
+    const during = async (reached: (w: ReturnType<typeof workspace>, api: ReturnType<ReturnType<typeof workspace>["repository"]>) => void) => {
+      const w = workspace();
+      const [api, docs] = [w.repository("api"), w.repository("docs")];
+      const plan = [api.address, docs.address];
+      const rows = await w.check(plan, { press: true });
+      // The first save, then the end of Kiln: nothing git answers after it counts.
+      const stopping = w.host({ git: { git: "git", env: sandbox.env, signal: AbortSignal.abort() }, stopping: () => true });
+      expect(await setUpForBuild(stopping, rows)).toEqual({ ok: false });
+      expect([w.saves(), w.record.repositories.map(one => [one.name, one.baseCommit !== undefined, one.setupCompletedAt !== undefined])]).toEqual([1, [["shop", true, true], ["api", true, false], ["docs", true, false]]]);
+      reached(w, api);
+      expect(await settleUnfinishedSetup(w.host())).toBe(true);
+      return { w, plan, api, checked: await w.check(plan) };
+    };
+    const finished = async ({ w, plan }: Awaited<ReturnType<typeof during>>) => {
+      expect(await setUpForBuild(w.host(), await w.check(plan, { press: true }))).toEqual({ ok: true });
+      expect(["api", "docs"].map(name => git(sandbox, join(w.workspaceFolder, name), "branch", "--show-current").trim())).toEqual([BRANCH, BRANCH]);
+    };
+    const STOPPED = "Kiln stopped while it was setting up the repositories.";
+    const AGAIN = "Start the build again, and Kiln makes only what’s missing.";
+
+    it("after the save: nothing was made, and both are as they were", async () => {
+      const run = await during(() => {});
+      expect([run.w.record.requirements!.finalBuildRefusal, run.w.record.repositories.map(one => one.name)]).toEqual([`${STOPPED} ${AGAIN}`, ["shop"]]);
+      expect(run.checked.map(row => [row.baseFixed, row.needs])).toEqual([[true, []], [false, []], [false, []]]);
+      await finished(run);
+    });
+    it("after a branch: it stays Kiln's, and is no name in use", async () => {
+      const run = await during((w, api) => { api.git("branch", BRANCH, w.entry("api")!.baseCommit!); });
+      expect(run.w.entry("api")).toMatchObject({ createdBranch: { name: BRANCH, baseBranch: "develop" } });
+      expect(run.checked.map(row => [row.baseFixed, row.needs])).toEqual([[true, []], [true, []], [false, []]]);
+      await finished(run);
+    });
+    it("partway through a worktree: the row gives the command that removes it, never the branch as a name in use", async () => {
+      let removes: string[] = [];
+      const run = await during((w, api) => {
+        const path = join(w.workspaceFolder, "api");
+        api.git("worktree", "add", "-q", "--no-track", "-b", BRANCH, path, "develop"); api.git("worktree", "lock", "--reason", "initializing", path);
+        removes = ["-C", displayPath(api.checkout), "worktree", "remove", "-f", "-f", displayPath(path)];
+      });
+      expect(needs(run.checked)).toEqual({ api: [["other", expect.stringContaining(`was left half made. Remove it with git ${removes.join(" ")}, then check again.`)]] });
+      run.api.git("worktree", "remove", "-f", "-f", join(run.w.workspaceFolder, "api"));
+      expect(needs(await run.w.check(run.plan))).toEqual({});
+      await finished(run);
+    });
+    it("between two repositories: the one git had finished is set up", async () => {
+      const run = await during((w, api) => { api.git("worktree", "add", "-q", "--no-track", "-b", BRANCH, join(w.workspaceFolder, "api"), "develop"); });
+      expect(run.w.record.requirements!.finalBuildRefusal).toBe(`${STOPPED} api is set up. ${AGAIN}`);
+      expect(run.checked.map(row => [row.setUp, row.needs])).toEqual([[true, []], [true, []], [false, []]]);
+      await finished(run);
+    });
+  });
+});

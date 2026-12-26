@@ -388,9 +388,7 @@ export async function checkWorkspaceFolder(git: GitContext, repositories: { name
   if (folder.trim() === "") return "Enter a workspace folder.";
   const expanded = expandHome(folder);
   if (!isAbsolute(expanded)) return "Enter a full path, starting with / or ~.";
-  if (existsSync(expanded) && (!statSync(expanded).isDirectory() || readdirSync(expanded).length > 0)) {
-    return "That folder already exists and isn’t empty. Choose a new one.";
-  }
+  if (holdsSomething(expanded)) return "That folder already exists and isn’t empty. Choose a new one.";
   return checkWorkspaceFolderPlacement(git, repositories, expanded, staleAbsent);
 }
 
@@ -411,13 +409,18 @@ export async function checkWorkspaceFolderPlacement(git: GitContext, repositorie
  * as absent while nothing is at the path, since Start clears that record first (missing worktree
  * recovery, "Path checks with a stale record"); a record whose path holds anything still counts.
  */
-async function insideCheckout(git: GitContext, mainCheckoutPath: string, path: string, staleAbsent: string[] = []): Promise<boolean | "error"> {
+export async function insideCheckout(git: GitContext, mainCheckoutPath: string, path: string, staleAbsent: string[] = []): Promise<boolean | "error"> {
   const worktrees = await listWorktrees(git, mainCheckoutPath);
   if (!worktrees.ok) return "error";
   const candidate = comparable(realPathOfNearestAncestor(resolve(path)));
   const cleared = new Set(staleAbsent.map((stale) => comparable(realPathOfNearestAncestor(resolve(expandHome(stale))))));
   const absent = (worktree: WorktreeEntry) => worktree.prunable !== undefined && (cleared.has(comparable(worktree.path)) || cleared.has(comparable(realPathOfNearestAncestor(resolve(worktree.path))))) && !pathPresent(worktree.path);
   return worktrees.worktrees.some((worktree) => !absent(worktree) && isWithin(candidate, comparable(worktree.path)));
+}
+
+/** A path a worktree can't be made at: a file, or a folder that isn't empty. */
+export function holdsSomething(path: string): boolean {
+  return existsSync(path) && (!statSync(path).isDirectory() || readdirSync(path).length > 0);
 }
 
 function pathPresent(path: string): boolean {
@@ -437,9 +440,7 @@ export async function checkWorktreePath(git: GitContext, mainCheckoutPath: strin
   if (worktreePath.trim() === "") return "Enter a worktree path.";
   const expanded = expandHome(worktreePath);
   if (!isAbsolute(expanded)) return "Enter a full path, starting with / or ~.";
-  if (existsSync(expanded) && (!statSync(expanded).isDirectory() || readdirSync(expanded).length > 0)) {
-    return "That folder already exists and isn’t empty. Choose a new one.";
-  }
+  if (holdsSomething(expanded)) return "That folder already exists and isn’t empty. Choose a new one.";
   const inside = await insideCheckout(git, mainCheckoutPath, expanded, staleAbsent);
   if (inside === "error") {
     const worktrees = await listWorktrees(git, mainCheckoutPath);
@@ -471,7 +472,8 @@ export function comparable(path: string): string {
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
-export type SetupOutcome = { ok: true } | { ok: false; error: string };
+/** `gitSaid`: the error is git's own words. */
+export type SetupOutcome = { ok: true } | { ok: false; error: string; gitSaid?: true };
 
 /**
  * Adds one repository's worktree once its entry holds `baseCommit`, or finishes one that was
@@ -483,7 +485,7 @@ export type SetupOutcome = { ok: true } | { ok: false; error: string };
 export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, branch: string, again: string, askOrigin = true, label = entry.name): Promise<SetupOutcome> {
   const path = expandHome(entry.worktreePath);
   const worktrees = await listWorktrees(git, entry.mainCheckoutPath);
-  if (!worktrees.ok) return { ok: false, error: worktrees.error };
+  if (!worktrees.ok) return { ok: false, error: worktrees.error, gitSaid: true };
   const existing = worktrees.worktrees.find((worktree) => comparable(worktree.path) === comparable(realPathOfNearestAncestor(resolve(path))));
   if (existing?.locked === "initializing") return { ok: false, error: halfMadeMessage(entry, again, label) };
   if (existing && existing.branch === branch) return { ok: true };
@@ -509,7 +511,7 @@ export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, 
     if (!own) return { ok: false, error: entry.kind === "prd" ? `${branch} already exists and isn't the branch Kiln made.` : `${branch} already exists in ${label} and isn't the branch Kiln made.` };
     result = await runGit(git, entry.mainCheckoutPath, ["worktree", "add", path, branch], SETUP_TIMEOUT_MS);
   }
-  if (result.exitCode !== 0) return { ok: false, error: gitError(result) };
+  if (result.exitCode !== 0) return { ok: false, error: gitError(result), gitSaid: true };
   return { ok: true };
 }
 

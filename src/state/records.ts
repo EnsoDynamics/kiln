@@ -41,7 +41,8 @@ import type { RequirementsOrigin, RequirementsState } from "../requirements/stag
 // Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
 // Schema 36: the bar's furthest position, the requirements rows done before Kiln, and a PRD's own settings and the models of work that is over (Kiln Follow Your Run UI, "Data Models").
 // Schema 37: a run's place in a series of launches, what it knows of its handoff, and why it failed (Kiln Run It Again, "Data Models").
-export const SCHEMA_VERSION = 37;
+// Schema 38: the repositories the final review listed and the base branch chosen for each, which an older Kiln would leave out of the build (Kiln Start the Build Repositories, "Data Models").
+export const SCHEMA_VERSION = 38;
 
 export type Effort = string;
 import { AGENT_IDS, type AgentId } from "./agent-ids.js";

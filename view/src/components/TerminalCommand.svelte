@@ -18,7 +18,7 @@
 
 <div class="cmd" data-command={command}>
   <span class="lines mono">{#each parts as part, index (index)}<Shortened text={part} />{/each}</span>
-  <!-- Copying needs no Kiln, but a page that has lost it shows no command at all. -->
+  <!-- Copying needs no Kiln; a page that has lost it shows no agent's command at all. -->
   <button type="button" class="copy" class:copied aria-label={copied ? "Copied" : label} title={copied ? "Copied" : label} onclick={copy}><Icon name={copied ? "check" : "copy"} size={16} /></button>
 </div>
 

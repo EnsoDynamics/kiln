@@ -210,6 +210,8 @@ The PRD's table is the contract for where each thing goes. Each moves with its c
 
 ### The Start Card (AC-START-04, AC-START-05, AC-START-06, AC-START-07)
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Start Card (the repositories line, and each need's link).
+
 The snapshot gives the card everything it says:
 
 - **What it starts from**, which selects the heading and the button from AC-START-04's table.
@@ -235,6 +237,8 @@ A start from source material now takes the same settings as a start from finishe
 
 ### The Review Tab (AC-REVIEW-01, AC-REVIEW-02)
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Start Card (while feedback is worked in, the card also says what the repositories need, which doesn't hold its button).
+
 The review's links, open assumptions and time come from today's review facts. The command is the one §Terminal Commands gives a waiting review, and **Recheck the documents** is unchanged.
 
 Feedback keeps its route, its queue and its choice of what comes next. Every field that sends feedback at a review has that choice: the Review tab, the card of a session that refreshes the review, and the session page. When feedback sends the PRD back to an earlier stage, the choice to start the build is dropped at once, also while the run is paused or held for exit, and the final review is planned again. The card of the session working it in is the run page's card. Meanwhile the start card stays, its heading and summary unchanged, and its button follows the choice:
@@ -258,6 +262,8 @@ Feedback sent from the card or with `kiln feedback` meanwhile is worked in next,
 ## Settings
 
 ### Rows and When They Can Change (AC-SETTINGS-01)
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §What the Person Can Change (base branches stay open at the final review and while its feedback is worked in).
 
 The settings function returns the rows in the PRD's order. Each has a key, a value, its choices, whether it can change and the reason it can't. It uses these moments, each read from the record:
 

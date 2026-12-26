@@ -17,7 +17,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseGithubOrigin } from "./github-origin.js";
 import type { FoundRepository } from "./engine/repositories.js";
-import { resolvePlanRepositories, type NamedRepositoryRow } from "./engine/plan-repositories.js";
+import { resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories } from "./engine/plan-repositories.js";
 import { readPhasePlan, planStartProblems, phaseDocumentCount, type PhasePlan } from "./plan/phase-plan.js";
 import type { RepositoryEntry } from "./state/records.js";
 import { displayPath } from "./engine/worktree-setup.js";
@@ -60,6 +60,8 @@ export interface StartCheckReport {
   repositoryProblems?: string[];
   /** The names of those repositories, as the phase documents write them. */
   unusableRepositories?: string[];
+  /** What each name on the plan reached; absent while the plan doesn't read. */
+  reached?: PlanRepositories;
   /** Lines for the terminal the search and the remembered answers gave. */
   lines: string[];
   /**
@@ -153,7 +155,7 @@ export function startChecksPassed(report: StartCheckReport): boolean {
  * Runs every start check, in the checkout the path is in, and reports all failures together
  * so the person can fix them in one pass.
  */
-export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; exclude?: ReadonlySet<string>; branch?: string; /** The PRD's deliveries by an earlier execution of Kiln's. */ deliveries?: readonly RecordedDelivery[]; uncommittedScope?: UncommittedScope } = {}): Promise<StartCheckReport> {
+export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; listed?: { name: string; address: string }[]; exclude?: ReadonlySet<string>; branch?: string; /** The PRD's deliveries by an earlier execution of Kiln's. */ deliveries?: readonly RecordedDelivery[]; uncommittedScope?: UncommittedScope; /** Ends the search for the named repositories, for a check a newer one replaces. */ signal?: AbortSignal } = {}): Promise<StartCheckReport> {
   const scope = repositoryContext.uncommittedScope ?? "prd-folder";
   const fromSource = sourcePath(location.prdDirectoryFromRoot);
   const gitContext = { git: tools.git, env };
@@ -289,9 +291,9 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
 
   // The named repositories, once the PRD's own address path is known (find repositories anywhere "Names").
   const lines: string[] = [];
-  const resolved = plan && plan.problems.length === 0
+  const reached = plan && plan.problems.length === 0
     ? await resolvePlanRepositories({
-      git: { git: tools.git, env },
+      git: { ...gitContext, ...(repositoryContext.signal ? { signal: repositoryContext.signal } : {}) },
       env,
       prd: { name: location.repositoryName, mainCheckoutPath: location.mainCheckoutPath, github: github ? `${github.owner}/${github.name}` : "" },
       entries: repositoryContext.entries ?? [],
@@ -299,8 +301,10 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
       say: (line) => lines.push(line),
       ...(repositoryContext.said ? { said: repositoryContext.said } : {}),
       ...(repositoryContext.changing ? { changing: repositoryContext.changing } : {}),
+      ...(repositoryContext.listed ? { listed: repositoryContext.listed } : {}),
     })
-    : { named: [], problems: [], unusable: [] };
+    : undefined;
+  const resolved = reached ?? { named: [], problems: [], unusable: [] };
   problems.splice(repositoryProblemsAt, 0, ...resolved.problems);
   const repositories = resolved.named.flatMap((row) => (row.found ? [row.found] : []));
 
@@ -322,6 +326,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     ...(github ? { github: `${github.owner}/${github.name}` } : {}),
     repositories,
     named: resolved.named,
+    ...(reached ? { reached } : {}),
     ...(resolved.problems.length ? { repositoryProblems: resolved.problems, unusableRepositories: resolved.unusable } : {}),
     lines,
     ...(uncommitted ? { uncommitted } : {}),

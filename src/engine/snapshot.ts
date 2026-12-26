@@ -83,6 +83,9 @@ import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
 import { labelAmong } from "./repository-labels.js";
 import type { Question } from "./repository-finding.js";
+import type { CloneOffer } from "./repository-cloning.js";
+import { baseSetAt, isNamed, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
+import type { BaseSet } from "./setting-rows.js";
 import type { OwnStep, RefusedAction, SavedQuestion } from "../state/records.js";
 import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
@@ -416,6 +419,8 @@ export interface QuestionView {
   /** Change, when the search found nothing: the remembered folder, already in the field. */
   field?: string;
   fieldError?: string;
+  /** At the final review, where the search found none: the command that clones it, and the folder that makes (Kiln Start the Build Repositories AC-HOLD-03). */
+  clone?: { command: string; folder: string };
 }
 
 /** One of the PRD's repositories, as Documents found and the settings list them (multi-repo AC-REPO-03, AC-PRS-04). */
@@ -425,11 +430,11 @@ export interface RepositoryRow {
   name: string;
   /** What it is shown by: its short name, or its address path while another of the PRD's repositories shares the short name (AC-FOLDER-02). */
   label: string;
-  /** Its address path, as its origin spells it, or as the plan writes it while the row asks (AC-SEE-01). */
-  addressPath: string;
+  /** Its address path, as its origin spells it, or as the plan writes it while the row asks (AC-SEE-01); absent for a folder the plan names that reaches no repository. */
+  addressPath?: string;
   /** Its own checkout's folder; absent while the row asks. */
   checkoutFolder?: string;
-  /** How its checkout was found, before Start only: `answer` offers Change (AC-ASK-05). */
+  /** How its checkout was found, before Start and at the final review: `answer` offers Change (AC-ASK-05). */
   located?: "beside" | "search" | "answer";
   /** The row's question, while Kiln can't tell where its checkout is (AC-ASK-01). */
   question?: QuestionView;
@@ -437,7 +442,7 @@ export interface RepositoryRow {
   /** The judged leaf it was added in, for an added repository. */
   addedInPhase?: string;
   baseBranch: string;
-  /** Not started only: the base field's list, from its origin. */
+  /** Before Start and at the final review: the base field's list, from its origin. */
   baseBranches?: string[];
   baseCheck?: "checking" | "ok" | "error";
   /** Shown under `~/`. */
@@ -445,6 +450,12 @@ export interface RepositoryRow {
   fixed: boolean;
   /** That row's base message. */
   fieldErrors: { baseBranch?: string };
+  /** At the final review: the phases that name it, by id. */
+  phases?: string[];
+  /** At the final review: everything it needs before the build can start (Kiln Start the Build Repositories AC-HOLD-01). */
+  needs?: RepositoryNeed[];
+  /** At the final review, once its base branch is fixed: when that was (Kiln Start the Build Repositories AC-LIST-03). */
+  baseSet?: BaseSet;
 }
 
 /** A finished run's delivery as GitHub last showed it, the merge offer and the merge activity (Kiln After Delivery "Interfaces"). */
@@ -1205,7 +1216,9 @@ export function requirementsView(engine: Engine): RequirementsView {
     ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}), ...(earlyComing ? { earlyReviewAgain: earlyComing } : state.earlyReviewHeld ? { earlyReviewPassed: true as const } : {}),
     ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}), ...optional("refreshing", atReview.refreshing),
       ...(atReview.refreshing === "feedback" && atReview.kind === "final" && engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { refinementNeeded: true as const } : {}) } : {}),
-    ...(onStartPage ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
+    ...(onStartPage ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...optional("startError", engine.startError) } : {}),
+    // Start the build sets up every repository of a PRD in several before the review closes (Kiln Start the Build Repositories AC-SETUP-01).
+    ...(engine.settingUp && (onStartPage || engine.reviewStop === "final") ? { starting: true as const } : {}),
     ...(onStartPage && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
     ...(!onStartPage && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
     ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
@@ -1328,7 +1341,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       name: engine.paths.featureName,
       repositoryName: engine.paths.repositoryName,
       repositoryLabel: engine.labelOf(engine.paths.repositoryName),
-      multiRepository: engine.multiRepository,
+      multiRepository: engine.multiRepository || engine.buildRepositories.length > 1,
       prdFolder: `${engine.paths.prdDirectoryFromRoot}/`,
       ...optional("location", locationLabel(record)),
       ...optional("branch", record.startedAt === undefined ? undefined : record.settings.featureBranch),
@@ -1408,7 +1421,9 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   };
   if (state === "final_review" && engine.finalStartReport && record.prdDirectory) {
     snapshot.documents = startCheckDocuments(join(engine.worktreePath, record.prdDirectory), engine.paths.folderName,
-      engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory, []);
+      engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory,
+      // Of a PRD in several repositories, each one's own row says what is wrong with it.
+      engine.buildRepositories.length > 1 ? engine.finalStartReport.reached?.problems ?? [] : []);
   }
   if (state === "not_started" && documents) {
     const preview = engine.startPreview;
@@ -2890,6 +2905,7 @@ function repositoryDetails(engine: Engine, key: string, facts: { repositories: R
 
 /** The PRD's repositories as rows: before Start the planned list with its bases and messages, and each row that asks; after it the set-up entries. */
 function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
+  if (engine.buildRepositories.length > 1) return engine.buildRepositories.map((row) => buildRepositoryRow(engine, row));
   const notStarted = state === "not_started";
   const { settings } = engine.record;
   const multi = engine.multiRepository;
@@ -2949,6 +2965,29 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
   return rows;
 }
 
+/** A repository the build uses, as the final review lists it (Kiln Start the Build Repositories AC-LIST-01 to 04). */
+function buildRepositoryRow(engine: Engine, row: ReviewRepository): RepositoryRow {
+  const naming = engine.buildPhases.filter((phase) => phase.splitInto === undefined && (phase.repositories.length ? phase.repositories.some((name) => isNamed(row, name)) : row.kind === "prd"));
+  const entry = engine.record.repositories.find((one) => one.name === row.name);
+  return {
+    name: row.name,
+    label: row.label,
+    ...(row.addressPath === undefined ? {} : { addressPath: row.addressPath, github: `github.com/${row.addressPath}`.toLowerCase() }),
+    ...(row.mainCheckoutPath === undefined ? {} : { checkoutFolder: displayPath(row.mainCheckoutPath) }),
+    // A checkout is fixed with its base branch, so nothing offers to change it from then on.
+    ...(row.baseFixed ? {} : optional("located", row.located)),
+    ...(row.question ? { question: questionView(row.question, row.label) } : {}),
+    kind: row.kind,
+    baseBranch: row.baseBranch,
+    ...(row.baseFixed ? { baseSet: baseSetAt(row) } : optional("baseBranches", row.baseBranches)),
+    worktreePath: displayPath(row.setUp && entry ? expandHome(entry.worktreePath) : `${expandHome(engine.record.settings.workspaceFolder)}/${row.name}`),
+    fixed: row.baseFixed || !engine.buildRepositoriesOpen,
+    fieldErrors: {},
+    phases: naming.map((phase) => phase.id),
+    needs: row.needs,
+  };
+}
+
 /** A stop's saved questions as the page shows them, each with its label (find repositories anywhere, "Screens"). */
 function locateView(engine: Engine, questions: SavedQuestion[] | undefined): NonNullable<Snapshot["needsYou"]>["locate"] {
   if (!questions?.length) return undefined;
@@ -2957,7 +2996,7 @@ function locateView(engine: Engine, questions: SavedQuestion[] | undefined): Non
 }
 
 /** A question as the page shows it: folders under `~/`. */
-export function questionView(question: Question | SavedQuestion, label: string): QuestionView {
+export function questionView(question: Question & { clone?: CloneOffer } | SavedQuestion, label: string): QuestionView {
   return {
     kind: question.kind,
     repository: question.repository,
@@ -2968,6 +3007,7 @@ export function questionView(question: Question | SavedQuestion, label: string):
     found: question.found,
     ...optional("field", !("field" in question) || question.field === undefined ? undefined : displayPath(question.field)),
     ...optional("fieldError", "fieldError" in question ? question.fieldError : undefined),
+    ...("clone" in question && question.clone ? { clone: { command: question.clone.command, folder: displayPath(question.clone.folder) } } : {}),
   };
 }
 

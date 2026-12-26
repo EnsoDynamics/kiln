@@ -27,6 +27,8 @@ export interface RunFacts {
   requirementRows?: RequirementsRow[];
   /** The phases planned while the snapshot lists none yet: before the final review, or while its feedback is worked in. */
   plannedPhases?: PhaseView[];
+  /** How many repositories a check the person waits for is reading at the final review (Kiln Start the Build Repositories AC-HOLD-04). */
+  checkingRepositories?: number;
   /** The milestones the requirements have reached, which fill the first part while there is no plan. */
   milestones?: readonly string[];
   /** Each part's own running time; absent when no session of Kiln's ran in it. */

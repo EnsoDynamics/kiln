@@ -3,11 +3,19 @@
   // (docs/changes/kiln-find-repositories-anywhere/mockups/kiln-find-repositories-anywhere.html,
   // states 2 and 3; find repositories anywhere AC-ASK-01 to AC-ASK-03, AC-FIND-03): where it is,
   // with any checkout found that Kiln can't deliver to listed and not pickable, or which of the
-  // checkouts found to use, or another folder. The answer's failed check shows beside the field.
+  // checkouts found to use, or another folder. The answer's failed check shows beside the field. At
+  // the final review one that isn't on this computer comes with the command that clones it (Kiln
+  // Start the Build Repositories AC-HOLD-03).
   import type { QuestionView } from "../../../src/engine/snapshot.js";
   import { countWord } from "../lib/progress.js";
+  import TerminalCommand from "./TerminalCommand.svelte";
 
-  let { question, disabled = false, onanswer }: { question: QuestionView; disabled?: boolean; onanswer: (folder: string) => Promise<{ ok: boolean; reason?: string }> } = $props();
+  let { question, disabled = false, onanswer, beside, checking = false, onagain }: {
+    question: QuestionView; disabled?: boolean; onanswer: (folder: string) => Promise<{ ok: boolean; reason?: string }>;
+    /** The repository a clone lands next to. */ beside?: string | undefined;
+    checking?: boolean;
+    /** Check again, once it is cloned. */ onagain?: () => void;
+  } = $props();
 
   const ANOTHER = "\u0000another";
   // The field and the choice belong to the view; a refused answer leaves them as they were.
@@ -68,6 +76,14 @@
     </div>
     {#if shownError}<span class="message">{shownError}</span>{/if}
     <span class="note">Kiln remembers this on this computer only. Nothing is written to any repository.</span>
+    {#if question.clone}
+      <div class="clone" data-clone>
+        <p>Not on this computer yet? Kiln can’t work on it until it is. Run this in a terminal to clone it into <span class="mono code">{question.clone.folder}</span>{beside ? `, next to ${beside}` : ""}:</p>
+        <TerminalCommand command={question.clone.command} />
+        <p>When it finishes, check again. Kiln finds it there, so you don’t need to say where it is.</p>
+        <button type="button" class="button small" data-check-repositories disabled={disabled || checking || sending} onclick={() => onagain?.()}>{checking ? "Checking…" : "Check again"}</button>
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -93,4 +109,7 @@
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .note { font-size: 12.5px; color: var(--dim); }
   .message { font-size: 12.5px; color: var(--amber); line-height: 1.55; }
+  .clone { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .clone p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
+  .clone .button { align-self: flex-start; }
 </style>

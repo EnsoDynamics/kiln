@@ -1,5 +1,7 @@
 # Phase 1: Choose and settle every repository at the final review
 
+**Closed:** 2026-12-26
+
 **Parent PRD:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md
 **Technical design:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md — relevant sections: "The Repository Check" (all but what it says of an existing branch), "A Branch Name Already in Use", "The Start Card" (all but **A start from finished documents** and the pause for a changed branch), "Starting the Build" (all but what it says of an existing branch), "Interfaces" ("HTTP" and "Snapshot", all but what Phase 2 names), "Data Models", "Changes to Earlier Designs" (Multi-Repo Delivery's §Named after Start; Find Repositories Anywhere's §Asking Before Start, §The answer and §After Start; both Requirements Stages pointers; Follow Your Run UI's §The Start Card, §The Review Tab and §Rows and When They Can Change)
 **Model tier:** demanding — AC-TAKEN-02 requires that the rename command loses no commit when origin's copy of the branch and the checkout's differ, or someone pushes after Kiln looked (concurrent work; lost records)

@@ -8,7 +8,7 @@ import { afterEach, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
-import { documentsFoundSnapshot, RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
+import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleSettingsRows } from "../test-support/sample-tabs.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
@@ -118,6 +118,17 @@ it("keeps a fixed switch beside a name that can still be read on a phone (AC-SAM
   expect(rows.map(row => row.key)).toEqual(["early_merges", "resume_after_usage_limit", "keep_awake"]);
   for (const row of rows) { expect(row, row.key).toMatchObject({ inside: true, apart: true }); expect(row.name, row.key).toBeGreaterThan(0.38); }
   expect(await page.evaluate<boolean>(`document.documentElement.scrollWidth <= 390`)).toBe(true);
+}, 30_000);
+
+it("leaves a repository its name beside a base branch list with a long name in it, on a phone and a tablet (Kiln Start the Build Repositories AC-LIST-01, AC-LIST-02)", async () => {
+  const sample = documentsFoundRepositoriesSnapshot();
+  const repositories = sample.repositories.map(one => ({ ...one, baseBranches: [...one.baseBranches ?? [], "dependabot/npm_and_yarn/eslint-plugin-react-hooks-7.1.0-and-types"] }));
+  for (const width of [390, 768]) {
+    const page = await open({ ...sample, repositories }, {}, width);
+    const names = await page.evaluate<{ name: string; lines: number }[]>(`[...document.querySelectorAll("[data-repository] label")].map(one => ({ name: one.innerText, lines: Math.round(one.getBoundingClientRect().height / parseFloat(getComputedStyle(one).lineHeight)) }))`);
+    expect(names, `${width}`).toEqual(repositories.map(one => ({ name: one.label, lines: 1 })));
+    await server!.close();
+  }
 }, 30_000);
 
 it("saves each other setting as it is pressed, explains what sits behind an icon, and asks only before deliverable review is skipped (AC-SETTINGS-01, AC-KEEP-01)", async () => {

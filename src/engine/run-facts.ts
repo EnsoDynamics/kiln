@@ -337,6 +337,7 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   if (standing && "milestones" in standing) facts.milestones = standing.milestones.map(one => one.name);
   const planned = plannedPhases(engine);
   if (planned) facts.plannedPhases = planned;
+  if (engine.checkingRepositories !== undefined) facts.checkingRepositories = engine.checkingRepositories;
   const added = addedBy(engine, auditStore);
   if (Object.keys(added).length) facts.addedBy = added;
   facts.sectionMs = sectionMs(engine, snapshot, added);
