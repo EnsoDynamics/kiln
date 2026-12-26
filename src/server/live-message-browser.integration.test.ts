@@ -51,7 +51,7 @@ it.each([1200, 390])("preserves an exact attempt's draft through navigation and 
     }
     // One that wasn't sent is kept to copy, with when it was submitted, and claims nothing about the action it asked for.
     await page.waitFor(`document.querySelector('.messages article strong')?.textContent==='Not sent'`);
-    expect(await page.evaluate("document.querySelector('.messages pre').textContent")).toBe(text);
+    expect(await page.evaluate("document.querySelector('.messages [data-sent-text]').textContent")).toBe(text);
     const submittedTime = await page.evaluate<string>(`new Date(${JSON.stringify(saved!.accepted_at)}).toLocaleString()`);
     expect(await page.evaluate("document.querySelector('.messages .hint').textContent")).toBe(`Submitted ${submittedTime}`);
     expect(await page.evaluate("document.querySelector('.messages a').getAttribute('href')")).toBe('/customer-returns/phase/2b');

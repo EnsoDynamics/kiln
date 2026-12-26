@@ -7,16 +7,19 @@
   import type { ItemChange } from "../../../src/engine/waivers.js";
   import type { CheckResult } from "../../../src/state/records.js";
   import { factLines, itemName, waiverTag } from "../lib/waivers.js";
+  import SentText from "./SentText.svelte";
 
   // `lead`: the facts are the first thing the box says, as where its card is already headed by the check.
   let { snapshot, check, changes = [], lead = false }: { snapshot: Snapshot; check: CheckResult; changes?: readonly ItemChange[]; lead?: boolean } = $props();
   const lines = $derived(factLines(check, changes));
+  // This check's facts give the person's feedback in full, which can be a whole pasted review reply.
+  const ownWords = $derived(check.name === "Feedback worked in");
 </script>
 
 {#each lines as line, index (index)}
   <span class="fact" class:lead class:highlight={line.change !== undefined}>
     {#if line.item?.waiver}<span class="waived">Waived</span> {itemName(line.item)} · {waiverTag(snapshot, line.item.waiver)}
-    {:else}{#if line.change === "new"}<span class="new">New</span>{" "}{:else if line.change === "changed"}<span class="new">Changed</span>{" "}{/if}{line.text}{/if}
+    {:else}{#if line.change === "new"}<span class="new">New</span>{" "}{:else if line.change === "changed"}<span class="new">Changed</span>{" "}{/if}{#if ownWords}<SentText text={line.text} />{:else}{line.text}{/if}{/if}
   </span>
 {/each}
 

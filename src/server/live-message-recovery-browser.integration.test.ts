@@ -41,7 +41,7 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("retains exact uncert
     const button = (text: string) => `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(text)})`;
     const review = button("I reviewed this message in the conversation");
     await page.waitFor(`${review}`);
-    expect(await page.evaluate(`document.querySelector('.messages pre').textContent`)).toBe(text);
+    expect(await page.evaluate(`document.querySelector('.messages [data-sent-text]').textContent`)).toBe(text);
     const body = await page.evaluate<string>("document.body.innerText");
     expect(body).toContain("Delivery uncertain"); expect(body).toContain("View session output"); expect(body).not.toContain("Received by Claude");
     const [resume, check] = ["document.querySelector('[data-resume]')", "document.querySelector('[data-check-again]')"];

@@ -10,6 +10,7 @@
   import { feedbackDraft } from "../lib/live-drafts.svelte.js";
   import { feedbackLine } from "../lib/requirements.js";
   import { viewContext } from "../lib/view-context.js";
+  import SentText from "./SentText.svelte";
 
   // `carried`: the card above has the field.
   let { snapshot, connected, carried = false }: { snapshot: Snapshot; connected: boolean; carried?: boolean } = $props();
@@ -34,7 +35,7 @@
   {#if requirements.feedback.length}
     <ul class="messages">
       {#each requirements.feedback as message (message.id)}
-        <li class="message" data-feedback-state={message.state}><span class="said">You · {time(message.at)}</span><span class="text">{message.text}</span><span class="state" class:applied={message.state === "applied"}>{feedbackLine(message)}</span></li>
+        <li class="message" data-feedback-state={message.state}><span class="said">You · {time(message.at)}</span><SentText text={message.text} /><span class="state" class:applied={message.state === "applied"}>{feedbackLine(message)}</span></li>
       {/each}
     </ul>
   {/if}
@@ -88,7 +89,6 @@
   .messages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .message { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
   .said { font-size: 12.5px; color: var(--dim); }
-  .text { font-size: 14.5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   .state { font-size: 12.5px; color: var(--muted); }
   .state.applied { color: var(--green); }
   textarea { width: 100%; min-height: 96px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.5; box-sizing: border-box; resize: vertical; }

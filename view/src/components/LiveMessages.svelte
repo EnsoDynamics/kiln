@@ -6,6 +6,7 @@
   import { messageReceiptLabel, type LiveView, type LiveMessage } from "../../../src/live/target.js";
   import { viewContext } from "../lib/view-context.js";
   import CopyButton from "./CopyButton.svelte";
+  import SentText from "./SentText.svelte";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   let { sessionId, connected, view, review = false }: { sessionId: string; connected: boolean; view?: LiveView; review?: boolean } = $props();
   const { config, router } = viewContext();
@@ -46,7 +47,7 @@
       <article>
         <strong>{label(receipt.message)}</strong><span class="hint">Submitted {new Date(receipt.accepted_at).toLocaleString()}</span>
         {#if receipt.updated_at}<span class="hint">Observed {new Date(receipt.updated_at).toLocaleString()}</span>{/if}
-        <pre>{receipt.message.text}</pre><CopyButton text={receipt.message.text} label="Copy message" />
+        <div class="said"><SentText text={receipt.message.text} mono /></div><CopyButton text={receipt.message.text} label="Copy message" />
         <p>This receipt does not confirm that the requested action happened.</p>
         {#if view}<a href={phasePath(config.base, view.target.activityKey)} onclick={e => routedClick(e, router, phasePath(config.base, view!.target.activityKey))}>View session output</a>{/if}
         {#if receipt.message.delivery === "uncertain"}
@@ -66,6 +67,6 @@
   .messages,article { display:flex; flex-direction:column; gap:12px; min-width:0; }
   article { border-top:1px solid var(--line); padding-top:14px; } h2,p { margin:0; } h2 { font-size:20px; }
   p,.hint { color:var(--muted); line-height:1.6; } .hint { font-size:12.5px; }
-  pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 var(--mono); padding:14px; background:var(--deep); border:1px solid var(--line); border-radius:8px; margin:0; }
+  .said { min-width:0; padding:14px; background:var(--deep); border:1px solid var(--line); border-radius:8px; }
   button { align-self:flex-start; }
 </style>

@@ -42,7 +42,7 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("retains exact uncert
     expect(receipt().message?.reviewedAt).toBeUndefined(); expect(h.engine.record.liveControl).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);
     server = await serve(); await page.waitFor(`document.body.innerText.includes('Connected to Kiln')`, 20000);
     await page.waitFor(`!${review}.disabled`);
-    expect(await page.evaluate(`document.querySelector('.messages pre').textContent`)).toBe(text);
+    expect(await page.evaluate(`document.querySelector('.messages [data-sent-text]').textContent`)).toBe(text);
     expect(receipt().message).toMatchObject({ text, delivery: "uncertain" }); expect(receipt().message?.reviewedAt).toBeUndefined();
     expect(await page.evaluate(`document.querySelector('[data-resume]').disabled`)).toBe(true);
     expect(h.engine.record.liveControl).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);

@@ -114,6 +114,9 @@ section to the new version.
 
 ### Fixed
 
+- A long message you sent, such as a review reply pasted as feedback, no longer stretches the page. It
+  scrolls in its own box, with all of its text there, and what your feedback changed still shows in
+  full.
 - A build whose repository holds a symbolic link, such as a `CLAUDE.md` that points at `AGENTS.md`,
   no longer stops before its audits with "Path escapes assigned repository or is not a regular
   file". Kiln records the link itself and never follows it. A run already stopped there carries on

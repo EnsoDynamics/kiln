@@ -15,6 +15,7 @@
   import MessageField from "./MessageField.svelte";
   import RunCards from "./RunCards.svelte";
   import Segments from "./Segments.svelte";
+  import SentText from "./SentText.svelte";
   import TerminalWays from "./TerminalWays.svelte";
 
   let { snapshot, connected, now, refined }: { snapshot: Snapshot; connected: boolean; now: number; /** The start card's refinement confirmation, which goes with feedback that leads to the build. */ refined: boolean } = $props();
@@ -92,7 +93,7 @@
     {#if sent.length}
       <div class="sent" role="status" data-after-feedback-working={requirements.returnsToReview ? "review" : "build"}>
         <h2>Your feedback</h2>
-        <ul>{#each sent as message (message.id)}<li data-feedback-state={message.state}><span class="quiet">You · {time(message.at)}</span><span class="text">{message.text}</span><span class="quiet">{feedbackLine(message)}</span></li>{/each}</ul>
+        <ul>{#each sent as message (message.id)}<li data-feedback-state={message.state}><span class="quiet">You · {time(message.at)}</span><SentText text={message.text} /><span class="quiet">{feedbackLine(message)}</span></li>{/each}</ul>
         {#if more}<MessageField {snapshot} message={{ available: true, feedback: true }} agent={card?.kind === "feedback" ? card.strip.agent : undefined} {connected} />{/if}
         {#if then}<div class="then"><span>{then}</span>{#if !early && !requirements.returnsToReview}<button type="button" class="link" data-action="switch-after-feedback" disabled={busy} onclick={() => act(() => switchAfterFinalFeedback(config, "review"))}>Show me the review instead</button>{/if}</div>{/if}
       </div>
@@ -141,7 +142,6 @@
   .sent { display: flex; flex-direction: column; gap: 12px; }
   .sent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .sent li { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
-  .text { font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .then { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; color: var(--muted); }
   .link { padding: 0; min-height: 32px; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .link:hover:not(:disabled) { color: var(--text); }

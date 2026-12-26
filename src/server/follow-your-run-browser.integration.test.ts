@@ -15,7 +15,7 @@ import { openTab } from "../test-support/prd-page.js";
 import { atWork } from "../test-support/work-in-progress.js";
 import { mergedSnapshot } from "../test-support/merge-samples.js";
 import { atReview, building, DONE_STAGES, phases, requirements, stages } from "../test-support/run-states.js";
-import { closingAuditsSnapshot, completeSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, pausedSnapshot, PHASE_DETAIL_LINES, runningSnapshot, RUNNING_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { closingAuditsSnapshot, completeSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, pausedHoldSnapshot, pausedSnapshot, PHASE_DETAIL_LINES, runningSnapshot, RUNNING_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleModelsTab, sampleSettingsRows } from "../test-support/sample-tabs.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
@@ -26,8 +26,8 @@ beforeAll(async () => { chrome = await launchChrome(); });
 afterAll(async () => { await chrome?.close(); });
 afterEach(async () => { await Promise.all(pages.splice(0).map(page => page.close())); await Promise.all(servers.splice(0).map(server => server.close())); });
 
-const serve = async (snapshot: Snapshot, facts?: RunFacts, heartbeatMs?: number) => {
-  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, output: PHASE_DETAIL_LINES, ...(facts ? { facts } : {}), ...(heartbeatMs === undefined ? {} : { heartbeatMs }) });
+const serve = async (snapshot: Snapshot, facts?: RunFacts, heartbeatMs?: number, receipts?: unknown[]) => {
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, output: PHASE_DETAIL_LINES, ...(facts ? { facts } : {}), ...(heartbeatMs === undefined ? {} : { heartbeatMs }), ...(receipts ? { respond: (command: string) => Promise.resolve({ status: 200, body: command === "GET /api/live/messages" ? { ok: true, receipts } : { ok: true } }) } : {}) });
   servers.push(server);
   return server;
 };
@@ -382,6 +382,51 @@ it("puts the card of the session working feedback in at the top of the Review ta
   expect(tops).toEqual([...tops].sort((one, other) => one - other));
   expect(await page.evaluate(`document.querySelector("#panel-review").firstElementChild.className`)).toContain("work");
   expect(await page.evaluate(`document.querySelector("#start-card .go").innerText.trim()`)).toBe("Start when my feedback is in");
+}, 60_000);
+
+const LONG_REPLY = Array.from({ length: 300 }, (_, line) => `Line ${line + 1} of the reply the review gave.`).join("\n");
+/** The places a person's own words stand on a page, each with a long message and, where a list holds them, a short one. */
+const SENT: { name: string; snapshot: () => Snapshot; facts?: RunFacts; place: string; shortToo: boolean; receipts?: unknown[]; before?: string }[] = [
+  { name: "in the Review tab while feedback is worked in", facts: planned, place: "#panel-review", shortToo: true, snapshot: () => { const snapshot = feedbackWorkedIn(), [one] = snapshot.requirements!.feedback; snapshot.requirements!.feedback = [{ ...one!, id: "m-0", text: LONG_REPLY }, one!]; return snapshot; } },
+  { name: "under a requirements stage", place: "#run-cards", shortToo: true, snapshot: () => { const snapshot = requirements(stages(1, "running"), "implementing"), [one] = feedbackWorkedIn().requirements!.feedback; snapshot.requirements!.feedback = [{ ...one!, id: "m-0", text: LONG_REPLY }, one!]; return snapshot; } },
+  { name: "in a reply Kiln kept unsent", place: "#run-cards", shortToo: false, snapshot: () => ({ ...needsYouMessageSnapshot(), unsentReplies: [{ id: "r-1", text: LONG_REPLY }] }) },
+  { name: "in a message whose delivery Kiln can't confirm", place: "#run-cards", shortToo: false, snapshot: pausedHoldSnapshot, receipts: [{ id: "m-1", accepted_at: "2026-10-17T15:40:00Z", message: { text: LONG_REPLY, delivery: "uncertain" } }] },
+  { name: "in a stop for feedback that wasn't worked in", place: "[data-stop-found]", shortToo: false, before: "m-1 was not worked in: ", snapshot: () => { const snapshot = needsYouMessageSnapshot(); snapshot.needsYou!.checks = [{ name: "Feedback worked in", passed: false, facts: [`m-1 was not worked in: ${LONG_REPLY}`] }]; return snapshot; } },
+];
+it.each(SENT)("scrolls a long message inside its own box $name, with all its text there (AC-SAME-03)", async ({ snapshot, facts, place, shortToo, receipts, before = "" }) => {
+  const server = await serve(snapshot(), facts, undefined, receipts);
+  // One page after the other: Chrome measures nothing again in a page that stands behind another.
+  for (const width of [1280, 390]) {
+    const page = await open(server.address, width);
+    const boxes = `[...document.querySelectorAll("${place} [data-sent-text]")]`;
+    await page.waitFor(`${boxes}[0]?.tabIndex === 0`);
+    const [long, short] = await page.evaluate<{ text: string; height: number; lines: number; focusable: boolean; overflow: string }[]>(`${boxes}.map(box => ({ text: box.textContent, height: box.clientHeight, lines: box.clientHeight / parseFloat(getComputedStyle(box).lineHeight), focusable: box.tabIndex === 0, overflow: getComputedStyle(box).overflowY }))`);
+    expect(long!.text).toBe(before + LONG_REPLY);
+    // One a wheel or a finger can scroll, not only a script.
+    expect(long!.overflow).toBe("auto");
+    expect(long!.lines).toBeGreaterThan(10);
+    expect(long!.lines).toBeLessThan(11);
+    // Its last line is reached by scrolling the box, not the page.
+    expect(await page.evaluate(`(() => { const box = ${boxes}[0], before = scrollY; box.scrollTop = box.scrollHeight; const words = document.createRange(); words.selectNodeContents(box); return [scrollY === before, words.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1]; })()`)).toEqual([true, true]);
+    // A short one stands whole, with nothing to stop at for the Tab key.
+    expect(short && { whole: short.lines < 5, focusable: short.focusable }).toEqual(shortToo ? { whole: true, focusable: false } : undefined);
+    expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
+    // One that no longer fits, as when the window narrows, gets its stop then.
+    if (shortToo) { await page.evaluate(`${boxes}[1].style.width = "24px"`); await page.waitFor(`${boxes}[1].tabIndex === 0`); await page.evaluate(`${boxes}[1].style.width = ""`); await page.waitFor(`${boxes}[1].tabIndex !== 0`); }
+    if (process.env.KILN_SCREENSHOTS) { await page.evaluate(`${boxes}[0].scrollTop = 0, ${boxes}[0].scrollIntoView({ block: "center" })`); writeFileSync(join(process.env.KILN_SCREENSHOTS, `sent-${SENT.findIndex(one => one.snapshot === snapshot)}-${width}.png`), await page.screenshot()); }
+  }
+}, 60_000);
+
+it("shows everything a person's feedback changed, however long the list (AC-SAME-03)", async () => {
+  const changed = { commit: "69e6e53", items: Array.from({ length: 40 }, (_, item) => `Change ${item + 1} the feedback made.`) };
+  const review = finalReview(), stage = requirements(stages(3, "running"), "implementing");
+  review.requirements!.review!.whatChanged = changed;
+  stage.requirements!.whatChanged = { kind: "early", ...changed };
+  for (const snapshot of [review, stage]) {
+    const page = await open((await serve(snapshot, planned)).address);
+    // The list's last line is drawn, and neither it nor anything around it is cut or scrolls by itself.
+    expect(await page.evaluate(`(() => { const items = [...document.querySelectorAll("main li")].filter(item => item.textContent.startsWith("Change ")), around = []; for (let one = items[0]; one && one.tagName !== "MAIN"; one = one.parentElement) around.push(one); return [items.map(item => item.textContent), items.at(-1).getClientRects().length, around.filter(one => getComputedStyle(one).overflowY !== "visible").length]; })()`)).toEqual([changed.items, 1, 0]);
+  }
 }, 60_000);
 
 it("once Kiln is lost at a review, keeps its pages and what was typed, holds what needs Kiln, and says how to see the command again (AC-REVIEW-01)", async () => {

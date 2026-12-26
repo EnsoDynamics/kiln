@@ -175,7 +175,8 @@ The shared parts named in AC-SAME-02 are one component each. A part takes its da
 - Cards that stand beside each other are set closer than the large card and cut the last message at four lines, so that both show to its end at 1,280 by 900 also with a title of three lines, a strip or steps that wrap, and the notice of a phase added to the plan.
 - From 960 pixels, notices stand beside the way back rather than under it, so that a notice of a line or two takes no height from the cards.
 - A shortened text carries its full text in the same control: pressing it opens the rest in place. The four kinds in AC-SAME-03 are the only uses of that control. The one exception is a last message over 8,000 characters, which the snapshot doesn't carry whole: pressing it opens the session page at that message. A stopped card's last lines of output open the same way, line by line, and when lines are left out a link opens the session page at the first one shown.
-- So that what is cut can be opened, Kiln keeps a command's label, a person's feedback in a stop's list and `gh`'s answer in a failed check whole, and only the page cuts them.
+- So that what is cut can be opened, Kiln keeps a command's label and `gh`'s answer in a failed check whole, and only the page cuts them. It keeps a person's feedback in a stop's list whole too, and the page never cuts it.
+- What the person sent (feedback in the Review tab, under a stage's card and in a stop's list, replies Kiln kept unsent, and messages whose delivery needs checking) stands in one shared control that holds all the text, grows to ten and a half lines and then scrolls inside itself. It can be reached with the keyboard only while it scrolls. The page scrolls on when the box reaches its end. Among the session page's output, messages stand in its own scrolling region, so they have no box there.
 
 ### When the Connection Is Lost
 

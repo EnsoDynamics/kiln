@@ -616,7 +616,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 </section>
 
 <section class="card" aria-labelledby="fb-h" style="gap: 14px">
-<sc-if value="{{ working }}" hint-placeholder-val="{{ false }}"><div role="status" style="display: flex; flex-direction: column; gap: 12px"><h2 id="fb-h" style="margin: 0; font-size: 17px; font-weight: 600">Your feedback</h2><div class="you" style="margin: 0"><span class="quiet">You · {{ sentAt }}</span><div style="font-size: 14.5px">{{ sent }}</div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px"><span style="font-size: 14px; color: #bdb6a8">{{ thenLine }}</span><sc-if value="{{ canFlip }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" onClick="{{ flipAfter }}">{{ flipWord }}</button></sc-if></div></div></sc-if>
+<sc-if value="{{ working }}" hint-placeholder-val="{{ false }}"><div role="status" style="display: flex; flex-direction: column; gap: 12px"><h2 id="fb-h" style="margin: 0; font-size: 17px; font-weight: 600">Your feedback</h2><div class="you" style="margin: 0"><span class="quiet">You · {{ sentAt }}</span><div style="font-size: 14.5px; max-height: 10.5lh; overflow-y: auto">{{ sent }}</div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px"><span style="font-size: 14px; color: #bdb6a8">{{ thenLine }}</span><sc-if value="{{ canFlip }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" onClick="{{ flipAfter }}">{{ flipWord }}</button></sc-if></div></div></sc-if>
 <sc-if value="{{ writing }}" hint-placeholder-val="{{ true }}">
 <h2 id="fb-h" style="margin: 0; font-size: 17px; font-weight: 600">Something to change?</h2>
 <sc-if value="{{ workedIn }}" hint-placeholder-val="{{ false }}"><div class="box"><span style="font-weight: 600; color: #9cc49a">Your feedback is in</span><p>{{ feedbackIn }}</p></div></sc-if>
@@ -826,7 +826,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 
 <sc-if value="{{ hasFeedback }}" hint-placeholder-val="{{ false }}">
 <section class="card" aria-labelledby="sfb-h" style="gap: 10px; padding: 16px 20px"><h2 id="sfb-h" style="margin: 0; font-size: 15px; font-weight: 600">Feedback on the requirements</h2>
-<sc-for list="{{ feedbackSent }}" as="m" hint-placeholder-count="0"><div class="you" style="margin: 0"><span class="quiet">You · Waiting: a fresh session applies it before the next stage</span><div style="font-size: 14.5px">{{ m.text }}</div></div></sc-for>
+<sc-for list="{{ feedbackSent }}" as="m" hint-placeholder-count="0"><div class="you" style="margin: 0"><span class="quiet">You · Waiting: a fresh session applies it before the next stage</span><div style="font-size: 14.5px; max-height: 10.5lh; overflow-y: auto">{{ m.text }}</div></div></sc-for>
 <sc-if value="{{ takesFeedback }}" hint-placeholder-val="{{ true }}"><textarea class="area" rows="2" aria-label="Your feedback" style="min-height: 60px" value="{{ feedback }}" onChange="{{ typeFeedback }}"></textarea>
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px"><span class="quiet" style="flex: 1 1 260px">No session can take it now, so Kiln applies it in a fresh session before the next stage. Nothing stops.</span><button type="button" class="btn" style="min-height: 40px" disabled="{{ noFeedback }}" onClick="{{ sendFeedback }}">Send feedback</button></div></sc-if>
 </section>
