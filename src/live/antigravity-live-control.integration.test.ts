@@ -387,7 +387,9 @@ it.skipIf(!supported)("Check again under a Pause now hold moves on once the pers
 }, 180_000);
 
 it.skipIf(!supported)("with no hold, a Resume that finds the conversation open in a terminal starts nothing and stops with the sentence (AC-CTRL-03)", async () => {
-  await setup(() => [[SKILL, { text: "I stopped before finishing." }], finishing]);
+  // Held open until setup has seen it running: a session that ends at once can be gone before then.
+  await setup(root => [[SKILL, { waitForFile: join(root, "go") }, { text: "I stopped before finishing." }], finishing]);
+  touch(file("go"));
   await engine.settled();
   // The phase didn't land, so it stopped for the person, with no hold in place.
   expect(engine.record.phases["1"]?.stop).toBeDefined();
