@@ -1,7 +1,7 @@
 // Real Git, filesystem, HTTP and CLI: Kiln admits the version-2 report on its own facts
 // (method-neutral audits, AC-NEUTRAL-01..10), never on how the audit was conducted.
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdirSync, readFileSync, writeFileSync, symlinkSync, renameSync, rmdirSync, chmodSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, symlinkSync, renameSync, rmdirSync, chmodSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createBareOrigin, createRepository, createSandbox, commitFiles, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
@@ -379,7 +379,32 @@ describe("version-2 audit admission", () => {
     expect((await f.submit()).checks).toContainEqual(expect.objectContaining({ name: "Everything committed", passed: false, facts: expect.arrayContaining(["companion: uncommitted or untracked work remains."]) }));
     await expect(submitAudit(f.context, { ...f.body(), revision: -1, reportPath: f.activity.reportPath })).rejects.toMatchObject({ code: "stale_revision" });
     await expect(submitAudit(f.context, { ...f.body(), reportPath: "../outside.json" })).rejects.toMatchObject({ code: "outside_execution" });
-    if (process.platform !== "win32") { symlinkSync(f.skillPath, join(f.root, "escape.json")); await expect(captureSnapshot({ ...f.context, activity: f.activity, now: new Date().toISOString() })).rejects.toMatchObject({ code: "outside_execution" }); }
+  });
+  it.skipIf(process.platform === "win32")("records each symbolic link by its own text, never the file it points at, and refuses a report that is one", async () => {
+    const f = await fixture(); const capture = () => captureSnapshot({ ...f.context, activity: f.activity, now: new Date().toISOString() });
+    mkdirSync(join(f.root, "skills/shared"), { recursive: true }); writeFileSync(join(f.root, "skills/shared/SKILL.md"), "# Shared\n");
+    const links = { "to-folder": "skills/shared", "to-file.md": "skills/shared/SKILL.md", "to-nothing": "missing", "to-outside": f.skillPath };
+    for (const [path, target] of Object.entries(links)) symlinkSync(target, join(f.root, path));
+    const recorded = (snapshot: Awaited<ReturnType<typeof capture>>) => Object.fromEntries(Object.keys(links).map(path => { const { blob, digest, mode } = snapshot.repositories[0]!.files[path]!; return [path, { blob, digest, mode }]; }));
+    const untracked = recorded(await capture());
+    commit(f.sandbox, f.root, ["skills/shared/SKILL.md", ...Object.keys(links)]);
+    const tracked = await capture();
+    // Git's own blob for each link, and the same record a snapshot read from the commit holds.
+    expect(recorded(tracked)).toEqual(Object.fromEntries(Object.entries(links).map(([path, target]) => [path, { blob: git(f.sandbox, f.root, "rev-parse", `HEAD:${path}`).trim(), digest: hashBytes(target), mode: "120000" }])));
+    expect(untracked).toEqual(recorded(tracked));
+    expect(recorded(await captureSnapshot({ ...f.context, activity: f.activity, now: new Date().toISOString(), commitOf: () => "HEAD" }))).toEqual(recorded(tracked));
+    f.saveReport(); expect((await f.submit()).disposition).toBe("recorded");
+    unlinkSync(join(f.root, "to-folder")); symlinkSync("skills", join(f.root, "to-folder")); commit(f.sandbox, f.root, ["to-folder"]);
+    expect(await auditCurrentness(f.context, f.activity)).toEqual({ deliveryCurrent: false, testsCurrent: false });
+    const linked = await fixture(); symlinkSync(linked.skillPath, join(linked.root, linked.activity.reportPath)); commit(linked.sandbox, linked.root, [linked.activity.reportPath]);
+    expect((await linked.submit()).refusal?.code).toBe("outside_execution");
+    // Kiln reads these, so each must be a real file, even when the link stays inside the repository.
+    for (const name of ["proof-technical-design.md", "phase-1-value.md", "proof-prd.md"]) {
+      const path = join(f.root, directory, name); const real = join(f.root, `real-${name}`);
+      if (name === "proof-technical-design.md") writeFileSync(real, "# Design\n"); else renameSync(path, real);
+      symlinkSync(real, path); await expect(capture()).rejects.toThrow(); unlinkSync(path);
+      if (name !== "proof-technical-design.md") renameSync(real, path);
+    }
   });
   it("refuses a retired snapshot request without changing state (AC-NEUTRAL-10)", async () => {
     const f = await fixture(); const before = JSON.stringify(f.record.completionAudits);

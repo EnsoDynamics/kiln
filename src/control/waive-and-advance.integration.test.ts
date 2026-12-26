@@ -68,7 +68,7 @@ it("checks again without --confirm, then marks complete with --confirm and --by,
   const fresh = await token();
   expect(checked.mark_complete).toMatchObject({ offered: true, next_argv: ["kiln", "waive-and-advance", target(), "--confirm", "--only-if-status-matches", fresh, "--command-id", "<new-command-id>"] });
   const text = await cli(["command-status", target(), "--command-id", "grok-7c20"]);
-  expect(text.stdout).toContain("is still at Needs you."); expect(text.stdout).toContain("Marking it complete would waive:");
+  expect(text.stdout).toContain("is still at Needs you."); expect(text.stdout).toContain("Mark phase 1 done with 2 checks waived?"); expect(text.stdout).toContain("To finish it instead, resume phase 1.");
   expect(text.stdout).toContain(`--confirm --only-if-status-matches ${fresh} --command-id <a new id>`);
   const status = await cli(["status", target(), "--json"]);
   expect(status.json().stop).toMatchObject({ mark_complete: { offered: true, check_run_id: expect.any(String) }, check_run: { origin: "recheck", finished: true } });
@@ -204,9 +204,9 @@ it("at a standard Needs you stop, rechecks as check-again without --confirm and 
   expect(checked.operation).toMatchObject({ action: "check-again", state: "completed", outcome: "completion_checks_failed", effects: { plan: "not_advanced" } });
   expect(h.engine.record.waivers ?? []).toEqual([]);
   const fresh = await token();
-  expect(checked.mark_complete).toMatchObject({ offered: true, label: "Mark final delivery complete", next_activity: { kind: "complete" }, next_argv: ["kiln", "waive-and-advance", target(), "--confirm", "--only-if-status-matches", fresh, "--command-id", "<new-command-id>"] });
+  expect(checked.mark_complete).toMatchObject({ offered: true, label: "Mark the final pull request done anyway", next_activity: { kind: "complete" }, next_argv: ["kiln", "waive-and-advance", target(), "--confirm", "--only-if-status-matches", fresh, "--command-id", "<new-command-id>"] });
   const text = await cli(["command-status", target(), "--command-id", "final-recheck"]);
-  expect(text.stdout).toContain("Marking it complete would waive:");
+  expect(text.stdout).toContain("Mark the final pull request done with 1 check waived?"); expect(text.stdout).toContain("The run then completes.");
 
   // Following the preview's argv with a new command id marks final delivery complete.
   const argv = (checked.mark_complete!.next_argv as string[]).slice(1).map(arg => arg === "<new-command-id>" ? "final-mark" : arg);

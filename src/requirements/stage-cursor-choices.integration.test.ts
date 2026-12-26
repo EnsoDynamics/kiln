@@ -53,10 +53,9 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const model = (key: string) => buildSnapshot(engine).requirements!.rows.find(row => row.key === key)!.model!;
 
   // AC-CHOICE-04: a design stage's fallbacks come from Refining the design; a PRD stage's from Requirements stages.
-  expect(model("autonomous-design-refinement#1").fallbacks).toMatchObject([{ slot: 1, choice: { agent: "Cursor CLI" } }]);
-  // Its standings, which Start and the billing cards read, list the same fallback.
+  // Start and the billing cards read the same standings.
   expect(model("autonomous-design-refinement#1").choices).toMatchObject([{ slot: 0, choice: { agent: "Claude Code" } }, { slot: 1, choice: { agent: "Cursor CLI" } }]);
-  expect(model("prd-writing-standards#1").fallbacks).toMatchObject([{ slot: 1, choice: { agent: "Codex" } }]);
+  expect(model("prd-writing-standards#1").choices).toMatchObject([{ slot: 0, choice: { agent: "Claude Code" } }, { slot: 1, choice: { agent: "Codex" } }]);
   // AC-ROUTE-05: Start's route check reads the same rows. Under Always, only Refining the design's unready Codex fallback holds it.
   writeSettings(h.env, { rows: {
     requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } },
@@ -148,6 +147,16 @@ it("remembers a Cursor configuration through POST /api/model-defaults, reads eac
   const threeHundredK = { ...oneM, parameters: { ...oneM.parameters, context: "300k" } };
   const oneMLaunch = "claude-opus-4-8[context=1m,effort=high,fast=false,thinking=true]";
   expect(values()).not.toContain(oneMLaunch);
+  // Kiln Run It Again AC-PAGE-04: a configuration picked for an audit alone, staged with its launch and then kept on the audit, is offered for as long as the audit has it.
+  const reread = async () => { await engine.refreshAgents(); await waitFor(() => !engine.readers.cursor.state.pending && !!engine.readers.cursor.state.models); return values(); };
+  const { auditLaunches } = engine as unknown as { auditLaunches: Map<string, unknown> };
+  auditLaunches.set("audit-d1", { pick: { ...oneM, modelName: "Opus 4.8" } });
+  expect(await reread()).toContain(oneMLaunch);
+  auditLaunches.clear();
+  engine.record.completionAudits = { activities: [{ activityId: "d1", kind: "delivery_audit", runOn: { ...oneM, modelName: "Opus 4.8", fromSession: "s-1" } }] } as never;
+  expect(await reread()).toContain(oneMLaunch);
+  delete engine.record.completionAudits;
+  expect(await reread()).not.toContain(oneMLaunch);
   const saved = await defaults({ remember: { skill: "phase-split", choice: oneM } });
   expect(saved.status, JSON.stringify(saved.body)).toBe(200);
   expect((await defaults({ remember: { skill: "review-technical-design", choice: threeHundredK } })).status).toBe(200);

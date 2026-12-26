@@ -3,10 +3,11 @@
 // carry them, a stop in a marked phase carries its text, and a marked phase runs exactly as an
 // unmarked one does. The screens drawing them are proved in view/src/screens/attended-marks-screens.test.ts.
 
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
-import { createHarness, landingSession, pullRequestSession, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
 
@@ -56,10 +57,30 @@ describe("the lines reach Documents found and the run's plan (AC-ATTEND-01, AC-A
   });
 
   it("the run's phase plan shows the marker's text on the marked rows before and after the run", async () => {
-    const h = await fixture(allPhases());
+    const h = await fixture([]);
+    const [reached, go] = ["reached", "go"].map(name => join(h.sandbox.root, name)) as [string, string];
+    const sessions = allPhases();
+    sessions[0]!.actions.unshift({ touch: reached }, { waitForFile: go });
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions }));
     const marked = () => Object.fromEntries((buildSnapshot(h.engine).activities ?? buildSnapshot(h.engine).phases).filter(row => row.attended !== undefined).map(row => [row.id, row.attended]));
     expect(marked()).toEqual({ "1": ATTENDED, "2a": CLOSED_ATTENDED });
     await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => existsSync(reached));
+    // Once the attended phase is under way, the next stop is the phase that merges early, until early merges are allowed (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const nextStop = () => buildSnapshot(h.engine).header!.beside!.value;
+    expect(nextStop()).toBe("Phase 3, which needs your permission to merge early");
+    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
+    expect(nextStop()).toBe("The final pull request, after the audits");
+    // A phase that merges into another branch, or in a repository, the permission doesn't cover still stops for it.
+    const third = h.engine.record.plan!.find(one => one.id === "3")!; const asPlanned = { ...third };
+    for (const elsewhere of [{ earlyMerge: "release, for AC-DASH-01" }, { repositories: ["acme-labels"] }]) {
+      Object.assign(third, elsewhere);
+      expect(nextStop()).toBe("Phase 3, which needs your permission to merge early");
+      Object.assign(third, { repositories: asPlanned.repositories, earlyMerge: asPlanned.earlyMerge });
+    }
+    expect(nextStop()).toBe("The final pull request, after the audits");
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    writeFileSync(go, "");
     await h.engine.settled();
     expect(h.engine.record.completedAt).toBeDefined();
     expect(marked()).toEqual({ "1": ATTENDED, "2a": CLOSED_ATTENDED });

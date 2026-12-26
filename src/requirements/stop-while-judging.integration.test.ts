@@ -33,5 +33,6 @@ exec git "$@"
   writeFileSync(armed, "");
   writeFileSync(release, "");
   await waitFor(() => existsSync(held), 20_000);
-  await expect(h.engine.stop("sigint")).resolves.toMatchObject({ text: expect.any(String) });
+  // No plan is read here, so the stage goes by the name the header gives it then (Kiln Follow Your Run UI AC-JOURNEY-04).
+  await expect(h.engine.stop("sigint")).resolves.toEqual({ text: "Kiln stopped while checking the next stage.", grey: "kiln run checks it again." });
 }, 120_000);

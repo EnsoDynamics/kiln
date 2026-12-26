@@ -8,8 +8,10 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { reset, resetPreview, type PageConfig } from "../lib/api.js";
   import { forgetLines, RESET_LINE, stayLines } from "../lib/reset.js";
+  import { instructionLock } from "../lib/view-context.js";
 
   let { control, config, connected }: { control: NonNullable<Snapshot["reset"]>; config: PageConfig; connected: boolean } = $props();
+  const lock = instructionLock();
   let open = $state(false);
   let preview = $state<ResetPreview | undefined>();
   let problem = $state<string | undefined>();
@@ -37,7 +39,7 @@
 <footer class="reset" aria-label="Reset Kiln for this PRD">
   <div class="line">
     <span class="text">{control.available ? RESET_LINE : control.reason}</span>
-    <button type="button" class="button small open-reset" class:open aria-expanded={open} disabled={!control.available || !connected} onclick={toggle}>Reset Kiln for this PRD</button>
+    <button type="button" class="button small open-reset" class:open aria-expanded={open} disabled={lock.held || !control.available || !connected} onclick={toggle}>Reset Kiln for this PRD</button>
   </div>
   {#if open}
     <section class="confirm" aria-labelledby="reset-h">
@@ -64,7 +66,7 @@
         <span class="undo">This can't be undone.</span>
         <div class="buttons">
           <button type="button" class="button solid" onclick={close}>Cancel</button>
-          <button type="button" class="button confirm-reset" class:busy={pressing} aria-busy={pressing} disabled={!preview || pressing || !connected || !control.available} onclick={confirm}>{pressing ? "Resetting…" : "Reset Kiln for this PRD"}</button>
+          <button type="button" class="button confirm-reset" class:busy={pressing} aria-busy={pressing} disabled={lock.held || !preview || pressing || !connected || !control.available} onclick={confirm}>{pressing ? "Resetting…" : "Reset Kiln for this PRD"}</button>
         </div>
       </div>
       {#if pressing}<BusyStatus text="Stopping Kiln and clearing this PRD's run." />{/if}
@@ -73,7 +75,7 @@
 </footer>
 
 <style>
-  .reset { max-width: 1120px; margin: 12px auto 0; padding: 20px 32px 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+  .reset { max-width: 1240px; margin: 12px auto 0; padding: 20px clamp(16px, 4vw, 32px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
   .line { padding-top: 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   .text { font-size: 13px; color: var(--dim); max-width: 760px; }
   .open-reset { font-size: 13.5px; color: var(--muted); border-color: var(--line-strong); }
@@ -85,12 +87,12 @@
   .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .column { background: var(--deep); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
   .forgets { color: var(--amber); } .stays { color: var(--green); }
-  ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+  ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
   .actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
   .undo, .reading { font-size: 13px; color: var(--dim); }
   .confirm-reset { color: var(--red); border-color: var(--red); }
   .problem { font-size: 12.5px; color: var(--amber); }
-  code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+  code { font-family: var(--mono); font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   @media (max-width: 720px) { .columns { grid-template-columns: minmax(0, 1fr); } }
 </style>

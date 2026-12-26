@@ -111,15 +111,17 @@ it("accepts billing-held completion without approval and rolls back a failed wri
   h.env.ANTHROPIC_AUTH_TOKEN = "handoff-test-changed-credential";
   expect((await post("resume", { target: target(), note: "preserve this unsent reply" })).body.outcome).toBe("resume_requested");
   await h.engine.settled();
-  const hold = structuredClone(h.engine.record.billing!.hold);
-  expect(hold).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);
+  const held = structuredClone(h.engine.record.billing!.hold)!;
+  expect(held).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);
   finish();
   const identity = target();
   expect((await post("resume", { target: identity })).body.outcome).toBe("already_complete");
   const complete = buildSnapshot(h.engine).needsYou!;
   expect(complete.checks).toHaveLength(3); expect(complete.checks.every(check => check.passed)).toBe(true);
   expect(complete.checkedAt).toBe(h.engine.record.phases["1"]!.stop!.checkedAt);
-  expect(complete.checkedAt).not.toBe(hold!.at);
+  expect(complete.checkedAt).not.toBe(held.at);
+  // The hold keeps what it waits for, with the last check of its work, so going on is offered from what it found (Kiln Follow Your Run UI AC-WAIVE-01).
+  const hold = { ...held, checks: complete.checks, rowsAreCompletionChecks: true, run: expect.objectContaining({ origin: "recheck", finished: true }) };
   expect(h.engine.record.billing!.hold).toEqual(hold); expect(h.claudeCalls()).toHaveLength(1);
   const write = records.writePrdRecord;
   const failure = vi.spyOn(records, "writePrdRecord").mockImplementation((directory, record) => {

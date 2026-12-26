@@ -25,8 +25,10 @@ export const KIND_WORDS = { brief: "Brief", intake: "Intake record", unfinished_
 /** Each bar's share of the track's width, by how long its stage usually takes; Build's holds however many phases it has (AC-PATH-06). */
 export const STAGE_WIDTHS: Record<StageKey, number> = { source: 0, prd: 4, design: 5, review_plan: 2.4, build: 8, audits: 3, merge: 0 };
 
-/** A track step's status in its tip (AC-PATH-08): the step a working line is on says the line's lead. */
-export function trackStatusWords(status: TrackStatus, lead?: string): string {
+/** A track step's status in its tip (AC-PATH-08): the step a working line is on says the line's lead, or last known while disconnected. */
+export function trackStatusWords(status: TrackStatus, lead?: string, connected = true): string {
+  if (!connected && status === "running_now") return "Last known: Running now";
+  if (!connected && status === "waiting_for_usage") return "Last known: Waiting for usage";
   return { done: "Done", next: "Next", to_come: "To come", skipped: "Skipped", running_now: lead ?? "Running now", waiting_for_usage: "Waiting for usage", needs_you: "Needs you" }[status];
 }
 
@@ -35,23 +37,26 @@ export function trackStatusWords(status: TrackStatus, lead?: string): string {
  *
  *   trackStepLabel({ title: "Refine the PRD", skill: "autonomous-prd-refinement", status: "next" }, "PRD")  // "PRD: Refine the PRD, autonomous-prd-refinement. Next."
  */
-export function trackStepLabel(step: Pick<TrackStep, "title" | "skill" | "status" | "reason">, stage: string, lead?: string): string {
-  return `${stage}: ${step.title}${step.skill ? `, ${step.skill}` : ""}. ${trackStatusWords(step.status, lead)}.${step.reason ? ` ${step.reason}` : ""}`;
+export function trackStepLabel(step: Pick<TrackStep, "title" | "skill" | "status" | "reason">, stage: string, lead?: string, connected = true): string {
+  return `${stage}: ${step.title}${step.skill ? `, ${step.skill}` : ""}. ${trackStatusWords(step.status, lead, connected)}.${step.reason ? ` ${step.reason}` : ""}`;
 }
 
 /**
  * A working line's words (AC-GROUP-03): what the run is doing, or the usage limit it waits for and when that resets.
+ * While disconnected, prefixed with "Last known:" (Kiln Run It Again AC-LIVE-01).
  *
  *   doingWords(limited, now)  // "Waiting for the 5-hour usage limit, resets 5:00 PM"
  */
-export function doingWords(item: Pick<HomeItem, "state">, now: Date): string {
+export function doingWords(item: Pick<HomeItem, "state">, now: Date, connected = true): string {
   const state = item.state;
   if (!state) return "";
-  return state.kind === "usage_limit" && state.resetsAt ? `${state.words}, resets ${clockTime(state.resetsAt, now, { afterWord: true })}` : state.words;
+  const words = state.kind === "usage_limit" && state.resetsAt ? `${state.words}, resets ${clockTime(state.resetsAt, now, { afterWord: true })}` : state.words;
+  return !connected && (state.kind === "working" || state.kind === "usage_limit") ? `Last known: ${words}` : words;
 }
 
-/** Under a working line's words: how long the run has been at it, waiting for usage included (AC-GROUP-03). */
-export function atItFor(item: Pick<HomeItem, "state">, now: Date): string | undefined {
+/** Under a working line's words: how long the run has been at it, waiting for usage included (AC-GROUP-03). Omitted while disconnected. */
+export function atItFor(item: Pick<HomeItem, "state">, now: Date, connected = true): string | undefined {
+  if (!connected) return undefined;
   const state = item.state;
   if (state?.kind !== "working" && state?.kind !== "usage_limit" || !state.since) return undefined;
   return `${elapsed(now.getTime() - Date.parse(state.since))} on this step`;
@@ -142,8 +147,8 @@ export function countsText(counts: { needsYou: number; working: number }): strin
  *
  *   fetchWords({ state: "idle", lastFetchedAt: fiveMinutesAgo, unreachable: [] }, now)  // "Origin fetched 5 min ago"
  */
-export function fetchWords(fetch: HomeList["fetch"], now: Date): string | undefined {
-  if (fetch.state === "fetching") return "Fetching origin";
+export function fetchWords(fetch: HomeList["fetch"], now: Date, connected = true): string | undefined {
+  if (fetch.state === "fetching") return connected ? "Fetching origin" : "Last known: Fetching origin";
   return fetch.lastFetchedAt ? `Origin fetched ${ago(fetch.lastFetchedAt, now)}` : undefined;
 }
 

@@ -43,6 +43,32 @@ export interface PauseNowView {
   cancel: { available: boolean; reason?: string };
   /** An attempt recovered from an earlier Kiln with no gate: the card says the session ended on its own. */
   gateless?: boolean;
+  /** A phase paused on its own while another phase is running or can start: the panel says the others carry on in place of the lid line (Kiln Parallel Phases AC-STOP-03). */
+  othersCarryOn?: true;
+  /** Set while Kiln can't confirm whether the pausing session's process still runs (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: { since: string; reason: string };
+}
+
+/** The line that takes the lid sentence's place while the other phases carry on beside a phase paused on its own. */
+export const OTHERS_CARRY_ON = "The other phases carry on. Only the phases that wait for this one are held.";
+
+/** The run's Pause now (Kiln Parallel Phases AC-STOP-02): a row per running phase, and its Cancel until the stop. */
+export interface RunPauseView {
+  instructionId: string;
+  requestedAt: string;
+  /** Paused once every phase it acts on has come to rest or is done. */
+  phase: "pausing" | "paused";
+  rows: RunPauseRow[];
+  cancel: { available: boolean; reason?: string };
+  /** The live targets of the phases the run held, which its Cancel carries. */
+  targets: import("./target.js").LiveTarget[];
+}
+
+export interface RunPauseRow {
+  /** The phase as the running header names it. */
+  activityKey: string;
+  kind: "pausing" | "paused" | "at_rest" | "finishing" | "finished" | "on_its_own" | "starts_after";
+  text: string;
 }
 
 export const LID_SENTENCE = "You can close the lid now: if the computer sleeps first, the pause completes when it wakes, and nothing new starts.";
@@ -57,7 +83,7 @@ export const commandText = (label: OperationLabel): string => (label.tool === "B
 export const backgroundText = (entry: { pid?: number; command?: string }): string => entry.command && entry.pid ? `${entry.command} (process ${entry.pid})` : entry.command ?? `process ${entry.pid}`;
 
 export interface PausingRow {
-  kind: "command" | "before_next" | "stopped" | "background" | "obstacle";
+  kind: "command" | "before_next" | "stopped" | "background" | "obstacle" | "unconfirmed";
   title: string;
   /** The running commands or background processes, one per line. */
   lines: string[];
@@ -70,14 +96,28 @@ export interface PausingRow {
 }
 
 /** The pause panel's row while pausing (AC-PAUSE-03), in the design's precedence. */
-export function pausingRow(view: Pick<PauseNowView, "running" | "background" | "stopped" | "waitingSeconds" | "obstacle" | "agent">): PausingRow {
+export function pausingRow(view: Pick<PauseNowView, "running" | "background" | "stopped" | "waitingSeconds" | "obstacle" | "agent" | "unconfirmed">): PausingRow {
   const agent = view.agent ?? "Claude";
   const waiting = view.waitingSeconds !== undefined && view.waitingSeconds >= 30 ? { waiting: `Waiting ${view.waitingSeconds} seconds since the last observed activity.` } : {};
   if (view.obstacle) return { kind: "obstacle", title: "Pausing", lines: [], lid: false, ...waiting };
+  if (view.unconfirmed) return { kind: "unconfirmed", title: "Pausing — checking whether the session is still running.", lines: [], lid: false, ...waiting };
   if (view.running.length) return { kind: "command", title: "Pausing — finishing the command it is running.", lines: view.running.map(operationText), lid: true, ...waiting };
   if (view.background?.length) return { kind: "background", title: `Pausing — waiting for a process ${agent} started to end:`, lines: view.background.map(backgroundText), lid: false, note: BACKGROUND_NOTE, ...waiting };
   if (view.stopped) return { kind: "stopped", title: `Pausing — ${agent} has stopped; Kiln is checking nothing is still running.`, lines: [], lid: true, ...waiting };
   return { kind: "before_next", title: `Pausing — ${agent} isn't running a command; Kiln stops it before its next one.`, lines: [], lid: true, ...waiting };
+}
+
+/**
+ * What still holds one phase up while the run's Pause now takes hold, when it is more than the
+ * command it is running (Kiln Follow Your Run UI AC-PAUSE-02), in `pausingRow`'s precedence.
+ *
+ *   pauseWaitsText("Phase 3", { running: [], stopped: true, background: [{ command: "npm run dev", pid: 48213 }], ... })
+ *   // "Phase 3 has stopped, and the pause waits for a process Claude started to end: npm run dev (process 48213). Kiln won’t stop it for you; …"
+ */
+export function pauseWaitsText(phase: string, view: Pick<PauseNowView, "running" | "background" | "stopped" | "obstacle" | "agent">): string | undefined {
+  if (view.obstacle) return `${phase} is still pausing. ${view.obstacle.reason}`;
+  if (view.running.length || !view.background?.length) return undefined;
+  return `${phase} ${view.stopped ? "has stopped, and the pause" : "is still pausing, and"} waits for a process ${view.agent ?? "Claude"} started to end: ${view.background.map(backgroundText).join("; ")}. ${BACKGROUND_NOTE}`;
 }
 
 /** The command row's sentence after the command: "Kiln starts no more work after it." then the lid sentence. */
@@ -86,6 +126,7 @@ export const COMMAND_FOLLOW = "Kiln starts no more work after it.";
 /** `kiln status`'s text while pausing: the row's title, then its lines joined with "; ", or the obstacle's reason. */
 export function pausingStatusText(view: PauseNowView): string {
   if (view.obstacle) return `Pausing — ${view.obstacle.reason}`;
+  if (view.unconfirmed) return `Pausing — checking whether the session is still running (${view.unconfirmed.reason}).`;
   const row = pausingRow(view);
   return row.lines.length ? `${row.title} ${row.lines.join("; ")}` : row.title;
 }

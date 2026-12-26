@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { appendJsonLine } from "../state/state-files.js";
 import { sessionFiles } from "../session/claude-session.js";
-import { carryOnPrompt, CARRY_ON_MESSAGE_LIMIT } from "../session/prompts.js";
+import { auditRunAgainPrompt, carryOnPrompt, CARRY_ON_MESSAGE_LIMIT } from "../session/prompts.js";
 import { SCHEMA_VERSION, writeSessionRecord, type SessionRecord, type SessionRun } from "../state/records.js";
 import { defectWords, fixCommandFor, reopenSentence, shellWord } from "./reopen-check.js";
-import { latestConversation, latestLaunch, launchFailure, workSummary } from "./stopped-phase.js";
+import { agentMessage } from "../session/run-verdict.js";
+import { conversationBegan, interruptedReopening, lastMessageLeft, lastRecordedRun, lastRunIndexThatRan, latestConversation, latestLaunch, launchFailure, refusedBeforeWork, workSummary } from "./stopped-phase.js";
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -27,6 +28,27 @@ function session(stateDirectory: string, runs: SessionRun[], agentId: "claude_co
 }
 const run = (fields: Partial<SessionRun>): SessionRun => ({ startedAt: "2026-11-11T21:31:00Z", cause: "launch", ...fields });
 
+describe("what the agent itself said last (Kiln Follow Your Run UI AC-NOW-01, AC-STOP-01)", () => {
+  const result = (subtype: string, text: string, isError = true) => ({ subtype, text, isError });
+  const antigravity = (turnError?: string) => ({ refusals: [], followUps: 0, commands: [], processOwner: "o", ...(turnError ? { turnError } : {}) });
+  it.each([
+    ["Cursor CLI's failure", run({ result: result("cursor_stop", "Cursor ended the turn: an error") })],
+    ["Antigravity CLI's failure", run({ result: result("antigravity_stop", "Antigravity CLI ended before it answered."), antigravity: antigravity() })],
+    ["an Antigravity CLI turn's own error", run({ result: result("error_during_execution", "stream closed"), antigravity: antigravity("stream closed") })],
+    ["Claude Code's own notice of a used-up limit", run({ result: result("success", "You've hit your limit"), limitRefusal: { label: "5-hour window", at: "2026-11-11T21:32:00Z" } })],
+    ["Claude Code's own text for an API error", run({ result: result("success", "API Error: 529 Overloaded.") })],
+    ["a question Kiln couldn't read", run({ result: result("success", "Antigravity CLI asked a question.", false), antigravity: antigravity() })],
+  ])("is never %s, and an earlier message still is", (_, failed) => {
+    expect(agentMessage(failed)).toBeUndefined();
+    const said = run({ result: result("success", "The form saves.", false) });
+    expect(lastRecordedRun(session(state(), [said, failed]))).toBe(said);
+  });
+  it("is what an agent wrote before its turn failed", () => {
+    expect(agentMessage(run({ result: result("error_during_execution", "I got half way."), antigravity: antigravity("stream closed") }))).toBe("I got half way.");
+    expect(agentMessage(run({ result: result("error_max_turns", "Stopped here.") }))).toBe("Stopped here.");
+  });
+});
+
 describe("which session is the latest launch and which the latest conversation", () => {
   it("takes the session whose latest run started last, never a record with no run, and the last that began a conversation", () => {
     const directory = state();
@@ -41,18 +63,87 @@ describe("which session is the latest launch and which the latest conversation",
   });
 });
 
+it("keeps the agent's response when an older Kiln saved its own launch error as a result", () => {
+  const response = run({ handoff: "confirmed", result: { subtype: "response", isError: false, text: "Which table?" } });
+  const failure = run({ handoff: "not_started", result: { subtype: "cursor_stop", isError: true, text: "No server." } });
+  expect(lastRecordedRun(session(state(), [response, failure]))).toBe(response);
+});
+
+describe("which run a stopped session is described by (Kiln Run It Again AC-PAGE-01)", () => {
+  const settled = { settled: true } as unknown as NonNullable<SessionRun["cursor"]>;
+  const began = run({ endedAt: "x", handoff: "confirmed", control: { submitted: true } as unknown as NonNullable<SessionRun["control"]> });
+  const resume = (fields: Partial<SessionRun>) => run({ cause: "resume", pid: 5, endedAt: "y", handoff: "not_started", ...fields });
+  const cursor = (runs: SessionRun[]): SessionRecord => ({ ...session(state(), []), agentId: "cursor", runs });
+  it("is the latest, leaving out reopenings that failed", () => {
+    const index = (runs: SessionRun[]) => lastRunIndexThatRan(state(), cursor(runs));
+    expect(index([began])).toBe(0);
+    expect(index([began, resume({})])).toBe(0);
+    expect(index([began, resume({}), resume({ interruptedBy: "sleep" })])).toBe(0);
+    expect(index([began, resume({ interruptedBy: "sighup" })])).toBe(1);
+    expect(index([began, resume({ handoff: "confirmed", cursor: settled }), resume({})])).toBe(1);
+    expect(index([began, resume({ limitRefusal: { label: "5-hour" } as unknown as NonNullable<SessionRun["limitRefusal"]> })])).toBe(1);
+  });
+  it("names a reopening interrupted before it had its prompt, and no other", () => {
+    const cutOff = (runs: SessionRun[]) => interruptedReopening(state(), cursor(runs));
+    const interrupted = resume({ interruptedBy: "sighup", interruptedAt: "y" });
+    expect(cutOff([began, interrupted])).toBe(interrupted);
+    expect(cutOff([interrupted])).toBeUndefined();
+    expect(cutOff([began, resume({})])).toBeUndefined();
+    expect(cutOff([began, resume({ interruptedBy: "sleep" })])).toBeUndefined();
+    expect(cutOff([began, resume({ interruptedBy: "sighup", handoff: "confirmed", cursor: settled })])).toBeUndefined();
+    // Kiln was killed before Codex said whether it took the message, so the page can't say the Resume had begun.
+    const ambiguous = run({ cause: "person_resume", interruptedBy: "kiln_stopped", handoff: "send_intent", codex: { reconciliation: "ambiguous" } as never });
+    expect(interruptedReopening(state(), session(state(), [run({ codex: { turnId: "t" } as never }), ambiguous], "codex"))).toBe(ambiguous);
+  });
+  it("counts a Cursor run whose prompt Kiln proved from the saved conversation as begun (AC-PAGE-02)", () => {
+    expect(conversationBegan(state(), cursor([run({ handoff: "confirmed", control: {} as unknown as NonNullable<SessionRun["control"]>, cursor: settled })]))).toBe(true);
+    expect(conversationBegan(state(), cursor([run({ handoff: "send_intent", control: {} as unknown as NonNullable<SessionRun["control"]> })]))).toBe(false);
+  });
+});
+
+describe("what a session left the audit after it (Kiln Run It Again AC-AGAIN-01)", () => {
+  const limit = { limitRefusal: { label: "5-hour" } as unknown as NonNullable<SessionRun["limitRefusal"]>, handoff: "confirmed" as const, result: { subtype: "success", isError: true, text: "You've hit your limit" } };
+  const record = (runs: SessionRun[], firstResponseAt?: string) => ({ runs, ...(firstResponseAt ? { firstResponseAt } : {}) }) as unknown as SessionRecord;
+  it("is nothing for one refused at a usage limit before any work, though it was reopened since", () => {
+    expect(refusedBeforeWork(record([run(limit)]))).toBe(true);
+    expect(refusedBeforeWork(record([run(limit), run({ cause: "person_resume", handoff: "not_started" })]))).toBe(true);
+    expect(refusedBeforeWork(record([run({ preWorkRefusal: { kind: "quota", reason: "limit" } })]))).toBe(true);
+    expect(refusedBeforeWork(record([run(limit)], "2026-11-11T21:32:00Z"))).toBe(false);
+    expect(refusedBeforeWork(record([run({ handoff: "confirmed" })]))).toBe(false);
+  });
+  it("is its own last message, never the limit's", () => {
+    const answered = run({ handoff: "confirmed", result: { subtype: "success", isError: false, text: "Which table?" } });
+    expect(lastMessageLeft(record([answered, run(limit)]))).toBe("Which table?");
+    expect(lastMessageLeft(record([run(limit)]))).toBeUndefined();
+  });
+});
+
 describe("What Kiln found (AC-CASE-04)", () => {
   const found = (runs: SessionRun[], agentId: "claude_code" | "codex" = "claude_code", folder = "/w/acme-shop") => { const directory = state(); return launchFailure(directory, session(directory, runs, agentId), folder, "/w/acme-shop"); };
   it("words each kind of failed launch by the first matching row", () => {
     expect(found([run({ endedAt: "x", spawnError: { code: "CODEX_PREFLIGHT", message: "codex refused the profile" } })], "codex")).toMatchObject({ ran: "codex", sentence: "Kiln ran `codex` in the worktree, and it couldn't start a session.", error: "codex refused the profile" });
+    // A check Codex gave no answer to, and any failure before Codex was started at all.
+    expect(found([run({ endedAt: "x", launchError: "Kiln's check of Codex before the launch got no answer." })], "codex")).toMatchObject({ sentence: "Kiln ran `codex` in the worktree, and it couldn't start a session.", error: "Kiln's check of Codex before the launch got no answer." });
+    expect(found([run({ endedAt: "x", spawnError: { code: "EMFILE", message: "spawn codex EMFILE" }, codex: {} as NonNullable<SessionRun["codex"]> })], "codex")).toMatchObject({ sentence: "Kiln ran `codex` in the worktree, and the computer couldn't start it.", error: "spawn codex EMFILE" });
     expect(found([run({ endedAt: "x", spawnError: { code: "EAGAIN", message: "spawn claude EAGAIN" } })])).toMatchObject({ sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "No conversation found with session ID" });
     expect(found([run({ pid: 4, interruptedBy: "sleep", interruptedAt: "y" })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it was interrupted (the computer slept) before beginning a conversation.");
     expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it exited with code 1 before beginning a conversation.");
+    // Kiln closed its input because the launch failed, so how it exited is Kiln's doing.
+    expect(found([run({ pid: 4, endedAt: "y", exitCode: 0, launchError: "Kiln couldn't confirm the process." })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it stopped before beginning a conversation.");
     expect(found([run({ pid: 4, endedAt: "y", signal: "SIGKILL" })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it was ended by SIGKILL before beginning a conversation.");
     expect(found([run({ pid: 4, endedAt: "y", codex: { failure: "turn/start failed" } as NonNullable<SessionRun["codex"]> })], "codex")).toMatchObject({ sentence: "Kiln ran `codex` in the worktree, and it stopped before beginning a conversation.", error: "turn/start failed" });
     expect(found([run({ pid: 4 })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it stopped before beginning a conversation.");
     // A session folder other than the PRD's worktree is named.
     expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })], "claude_code", "/w/workspace")!.sentence).toContain("in /w/workspace,");
+  });
+  it("counts every launch of the series, whatever ended the last one, and only that one when its prompt may have been taken (Kiln Run It Again AC-PAGE-01)", () => {
+    const series = { pid: 4, endedAt: "y", seriesId: "s" };
+    expect(found([run({ ...series, launchTry: 3, handoff: "not_started", interruptedBy: "sigint" })])!.launches).toBe(3);
+    expect(found([run({ ...series, launchTry: 2, handoff: "not_started", preWorkRefusal: { kind: "selection", reason: "That model isn't offered." } })])!.launches).toBe(2);
+    expect(found([run({ ...series, launchTry: 3, handoff: "not_started" })])!.launches).toBe(3);
+    expect(found([run({ ...series, launchTry: 3, handoff: "not_started", cleanupUnresolved: "Process 4 is still running." })])!.launches).toBe(3);
+    expect(found([run({ ...series, launchTry: 2, handoff: "send_intent" })])!.launches).toBe(1);
+    expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })])!.launches).toBe(1);
   });
   it("is absent once the session began a conversation", () => {
     const directory = state();
@@ -105,9 +196,38 @@ describe("the carry-on prompt (AC-CARRY-05)", () => {
   });
 });
 
+describe("an agent's own last message (Kiln Run It Again AC-PAGE-01, AC-AGAIN-01)", () => {
+  const asked = run({ result: { subtype: "response", isError: false, text: "Which table?" } });
+  const kilns = (subtype: string, agentText?: string) => run({ cause: "person_resume", result: { subtype, isError: true, text: "Kiln's own words.", ...(agentText === undefined ? {} : { agentText }) } });
+  it.each(["cursor_stop", "antigravity_stop"])("is never Kiln's own account of a run that ended (%s), but what the agent said in it, or before it", subtype => {
+    const directory = state();
+    expect(lastMessageLeft(session(directory, [asked, kilns(subtype)]))).toBe("Which table?");
+    expect(lastRecordedRun(session(directory, [asked, kilns(subtype)]))).toBe(asked);
+    expect(lastMessageLeft(session(directory, [asked, kilns(subtype, "Adding the table.")]))).toBe("Adding the table.");
+    expect(lastMessageLeft(session(directory, [kilns(subtype, "  ")]))).toBeUndefined();
+  });
+  it("is the error its provider answered with, when that is how the run ended", () => {
+    expect(lastMessageLeft(session(state(), [asked, run({ result: { subtype: "error_during_execution", isError: true, text: "Overloaded" } })]))).toBe("Overloaded");
+  });
+});
+
 describe("the work line", () => {
   it("counts commits and uncommitted files across repositories", () => {
     expect(workSummary({ repositories: [{ name: "a", commits: [], uncommittedFiles: 0 }], builtNothing: true })).toBe("No commits · no uncommitted changes");
     expect(workSummary({ repositories: [{ name: "a", commits: [{ sha: "1", subject: "" }, { sha: "2", subject: "" }], uncommittedFiles: 3 }], builtNothing: false })).toBe("2 commits · 3 uncommitted files");
+  });
+});
+
+describe("the prompt that runs a stopped audit again (Kiln Run It Again AC-AGAIN-01)", () => {
+  const values = { auditSession: "Run the audit.", earlierSession: true, work: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }], multiRepository: false, reportPath: "docs/x/report.json", reportExists: false };
+  it("lists the completion phases already added, to reconcile and not add twice, for a delivery audit and a test audit alike", () => {
+    for (const deliveryAudit of [true, false]) {
+      const prompt = auditRunAgainPrompt({ ...values, deliveryAudit, completionPhases: [{ id: "5", title: "Export returns" }] });
+      expect(prompt).toContain("- Completion phases already added to the plan:\n  - Phase 5: Export returns");
+      expect(prompt).toContain("add none of them a second time");
+    }
+    expect(auditRunAgainPrompt({ ...values, deliveryAudit: true, completionPhases: [] })).toContain("- No completion phase added to the plan");
+    const none = auditRunAgainPrompt({ ...values, deliveryAudit: false, completionPhases: [] });
+    expect(none).not.toMatch(/completion phase/i);
   });
 });

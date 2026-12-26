@@ -44,7 +44,13 @@ No new service, store, timer or background watcher. The foreground engine and it
 
 ## After-Delivery Activities (AC-MERGE-05, AC-MERGE-06)
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Stop waiting and check the run (once Kiln has stopped waiting for an instruction, a merge or a push of the plan still to start waits in the restart review as `start_merge` or `start_plan_push`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`MergeView` and `PlanPushView` add the state `unconfirmed`, with since when and why).
+
 Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a merge or push launch that ended before it began is launched again, up to three launches in all; one that began is still never replaced).
 
 Both sessions are activities of the finished execution, keyed and typed so nothing takes them for a plan phase, an audit or the pull request session.
 
@@ -89,6 +95,7 @@ A pull request closed on GitHub is not done, so it never closes the merge activi
 
 ## The Delivery Reading (AC-MERGE-04, AC-MERGE-07, AC-WAIT-01)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §What GitHub Says (what is read and how often).
 Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Data Models (a `merged` reading without its head commit is read once more).
 
 One engine operation reads each of the delivery's pull requests from GitHub and saves the result. The delivery's pull requests are the ones the run recorded at completion; repositories recorded as already merged then are shown as today.
@@ -361,6 +368,8 @@ Audit rows carry the title and line of §Closing-Audit Names, and a session of t
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API and A run's snapshot, and §Command line (`kiln exit`'s modes and `kiln cancel-exit`; `kiln exit` refused for a run a live home started; `exit` in the snapshot).
 
 ## Display Contract
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Header Line and §The Merge (the merge's card, and a header that reads **Needs you** while the pull request waits).
 
 **Header of a finished run**, first match:
 

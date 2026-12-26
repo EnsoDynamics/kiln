@@ -49,6 +49,8 @@ First-grant activation retains `developmentAuthorization.activationRecovery: { s
 
 ### The Allow early merges switch after Start
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Letting Kiln Merge (at the final review, the targets also include the repositories the plan names that aren't set up yet).
+
 The settings route accepts `earlyMerges: boolean` once Start has been pressed (AC-PERMIT-04); before Start, `developmentDeployments` keeps its role. A change is saved as `developmentAuthorization.requested: { enabled, targets, at }` and changes nothing else. Switched on, `targets` are the set-up repositories at their bases at that moment, the ones the confirmation named. Kiln applies the request when no session is working: at once when nothing runs, otherwise at the top of the drive loop, before the next session's prompt is built, so a working session keeps the authority its prompt carried. A session a person has taken over in their terminal counts as working until it is handed back. A request that matches what is already in force is not kept and does not change the authority's revision, and a later request replaces one still waiting. Applying it:
 
 - **On:** adds a `source: "settings"` grant for each requested target not already granted and sets `enabled`. From a disabled authority it first records `finishedWhileOff`, the owner keys of every recorded leaf closed or finished by then and every completion audit done by then. Such an owner owes no development evidence unless the ledger holds an assessment of it or assigns it an obligation (`owesDevelopmentEvidence`, and the audit checks), so turning early merges on is forward-only and never asks finished phases for assessments, unlike the first Needs you grant's activation recovery, which is unchanged.
@@ -93,6 +95,8 @@ Replaces in part: `docs/prds/kiln-codex-support/kiln-codex-support-technical-des
 
 ## Session Contract and Delivery Interface
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Helper commands a session runs and §Merging Back and the Done Check, Development delivery (a checkpoint only from a phase in the PRD's worktree; the helper finds its phase from its folder and sends it as `phaseId`; a parallel phase's status, assessment and split validation read its own worktree, and its assessment is recorded after its landing push).
+
 ### One authority statement everywhere
 
 Superseded in part by: `docs/changes/kiln-completion-audits/kiln-completion-audits-technical-design.md`, §Provider Sessions and Development Delivery (audit task identity and owner scope accompany current authority in resumed and manual recovery; note/workspace-repair precedence remains).
@@ -126,7 +130,7 @@ Add `kiln delivery` as a client of the running execution's engine, using the sam
 | `POST /api/delivery/assessment` | `{ executionId, revision, phaseId, documentsDigest, required, criteria, reason, checkpoints, split?: { phaseId, documentsDigest, assignments } }`; atomically records assessment and any split assignments against the current ledger revision and split documents; missing authorization can be recorded as a named blocker |
 | `POST /api/delivery/prepare` | `{ executionId, revision, checkpointId, operation }`; reconcile first, check grant/identity/dependencies and the operation's required evidence, then persist intent before returning `{ operationId, disposition: proceed \| already_observed \| unresolved, facts }` |
 | `POST /api/delivery/evidence` | `{ executionId, revision, checkpointId, operationId, references[] }`; references are candidate evidence, never trusted success booleans; returns reconciled facts |
-| `GET /api/delivery` | Effective authorization, ledger revision, assessments, checkpoint facts and unresolved work |
+| `GET /api/delivery` | Effective authorization, ledger revision, assessments, checkpoint facts and unresolved work, always answered. It also lists the commands the execution's sessions ran (`availableCommandEvidence`), which command references take their IDs from. That list is read from provider history for at most 90 seconds, inside the CLI's 125-second request limit, the activity's own sessions first and newest first; the answer never waits for an unfinished read to clean up. A session whose history can't be read doesn't hide the others, and `commandEvidenceError` says the list is incomplete |
 
 Assessment validation checks plan/target references and, for a split, complete inherited-obligation coverage, actual descendant leaves, original criteria accounting and prerequisite order. Missing, stale or inconsistent assignments block progression rather than assigning everything to the first child.
 
@@ -164,6 +168,8 @@ A deployment is historical evidence, not a claim that a shared environment stays
 
 ### One evaluator at every transition
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, Development delivery (the delivery check over closed phases passes over a phase holding a place and, while the plan is read at a commit, uses the documents of the plan Kiln last recorded).
+
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented source reconciliation and feedback (Phase 7) (positively absent historical execution artifacts may be skipped for completed-feature discovery when available artifacts are provably unchanged; changed or indeterminate available work retains current recovery/audit checks).
 
 Superseded in part by: `docs/changes/kiln-completion-audits/kiln-completion-audits-technical-design.md`, §One completion decision (current audit gates join retained development checks), implemented in Phase 2b. Existing authority and evidence protections remain.
@@ -171,6 +177,8 @@ Superseded in part by: `docs/changes/kiln-completion-audits/kiln-completion-audi
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Coverage (waived obligations are met, a checkpoint resolved by waivers satisfies its dependents, final evaluation reads coverage).
 
 Superseded in part by: [Kiln Run Restart technical design](../kiln-run-restart/kiln-run-restart-technical-design.md), §After Start (closed before the run is read at `runStartCommit` when the entry has one: an existing branch's tip when the run started, or where a branch cut new stood before its first catch-up at a stop).
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Merge (`completedAt` moves to the new finish when a run that worked again finishes anew; until then it stays the historical fact described here).
 
 The phase result retains Closed, Committed, Pushed and Stayed in the workspace, and adds **Required development delivery verified** for phases with obligations. Enabled phases also need a current assessment. Keep the first descendant as `judgedLeaf` for the splitting session and existing Closed check; its delivery check evaluates only obligations assigned to that leaf, allowing later descendants to run. A Closed document alone cannot advance past that leaf’s unresolved obligations. Use this same evaluation after sessions, on Check again, before manual/automatic resume, after manual work and during restart reconciliation. Revalidate saved split assignments against the current split documents at each transition. An unresolved earlier phase is considered before the next unclosed document: do not skip it merely because its Closed line was written early. The evaluator applies only to leaves this run delivers. A leaf already Closed in the PRD repository's setup base commit, with no Kiln session on it or on a split ancestor and no assessment or assigned obligation in the ledger, was completed before the run began: the earlier-phase reconciliation, Check again on its saved stop, and finalization skip it, exactly as a restricted execution would. External completion accounting likewise skips development evidence for a leaf with no Kiln owner, since it accounts before the continuation starts. No session exists to write such a leaf's assessment, so requiring one would stop it permanently. A leaf closed during the run, including an added phase accepted at plan handback, still needs its evidence.
 
@@ -207,6 +215,7 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §Display Contract (the early-merge warning beneath Allow early merges).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Display Contract (the Merged header once GitHub shows every pull request merged).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §What Today's Pages Hold (a run's early merges stand on the Settings tab, then under the pull request, and not on a session's page).
 
 The snapshot adds effective authorization, candidate settings for this PRD before Start, per-repository results, checkpoints with separate merge/deploy/verification outcomes, missing-target grant requests and last-check/error facts. The view renders these facts; it never computes completion from PR state.
 

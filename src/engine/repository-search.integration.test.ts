@@ -525,5 +525,7 @@ describe("worktree folder names for a clash (AC-FOLDER-01)", () => {
     });
     expect(result.named).toEqual([]);
     expect(result.problems).toEqual(["Kiln can’t set up acme/admin: its worktree folder would be acme+admin, which acme/admin-tools would have too."]);
+    // The questions that let Kiln merge name them all the same (Kiln Follow Your Run UI AC-SETTINGS-04).
+    expect(result.unusable).toEqual(["acme+admin", "acme/admin", "other/admin"]);
   });
 });

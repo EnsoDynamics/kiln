@@ -7,11 +7,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
+import { buildSnapshot } from "../engine/snapshot.js";
 import { prdTreeAtHead } from "../engine/worktree-setup.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { runPrdOn } from "../test-support/model-choices.js";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 
 const darwin = it.skipIf(process.platform !== "darwin");
 const UNAVAILABLE = "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit.";
@@ -93,6 +95,11 @@ darwin("names Pause now in kiln status's incompatibility report (AC-PAUSE-02)", 
   await h.engine.start({ refinementConfirmed: true });
   await waitFor(() => existsSync(ready) && h!.engine.record.compatibility?.some(n => n.feature === "takeover") === true);
   expect(h.engine.record.compatibility?.map(n => n.feature)).toContain("takeover");
+  // The page says the phase finishes first, and the terminal never sends the person to a pause it can't have (Kiln Follow Your Run UI AC-PAUSE-01, AC-SESSION-03).
+  expect(h.engine.liveView()).toMatchObject({ available: false, pauses: "never" });
+  const page = buildSnapshot(h.engine);
+  expect(page.pause.words!.now.line).toBe("Kiln can’t stop Claude Code part way here, so it finishes the phase first.");
+  expect(terminalOffer(h.engine, "1", page)).toEqual({ kind: "later", line: "Kiln can’t pause this session. The command shows here once it needs you, so two sessions never work on it at once." });
   await host(h.engine);
   const reason = "Pause now unavailable with Claude Code 2.1.320: PreToolUse hook input had no tool_use_id.";
   // The text report: the live control's reason and the take-over control's reason both name Pause now.

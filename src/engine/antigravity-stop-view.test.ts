@@ -9,7 +9,8 @@ import { describe, expect, it } from "vitest";
 import { antigravityConversationExists, antigravityConversationFile } from "../agents/antigravity-conversation.js";
 import { providerConversationId } from "../control/projection.js";
 import type { AntigravityRunFacts, SessionRecord, SessionRun } from "../state/records.js";
-import { antigravityCommand, antigravityResumeCommand, refusedActionsOf, sessionIdentity } from "./snapshot.js";
+import { refusedActionsOf, sessionIdentity } from "./snapshot.js";
+import { antigravityCommand, antigravityResumeCommand } from "./terminal-commands.js";
 
 const facts = (change: Partial<AntigravityRunFacts> = {}): AntigravityRunFacts => ({ refusals: [], followUps: 0, commands: [], processOwner: "owner-1", ...change });
 const run = (antigravity?: AntigravityRunFacts): SessionRun => ({ startedAt: "2026-12-17T15:00:00Z", ...(antigravity ? { antigravity } : {}) }) as SessionRun;
@@ -53,6 +54,12 @@ describe("an Antigravity CLI session's identity (AC-RUN-05)", () => {
     expect(identity).not.toHaveProperty("failure");
   });
 
+  it("carries Kiln's reason for ending a run, which isn't the agent's last message, and no error the provider gave", () => {
+    const ended = (subtype: string) => sessionIdentity(session([{ ...run(facts({})), result: { subtype, isError: true, text: "Antigravity CLI exited before answering." } } as SessionRun])).failure;
+    expect(ended("antigravity_stop")).toBe("Antigravity CLI exited before answering.");
+    expect(ended("error_during_execution")).toBeUndefined();
+  });
+
   it("is the conversation the control API names for the session", () => {
     expect(providerConversationId(session([]))).toBe("5f0c2a9e");
     expect(providerConversationId(session([], { antigravity: { family: "gemini-4-neon", base: "gemini-4-neon", group: "gemini", skills: [] } } as never))).toBeUndefined();
@@ -61,13 +68,13 @@ describe("an Antigravity CLI session's identity (AC-RUN-05)", () => {
 
 describe("the terminal commands for an Antigravity CLI session (\"Take over and hand back\")", () => {
   it("starts a fresh session with agy in the worktree", () => {
-    expect(antigravityCommand("/work/acme shop", [], "darwin")).toBe("cd '/work/acme shop'\nagy");
+    expect(antigravityCommand("/work/acme shop", [], "darwin")).toBe("cd '/work/acme shop' && agy");
     expect(antigravityCommand("C:\\work\\acme", [], "win32")).toBe("cd 'C:\\work\\acme'; agy");
   });
 
   it("reopens the conversation on the base model with its effort", () => {
-    expect(antigravityResumeCommand("/work/acme-shop", session([]), "darwin")).toBe("cd /work/acme-shop\nagy --conversation 5f0c2a9e --model gemini-4-neon-high");
-    expect(antigravityResumeCommand("/work/acme-shop", session([], { effort: undefined } as never), "darwin")).toBe("cd /work/acme-shop\nagy --conversation 5f0c2a9e --model gemini-4-neon");
+    expect(antigravityResumeCommand("/work/acme-shop", session([]), "darwin")).toBe("cd /work/acme-shop && agy --conversation 5f0c2a9e --model gemini-4-neon-high");
+    expect(antigravityResumeCommand("/work/acme-shop", session([], { effort: undefined } as never), "darwin")).toBe("cd /work/acme-shop && agy --conversation 5f0c2a9e --model gemini-4-neon");
   });
 
   it("refuses a session with no conversation to reopen", () => {

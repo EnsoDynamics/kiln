@@ -47,6 +47,7 @@ The preflight runs once, at the start, while the person is still there. A clean 
   - Replaces in part: AC-LIVE-02 and AC-BOT-01 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (a running preflight offers neither Message Claude, Pause & take over nor a pause, in the browser or by command, and shows why, as final delivery does)
   - Superseded in part by: AC-PAUSE-02 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the reason shown during the preflight names Pause now).
   - Superseded in part by: AC-HAND-01 in `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-prd.md` (the preflight runs on any Continue label, including one naming the next step; with every phase closed, the Preflight row sits above the first audit not counted, or above the pull request when both count).
+  - Superseded in part by: AC-PLAN-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where a row stands, and that Preflight stays one row; the rest remains)
 - [ ] **AC-PREFLIGHT-02 — A clean preflight goes straight on, and its row says what it found.** When the session's report opens `Preflight: ready`, Kiln goes on to the activity the preflight came before, with no pause and no page of its own. The Preflight row then shows **Ready**, how long it took, and "Nothing to settle" beneath it, as a finished phase's row shows its commit. The row does not repeat the stops the report lists; opening it shows them in the full report.
 - [ ] **AC-PREFLIGHT-03 — Items stop the run at Needs you.** When the report opens `Preflight: N items need you`, Kiln stops at Needs you before anything else in the run starts. The page's headline is that line; beneath it are the numbered items as the session wrote them, in the session's order. The page does not repeat the stops the report lists. Its controls, each also a command, do this here:
 
@@ -61,12 +62,18 @@ The preflight runs once, at the start, while the person is still there. A clean 
   - Replaces in part: AC-STOPCHECK-01 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md` (a preflight stop shows no saved check rows)
   - Replaces in part: AC-ACT-02 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (at a preflight stop `kiln reply` and `kiln resume` are refused; the session is reopened in a terminal instead)
   - Superseded in part by: AC-PICK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the page also offers the Models card's Change for phases that haven't started and for the Audits choice; "no other control" covers the stop's own session controls)
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a card on the run page, headed by the report's first line, in place of a page of its own, and **Check again** as the button's name; the rest remains)
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (when its conversation can't be reopened, a command starts a new session to settle the items; the rest remains)
+  - Superseded in part by: AC-WAIVE-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the choice's name; the rest remains)
+  - Superseded in part by: AC-WAIVE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (it asks once before going on; the rest remains)
 
 - AC-PREFLIGHT-04 — retired before the build. It was a setting to turn the preflight off; there is none (AC-PREFLIGHT-01).
 - [ ] **AC-PREFLIGHT-05 — An older method is not an error.** When the run's agent finds no `build-preflight` skill in the installed method, the plan shows no Preflight row and the run starts as it does today.
   - Superseded in part by: AC-AGENTS-04 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the agent whose installed method is checked is the preflight's own agent, from its Audits choice, not one agent for the run; the rest remains).
 - [ ] **AC-PREFLIGHT-06 — A preflight with no report does not hold up the run.** When the session ends without either opening line, Kiln goes on to the activity the preflight came before, as after a clean preflight. The Preflight row shows **No report** as a warning where a clean row shows Ready, with "Ended without a report" beneath it, and opening the row shows how the session ended (AC-STOP-02 in Kiln v1); when no session ran, the row says why instead. A session Kiln will resume after a usage limit has not ended.
   - Replaces in part: AC-AUTO-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a preflight session that hits a usage limit waits too, not only a phase or pull-request session)
+  - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a preflight launch that ended before it began is launched again, up to three launches in all, before it finishes as No report).
+  - Superseded in part by: AC-RETRY-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (when all three ended that way, the Preflight row's reason also says Kiln tried again by itself and how many launches ended this way).
 - AC-PREFLIGHT-07 — retired before the build. It showed the report's stops on the items page; the phase markers are the only heads-up (AC-ATTEND-01, RUN-002).
 
 ### Show Which Phases Need a Person
@@ -78,10 +85,13 @@ A phase marked as needing a person is not a surprise if it is shown before the r
 - AC-ATTEND-02 — retired before the build. It was a line above Start naming where the run would need the person; the markers do that job (AC-ATTEND-01, RUN-002).
 - [ ] **AC-ATTEND-05 — Documents found says when an early merge would stop the run.** When a phase this run will build carries an `**Early merge:**` line and **Allow early merges** is off, a warning directly beneath that checkbox, set apart from the text around it, names each such phase and says the run will stop there until early merges are allowed. Ticking the box removes the warning.
   - Replaces in part: AC-PERMIT-01 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` (what Documents found shows beside Allow early merges)
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where the warning about phases that would stop the run stands; the rest remains)
 - [ ] **AC-ATTEND-03 — A stop in a marked phase says so.** When a marked phase stops at Needs you, a card at the top of the page's main column, above how the session ended, says the phase was planned as needing the person and gives the `**Attended:**` line's text.
   - Replaces in part: AC-CASE-04 and AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (in a marked phase, this card comes first, above the latest launch's card)
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the card on both Needs you screens)
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where the page says that a phase was planned as needing the person; the rest remains)
 - [ ] **AC-ATTEND-04 — A marked phase runs like any other.** Kiln starts and runs a marked phase with the same session and instructions as any other phase, and never holds it back or pauses before it. The marker and AC-ATTEND-03's card are only a heads-up (RUN-001).
+  - Superseded in part by: AC-ALONE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, a marked phase runs alone; the rest remains).
 
 ## Out of Scope
 

@@ -3,17 +3,16 @@
 // Fallbacks AC-ROUTE-05). The recheck itself is proved in merge-waits-and-recovery.integration.test.ts.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
-import NeedsYou from "./NeedsYou.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const REASON = "Kiln couldn't check the Claude Code account: reading its settings failed.";
 function held(accountCheckFailed = false): { markup: string; words: string } {
   const base = needsYouMessageSnapshot();
   const snapshot: Snapshot = { ...base, needsYou: { ...base.needsYou!, kind: "billing", resumeOffered: false, checks: [{ name: "Billing approval", passed: false, reason: true, facts: [REASON] }], ...(accountCheckFailed ? { accountCheckFailed } : {}) } };
-  const markup = render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body.replace(/<!--[\s\S]*?-->/g, "");
+  const markup = renderPage({ snapshot, now: RUNNING_NOW }).body.replace(/<!--[\s\S]*?-->/g, "");
   return { markup, words: markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
 }
 
@@ -25,15 +24,15 @@ describe("a launch held at the account check", () => {
     expect(words).toContain("Account check");
     expect(words).toContain(REASON);
     expect(words).toContain("Check again");
-    for (const gone of ["held for review", "Billing approval", "Review billing", "do not resume AI work"]) expect(words).not.toContain(gone);
+    for (const gone of ["Billing needs a decision", "Billing approval", "Review billing", "do not resume AI work"]) expect(words).not.toContain(gone);
     // What to try is there, closed until asked for.
-    expect(markup).toMatch(/data-account-help[\s\S]*<details(?![^>]*\bopen\b)[^>]*>/);
+    expect(markup).toMatch(/<details(?![^>]*\bopen\b)[^>]*data-account-help/);
     for (const step of ["claude --version", "claude auth status", "claude auth login", "Restart Kiln"]) expect(words).toContain(step);
   });
 
   it("keeps the billing review for a hold that does need a decision", () => {
     const { words } = held();
-    expect(words).toContain("The next AI launch is held for review.");
+    expect(words).toContain("Billing needs a decision");
     expect(words).toContain("Billing approval");
     expect(words).not.toContain("Still stuck?");
   });

@@ -85,6 +85,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
     if (claimed) while (!existsSync(gate)) await new Promise(resolve => setTimeout(resolve, 25));
   }
   const fixture = read(); const params = message.params ?? {};
+  // `endsAt`: the server ends instead of answering this method: the one Kiln checks Codex with (`check`), or the one that does the work (`work`).
+  if (fixture.endsAt?.[workServer ? 'work' : 'check'] === message.method) process.exit(1);
   let result;
   const model = { model: 'gpt-6.1-sol', displayName: 'GPT-6.1-Sol', description: 'Verified contract fixture', supportedReasoningEfforts: [{ reasoningEffort: 'high' }, { reasoningEffort: 'low' }], defaultReasoningEffort: 'low' };
   switch (message.method) {
@@ -93,7 +95,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
     case 'account/read':
       if (++accountReads === 1 && fixture.stallFirstWorkAccountRead && workServer) return;
       if (fixture.accountReadError) { send({ id: message.id, error: { code: -32603, message: 'Fixture account read unavailable' } }); return; }
-      result = { account: fixture.signedOut ? null : { type: fixture.apiKey || (fixture.workApiKey && workServer) ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
+      result = { account: fixture.signedOut ? null : { type: fixture.apiKey || (fixture.workApiKey && workServer) ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: fixture.planType ?? 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
     case 'account/rateLimits/read':
       if (fixture.usageError) { send({ id: message.id, error: { code: -32603, message: 'Fixture usage unavailable' } }); return; }
       result = fixture.usage ?? { accountId: fixture.accountId ?? 'proof-account', ordinaryUsageAllowed: fixture.ordinaryUsageAllowed ?? null, rateLimits: {}, rateLimitsByLimitId: {} }; break;
@@ -110,6 +112,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
     }
     case 'windowsSandbox/readiness': result = { status: fixture.windowsReadiness ?? 'ready' }; break;
     case 'thread/start': case 'thread/resume': {
+      if (fixture.threadError) { send({ id: message.id, error: { code: -32603, message: fixture.threadError } }); return; }
       if (fixture.missingThread && message.method === 'thread/resume') break;
       // The launch-settings probe (waivers "Check Runs"): an ephemeral thread, never saved, with no launch intent.
       if (message.method === 'thread/start' && params.ephemeral === true) {
@@ -124,11 +127,14 @@ createInterface({ input: process.stdin }).on('line', async line => {
       // Recorded codex-cli 0.162.1 contract: cwd is implicit, so it is omitted.
       const sandbox = { type: 'workspaceWrite', writableRoots: params.config.sandbox_workspace_write.writable_roots.filter(root => root !== params.cwd), networkAccess: true };
       result = { model: fixture.mismatch ? 'different-model' : params.model, reasoningEffort: params.config.model_reasoning_effort, modelProvider: 'openai', cwd: params.cwd, approvalPolicy: 'on-request', approvalsReviewer: fixture.badReviewer ? 'user' : 'auto_review', sandbox, instructionSources: [fixture.skill], thread: { id: threadId, sessionId: 'tree-parent', ephemeral: false, path: threadPath() } };
+      if (fixture.unreadableRoot) result.sandbox.writableRoots = [join(fixture.home, "missing")];
       if (fixture.badRoots) result.sandbox.writableRoots = [fixture.home];
       if (fixture.omitRoots) result.sandbox.writableRoots = [];
       break;
     }
     case 'thread/turns/list':
+      // Codex 0.179.0's answer for a conversation in its index whose file has gone, which thread/read still finds.
+      if (fixture.lostThreadFile) { send({ id: message.id, error: { code: -32600, message: `invalid paginated history lineage for ${params.threadId}: missing source rollout` } }); return; }
       if (fixture.pendingChild && params.threadId === 'required-reviewer') {
         writeFileSync(fixture.pendingChild + '.observed', 'child inventory read');
         result = { data: [{ id: 'review-turn', status: existsSync(fixture.pendingChild) ? 'completed' : 'inProgress', items: [] }], nextCursor: null };
@@ -146,7 +152,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
       backgroundCleaned = true;
       if (tool && !fixture.backgroundSurvivesClean) { try { tool.kill(); } catch { /* Already gone. */ } }
       result = {}; break;
-    case 'thread/read': threadId = params.threadId; if (fixture.missingThread || !existsSync(threadPath())) break; result = { thread: { id: threadId, path: threadPath(), status: { type: 'idle' } } }; break;
+    case 'thread/read': threadId = params.threadId; if (fixture.missingThread || !existsSync(threadPath())) { send({ id: message.id, error: { code: -32600, message: 'thread not found' } }); return; } result = { thread: { id: threadId, path: threadPath(), status: { type: 'idle' } } }; break;
     case 'turn/start': {
       const record = saved();
       if (record.conversation?.threadId !== threadId || !record.runs.at(-1).codex.dispatch) throw new Error('Identity and dispatch intent must be saved before work');
@@ -155,12 +161,16 @@ createInterface({ input: process.stdin }).on('line', async line => {
         const consumed = record.codex?.usageRecovery?.consumed;
         if (!consumed?.fingerprint || consumed.fingerprint !== attempt.codex.automaticUsageEvidence?.fingerprint || consumed.accountId !== attempt.codex.account.accountId) throw new Error('Automatic usage permission must be durably consumed before dispatch');
       }
+      // `turnStartError`: Codex answers the prompt with this error, having begun no turn.
+      if (fixture.turnStartError && !fixture.turnBeforeStartError) { send({ id: message.id, error: fixture.turnStartError }); return; }
       turnId = `turn-${history().length + 1}`;
       const turn = { id: turnId, status: 'inProgress', items: [], itemsView: 'full' };
       writeFileSync(historyFile(), JSON.stringify([...history(), turn]));
       raw('event_msg', { type: 'task_started', turn_id: turnId });
       raw('turn_context', { turn_id: turnId, model: fixture.observedMismatch ? 'observed-other' : params.model, effort: params.effort, cwd: process.cwd() });
       send({ method: 'turn/started', params: { threadId, turn } });
+      // `turnBeforeStartError`: the turn above did begin, though the prompt is then answered with `turnStartError`.
+      if (fixture.turnStartError) { send({ id: message.id, error: fixture.turnStartError }); return; }
       if (fixture.dropDispatch) { process.exit(1); }
       result = { turn: { ...turn } };
       const finish = () => {

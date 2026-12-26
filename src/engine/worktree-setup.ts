@@ -82,6 +82,32 @@ export interface PlannedRepository {
 
 export type OriginRead = { ok: true; value: OriginBranches } | { ok: false; error: string };
 
+/**
+ * The source material a run starts from, as the shared branch's local tip holds it (Kiln Follow Your Run UI AC-START-03):
+ *
+ *   { folder: "source-material/tags", shared: "develop", commit: "1a2b…", writtenAs: ["docs/prds/tags", "docs/changes/tags"] }
+ */
+export interface SourceMaterial {
+  /** The folder every start commit must hold identically: the source folder, or a planned PRD's initiative folder. */
+  folder: string;
+  /** The shared branch, and its local tip, where Kiln read the material. */
+  shared: string;
+  commit: string;
+  /** The folders a PRD written from the material would have. */
+  writtenAs: string[];
+}
+
+/** Why a run can't start from a commit whose copy of the source material isn't the one the page shows; undefined when Git's trees match. */
+export async function sourceCopyProblem(git: GitContext, cwd: string, material: SourceMaterial, commit: string, branch: string): Promise<string | undefined> {
+  const [shown, held] = await Promise.all([material.commit, commit].map(one => runGit(git, cwd, ["rev-parse", "--verify", "--quiet", `${one}:${material.folder}`])));
+  if (shown!.exitCode !== 0) return `Kiln couldn’t read ${material.folder} on ${material.shared}. Press Check again.`;
+  if (held!.exitCode !== 0) return `${branch} doesn’t have ${material.folder}. Bring it up to date with ${material.shared}.`;
+  if (held!.stdout.trim() === shown!.stdout.trim()) return undefined;
+  // The shared branch itself, read at origin's tip: only a push or a pull settles it.
+  if (branch === material.shared) return `${material.folder} on origin’s ${branch} isn’t the copy on your local ${branch}. Push or pull ${branch} so both hold the same copy.`;
+  return `${material.folder} on ${branch} isn’t the copy on ${material.shared}. Bring ${branch} up to date with ${material.shared}.`;
+}
+
 export interface FieldCheckInput {
   git: GitContext;
   paths: RepositoryPaths;
@@ -89,6 +115,8 @@ export interface FieldCheckInput {
   /** The PRD directory's tree as Kiln read it, `git rev-parse HEAD:<PRD directory>`. */
   prdTree: string;
   source?: import("../requirements/stages.js").RequirementsOrigin;
+  /** For a start from source material: what the base's local tip must hold. */
+  material?: SourceMaterial;
   /** The PRD's repository first, then the others in list order. */
   repositories: PlannedRepository[];
   /** Each repository's origin, read once for the check; an error is its base field's message. */
@@ -104,6 +132,17 @@ export interface FieldCheckOutcome {
   baseErrors: Record<string, string>;
   /** Per repository not yet set up: the commit its branch would start from (the base's tip, or Kiln's own branch's commit). */
   startCommits: Record<string, string>;
+  /** When the feature branch name is taken: the next free name, and whether the PRD repository's branch of that name is merged into its base (AC-BEGIN-06). */
+  takenBranch?: TakenBranch;
+  /** Every problem with a chosen existing branch, when there is more than the one its field says. */
+  branchProblems?: string[];
+}
+
+export interface TakenBranch {
+  name: string;
+  /** The name with the next free numeric suffix, free locally and on origin in every repository checked. */
+  next: string;
+  merged: boolean;
 }
 
 /** Names joined as a sentence lists them: "a", "a and b", "a, b and c". */
@@ -159,8 +198,8 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
 
   const reusable = new Map<string, boolean>();
   for (const repository of pending) reusable.set(repository.name, await isKilnsOwnBranch(input, repository, true));
-  const branchError = await checkBranchName(input, pending, reusable);
-  if (branchError) errors.featureBranch = branchError;
+  const branch = await checkBranchName(input, pending, reusable);
+  if (branch) errors.featureBranch = branch.message;
 
   for (const repository of repositories) {
     const isPrd = repository === prd;
@@ -181,9 +220,11 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
       if (tip === undefined) message = `${base} isn’t on origin.`;
       else if (isPrd && input.source) {
         const local = await localBranchCommit(input.git, repository.mainCheckoutPath, base);
-        if (!local || (await runGit(input.git, repository.mainCheckoutPath, ["merge-base", "--is-ancestor", tip, local])).exitCode !== 0) message = `Bring the local shared branch ${base} up to date before Start.`;
-        else if (input.source.kind === "prd" ? !(await runGit(input.git, repository.mainCheckoutPath, ["--literal-pathspecs", "ls-tree", local, "--", `${input.source.path}/${input.source.path.split("/").at(-1)}-prd.md`])).stdout.trim() : local !== input.source.commit) message = input.source.kind === "prd" ? `${base} no longer holds the PRD. Reopen this run before Start.` : "The source material's commit changed. Reopen this run before Start.";
-        else startCommits[repository.name] = local;
+        if (!local || (await runGit(input.git, repository.mainCheckoutPath, ["merge-base", "--is-ancestor", tip, local])).exitCode !== 0) message = !input.material || base === input.material.shared ? `Bring the local shared branch ${base} up to date before you start.` : `Bring your local ${base} up to date with origin before you start.`;
+        else if (input.material) message = await sourceCopyProblem(input.git, repository.mainCheckoutPath, input.material, local, base);
+        // Source material Kiln couldn't read is said by its own check, not here.
+        else if (input.source.kind === "prd") message = await startedPrdProblem(input.git, repository.mainCheckoutPath, input.source.path, defaultBaseBranch(origin.value), local, base);
+        if (message === undefined) startCommits[repository.name] = local!;
       } else {
         const commit = reusable.get(repository.name) ? repository.entry!.createdBranch!.commit : tip;
         message = isPrd ? await checkPrdTreeAt(input, repository, base, commit) : await fetchIfMissing(input.git, repository.mainCheckoutPath, base, commit);
@@ -194,28 +235,91 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
     if (isPrd) errors.baseBranch = message;
     else baseErrors[repository.name] = message;
   }
-  return { errors, baseErrors, startCommits };
+  return { errors, baseErrors, startCommits, ...(branch?.taken ? { takenBranch: branch.taken } : {}) };
 }
 
-async function checkBranchName(input: FieldCheckInput, pending: PlannedRepository[], reusable: Map<string, boolean>): Promise<string | undefined> {
+/** Why a base can't start a PRD begun by hand: it doesn't hold the PRD, or not the copy on the shared branch, which is the one the page shows. */
+async function startedPrdProblem(git: GitContext, cwd: string, directory: string, shared: string, commit: string, base: string): Promise<string | undefined> {
+  const holds = (await runGit(git, cwd, ["--literal-pathspecs", "ls-tree", commit, "--", `${directory}/${directory.split("/").at(-1)}-prd.md`])).stdout.trim() !== "";
+  if (base === shared) return holds ? undefined : `${base} no longer holds the PRD. Reopen this run before you start.`;
+  const copy = await localBranchCommit(git, cwd, shared);
+  // A PRD only its own branch holds has no copy on the shared branch to compare with.
+  const compared = copy !== undefined && (await runGit(git, cwd, ["--literal-pathspecs", "ls-tree", copy, "--", directory])).stdout.trim() !== "";
+  if (compared) return await sourceCopyProblem(git, cwd, { folder: directory, shared, commit: copy, writtenAs: [] }, commit, base);
+  return holds ? undefined : `${base} doesn’t have ${directory}. Choose a base branch that holds it, or start from the branch that does.`;
+}
+
+async function checkBranchName(input: FieldCheckInput, pending: PlannedRepository[], reusable: Map<string, boolean>): Promise<{ message: string; taken?: TakenBranch } | undefined> {
   const { featureBranch, baseBranch } = input.settings;
-  if (featureBranch.trim() === "") return "Enter a branch name.";
+  if (featureBranch.trim() === "") return { message: "Enter a branch name." };
   const prd = input.repositories[0]!;
   const valid = await runGit(input.git, prd.mainCheckoutPath, ["check-ref-format", "--branch", featureBranch]);
-  if (valid.exitCode !== 0) return "That isn’t a valid branch name.";
+  if (valid.exitCode !== 0) return { message: "That isn’t a valid branch name." };
+  const checked = pending.filter((repository) => !reusable.get(repository.name));
+  const isTaken = async (repository: PlannedRepository, name: string) =>
+    (await localBranchCommit(input.git, repository.mainCheckoutPath, name)) !== undefined || (input.origins.get(repository.name)?.ok === true && (input.origins.get(repository.name) as { ok: true; value: OriginBranches }).value.branches.has(name));
   const taken: string[] = [];
-  for (const repository of pending) {
-    if (reusable.get(repository.name)) continue;
-    const local = await localBranchCommit(input.git, repository.mainCheckoutPath, featureBranch);
-    const origin = input.origins.get(repository.name);
-    const onOrigin = origin?.ok === true && origin.value.branches.has(featureBranch);
-    if (local !== undefined || onOrigin) taken.push(repository.label ?? repository.name);
-  }
+  for (const repository of checked) if (await isTaken(repository, featureBranch)) taken.push(repository.label ?? repository.name);
   if (taken.length === 0) return undefined;
+  const next = await nextFreeName(featureBranch, async (name) => {
+    for (const repository of checked) if (await isTaken(repository, name)) return true;
+    return false;
+  });
+  // A start from source material always cuts a new branch, so its message says what the taken branch holds and offers the next free name (requirements stages AC-BEGIN-06).
+  const fromSource = input.source !== undefined && input.source.kind !== "prd";
   if (!input.multiRepository) {
-    return `That branch already exists. Choose a name no branch has; a new name starts this PRD over from ${baseBranch || "the base branch"}.`;
+    const base = baseBranch || "the base branch";
+    const plain = `That branch already exists. Choose a name no branch has; a new name starts this PRD over from ${base}.`;
+    if (!fromSource || featureBranch === baseBranch) return { message: plain };
+    const about = baseBranch ? await describeTakenBranch(input, prd, featureBranch, baseBranch) : undefined;
+    if (about === undefined) return { message: plain, taken: { name: featureBranch, next, merged: false } };
+    const message = about.merged
+      ? `${featureBranch} already exists ${about.where}, holding nothing ${base} doesn’t have. A new name is cut from ${base}, not from that branch.`
+      : `${featureBranch} already exists ${about.where}, with ${about.ahead} ${about.ahead === 1 ? "commit" : "commits"} ${base} doesn’t have; the last, “${about.subject}”, ${about.when}. Kiln won’t build on a branch it didn’t make: it may be someone’s live work. If those commits belong to this work, merge them into ${base} and reopen; a new name is cut from ${base}.`;
+    return { message, taken: { name: featureBranch, next, merged: about.merged } };
   }
-  return `That branch already exists in ${joinNames(taken)}. Choose a name no branch has in any repository; a new name starts this PRD over from each repository’s base branch.`;
+  return { message: `That branch already exists in ${joinNames(taken)}. Choose a name no branch has in any repository; a new name starts this PRD over from each repository’s base branch.`, ...(fromSource ? { taken: { name: featureBranch, next, merged: false } } : {}) };
+}
+
+/**
+ * The name with the first numeric suffix no branch has, counting on from the name's own suffix:
+ *   nextFreeName("feature/gift-cards", taken) // "feature/gift-cards-2", or "-3" when "-2" is taken too
+ *   nextFreeName("feature/gift-cards-2", taken) // "feature/gift-cards-3"
+ *   nextFreeName("feature/aug-3569", taken) // "feature/aug-3569-2"
+ */
+export async function nextFreeName(name: string, isTaken: (name: string) => Promise<boolean>): Promise<string> {
+  // Only a small suffix, as this rule makes, is counted on from; a ticket or year number gets "-2" appended.
+  const suffixed = /^(.*)-([2-9]|[1-9]\d)$/.exec(name);
+  const stem = suffixed ? suffixed[1]! : name;
+  for (let n = suffixed ? Number(suffixed[2]) + 1 : 2; ; n++) {
+    const candidate = `${stem}-${n}`;
+    if (!(await isTaken(candidate))) return candidate;
+  }
+}
+
+/**
+ * What the PRD repository's branch of a taken name holds against the base's tip on origin: where
+ * it is, whether it is merged, how many commits the base lacks and its last commit. Undefined when
+ * origin or the commits can't be read; the message then says only that the branch exists.
+ */
+async function describeTakenBranch(input: FieldCheckInput, repository: PlannedRepository, name: string, base: string): Promise<{ where: string; merged: boolean; ahead: number; subject: string; when: string } | undefined> {
+  const origin = input.origins.get(repository.name);
+  if (origin?.ok !== true) return undefined;
+  const baseTip = origin.value.branches.get(base);
+  const remote = origin.value.branches.get(name);
+  const local = await localBranchCommit(input.git, repository.mainCheckoutPath, name);
+  const commit = local ?? remote;
+  if (baseTip === undefined || commit === undefined) return undefined;
+  if (await fetchIfMissing(input.git, repository.mainCheckoutPath, base, baseTip)) return undefined;
+  if (local === undefined && await fetchIfMissing(input.git, repository.mainCheckoutPath, name, commit)) return undefined;
+  const where = local !== undefined && remote !== undefined ? "here and on origin" : local !== undefined ? "in this checkout" : "on origin";
+  const count = await runGit(input.git, repository.mainCheckoutPath, ["rev-list", "--count", `${baseTip}..${commit}`]);
+  const last = await runGit(input.git, repository.mainCheckoutPath, ["log", "-1", "--format=%s%x00%cI", commit]);
+  if (count.exitCode !== 0 || last.exitCode !== 0) return undefined;
+  const ahead = Number(count.stdout.trim());
+  const [subject = "", date = ""] = last.stdout.trim().split("\0");
+  const when = `on ${new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+  return { where, merged: ahead === 0, ahead, subject, when };
 }
 
 /**
@@ -347,9 +451,19 @@ export async function checkWorktreePath(git: GitContext, mainCheckoutPath: strin
 /** The path with its nearest existing ancestor replaced by that ancestor's real path. */
 export function realPathOfNearestAncestor(path: string): string {
   let existing = path;
-  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
-  const rest = relative(existing, path);
-  return rest === "" ? realpathSync.native(existing) : join(realpathSync.native(existing), rest);
+  // A finished phase can remove its worktree after Git lists it. Resolve in one call
+  // per level so the directory cannot disappear between an existence check and realpath.
+  for (;;) {
+    try {
+      const ancestor = realpathSync.native(existing);
+      return join(ancestor, relative(existing, path));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const parent = dirname(existing);
+      if (parent === existing || (code !== "ENOENT" && code !== "ENOTDIR")) throw error;
+      existing = parent;
+    }
+  }
 }
 
 export function comparable(path: string): string {
@@ -364,7 +478,7 @@ export type SetupOutcome = { ok: true } | { ok: false; error: string };
  * interrupted: a worktree at the path on the branch is done, unless Git left it `locked
  * initializing`; Kiln's own branch with no worktree gets `git worktree add <path> <branch>`; no
  * branch gets `git worktree add --no-track -b <branch> <path> <baseCommit>`. `again` ends the
- * half-made message: "then press Start again." or "then ask again.".
+ * half-made message: "then press Start the build again." or "then ask again.".
  */
 export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, branch: string, again: string, askOrigin = true, label = entry.name): Promise<SetupOutcome> {
   const path = expandHome(entry.worktreePath);

@@ -2,9 +2,11 @@
 // (technical design, "Output and progress"). Everything here is derived from the saved events,
 // so it can be rebuilt from `events.jsonl`; nothing is interpreted beyond what the table gives.
 
-import { STEP_LABELS, STEP_NAMES, type StepName, type StepStart } from "../state/records.js";
-import { runsGitCommit, runsGitPush } from "./bash-command.js";
+import { STEP_NAMES, stepLabel, type StepName, type StepStart } from "../state/records.js";
+import { runsGitCommit, runsGitLanding, runsGitPush } from "./bash-command.js";
 import { toolMainInput } from "./tool-main-input.js";
+import { isModelResponse } from "./run-verdict.js";
+import { AgentActivity, namedAction, type LineAction } from "./agent-activity.js";
 import { optionalStepOf, type OptionalStep } from "../state/optional-steps.js";
 
 /**
@@ -36,6 +38,11 @@ export interface OutputLine {
   parentThreadId?: string;
   role?: string;
   timestampSource?: "arrival" | "turn" | "recovery";
+  /** The action this line starts, or belongs to: what it printed, or what the subagent it started did. */
+  actionId?: string;
+  /** On the line that starts an action: what it does and to what, `Run` and `npm test`. */
+  verb?: string;
+  target?: string;
 }
 
 /** A piece of text a session is writing, before its finished line arrives. */
@@ -102,12 +109,12 @@ export function currentStep(steps: StepStart[]): StepName | undefined {
   return current;
 }
 
-/** Every step with its state, in order and by the name it is shown by: started steps below the current one are finished. */
-export function stepStates(steps: StepStart[], agentId?: string): { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved"; startedAt?: string }[] {
+/** Every step with its state, in order and by the name it is shown by: started steps below the current one are finished. `mergesBack`: the phase works on a branch of its own. */
+export function stepStates(steps: StepStart[], agentId?: string, mergesBack = false): { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved"; startedAt?: string }[] {
   const current = currentStep(steps);
   const currentIndex = current === undefined ? -1 : STEP_NAMES.indexOf(current);
   return STEP_NAMES.map((stored, index) => {
-    const name = STEP_LABELS[stored];
+    const name = stepLabel(stored, mergesBack);
     const start = steps.find((step) => step.name === stored);
     if (agentId === "codex") return { name, state: start ? "observed" as const : "unobserved" as const, ...(start ? { startedAt: start.startedAt } : {}) };
     if (!start) return { name, state: "unreached" as const };
@@ -136,8 +143,8 @@ export class SessionOutputReader {
   private readonly commitTimes: string[] = [];
   /** The test-hardening skill was called, whether or not its step started: a commit after it starts Test & commit (AC-PROG-01). */
   private testHardeningCalled = false;
-  /** Top-level tool calls with no tool_result yet, oldest first, by tool_use id. */
-  private readonly openToolCalls = new Map<string, { text: string; since: string }>();
+  /** What the agent said last and is running, for the session's card. */
+  activity = new AgentActivity();
 
   /**
    * `phaseSteps` false keeps the first-commit rule for sessions that aren't implementation phases,
@@ -147,8 +154,13 @@ export class SessionOutputReader {
    * `askedToSkip`: the optional steps the phase was asked to skip. A skipped review's skill opening
    * starts nothing; only its reviewer being sent to the skill's file does (Kiln Optional
    * Implementation Steps AC-SHOW-02, AC-SHOW-05).
+   *
+   * `mergesBack`: the phase works on a branch of its own, so its last step is its merge back, which
+   * starts at the first rebase, merge, pull or push after its Commit (Kiln Parallel Phases).
+   *
+   * `folder`: where the session works, so a path inside it is shown from there.
    */
-  constructor(startLine = 0, private readonly options: { phaseSteps?: boolean; askedToSkip?: readonly OptionalStep[] } = {}) {
+  constructor(startLine = 0, private readonly options: { phaseSteps?: boolean; askedToSkip?: readonly OptionalStep[]; mergesBack?: boolean; folder?: string } = {}) {
     this.lineCount = startLine;
   }
 
@@ -170,23 +182,19 @@ export class SessionOutputReader {
     }
   }
 
-  /**
-   * The top-level tool call that has been waiting longest for its result, as its output line
-   * shows it (Kiln Phase Progress Steps AC-PROG-02). Skill calls are left out: they return at once.
-   *
-   *   reader.runningToolCall  // { text: "Bash npm test", since: "2026-12-05T21:41:00Z" }
-   */
-  get runningToolCall(): { text: string; since: string } | undefined {
-    return this.openToolCalls.values().next().value;
+  readEvent(event: StreamEvent, at: string): OutputLine[] {
+    // A new run starts with init, and a turn ends with its result: a call still open then never returns.
+    if ((event.type === "system" && event.subtype === "init") || event.type === "result") this.activity.endTurn();
+    const lines = this.linesOf(event, at);
+    for (const line of lines) this.activity.read(line);
+    return lines;
   }
 
-  readEvent(event: StreamEvent, at: string): OutputLine[] {
+  private linesOf(event: StreamEvent, at: string): OutputLine[] {
     const lines: OutputLine[] = [];
-    const add = (source: OutputSource, text: string) => lines.push({ line: ++this.lineCount, at, source, text });
+    const add = (source: OutputSource, text: string, action: LineAction = {}) => lines.push({ line: ++this.lineCount, at, source, text, ...action });
     const parent = event.parent_tool_use_id ?? undefined;
 
-    // A new run starts with init, and a turn ends with its result: a call still open then never returns.
-    if ((event.type === "system" && event.subtype === "init") || event.type === "result") this.openToolCalls.clear();
     if (event.type === "permission_denied" || (event.type === "system" && event.subtype === "permission_denied")) {
       add("tool", `denied ${String(event.tool_name ?? event.tool ?? "")}`.trim());
       return lines;
@@ -195,12 +203,13 @@ export class SessionOutputReader {
       for (const block of contentBlocks(event)) {
         if (parent !== undefined) {
           const source = this.reviewerCalls.has(parent) ? "reviewer" : "subagent";
-          if (block.type === "text" && block.text) add(source, block.text);
-          else if (block.type === "tool_use" && block.name === "SubagentHandback") add(source, String(block.input?.message ?? ""));
-          else if (block.type === "tool_use") add(source, toolLineText(block));
+          const under = { actionId: parent };
+          if (block.type === "text" && block.text) add(source, block.text, under);
+          else if (block.type === "tool_use" && block.name === "SubagentHandback") add(source, String(block.input?.message ?? ""), under);
+          else if (block.type === "tool_use") add(source, toolLineText(block), { ...under, ...this.named(block) });
           continue;
         }
-        if (block.type === "text" && block.text) add("claude", block.text);
+        if (block.type === "text" && block.text) add(isModelResponse(event) ? "claude" : "stderr", block.text); // Claude Code's own notices, a used-up limit's and an API error's, are nothing the agent said (Kiln Follow Your Run UI AC-NOW-01).
         else if (block.type === "tool_use") this.readTopLevelToolCall(block, at, add);
       }
       return lines;
@@ -210,10 +219,9 @@ export class SessionOutputReader {
         if (block.type !== "tool_result") continue;
         if (block.tool_use_id !== undefined) {
           this.openReviewerCalls.delete(block.tool_use_id);
-          this.openToolCalls.delete(block.tool_use_id);
           if (this.skillCalls.has(block.tool_use_id)) continue;
         }
-        add(block.is_error ? "stderr" : "out", toolResultText(block.content));
+        add(block.is_error ? "stderr" : "out", toolResultText(block.content), block.tool_use_id === undefined ? {} : { actionId: block.tool_use_id });
       }
     }
     return lines;
@@ -248,12 +256,13 @@ export class SessionOutputReader {
     return { line: ++this.lineCount, at, source: "exit", text };
   }
 
-  private readTopLevelToolCall(block: ContentBlock, at: string, add: (source: OutputSource, text: string) => void): void {
+  private readTopLevelToolCall(block: ContentBlock, at: string, add: (source: OutputSource, text: string, action?: LineAction) => void): void {
     const name = block.name ?? "";
+    const action: LineAction = { ...(block.id ? { actionId: block.id } : {}), ...this.named(block) };
     if (name === "Skill") {
       const skill = String(block.input?.skill ?? "");
       if (block.id) this.skillCalls.add(block.id);
-      add("skill", `Skill ${skill}`);
+      add("skill", `Skill ${skill}`, action);
       if (bareSkillName(skill) === "test-hardening") this.testHardeningCalled = true;
       const step = STEP_SKILLS[bareSkillName(skill)];
       // In a phase asked to skip a review, its skill opening starts nothing and is not the last skill seen (AC-SHOW-05).
@@ -279,10 +288,13 @@ export class SessionOutputReader {
       const command = String(block.input?.command ?? "");
       if (runsGitCommit(command)) this.sawCommit(at);
       if (runsGitPush(command)) this.sawPush(at);
+      else if (this.options.mergesBack && this.started("Commit") && runsGitLanding(command)) this.startStep("Push", at);
     }
-    const text = toolLineText(block);
-    if (block.id) this.openToolCalls.set(block.id, { text, since: at });
-    add("tool", text);
+    add("tool", toolLineText(block), action);
+  }
+
+  private named(block: ContentBlock): LineAction {
+    return namedAction(block.name ?? "tool", block.input, this.options.folder);
   }
 
   /**
@@ -318,11 +330,14 @@ export class SessionOutputReader {
     return this.steps.some((step) => step.name === name);
   }
 
-  /** Steps stay in the order they started: Test & commit can start back at an earlier commit. */
+  /**
+   * Steps stay in the order they started: Test & commit can start back at an earlier commit. Steps
+   * whose lines were read in the same millisecond keep plan order.
+   */
   private startStep(name: StepName, at: string): void {
     if (this.started(name)) return;
     this.steps.push({ name, startedAt: at });
-    this.steps.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0));
+    this.steps.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : STEP_NAMES.indexOf(a.name) - STEP_NAMES.indexOf(b.name)));
   }
 }
 

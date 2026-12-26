@@ -73,6 +73,8 @@ Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-tec
 
 ## The Home List
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (a run whose only session Kiln can't check leaves **Working now**, reads **Checking session**, and can't be set aside until the check settles).
+
 ### Placing (AC-GROUP-01, AC-GROUP-05, AC-DONE-02)
 
 The scan reads what it reads today and hands one set of facts for each piece of work to a placing function with no Git or network access of its own. The function returns the group. It applies the rows of AC-GROUP-01's table in order, from these facts:
@@ -97,6 +99,8 @@ The folder check covers only a run that has started, finished setting up and not
 **A run this home is starting** keeps the placing its record and files give until its controller answers (AC-GROUP-05). `kiln run` takes its instance lock well before it serves its control API, so in between the probe finds it live and unreadable; read that way, opening a Needs you line would move it to Idle. Such a run is one the home spawned whose view hasn't answered yet; one that never answers within the home's minute for opening it stops counting as starting, and its line then says Kiln can't read its state. On the exit page it counts as a run whose state can't be read (§The exit page). **A live run that is slow to answer** keeps its line where its last answer placed it: when a probe gets no readable answer from the run's Kiln at the same address within 30 seconds of that run's last readable answer, the line is placed by that answer, so a busy run's line doesn't move between its group and Idle on every probe. Only the placing of lines, and what follows from it (Set aside, the quiet line of runs that keep running), holds an answer this way; such a line can be set aside during those seconds, and is taken back out if its run shows working. The runs Exit Kiln and Ctrl+C would stop, the title's count and `kiln status` go by each probe's own answer, so a run that may be working is never passed over as quiet.
 
 **A run paused by Pause now** is never placed under Needs you. A Pause now hold is a takeover hold of any kind except delivery recovery, read as the run's own header reads it. From Pause now until the release the run is working and its line carries the header's words, "Pausing {activity}", even after Claude's process has exited and the stop is recorded. Once the hold has released, the line is Idle with the state `paused`, worded as the header words it, "Paused in {activity}", until the activity runs again or advances. A live run gives both facts in its status `line` (§Interfaces), from the same reading its header uses. For a run that isn't running they come from the hold saved in its record: a released hold is `paused`, and nothing else in the record is, not even a Pause after it had reached; one not yet released is `not_running`. Only a running Kiln finishes the pause, when `kiln run` starts again, and the release can wait on a process Claude started or a terminal holding the conversation, so the record alone can't say the run is paused. A delivery-recovery hold, for an uncertain message, stays a Needs you stop.
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Showing Working Only While It Is (once the pausing session's process has ended, the run leaves Working now for Idle with no running clock, while keeping its "Pausing {activity}" words until the hold is released).
 
 The list is `needsYou`, `workingNow`, `idle`, `ready`, `notReady`, `finished`, `setAside`, in that order. Within a group, lines are ordered by when their documents last changed, latest first (§What a line says), except Finished (AC-DONE-01). The folded group of PRDs with nothing showing live work goes (AC-GROUP-01).
 
@@ -227,6 +231,10 @@ The home posts a stop request to the run's control API with the exit notice. The
 The home's last terminal line says it was exited from the page or the command line and gives the command that opens it again.
 
 ### A run's own Exit Kiln (AC-EXIT-08)
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §What is held (an instruction whose result Kiln can’t tell holds back neither an exit nor its cancellation).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §One predicate and §Command line (a run whose session Kiln can't check stays among the runs an exit stops; **Exit after the current step** waits for the check to settle, and **Exit now** stays available).
 
 On a run a live home started, the run's `exit` control is unavailable, with a reason that says to exit the home screen. Its header's Exit Kiln leads to that home's exit page, and `kiln exit` for that run is refused with the same reason and the home command as its next step.
 

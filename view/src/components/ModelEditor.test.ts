@@ -1,7 +1,8 @@
-// The picker (Kiln Accounts and Usage AC-DEFAULTS-04, AC-DEFAULTS-05, mockups 9, 10 G and 11): each
-// agent is an option with its headline usage on a meter, its threshold mark while one is in view,
-// and the position it already holds in the row. The chosen agent's headline follows the model
-// chosen, by the launch decision's counted-limits rule.
+// The model editor (Kiln Follow Your Run UI AC-MODELS-02, AC-MODELS-03): each provider is a button
+// with how much of its limit is used, and the position it already holds in the row, where it can't
+// be picked; then the models it offers and the efforts the chosen one takes, each a button. The
+// chosen provider's usage follows the model chosen, by the launch decision's counted-limits rule.
+// Pressing them is proved in a real browser.
 process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
@@ -13,7 +14,9 @@ import type { EditorAgent } from "../lib/models.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const option = (markup: string, agentId: string) => /<button type="button" class="opt[\s\S]*?<\/button>/g.exec(markup.slice(markup.indexOf(`data-agent="${agentId}"`) - 200))?.[0] ?? "";
+const option = (markup: string, value: string) => new RegExp(`<button[^>]*data-value="${value}"[^>]*>[\\s\\S]*?</button>`).exec(markup)?.[0] ?? "";
+/** The buttons of one line, each value with whether it is pressed. */
+const line = (markup: string, label: string) => [...new RegExp(`aria-label="${label}">([\\s\\S]*?)</div>`).exec(markup)![1]!.matchAll(/aria-pressed="(true|false)" data-value="([^"]+)"/g)].map(match => [match[2], match[1] === "true"]);
 
 const AGENTS: EditorAgent[] = [
   { agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus, latest (Opus 5.5)", efforts: ["high", "low"] }] },
@@ -28,23 +31,16 @@ const entries = (): AccountEntry[] => {
 const FAMILY_MODEL: Record<string, string> = { opus: "claude-opus-5-5", sol: "gpt-6.2-sol", astra: "gpt-6.2-astra", "composer-2.5": "composer-2.5", "claude-opus-4-8": "claude-opus-4-8" };
 const usage = (change: Partial<PickerUsage> = {}): PickerUsage => ({ entries: entries(), models: {}, modelOf: (_agent, value) => FAMILY_MODEL[value], ...change });
 const picker = (agentId: string, value: string, change: Partial<PickerUsage> = {}) =>
-  strip(render(ModelEditor, { props: { agents: AGENTS, agentId, value, effort: "high", label: "Standard · Fallback 1", title: "Standard · Fallback 1", usage: usage(change), onchange: () => {} } }).body);
+  strip(render(ModelEditor, { props: { agents: AGENTS, agentId, value, effort: "high", title: "Standard, fallback 1", usage: usage(change), startOf: () => undefined, onpick: () => {} } }).body);
 
-describe("the picker's options (AC-DEFAULTS-04)", () => {
-  it("offers each agent marked the way a selected radio button is, with its headline usage", () => {
+describe("the providers", () => {
+  it("offers each one with its headline usage, the chosen one pressed, in a group named for the choice", () => {
     const body = picker("claude_code", "opus");
-    expect([...body.matchAll(/aria-pressed="(true|false)" data-agent="([^"]+)"/g)].map(match => [match[2], match[1]])).toEqual([["claude_code", "true"], ["codex", "false"], ["cursor", "false"]]);
+    expect(line(body, "Provider")).toEqual([["claude_code", true], ["codex", false], ["cursor", false]]);
     expect(text(option(body, "claude_code"))).toBe("Claude Code Weekly 84% used");
-    // An agent not chosen shows its account's headline, as the Accounts card's one line does.
+    // A provider not chosen shows its account's headline, as the Accounts card's one line does.
     expect(text(option(body, "codex"))).toBe("Codex Weekly 31% used");
-    expect(text(body)).toMatch(/^Standard · Fallback 1 Claude Code/);
-    // Each headline sits on a meter filled to its reading.
-    expect(option(body, "claude_code")).toMatch(/class="fill[^"]*" style="width: 84%;"/);
-    expect(option(body, "codex")).toMatch(/class="fill[^"]*" style="width: 31%;"/);
-    // The chosen agent carries the selected mark, as a selected radio button does; the others don't.
-    expect(option(body, "claude_code")).toMatch(/class="opt\b[^"]*\bon\b/);
-    expect(option(body, "codex")).not.toMatch(/class="opt\b[^"]*\bon\b/);
-    expect(option(body, "cursor")).not.toMatch(/class="opt\b[^"]*\bon\b/);
+    expect(body).toContain('role="group" aria-label="Standard, fallback 1"');
   });
 
   it("gives the chosen agent the headline of the model chosen: a Codex limit with a modelSlug only for that model", () => {
@@ -57,16 +53,11 @@ describe("the picker's options (AC-DEFAULTS-04)", () => {
     expect(text(option(picker("cursor", "claude-opus-4-8"), "cursor"))).toBe("Cursor CLI Usage is unknown");
   });
 
-  it("marks each meter at the agent's threshold while thresholds are in view, and not otherwise", () => {
-    const marked = picker("claude_code", "opus", { thresholds: { claude_code: 80, codex: 95, cursor: 80 } });
-    expect(option(marked, "claude_code")).toMatch(/class="tick[^"]* past"[^>]*data-threshold="80"/);
-    expect(option(marked, "codex")).toMatch(/data-threshold="95"/);
-    expect(picker("claude_code", "opus")).not.toMatch(/class="tick/);
-  });
-
-  it("says which other position of the row an agent already holds", () => {
+  it("says which other position of the row a provider already holds, which can't be picked", () => {
     const body = picker("codex", "sol", { taken: { claude_code: "First choice" } });
     expect(text(option(body, "claude_code"))).toBe("Claude Code Weekly 84% used Already First choice");
+    expect(option(body, "claude_code")).toMatch(/^<button[^>]*disabled/);
+    expect(option(body, "cursor")).not.toMatch(/^<button[^>]*disabled/);
     expect(text(option(body, "codex"))).not.toContain("Already");
   });
 
@@ -87,10 +78,18 @@ describe("the picker's options (AC-DEFAULTS-04)", () => {
   });
 });
 
-describe("the picker's model and effort (AC-DEFAULTS-05)", () => {
-  it("lists the chosen agent's own models and efforts after the options", () => {
+describe("the model and the effort", () => {
+  it("lists the chosen provider's own models, then the efforts the chosen model takes, and no Save", () => {
     const body = picker("codex", "astra");
-    expect([...body.matchAll(/<option value="([^"]+)"/g)].map(match => match[1])).toEqual(["sol", "astra", "high"]);
-    expect([...body.matchAll(/<option value="([^"]+)"[^>]*selected/g)].map(match => match[1])).toEqual(["astra", "high"]);
+    expect(line(body, "Model")).toEqual([["sol", false], ["astra", true]]);
+    expect(line(body, "Effort")).toEqual([["high", true]]);
+    expect(line(picker("claude_code", "opus"), "Effort")).toEqual([["high", true], ["low", false]]);
+    expect(text(body)).not.toMatch(/Save/);
+  });
+
+  it("offers no effort for a model that takes none, and Cursor's models with a search", () => {
+    const body = picker("cursor", "composer-2.5");
+    expect(body).not.toContain('aria-label="Effort"');
+    expect(body).toContain('type="search" aria-label="Search Cursor’s models"');
   });
 });

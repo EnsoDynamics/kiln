@@ -5,7 +5,9 @@
 //
 // KILN_STANDIN_SCENARIO names a JSON file: { "sessions": [ { "actions": [ … ] }, … ] }; each
 // launch takes the next session. Audit launches take `auditSessions` and build preflight launches
-// `preflightSessions` in the same way, and a requirements plan read `planSessions`, each with its own count. Every launch is logged, with its arguments and prompt, to
+// `preflightSessions` in the same way, and a requirements plan read `planSessions`, each with its own count.
+// With "phaseSessions": { "1": [ … ], "2": [ … ] }, a phase session takes the next of its own phase's, so
+// phases running at once don't depend on which launches first. Every launch is logged, with its arguments and prompt, to
 // <scenario>.calls.jsonl, with its PATH. Actions:
 //   { "skill": "enso-method:implement-from-requirements" }   a top-level Skill call
 //   { "text": "Building phase 1." }                           an assistant text block
@@ -57,7 +59,9 @@
 // "[Request interrupted by user for tool use]", a result with subtype error_during_execution,
 // and exit code 1 for the request, 0 for SIGINT.
 
+import { Buffer } from "node:buffer";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -81,7 +85,8 @@ delete process.env.GIT_TRACE2_EVENT;
 // Kiln's helper calls, which aren't sessions and take no scenario: the account, `/usage` and
 // the Agent SDK's model list. Each is logged with its working directory and process id to
 // <scenario>.helpers.jsonl. KILN_STANDIN_ACCOUNT names a JSON file to print for
-// `auth status --json`; KILN_STANDIN_MODELS one holding { "models": [ … ] } or { "fail": "…" }.
+// `auth status --json`; KILN_STANDIN_MODELS one holding { "models": [ … ] } or { "fail": "…" }, which
+// with "modelsOnly" leaves the skill reads working.
 // Without them, the account is signed in on a Max plan and the usage and models are proof
 // gate 1's recordings.
 const fixtures = fileURLToPath(new URL("../fixtures/proof-gate-1/", import.meta.url));
@@ -108,10 +113,12 @@ if (!isSession && args[0] === "-p" && args[1] === "/usage") {
 if (!isSession && args.includes("--input-format")) {
   const skillsRead = args.includes("--setting-sources=user,project,local");
   logHelper(skillsRead ? "skills" : "models");
+  if (skillsRead && process.env.KILN_STANDIN_SKILLS_DISCONNECT) process.exit(1);
   const metadataWait = skillsRead ? process.env.KILN_STANDIN_SKILLS_WAIT : process.env.KILN_STANDIN_MODELS_WAIT;
   while (metadataWait && !existsSync(metadataWait)) await new Promise(resolve => setTimeout(resolve, 25));
   const modelsPath = process.env.KILN_STANDIN_MODELS;
-  const answer = modelsPath ? JSON.parse(readFileSync(modelsPath, "utf8")) : { models: JSON.parse(readFileSync(join(fixtures, "supported-models.json"), "utf8")).models };
+  const given = modelsPath ? JSON.parse(readFileSync(modelsPath, "utf8")) : undefined;
+  const answer = given && !(skillsRead && given.modelsOnly) ? given : { models: JSON.parse(readFileSync(join(fixtures, "supported-models.json"), "utf8")).models };
   if (answer.fail) {
     process.stderr.write(`${answer.fail}\n`);
     process.stderr.write("", () => process.exit(1));
@@ -173,7 +180,7 @@ const keepRecord = (type, message) => {
   // Owner-only, as Claude Code writes it: a looser umask must not make Kiln read the history as unsafe.
   appendFileSync(path, `${JSON.stringify({ type, sessionId, timestamp: new Date().toISOString(), cwd: process.cwd(), message })}\n`, { mode: 0o600 });
 };
-// Launched with --settings, the stand-in runs each hook command Kiln gave it, as Claude Code
+// Launched with --settings, the stand-in processes each hook Kiln gave it, as Claude Code
 // does: PreToolUse before a tool runs (a deny, or exit 2, and the tool doesn't run), PostToolUse
 // or PostToolUseFailure after its result, then PostToolBatch (continue: false ends the turn).
 // Each hook call is logged to <scenario>.hooks.jsonl. KILN_STANDIN_HOOK_MUTATION changes what
@@ -184,7 +191,15 @@ const keepRecord = (type, message) => {
 // their results, and a PostToolBatch hook that fails (exit 2) stops the session, as Claude Code's
 // does: its result has no text and `terminal_reason: hook_stopped`.
 const hookSettings = (() => { const value = flag("--settings"); return value ? JSON.parse(value).hooks ?? {} : {}; })();
-const runHooks = (eventName, fields) => (hookSettings[eventName] ?? []).flatMap(group => (group.hooks ?? []).map(hook => {
+const checkpointPath = fileURLToPath(new URL("../../dist/live/checkpoint-hook.js", import.meta.url));
+const runHooks = async (eventName, fields) => {
+  const answers = [];
+  for (const group of hookSettings[eventName] ?? []) {
+    for (const hook of group.hooks ?? []) answers.push(await runHook(hook, eventName, fields));
+  }
+  return answers;
+};
+const runHook = async (hook, eventName, fields) => {
   const mutation = process.env.KILN_STANDIN_HOOK_MUTATION;
   const input = { session_id: sessionId, hook_event_name: eventName, ...fields };
   if (mutation === "no-tool-use-id" || mutation === "no-post-tool-use-id" && eventName === "PostToolUse") delete input.tool_use_id;
@@ -196,35 +211,42 @@ const runHooks = (eventName, fields) => (hookSettings[eventName] ?? []).flatMap(
     appendFileSync(`${scenarioPath}.hooks.jsonl`, `${JSON.stringify({ event: eventName, input, status: 2, stdout: "", stderr: "hook failed" })}\n`);
     return { status: 2, output: undefined };
   }
-  const run = spawnSync(hook.command, hookArgs, { input: JSON.stringify(input), encoding: "utf8", timeout: (hook.timeout ?? 60) * 1000 });
-  appendFileSync(`${scenarioPath}.hooks.jsonl`, `${JSON.stringify({ event: eventName, input, status: run.status, stdout: run.stdout, stderr: run.stderr })}\n`);
+  // Only plain scripted workflows can share the handler. Mutations, live interactions
+  // and any change to the command under test exercise the actual subprocess and timeout.
+  const inProcess = scriptedWorkflow && !mutation && hook.type === "command" && hook.command === process.execPath
+    && hookArgs.length === 2 && hookArgs[0] === checkpointPath && hook.timeout === 10 && hook.onFailure === "block";
+  const json = JSON.stringify(input);
+  const run = inProcess
+    ? await (await import("../../dist/live/checkpoint-handler.js")).runCheckpoint(hookArgs[1], [Buffer.from(json)])
+    : spawnSync(hook.command, hookArgs, { input: json, encoding: "utf8", timeout: (hook.timeout ?? 60) * 1000 });
+  appendFileSync(`${scenarioPath}.hooks.jsonl`, `${JSON.stringify({ event: eventName, input, inProcess, status: run.status, stdout: run.stdout, stderr: run.stderr })}\n`);
   return { status: run.status, output: run.status === 0 && run.stdout.trim() ? JSON.parse(run.stdout) : undefined };
-}));
+};
 const toolNames = new Map();
 const toolInputs = new Map();
 const deniedTools = new Set();
 /** `continue`: a PostToolBatch hook answered continue: false; `failed`: one exited 2. */
 let turnStopped;
-const toolCall = (name, input) => {
+const toolCall = async (name, input) => {
   const id = `toolu_stand_in_${process.pid}_${++toolId}`;
   const message = { model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input }] };
   keepRecord("assistant", message);
   emit({ type: "assistant", parent_tool_use_id: null, message });
   toolNames.set(id, name);
   toolInputs.set(id, input);
-  if (runHooks("PreToolUse", { tool_name: name, tool_use_id: id, tool_input: input }).some(answer => answer.status === 2 || answer.output?.hookSpecificOutput?.permissionDecision === "deny")) deniedTools.add(id);
+  if ((await runHooks("PreToolUse", { tool_name: name, tool_use_id: id, tool_input: input })).some(answer => answer.status === 2 || answer.output?.hookSpecificOutput?.permissionDecision === "deny")) deniedTools.add(id);
   return id;
 };
 // A call rejected after its PreToolUse hook (rejection metadata given, as the auto-mode
 // classifier's) gets no post hook; Claude Code sends the rejection in tool_result_meta.
-const toolResult = (id, content, isError = false, rejection) => {
+const toolResult = async (id, content, isError = false, rejection) => {
   const denied = deniedTools.has(id) || rejection !== undefined;
   const message = { content: [{ type: "tool_result", tool_use_id: id, content: deniedTools.has(id) ? "Denied by a PreToolUse hook." : content, is_error: isError || denied }] };
   // As in Claude Code, the post hook runs before the tool's result is sent on.
-  if (!denied) runHooks(isError ? "PostToolUseFailure" : "PostToolUse", { tool_name: toolNames.get(id), tool_use_id: id, ...(isError ? { error: content } : { tool_response: content }) });
+  if (!denied) await runHooks(isError ? "PostToolUseFailure" : "PostToolUse", { tool_name: toolNames.get(id), tool_use_id: id, ...(isError ? { error: content } : { tool_response: content }) });
   keepRecord("user", message);
   emit({ type: "user", parent_tool_use_id: null, message, ...(rejection ? { tool_result_meta: [{ id, ...rejection }] } : {}) });
-  const batch = runHooks("PostToolBatch", { tool_calls: [{ tool_name: toolNames.get(id), tool_input: toolInputs.get(id), tool_use_id: id, tool_response: content }] });
+  const batch = await runHooks("PostToolBatch", { tool_calls: [{ tool_name: toolNames.get(id), tool_input: toolInputs.get(id), tool_use_id: id, tool_response: content }] });
   if (batch.some(answer => answer.output?.continue === false)) turnStopped = "continue";
   else if (batch.some(answer => answer.status === 2)) turnStopped = "failed";
 };
@@ -279,12 +301,17 @@ const isAudit = /^Run (Delivery audit|Test audit) on the whole governing PRD/.te
 const isPreflight = /^Run the Enso Method's build preflight/.test(prompt) || /Carry on with the build preflight/.test(prompt);
 // A requirements plan read takes the next of `planSessions`; with none, it returns no plan, so the read fails and is not retried.
 const isPlanRead = /^Read the installed Enso Method's requirements plan/.test(prompt);
-const counterPath = `${scenarioPath}.${isAudit ? "audit-" : isPreflight ? "preflight-" : isPlanRead ? "plan-" : ""}count`;
-const index = existsSync(counterPath) ? Number(readFileSync(counterPath, "utf8")) : 0;
-writeFileSync(counterPath, String(index + 1));
-appendFileSync(`${scenarioPath}.calls.jsonl`, `${JSON.stringify({ args, cwd: process.cwd(), prompt, path: process.env.PATH ?? process.env.Path })}\n`);
 const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
-session = (isPlanRead ? scenario.planSessions?.[index] ?? { actions: [{ result: "No plan in this scenario." }, { exit: 0 }] } : isAudit ? scenario.auditSessions?.[index] ?? { actions: [{ auditReport: {} }, { result: "Audit recorded." }, { exit: 0 }] } : isPreflight ? scenario.preflightSessions?.[index] ?? { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\nThe build runs to the end without stopping." }, { exit: 0 }] } : scenario.sessions[index]) ?? { actions: [{ result: "No scenario for this launch." }, { exit: 1 }] };
+const launchedPhase = /-phase-([^/\\]+)(?:[/\\]|$)/.exec(process.cwd())?.[1] ?? /\/phase-([0-9a-z.]+)-[^/\s]*\.md/.exec(prompt)?.[1];
+const ownSessions = isAudit || isPreflight || isPlanRead || launchedPhase === undefined ? undefined : scenario.phaseSessions?.[launchedPhase];
+const counterPath = `${scenarioPath}.${isAudit ? "audit-" : isPreflight ? "preflight-" : isPlanRead ? "plan-" : ownSessions ? `phase-${launchedPhase}-` : ""}count`;
+// Launches can start together, so each appends a line of its own, which no other write can split or
+// replace, and takes the session at that line's place in the file.
+const claim = randomUUID();
+appendFileSync(counterPath, `${claim}\n`);
+const index = readFileSync(counterPath, "utf8").split("\n").indexOf(claim);
+appendFileSync(`${scenarioPath}.calls.jsonl`, `${JSON.stringify({ args, cwd: process.cwd(), prompt, path: process.env.PATH ?? process.env.Path })}\n`);
+session = (ownSessions ? ownSessions[index] : isPlanRead ? scenario.planSessions?.[index] ?? { actions: [{ result: "No plan in this scenario." }, { exit: 0 }] } : isAudit ? scenario.auditSessions?.[index] ?? { actions: [{ auditReport: {} }, { result: "Audit recorded." }, { exit: 0 }] } : isPreflight ? scenario.preflightSessions?.[index] ?? { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\nThe build runs to the end without stopping." }, { exit: 0 }] } : scenario.sessions[index]) ?? { actions: [{ result: "No scenario for this launch." }, { exit: 1 }] };
 
 if (session.noInit) {
   const error = `No conversation found with session ID: ${sessionId}`;
@@ -296,12 +323,21 @@ if (session.noInit) {
 // A launch held before it reports init, as a slow `claude --resume` is: `{ "beforeInit": { "touch": path, "waitForFile": path } }`.
 if (session.beforeInit) {
   writeFileSync(session.beforeInit.touch, "");
-  while (!existsSync(session.beforeInit.waitForFile)) await new Promise(resolve => setTimeout(resolve, 25));
+  while (!existsSync(session.beforeInit.waitForFile)) {
+    if (abandoned()) process.exit(1);
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
 }
 
 // A resumed session's prompt names its phase doc as "Carry on with `…`" and no branch: the
 // session already knows its branch, so the stand-in reads the one checked out.
 const phaseDoc = /implement `([^`]+)`/.exec(prompt)?.[1] ?? /Carry on with `([^`]+)`/.exec(prompt)?.[1];
+const reportsStage = session.actions.some(action => typeof action.result === "string" && action.result.startsWith("```kiln-report\n"));
+const scriptedWorkflow = session.actions.some(action => ((phaseDoc || reportsStage) && action.commit) || (isAudit && action.auditReport))
+  && session.actions.every(action => action.skill || action.write || action.close || action.commit || action.push
+    // A requirements session may hold its document write while feedback arrives.
+    || (reportsStage && (action.touch || action.waitForFile))
+    || (action.auditReport && !action.auditReport.beforeSubmitFile) || action.result !== undefined || action.exit !== undefined);
 const branch = /on branch `([^`]+)`/.exec(prompt)?.[1] ?? /from `([^`]+)` into/.exec(prompt)?.[1] ?? currentBranch();
 function currentBranch() {
   try {
@@ -320,9 +356,9 @@ keepRecord("user", { role: "user", content: prompt });
 
 let exitCode = 0;
 let resultSent = false;
-const endInterrupted = (toolUseId) => {
+const endInterrupted = async (toolUseId) => {
   onInterruptCleanup();
-  if (toolUseId) toolResult(toolUseId, "The user doesn't want to proceed with this tool use. The tool use was rejected.", true);
+  if (toolUseId) await toolResult(toolUseId, "The user doesn't want to proceed with this tool use. The tool use was rejected.", true);
   emit({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } });
   emit({ type: "result", subtype: "error_during_execution", is_error: true });
   return exitAfterFlush(interruptBy === "sigint" ? 0 : 1);
@@ -332,7 +368,7 @@ for (const action of session.actions) {
   // A PostToolBatch hook answered continue: false: the turn ends there, as Claude Code's does.
   if (turnStopped) { emit({ type: "result", subtype: "success", is_error: false, terminal_reason: "hook_stopped", result: turnStopped === "failed" ? "" : "Stopped by a hook." }); resultSent = true; break; }
   if (action.work) {
-    const id = toolCall("Bash", { command: action.work });
+    const id = await toolCall("Bash", { command: action.work });
     // The running tool is a real child process, as Claude Code's Bash tool is; its PID is
     // written to KILN_STANDIN_TOOL_PID_FILE when set, so a test can see it is ended too.
     const tool = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
@@ -358,12 +394,12 @@ for (const action of session.actions) {
     const auditPrompt = prompt.includes('Pinned CLI:') ? prompt : readFileSync(`${scenarioPath}.calls.jsonl`, 'utf8').trim().split('\n').map(line=>JSON.parse(line)).find(call=>call.args.includes(sessionId)&&call.prompt.includes('Pinned CLI:')).prompt;
     await auditReportFixture({prompt:auditPrompt,sessionId,transcriptPath,toolCall,toolResult,behavior:action.auditReport});
   } else if (action.skill) {
-    const id = toolCall("Skill", { skill: action.skill });
-    toolResult(id, `Launching skill: ${action.skill}`);
+    const id = await toolCall("Skill", { skill: action.skill });
+    await toolResult(id, `Launching skill: ${action.skill}`);
   } else if (action.agent) {
     // A subagent call, such as a reviewer sent to a skill's own file: { agent: { prompt, description? } }.
-    const id = toolCall("Agent", { description: action.agent.description ?? "Reviewer", prompt: action.agent.prompt, subagent_type: "general-purpose" });
-    toolResult(id, action.agent.result ?? "Review complete.");
+    const id = await toolCall("Agent", { description: action.agent.description ?? "Reviewer", prompt: action.agent.prompt, subagent_type: "general-purpose" });
+    await toolResult(id, action.agent.result ?? "Review complete.");
   } else if (action.partial) {
     emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: action.partial } } });
   } else if (action.text) {
@@ -373,36 +409,36 @@ for (const action of session.actions) {
     const lines = readFileSync(path, "utf8").split("\n");
     lines.splice(1, 0, "", "**Closed:** 2026-10-17");
     writeFileSync(path, lines.join("\n"));
-    toolResult(toolCall("Edit", { file_path: path }), "Edited.");
+    await toolResult(await toolCall("Edit", { file_path: path }), "Edited.");
   } else if (action.write) {
     const path = isAbsolute(action.write.path) ? action.write.path : join(worktreeOf(action.write.repository), action.write.path);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, action.write.content);
-    toolResult(toolCall("Write", { file_path: path }), "Written.");
+    await toolResult(await toolCall("Write", { file_path: path }), "Written.");
   } else if (action.stage) {
-    toolResult(toolCall("Bash", { command: `git add ${action.stage}` }), gitIn(worktreeOf(action.repository), "add", "--", action.stage));
+    await toolResult(await toolCall("Bash", { command: `git add ${action.stage}` }), gitIn(worktreeOf(action.repository), "add", "--", action.stage));
   } else if (action.commit) {
     const cwd = worktreeOf(action.repository);
-    const id = toolCall("Bash", { command: `${action.repository ? `cd ${cwd} && ` : ""}git add -A && git commit -q -F - <<'EOF'\n${action.commit}\nEOF` });
+    const id = await toolCall("Bash", { command: `${action.repository ? `cd ${cwd} && ` : ""}git add -A && git commit -q -F - <<'EOF'\n${action.commit}\nEOF` });
     gitIn(cwd, "add", "-A");
     gitIn(cwd, "commit", "-q", "-m", action.commit);
-    toolResult(id, gitIn(cwd, "log", "--oneline", "-1"));
+    await toolResult(id, gitIn(cwd, "log", "--oneline", "-1"));
   } else if (action.addRepository) {
-    const id = toolCall("Bash", { command: `kiln add-repository ${action.addRepository}` });
+    const id = await toolCall("Bash", { command: `kiln add-repository ${action.addRepository}` });
     const run = spawnSync("kiln", ["add-repository", action.addRepository], { cwd: process.cwd(), encoding: "utf8", shell: process.platform === "win32" });
     // What the session was told, for a test to read.
     appendFileSync(`${scenarioPath}.add-repository.jsonl`, `${JSON.stringify({ name: action.addRepository, status: run.status, stdout: run.stdout, stderr: run.stderr })}\n`);
-    toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
+    await toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
   } else if (action.push) {
     const cwd = worktreeOf(action.repository);
-    const id = toolCall("Bash", { command: `${action.repository ? `cd ${cwd} && ` : ""}git push -u origin ${branch} 2>&1 | tail -3` });
+    const id = await toolCall("Bash", { command: `${action.repository ? `cd ${cwd} && ` : ""}git push -u origin ${branch} 2>&1 | tail -3` });
     let output;
     try {
       output = execFileSync("git", ["push", "-q", "-u", "origin", branch], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
       output = String(error.stderr);
     }
-    toolResult(id, output || "pushed");
+    await toolResult(id, output || "pushed");
   } else if (action.split) {
     const path = join(process.cwd(), phaseDoc);
     const directory = dirname(path);
@@ -417,7 +453,7 @@ for (const action of session.actions) {
         `# Phase ${child.id}: ${child.title}\n${child.closed ? "\n**Closed:** 2026-10-17\n" : ""}\n## Acceptance criteria covered\n${child.criteria ?? "AC-RET-01"}\n\n## Phase dependencies\nNone.\n`,
       );
     }
-    toolResult(toolCall("Write", { file_path: path }), `Split phase ${id}.`);
+    await toolResult(await toolCall("Write", { file_path: path }), `Split phase ${id}.`);
   } else if (action.openPullRequest) {
     const statePath = process.env.KILN_STANDIN_GH_STATE;
     const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { pulls: [] };
@@ -440,35 +476,35 @@ for (const action of session.actions) {
       commits: [{ oid: "a" }, { oid: "b" }],
     });
     writeFileSync(statePath, JSON.stringify(state));
-    toolResult(toolCall("Bash", { command: `gh pr create --repo github.com/${repo} --head ${branch} --base ${base}` }), state.pulls.at(-1).url);
+    await toolResult(await toolCall("Bash", { command: `gh pr create --repo github.com/${repo} --head ${branch} --base ${base}` }), state.pulls.at(-1).url);
   } else if (action.bash) {
     const folder = process.cwd();
     process.chdir(worktreeOf(action.repository));
-    const id = toolCall("Bash", { command: action.bash });
+    const id = await toolCall("Bash", { command: action.bash });
     const run = deniedTools.has(id) ? { stdout: "", stderr: "", status: 1 } : spawnSync("sh", ["-c", action.bash], { cwd: process.cwd(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
+    await toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
     process.chdir(folder);
   } else if (action.rejected) {
-    toolResult(toolCall("Bash", { command: action.rejected.command }), "Error: Permission for this action was denied.", true, action.rejected.meta);
+    await toolResult(await toolCall("Bash", { command: action.rejected.command }), "Error: Permission for this action was denied.", true, action.rejected.meta);
   } else if (action.powershell) {
-    toolResult(toolCall("PowerShell", { command: action.powershell }), "");
+    await toolResult(await toolCall("PowerShell", { command: action.powershell }), "");
   } else if (action.stderr) {
     process.stderr.write(`${action.stderr}\n`);
   } else if (action.runUntil) {
     // A Bash command that runs until a file appears, then returns: the command a Pause now waits for.
-    const id = toolCall("Bash", { command: action.runUntil.command });
+    const id = await toolCall("Bash", { command: action.runUntil.command });
     if (!deniedTools.has(id)) while (!existsSync(action.runUntil.file)) {
       if (abandoned()) process.exit(1);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    toolResult(id, deniedTools.has(id) ? "" : "finished");
+    await toolResult(id, deniedTools.has(id) ? "" : "finished");
   } else if (action.background) {
     // A background Bash, as Claude Code reports one: its task starts, then its "running in background"
     // result arrives; with `until`, its task ends once that file appears, followed by a turn of its own.
-    const id = toolCall("Bash", { command: action.background.command, run_in_background: true });
+    const id = await toolCall("Bash", { command: action.background.command, run_in_background: true });
     const task = { task_id: `task_${id}`, run_id: "run_1" };
     if (!deniedTools.has(id)) emit({ type: "system", subtype: "task_started", ...task, tool_use_id: id });
-    toolResult(id, deniedTools.has(id) ? "" : `Command running in background with ID: ${task.task_id}`);
+    await toolResult(id, deniedTools.has(id) ? "" : `Command running in background with ID: ${task.task_id}`);
     if (action.background.until && !deniedTools.has(id)) {
       if (action.background.result !== undefined) { emit({ type: "result", subtype: "success", is_error: false, result: action.background.result }); }
       while (!existsSync(action.background.until)) {

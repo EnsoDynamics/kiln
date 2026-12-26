@@ -1,0 +1,15 @@
+# {{title}}
+
+A person has opened this session in a terminal to settle what the build preflight found. The preflight's own conversation can't be reopened, so its report is below. They are here, so ask them what you need to know and wait for their answer.
+
+## What the preflight found for the person
+
+{{items}}
+
+## Its report
+
+{{report}}
+
+## What to do
+
+Help the person settle these items, one at a time. Don't run the preflight, and don't start or change the work it was checking for. When they are settled, tell the person to press **Check again** on Kiln's page, which runs a new preflight.

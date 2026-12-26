@@ -19,6 +19,7 @@ import { writePrdRecord } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { readReceipts, type Receipt } from "./commands.js";
 import type { Result } from "./result.js";
+import { soleHold } from "../test-support/holds.js";
 let h: Harness; let server: LocalServer | undefined; let origin: string;
 afterEach(async () => { await server?.close(); server = undefined; await h?.cleanup(); });
 const path = () => join(h.repository, h.engine.record.prdDirectory!);
@@ -51,7 +52,7 @@ async function post(route: string, body: unknown, authenticated = true) {
   const response = await fetch(`${origin}/api/${route}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": authenticated ? h.engine.record.token : "wrong", "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json() as Result };
 }
-async function release() { await h.engine.settled(); await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; }); }
+async function release() { await h.engine.settled(); await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; }); }
 
 it.skipIf(process.platform !== "darwin")("sends exact file/stdin bytes once, preserves correlated receipts and retries across restart/execution replacement", async () => {
   const target = await setup([{ liveMessages: 1 }]);
@@ -125,7 +126,7 @@ it.skipIf(process.platform !== "darwin")("uses one admission authority for brows
   const ready = await cli(["handoff", path()]); expect(ready.code, ready.text).toBe(0);
   expect(ready.body.data).toMatchObject({ resumable: true, resume_argv: ["claude", "--resume", target.providerSessionId], terminal_readiness: { ready: true } });
   const pausedStatus = await status();
-  expect(pausedStatus.pause_status).toBe("Paused. Will pause after Phase 1 finishes. Current work continues.");
+  expect(pausedStatus.pause_status).toBe("Paused. Will pause after Phase 1 finishes.");
   // The progress block reads "paused" where it said "needs you", while the JSON state stays needs_you (Kiln Pause Now, "The Pause Now State").
   expect((pausedStatus.progress as { key: string; state: string }[]).find(row => row.key === "1")).toMatchObject({ state: "needs_you" });
   const pausedText = (await cli(["status", path()], undefined, false)).text;
@@ -250,8 +251,9 @@ describe.skipIf(process.platform !== "darwin").each([
   }
   h.engine.record.pause.requestedAt = new Date().toISOString(); await h.engine.reconcileTakeover();
   const label = `${kind === "delivery_audit" ? "Delivery audit" : "Test audit"} loop ${audit.round}`;
-  expect((await status()).pause_status).toBe(`Paused. Will pause after ${label} finishes. Current work continues.`);
-  expect((await cli(["status", path()], undefined, false)).text).toContain(`Will pause after ${label} finishes. Current work continues.`);
+  expect((await status()).pause_status).toBe(`Paused. Will pause after ${label} finishes.`);
+  expect((await cli(["status", path()], undefined, false)).text).toContain(`Will pause after ${label} finishes.`);
+  expect((await cli(["status", path()], undefined, false)).text).not.toContain("Current work continues.");
   const returned = await cli(args(action, "audit-return")); expect(returned.code, returned.text).toBe(0); await h.engine.commands.settled(); await h.engine.settled();
   expect(receipt("audit-return").state, JSON.stringify(receipt("audit-return"))).toBe("completed");
   expect(h.engine.auditActivity(target.activityKey)).toMatchObject({ activityId: audit.activityId, round: audit.round });

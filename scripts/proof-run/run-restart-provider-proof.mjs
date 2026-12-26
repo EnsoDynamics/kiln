@@ -99,10 +99,10 @@ try {
     // AC-CARRY-06: a takeover hold on the carry-on session's ended attempt, whose saved conversation is then gone, ends when the next carry-on run reports init.
     const run = carryOn.runs.at(-1);
     const target = { executionId: record.executionId, activityId: record.activities?.findLast?.(a => a.key === '1')?.activityId ?? randomUUID(), activityKey: '1', sessionId: carryOn.sessionId, providerSessionId: carryOn.sessionId, attemptId: run.control.attemptId };
-    record.liveControl = { version: 1, revision: 1, takeover: { target, operationId: randomUUID(), instructionId: 'proof-hold', requestedAt: new Date().toISOString(), state: 'pending', observedAt: new Date().toISOString(), reason: 'Proof hold.' } };
+    record.liveControl = { version: 2, revision: 1, holds: { '1': { target, operationId: randomUUID(), instructionId: 'proof-hold', requestedAt: new Date().toISOString(), state: 'pending', observedAt: new Date().toISOString(), reason: 'Proof hold.' } } };
     rmSync(findTranscripts(claudeConfigFolder(process.env), carryOn.sessionId).main);
     await engine.reconcileTakeover();
-    assert.equal(record.liveControl.takeover.history?.state, 'unavailable', JSON.stringify(record.liveControl.takeover));
+    assert.equal(record.liveControl.holds['1'].history?.state, 'unavailable', JSON.stringify(record.liveControl.holds['1']));
     assert.equal(engine.carryOnControl().available, true, JSON.stringify(engine.carryOnControl()));
     const held = await act('carry-on', { target: engine.phaseRecoveryTarget(), note: 'Carry on from the hold. marker-hold' });
     assert.equal(held.outcome, 'session_started', JSON.stringify(held)); await engine.settled();

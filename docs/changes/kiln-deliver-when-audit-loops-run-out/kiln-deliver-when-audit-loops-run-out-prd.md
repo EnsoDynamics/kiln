@@ -40,8 +40,10 @@ The person sets one limit for each audit before the run starts, and nothing else
   - Replaces in part: AC-LOOP-07 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (no run stops and asks at a limit)
   - Superseded in part by: AC-ZERO-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (each limit is a whole number of 0 or more; the rest remains)
   - Superseded in part by: AC-STEPS-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the settings also show on a requirements run's screen before Start and its final review; the rest remains)
+  - Superseded in part by: AC-DEFAULTS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a PRD starts with the person's saved value, and with the value the criterion gives until there is one; the rest remains)
 - [ ] **AC-CHOICE-02 — A limit changed during a run applies at Kiln's next decision.** The person can change either limit during a run, on the page or with `kiln settings`. A change applies from Kiln's next decision whether to run an audit of that kind. A limit cannot be set below the runs of that audit already made, the one under way included. Raising a limit after that kind's last loop, before the pull request session starts, runs that audit again once the work under way ends, when there is work it has not checked: phases built or changes made since its latest run. After that delivery audit and its phases, the test audit runs again only while a test audit loop is left, and otherwise Kiln goes on to the pull request. With nothing unchecked, the raise changes nothing. Once the pull request session has started, a change applies only to a continuation, whose settings carry over as today.
   - Replaces in part: AC-LOOP-05 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (two settings; a limit cannot be set below the runs of that audit already made; a raise after a kind's last loop runs that audit again where there is work it has not checked, until the pull request session starts)
+  - Superseded in part by: AC-SETTINGS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (none of these can be changed once the build is over; the rest remains)
 ### Do What Every Audit Finds, Then Move On
 
 A loop is one run of an audit. Kiln does whatever each run finds, runs the audit again while loops are left, and moves on when they run out.
@@ -101,6 +103,7 @@ Any Kiln session that cannot finish already stops the run. An audit can also lis
   - Replaces in part: AC-NEUTRAL-03 in `docs/changes/kiln-method-neutral-audits/kiln-method-neutral-audits-prd.md` (only an item that stops or holds the run under AC-ITEM-01 stops it, a test audit that changed only tests no longer waits for every item to be settled, and actions placed after Kiln's delivery are listed under **For you**, in the pull request description as well as at Complete)
   - Replaces in part: AC-TEST-04 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (behavior changed outside the requirements and a pending human action not holding the run no longer keep it from completing)
   - Replaces in part: AC-TEST-02 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (once no test loop is left, only an item that stops or holds the run under AC-ITEM-01 stops it)
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (with a critical finding, **For you** stands directly under the merge's card, not first; the rest remains)
 
 ### No Stop at a Loop Limit
 
@@ -111,6 +114,7 @@ With nothing to decide at a limit, the loop stop and its controls go away, and t
   - Replaces in part: AC-STOP-03 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (the loop stop page and its two stop commands are removed, and `kiln status` no longer shows the removed setting; `kiln settings` sets the two limits)
 - [ ] **AC-STOP-05 — The run's page says which loop it is on.** During the closing audits, the status line names what is running: an audit with its loop and the limit, or a phase or session of test fixes as for any other work. At a Needs you stop it keeps the latest audit's loop. `kiln status` reports the same. It never adds a mark for the last loop; the numbers show it.
   - Superseded in part by: AC-MAX-01 in `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-prd.md` (the wording of each status line, and a session of test fixes named by its batch; what the status line names, and when, remains)
+  - Superseded in part by: AC-JOURNEY-04 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (at a stop the header reads **Needs you**, not the latest audit loop, and a phase an audit added is named like any other; the rest remains)
 
   | While | The status line says, for example |
   |---|---|

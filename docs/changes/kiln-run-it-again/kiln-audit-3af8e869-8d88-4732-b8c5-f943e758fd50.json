@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "executionId": "29246572-fce6-46ee-b54d-a08d5baf0140",
+  "activityId": "3af8e869-8d88-4732-b8c5-f943e758fd50",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "15 of the 19 acceptance criteria aren't fully built. Phase 8 completes launching again after every failed launch, Phase 9 completes showing a step as working only while it runs, Phase 10 completes held instructions, Exit and Stop waiting, and Phase 11 completes the stopped audit's page. The most serious gap is in Phase 10: a finished run with a held instruction can't be opened again. The gaps were found and confirmed by reading the code; none was reproduced by running it. The audit read the criteria four times, the most it allows, and the fourth reading still confirmed eight new gaps. AC-RETRY-02 was amended to match what the technical design chose.",
+  "completionPhases": ["8", "9", "10", "11"],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "No Cursor CLI session has run the live proof that Kiln launches a session again: Kiln has qualified only Cursor's Pro plan for it.",
+      "action": "Signed in to Cursor CLI on a Pro plan, run: npm run build && node scripts/proof-run/launch-again-provider-proof.mjs cursor"
+    }
+  ],
+  "settled": []
+}

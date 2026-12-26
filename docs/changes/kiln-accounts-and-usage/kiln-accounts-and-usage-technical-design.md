@@ -95,7 +95,11 @@ The reset time is shown only; Cursor's reset never schedules a recovery or a wai
 
 ## The Accounts Card (AC-ACCT-01 to 06, AC-NEXT-01 to 03, AC-PAY-01)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Thresholds, The Accounts Card (with In parallel chosen, the mark, the line beneath the limits and the figure where the next activity starts; while more than one phase holds a place, the tags, the order and the first entry's line).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Change (an audit run again on a picked choice has that choice's agent **In use now**, not the one it started on).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Accounts (what an entry shows at first, when it is close, and which entry says so).
 
 The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render it in place of the account panels, Documents found's account lines and the billing panels. `billingCards[]` stays in the snapshot for the commands, and each entry carries its card.
 
@@ -125,6 +129,7 @@ The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render i
 
 ## Thresholds (AC-THRESH-01 to 05)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Thresholds, The figure (with In parallel chosen, the figure read at a launch and on the card counts the phases on each account).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 **In force.** One lookup gives an agent's threshold from the settings in force, and nothing while the threshold setting isn't in force. The route preview, the launch decision, the marks and the wording all read it.
@@ -138,6 +143,8 @@ Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-t
 **On the page (AC-THRESH-01, AC-THRESH-05).** The option lists each installed agent with its plan and highest reading from the entries. A percentage is checked on the page and again by the save, which refuses one that isn't a whole number from 1 to 100. The notice for a percentage at or below the agent's highest reading is advisory, and the percentage is saved.
 
 ## Model Defaults (AC-VIEW-01 to 08, AC-DEFAULTS-01 to 05, AC-MODELS-01 to 03)
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Model Defaults (the page has no switch to one PRD, and a provider already in a row can't be picked again, so no two trade places; for the preflight and the pull request, as for the audits, a first choice saved for one PRD also gives up the one made on the plan).
 
 **Two views of two files.** What each view shows: AC-VIEW-02. The page opens on the view the snapshot's `settings.models.source` gives (AC-VIEW-06) and reads the view it shows.
 
@@ -159,7 +166,7 @@ A setting changed to the threshold setting carries each agent's percentage shown
 
 A threshold being typed when the person presses the switch, a button back, the Kiln mark or Use my defaults here: one that fails the page's check (AC-THRESH-05) is dropped, and the action goes ahead. A valid one is saved first, and leaving the field for the press starts that save; if it is refused, the action doesn't go ahead: the field shows the settings as last read and the reason shows as above, so the next press acts at once.
 
-**Browser Back and Forward.** Leaving Model defaults by the browser's Back or Forward does what the switch and the buttons back do, without waiting: a cell's editor left open is dropped, as Cancel does, and a threshold being typed that passes the page's check is sent as if its field were left. The move can't be held, since the address has already changed when the view hears of it, so the save's answer isn't shown. A refused save leaves the settings as they were, and reopening Model defaults shows them. Whether a browser reports a field as left when the field is removed varies, so the page doesn't rely on it, and a threshold whose text has already been sent isn't sent again. Saves waiting behind one in flight are still sent after the page is left: the queue of saves outlives the screen. Reloading or closing the tab saves nothing that hasn't been sent: a threshold typed and never left is not kept, as with any field never left.
+**Browser Back and Forward.** Leaving Model defaults by the browser's Back or Forward does what the switch and the buttons back do, without waiting: a cell's editor left open is dropped, as Cancel does, and a threshold being typed that passes the page's check is sent as if its field were left. The move can't be held, since the address has already changed when the view hears of it, so the save's answer isn't shown. A refused save leaves the settings as they were, and reopening Model defaults shows them. Whether a browser reports a field as left when the field is removed varies, so the page doesn't rely on it, and a threshold whose text has already been sent isn't sent again. Saves waiting behind one in flight are still sent after the page is left: the queue of saves outlives the screen. Reloading or closing the tab saves nothing that hasn't been sent: a threshold typed and never left is not kept, as with any field never left. The browser can itself take focus from the field: as the page closes, when a lost connection disables the field, and when an exit replaces the page. The person hasn't left the field then, so nothing is sent, and after a lost connection the field shows the saved threshold again.
 
 **Cursor with no named model.** The One model editor holds Cursor with no named model on the page and saves nothing. This covers picking Cursor CLI, and choosing One model for everything on a Cursor-only install with no one model saved. Under the editor the page shows "Choose a named Cursor model to finish setup." Picking a named model saves the mode and the one model together, as today's first save does (AC-MODEL-07 of Kiln Cursor CLI and Ordered Fallbacks). The switch, a button back, the Kiln mark or Use my defaults here drops the held pick, as Cancel does for a cell's editor (AC-VIEW-03).
 
@@ -192,6 +199,8 @@ Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-opt
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 ### Settings files
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Data Models (a PRD's own file gains a field and a schema number).
 
 `<state root>/model-defaults.json` and `<PRD state directory>/model-settings.json`, schema 5:
 

@@ -2,7 +2,7 @@
 // waivers AC-WAIVE-11, AC-WAIVE-12), is measured for currentness from its waiver snapshot, and
 // a leaf closed or skipped by waiver counts as closed for audit routing (AC-NEUTRAL-04).
 import { afterEach, describe, expect, it } from "vitest";
-import { writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createBareOrigin, createRepository, createSandbox, commitFiles, git, type Sandbox } from "../test-support/git-repositories.js";
@@ -100,6 +100,20 @@ describe("an audit marked complete counts as its report allows (AC-WAIVE-12)", (
     // The waiver result is immutable: a second waiver, or a report afterwards, is refused.
     expect(() => waiveAudit(f.stateDirectory, audit, { waiverId: randomUUID(), snapshot: effective.snapshot() })).toThrow(expect.objectContaining({ code: "result_conflict" }));
     if (expected.report !== "accepted") { f.saveReport(audit); await expect(f.submit(audit)).rejects.toMatchObject({ code: "result_conflict" }); }
+  });
+
+  it("counts an accepted report as none while its saved result can't be read back (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
+    const f = await fixture(); const audit = await f.allocate("delivery_audit");
+    f.saveReport(audit); expect((await f.submit(audit)).disposition).toBe("recorded");
+    chmodSync(join(f.stateDirectory, "audit-evidence", `${audit.acceptedResult}.json`), 0);
+    expect(classifyAuditReport(f.stateDirectory, audit)).toEqual({ report: "none", countedOutcome: "passed", reason: expect.stringContaining("Kiln couldn’t read back what it saved of the audit") });
+    // No new snapshot could be taken either, so it is measured from the last one saved.
+    const last = f.store.read(audit.snapshots.at(-1)!);
+    expect(waiveAudit(f.stateDirectory, audit, { waiverId: randomUUID(), snapshot: undefined })).toMatchObject({ report: "none", countedOutcome: "passed" });
+    f.settle(audit);
+    const effective = effectiveAudit(f.stateDirectory, audit)!;
+    expect(effective).toMatchObject({ source: "waiver", report: "none" });
+    expect(effective.snapshot()).toEqual(last);
   });
 
   it("keeps the fix plan of a valid continue_test report it counts, and none without a usable report (Kiln Planned Test Fix Batches, \"The Fix Plan on the Record\")", async () => {

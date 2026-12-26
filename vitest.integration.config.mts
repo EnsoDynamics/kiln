@@ -32,7 +32,13 @@ function pathWithRealGitFirst(): string | undefined {
 
 const realGitPath = pathWithRealGitFirst();
 
-const runAlone = ['src/control/history-memory.integration.test.ts', 'src/billing/passive-boundary.integration.test.ts'];
+// Keep real deadlines intact by running these files after the parallel pool drains.
+const runAlone = [
+  'src/control/history-memory.integration.test.ts', // Read a complete history in five seconds with a 48 MiB heap.
+  'src/billing/passive-boundary.integration.test.ts', // The installed CLI has five seconds to report its version.
+  'src/control/live-commands.integration.test.ts', // Each CLI call has two seconds to authenticate its controller.
+  'src/engine/account-readings.integration.test.ts', // The refresh test needs one account to finish within two seconds.
+];
 
 /**
  * The suite that runs real `git` against temporary repositories (a local bare repository
@@ -54,11 +60,6 @@ export default defineConfig({
     // reported as a failure, so the limit is twice what the slowest tests need alone.
     testTimeout: 120_000,
     hookTimeout: 120_000,
-    // Two files read real deadlines in the product, so they run one at a time, after the
-    // parallel pool has finished (Vitest runs a project with file parallelism off last):
-    // the 48 MiB child-heap proof must finish complete histories within the five-second
-    // read deadline, and the passive boundary's `claude --version` read has five seconds
-    // too, which the installed CLI misses while other files are spawning processes.
     projects: [
       { extends: true, test: { name: 'integration', include: ['src/**/*.integration.test.ts'], exclude: runAlone } },
       { extends: true, test: { name: 'alone', include: runAlone, fileParallelism: false } },

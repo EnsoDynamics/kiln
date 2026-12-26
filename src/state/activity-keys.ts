@@ -9,14 +9,17 @@
  *   activityKeyKind("pr")             // "final_delivery"
  *   activityKeyKind("merge")          // "merge"
  *   activityKeyKind("plan-push-<id>") // "plan_push"
+ *   activityKeyKind("run")            // "run"
  */
-export type ActivityKeyKind = "requirements" | "phase" | "audit" | "preflight" | "final_delivery" | "merge" | "plan_push";
+export type ActivityKeyKind = "requirements" | "phase" | "audit" | "preflight" | "final_delivery" | "merge" | "plan_push" | "run";
 
 export const FINAL_DELIVERY_KEY = "pr";
 /** The merge activity of a finished execution (Kiln After Delivery, "After-Delivery Activities"). */
 export const MERGE_KEY = "merge";
 /** Continue's push of the plan, one key per press (Kiln After Delivery, "Keys"): `plan-push-<operationId>`. */
 export const PLAN_PUSH_KEY_PREFIX = "plan-push-";
+/** The run's own stop (Kiln Parallel Phases, "What holds the run"): it holds only a stop, never sessions, and is never read as a phase. */
+export const RUN_KEY = "run";
 export const PREFLIGHT_KEY_PREFIX = "preflight-";
 export const AUDIT_KEY_PREFIX = "audit-";
 
@@ -24,6 +27,7 @@ export function activityKeyKind(key: string): ActivityKeyKind {
   if (key.startsWith("req-")) return "requirements";
   if (key === FINAL_DELIVERY_KEY) return "final_delivery";
   if (key === MERGE_KEY) return "merge";
+  if (key === RUN_KEY) return "run";
   if (key.startsWith(PLAN_PUSH_KEY_PREFIX)) return "plan_push";
   if (key.startsWith(AUDIT_KEY_PREFIX)) return "audit";
   if (key.startsWith(PREFLIGHT_KEY_PREFIX)) return "preflight";

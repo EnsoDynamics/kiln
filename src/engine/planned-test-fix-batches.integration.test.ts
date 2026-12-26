@@ -196,7 +196,7 @@ describe("a test audit's planned batches (AC-BATCH-01 to AC-BATCH-04, AC-MAX-01,
       audit(),
       audit(),
     ], () => [{ actions: [{ touch: join(h!.sandbox.root, "phase2") }, { waitForFile: join(h!.sandbox.root, "phase2-go") }, ...landingSession(`${directory}/value.mjs`, files["value.mjs"]).actions] }, pullRequestSession()]);
-    h!.engine.record.settings.auditLoops = { deliveryLimit: 4, testLimit: 1 };
+    expect(await h!.engine.changeSettings({}, { deliveryLimit: 4, testLimit: 1 })).toEqual({ ok: true });
     await h!.engine.start({ refinementConfirmed: true });
     await reached("delivery2");
     expect(shown().slice(-4)).toEqual([
@@ -206,13 +206,14 @@ describe("a test audit's planned batches (AC-BATCH-01 to AC-BATCH-04, AC-MAX-01,
       ["Pull request", "", "planned"],
     ]);
     go("delivery2");
-    // The delivery audit added phase 2: its row, then the batches, then the pull request.
+    // The delivery audit added phase 2: its row, the delivery audit that checks it (Kiln Follow Your Run UI AC-PLAN-02), the batches, then the pull request.
     await reached("phase2");
-    expect(rows().slice(-4).map(row => [row.id.startsWith("audit-batch-") ? "batch" : row.id, row.state])).toEqual([["2", "implementing"], ["batch", "planned"], ["batch", "planned"], ["planned-pull-request", "planned"]]);
+    expect(rows().slice(-5).map(row => [row.id.startsWith("audit-batch-") ? "batch" : row.id, row.state])).toEqual([["2", "implementing"], ["planned-delivery-audit", "planned"], ["batch", "planned"], ["batch", "planned"], ["planned-pull-request", "planned"]]);
     expect(rows().map(row => row.id)).not.toContain("planned-test-audit");
     go("phase2");
     await h!.engine.settled();
     expect(h!.engine.record.completedAt).toBeDefined();
+    expect(h!.engine.record.completionAudits!.activities.map(one => one.kind).slice(0, 4)).toEqual(["delivery_audit", "test_audit", "delivery_audit", "delivery_audit"]);
     // The batch that ran is named by its batch; the one it never started is gone.
     expect(rows().filter(row => row.fixing).map(row => row.file)).toEqual(["Batch 1 of 2 from test audit loop 1 · 1 gap"]);
   });

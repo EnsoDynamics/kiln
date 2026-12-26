@@ -14,7 +14,7 @@ const requirementsAt = (rows: RequirementsRow[], waitAtEarlyReview = true): Snap
 
 it("during the build, names the activity under way and the first row after it that isn't done", () => {
   const snapshot = runningSnapshot();
-  expect(runWords(snapshot)).toEqual({ kind: "implementing", label: "Implementing phase 2b" });
+  expect(runWords(snapshot)).toEqual({ kind: "implementing", label: "Running phase 2b" });
   expect(nextWords(snapshot)).toBe("phase 3");
   // On the last row, nothing comes next.
   expect(nextWords({ ...snapshot, feature: { ...snapshot.feature, currentPhaseId: "4" } })).toBeUndefined();
@@ -54,6 +54,7 @@ it("counts carrying out a step, pausing, waiting for usage and setting up as wor
   const opened = runningSnapshot();
   expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" } })).toEqual({ kind: "not_started", label: "Not started" });
   expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" }, documents: { starting: true } as NonNullable<Snapshot["documents"]> }).kind).toBe("setting_up");
+  expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" }, requirements: { starting: true, rows: [] } as unknown as NonNullable<Snapshot["requirements"]> }).kind).toBe("setting_up");
 });
 
 // Catches a home line naming the row after an interrupted phase, the page's loop words lost, or Kiln's merge with no current step (Kiln Home Next Step AC-NEXT-02, AC-NEXT-04, AC-PATH-08).
@@ -94,4 +95,60 @@ it("never names an audit turned off, or an uncertain build after a working stage
   expect(runSteps(withPlan([write, buildRow]))).toEqual({ current: { title: "Write the PRD", skill: "prd-writing-standards" } });
   // With the plan shown and the working stage its last, the build does follow.
   expect(runSteps(withPlan([write, buildRow], "2026-12-01T00:00:00Z")).following).toEqual({ title: "Build", skill: build });
+});
+
+// Catches Running now naming, and the track outlining, a phase that is stopped, paused, pausing or waiting beside the running ones (Kiln Parallel Phases AC-PAGE-03).
+it("names only the phases being implemented as Running now while several hold a place", () => {
+  const running = runningSnapshot();
+  const build = "implement-from-requirements";
+  const card = (phaseId: string, headerState: string) => ({ phaseId, key: phaseId, headerState });
+  const beside = (...cards: ReturnType<typeof card>[]) => ({ ...running, inProgress: cards } as unknown as Snapshot);
+  expect(runSteps(beside(card("2b", "running"), card("3", "running")))).toEqual({ current: { title: "Phases 2b and 3", skill: build }, following: { title: "Phase 4", skill: build } });
+  expect(runSteps(beside(card("2b", "running"), card("3", "needs_you"), card("4", "waiting")))).toEqual({ current: { title: "Phase 2b", skill: build } });
+  // A phase whose launch waits on a billing approval isn't being implemented yet.
+  expect(runSteps(beside(card("2b", "running"), { ...card("3", "running"), launchHeldByBilling: true } as ReturnType<typeof card>)).current).toEqual({ title: "Phase 2b", skill: build });
+  for (const state of ["needs_you", "pausing", "paused", "waiting", "interrupted"]) expect(runSteps(beside(card("2b", state), card("3", state))).current).toBeUndefined();
+});
+
+// Catches Running now's next step being the first unstarted row rather than the one the phase plan marks Next, or naming nothing once no phase is left (Kiln Parallel Phases AC-PAGE-03).
+it("names the row the phase plan marks Next as what follows the phases being implemented, else the delivery audit", () => {
+  const running = runningSnapshot();
+  const build = "implement-from-requirements";
+  const card = (phaseId: string) => ({ phaseId, key: phaseId, headerState: "running" });
+  const rows = running.phases.map(row => row.id === "3" ? { ...row, state: "planned", waits: { reason: "after", phases: ["2b"] } } : row.id === "4" ? { ...row, state: "next", waits: { reason: "no_place" } } : row);
+  expect(runSteps({ ...running, phases: rows, inProgress: [card("2a"), card("2b")] } as unknown as Snapshot)).toEqual({ current: { title: "Phases 2a and 2b", skill: build }, following: { title: "Phase 4", skill: build } });
+  // Every phase started or done: the delivery audit follows.
+  const audit = { id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false } as unknown as Snapshot["phases"][number];
+  const last = { ...running, phases: [...running.phases.map(row => row.id === "3" ? { ...row, state: "implementing" } : row.id === "4" || row.id === "2b" ? { ...row, state: "done" } : row), audit], inProgress: [card("3"), card("2b")] } as unknown as Snapshot;
+  expect(runSteps(last).following).toEqual({ title: "Delivery audit", skill: "delivery-audit" });
+});
+
+// Catches a run whose session Kiln can't check still named by what it was doing (Kiln Run It Again AC-LIVE-01).
+it("says Checking session, which isn't working, while the run's one session can't be checked", () => {
+  const unconfirmed = { since: "2026-10-17T15:47:00Z", reason: "ps timed out" };
+  const running = runningSnapshot();
+  const checking = { ...running, current: { ...running.current!, unconfirmed } };
+  expect(runWords(checking)).toEqual({ kind: "unconfirmed", label: "Checking session" });
+  const pauseNow = { activityKey: "2b", phase: "pausing" };
+  expect(runWords({ ...checking, liveControl: { pauseNow } } as unknown as Snapshot).label).toBe("Checking session");
+  // The hold is released: the conversation is the person's, whatever is known of its process.
+  expect(runWords({ ...checking, liveControl: { pauseNow: { ...pauseNow, phase: "paused", releasedAt: "2026-10-17T15:48:00Z" } } } as unknown as Snapshot).label).toBe("Paused in phase 2b");
+  for (const after of [{ merge: { state: "unconfirmed" } }, { planPush: { state: "unconfirmed" } }]) expect(runWords({ ...running, feature: { ...running.feature, state: "complete" }, afterDelivery: { pullRequests: [], ...after } } as unknown as Snapshot).label).toBe("Checking session");
+  expect(wordsAreWorking("unconfirmed")).toBe(false);
+});
+
+// Catches a header or home line naming a phase, or counting as working, a run an instruction holds back; and one saying what comes next from a plan it couldn't read (Kiln Run It Again AC-HOLD-03).
+it("says Needs you while an instruction is held whatever the run is at, except a missing folder, and nothing of what comes next while the run is unread", () => {
+  const running = runningSnapshot();
+  const heldInstruction = { receiptId: "r", command: "model", label: "Change the Audits model", whether: "the Audits model changed", origin: "browser", at: "2026-12-22T17:04:00.000Z", stopWaiting: { available: true } } as const;
+  const held: Snapshot = { ...running, heldInstruction, feature: { ...running.feature, state: "needs_you", underlyingState: "implementing" } };
+  expect(runWords(held)).toEqual({ kind: "needs_you", label: "Needs you" });
+  const missing: Snapshot = { ...running, feature: { ...running.feature, state: "folder_missing" } };
+  expect(runWords({ ...missing, heldInstruction })).toEqual(runWords(missing));
+  const unread: Snapshot = { ...running, restartReviewCheckFailed: { error: "unreadable", releasedReceiptId: "r" }, feature: { ...running.feature, state: "paused" } };
+  expect(runWords(unread).kind).toBe("paused");
+  expect(nextWords(unread)).toBeUndefined();
+  expect(runSteps(unread)).toEqual({});
+  // Beside a phase that is confirmed working, what comes next is still said.
+  expect(nextWords({ ...unread, feature: running.feature })).toBe("phase 3");
 });

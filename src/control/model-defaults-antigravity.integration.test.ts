@@ -80,7 +80,7 @@ it("prints the Antigravity CLI choice a computer without Claude Code or Codex st
   writeFileSync(release, "");
   const shown = await run([]);
   expect(shown.answer.ok, JSON.stringify(shown.answer)).toBe(true);
-  expect(shown.lead).toContain("How Kiln picks a model: One model for everything\nOne model: Antigravity CLI · Gemini Neon · high (Gemini 4 Neon), Kiln's default\n");
+  expect(shown.lead).toContain("How models are picked: One for everything\nOne model: Antigravity CLI · Gemini Neon · high (Gemini 4 Neon), Kiln's default\n");
   expect(shown.answer.data as View).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", family: "gemini-neon", effort: "high", modelName: "Gemini 4 Neon", set: false } });
   expect(existsSync(modelDefaultsPath(env))).toBe(false);
 });

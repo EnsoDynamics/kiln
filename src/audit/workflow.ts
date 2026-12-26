@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { PrdRecord, SessionRecord } from "../state/records.js";
 import { readSessionRecord } from "../state/records.js";
+import { LaunchFailed } from "../session/launch-end.js";
 import { claudeConfigFolder } from "../session/transcripts.js";
 import { readSkillList } from "../account/model-list.js";
 import { cursorSkills } from "../agents/cursor-skills.js";
@@ -95,6 +96,8 @@ export function latestTestContinues(context: Pick<AdmissionContext, "record" | "
 /** Whether each audit's checked work is what the next one started from (accepted or waiver snapshot). */
 export function untouchedBetweenAudits(context: AdmissionContext, chain: AuditActivity[]): boolean {
   const store = new AuditStore(context.stateDirectory);
+  // One completed with no snapshot of the work vouches for nothing.
+  if (chain.some(audit => !audit.snapshots.length)) return false;
   return chain.slice(1).every((next, index) => compareSnapshots(context.record, effectiveSnapshot(context.stateDirectory, chain[index]!, store), store.read<WorkSnapshot>(next.snapshots[0]!)).deliveryCurrent);
 }
 /**
@@ -107,12 +110,13 @@ export function continuablePredecessor(context: Pick<AdmissionContext, "record" 
   return effectiveAudit(context.stateDirectory, predecessor)?.outcome === "continue_test" ? predecessor : undefined;
 }
 export interface SkillOptions { agent: string; claude: string; codex?: string; antigravity?: string; cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }
-export type SkillResolution = { kind: "found"; skill: NonNullable<AuditActivity["skill"]> } | { kind: "absent"; message: string } | { kind: "unresolvable"; message: string };
+export type SkillResolution = { kind: "unanswered"; message: string } | { kind: "found"; skill: NonNullable<AuditActivity["skill"]> } | { kind: "absent"; message: string } | { kind: "unresolvable"; message: string };
 
 /** Discover enabled skills at the launch directory; ambiguity is a visible refusal. */
 export async function resolveAuditSkill(options: SkillOptions & { kind: AuditKind }): Promise<NonNullable<AuditActivity["skill"]>> {
   const name = options.kind === "delivery_audit" ? "delivery-audit" : "test-audit";
   const resolved = await resolveSkill({ ...options, name });
+  if (resolved.kind === "unanswered") throw new LaunchFailed(resolved.message);
   if (resolved.kind !== "found") throw new Error(resolved.message);
   return resolved.skill;
 }
@@ -120,11 +124,12 @@ export async function resolveAuditSkill(options: SkillOptions & { kind: AuditKin
 /**
  * One enabled installed skill by name, `<name>` or `enso-method:<name>` (build preflight "When the
  * Preflight Is Due", step 1). Absent: neither name is listed, which is distinct from unresolvable.
- * Unresolvable: both names listed on Claude Code, zero or several distinct real files, or any
- * discovery read failure, which is never read as absent.
+ * Unresolvable: both names listed on Claude Code, zero or several distinct real files, or a local file error.
+ * An agent that never answered is distinct from all three.
  */
 export async function resolveSkill(options: SkillOptions & { name: string }): Promise<SkillResolution> {
   const { name } = options;
+  const unanswered = (message: string): SkillResolution => ({ kind: "unanswered", message });
   const unresolvable = (message: string): SkillResolution => ({ kind: "unresolvable", message });
   const absent: SkillResolution = { kind: "absent", message: `Enable exactly one ${name} skill in ${options.cwd}.` };
   let candidates: string[] = [];
@@ -135,18 +140,19 @@ export async function resolveSkill(options: SkillOptions & { name: string }): Pr
     } else if (options.agent === "antigravity") {
       // Antigravity CLI lists the skills it loads in a folder, each with its path ("Progress steps").
       const listed = await readSkills(options.antigravity ?? "agy", undefined, options.cwd, { ...options.env, ...ANTIGRAVITY_ENV }, options.signal);
-      if (!listed) return unresolvable(`Kiln couldn't read the skills Antigravity CLI loads in ${options.cwd}.`);
+      if (!listed) return unanswered(`Kiln couldn't read the skills Antigravity CLI loads in ${options.cwd}.`);
       candidates = listed.filter(skill => [name, `enso-method:${name}`].includes(skill.name)).map(skill => skill.path.endsWith(".md") ? skill.path : join(skill.path, "SKILL.md"));
       if (!candidates.length) return absent;
     } else if (options.agent === "codex") {
       const metadata = await readCodexMetadata({ executable: options.codex, cwd: options.cwd, cwds: [options.cwd], env: options.env, signal: options.signal });
+      if (metadata.unanswered) return unanswered(metadata.unanswered);
       if (metadata.blockers.length) return unresolvable(metadata.blockers.join("\n"));
       const entries = (metadata.skills[0]?.entries ?? []).filter(s => s.enabled && [name, `enso-method:${name}`].includes(s.name));
       if (!entries.length) return { kind: "absent", message: `Cannot resolve one enabled installed ${name} source in ${options.cwd}; found 0.` };
       candidates = entries.map(s => s.path);
     } else {
       const enabled = await readSkillList({ claude: options.claude, cwd: options.cwd, env: options.env, signal: options.signal });
-      if (!enabled.ok) return unresolvable(enabled.error);
+      if (!enabled.ok) return unanswered(enabled.error);
       const names = enabled.skills.filter(s => [name, `enso-method:${name}`].includes(s));
       if (!names.length) return absent;
       if (names.length !== 1) return unresolvable(`Enable exactly one ${name} skill in ${options.cwd}.`);

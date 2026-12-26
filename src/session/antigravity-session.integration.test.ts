@@ -3,18 +3,22 @@
 // same shapes (Kiln Antigravity CLI technical design, "Running a Session" and "Refused Actions";
 // AC-CHOOSE-05, AC-RUN-02, AC-RUN-03, AC-RUN-04, AC-RUN-05).
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { AgentActivity } from "./agent-activity.js";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
-import { SCHEMA_VERSION, type SessionRecord } from "../state/records.js";
+import { readSessionRecord, SCHEMA_VERSION, type SessionRecord } from "../state/records.js";
 import { readJsonLines } from "../state/state-files.js";
 import { installAgy, type AgySession, type AgyStandIn, type AgyFacts } from "../test-support/agy-stand-in.js";
 import { waitFor } from "../test-support/engine-harness.js";
+import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 import { commandFolder, commandResult, FOLLOW_UP_LIMIT, refusedAction, runAntigravitySession, SAVED_CONVERSATION_UNOPENED, TurnText, type AntigravitySessionOptions } from "./antigravity-session.js";
 import { eventsOfRun, readOutputLines, sessionFiles } from "./claude-session.js";
+import { LAUNCH_STOPPED_FIRST } from "./launch-end.js";
+import { agentMessage } from "./run-verdict.js";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -36,6 +40,37 @@ function fixture(sessions: AgySession[], facts: AgyFacts = {}, skills: { name: s
     lines: () => readOutputLines(stateDirectory, session).map(line => `${line.source}: ${line.text}`),
   };
 }
+
+const activityOf = (f: Fixture) => new AgentActivity(readOutputLines(join(f.root, "state"), f.session)).facts;
+describe("a launch that never has its prompt (Kiln Run It Again AC-RETRY-04)", () => {
+  it("is ended and saved with what Kiln found when its process can't be identified", async () => {
+    const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
+    const launches = failingLaunches(["fails"]);
+    const run = await f.run({ launchControls: launches.controls, series: { seriesId: "try-1", launchTry: 1 } });
+    expectEndedWhenItFailed(run, launches);
+    expect(run).toMatchObject({ handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
+    expect(run.launchRefusal).toBeUndefined();
+    expect(f.agy.prompts()).toEqual([]);
+    expect(launches.pids.map(processRunning)).toEqual([false]);
+  });
+
+  it.skipIf(process.platform === "win32")("is ended and saved with the reason when the computer can't start its process", async () => {
+    const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
+    const executable = join(f.root, "agy-without-interpreter"); writeFileSync(executable, "#!/no/such/interpreter\n", { mode: 0o755 });
+    await f.run({ executable, series: { seriesId: "try-1", launchTry: 1 } });
+    expect(readSessionRecord(join(f.root, "state"), "1", "session-1")!.runs).toMatchObject([{ endedAt: expect.any(String), handoff: "not_started", launchTry: 1, spawnError: { code: "ENOENT" }, launchError: expect.stringContaining("ENOENT") }]);
+    expect(f.agy.prompts()).toEqual([]);
+  });
+
+  it("is saved with that reason when it is stopped before its prompt", async () => {
+    const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
+    const { controls } = failingLaunches(["after_exit"]);
+    const run = await f.run({ launchControls: controls, onSpawned: control => control.endTree("SIGTERM") });
+    expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", launchError: LAUNCH_STOPPED_FIRST });
+    expect(run.launchRefusal).toBeUndefined();
+    expect(f.agy.prompts()).toEqual([]);
+  });
+});
 
 describe("a recorded turn", () => {
   it("runs the work, confirms the model, effort and mode before the prompt, and records each command with its exit code and output (AC-CHOOSE-05, AC-RUN-02, AC-RUN-04)", async () => {
@@ -73,6 +108,15 @@ describe("a recorded turn", () => {
     expect(lines).toContain("tool: Bash ./check.sh");
     expect(lines.filter(line => line.startsWith("antigravity: "))).toEqual([`antigravity: ${run.result!.text}`]);
     expect(lines.at(-1)).toBe("exit: Process exited with code 0");
+    // Its card says the same: its own words last, and its last three actions by their one name (Kiln Follow Your Run UI AC-NOW-01, AC-NOW-02).
+    expect(activityOf(f)).toMatchObject({ lastMessage: { text: run.result!.text }, lastActions: [{ verb: "Run", target: "git push origin main" }, { verb: "Run", target: 'git add notes.txt && git commit -m "Add a second line"' }, { verb: "Edit" }] });
+  });
+
+  it.each([[true, "Push"], [false, undefined]] as const)("starts its merge back at the first rebase after its commit, on a branch of its own: %s (Kiln Follow Your Run UI AC-NOW-01)", async (mergesBack, last) => {
+    const f = fixture([{ turns: [[{ skill: "implement-from-requirements" }, { skill: "test-hardening" }, { command: "git init -q . && git commit -q --allow-empty -m work" }, { command: "git rebase origin/feature || true" }, { text: "Rebasing." }]] }], {}, ["implement-from-requirements", "test-hardening"].map(name => ({ name, path: `/skills/${name}/SKILL.md` })));
+    await f.run({ mergesBack });
+    expect(f.session.steps.find(step => step.name === "Push")?.name).toBe(last);
+    expect(f.session.steps.map(step => step.name)).toContain("Commit");
   });
 
   it("refuses a permission request, records it once, and sends one follow-up so the session carries on (AC-RUN-03)", async () => {
@@ -166,6 +210,8 @@ describe("the session's result and questions", () => {
     const f = fixture([{ turns: [[{ text: "Checking." }, { ask: { question: "Which registry should I publish to?", options: ["npm", "GitHub Packages"] } }], [{ text: "never reached" }]] }]);
     const run = await f.run();
     expect(run.antigravity).toMatchObject({ question: true, followUps: 0 });
+    // What its card shows as the question (Kiln Follow Your Run UI AC-STOP-01).
+    expect(run.question).toBe("Which registry should I publish to?\n1. npm\n2. GitHub Packages");
     expect(run.result).toEqual({ subtype: "success", isError: false, text: "Which registry should I publish to?\n1. npm\n2. GitHub Packages" });
     expect(f.agy.prompts()).toHaveLength(1);
   });
@@ -182,7 +228,7 @@ describe("a session that can't start its conversation", () => {
   it("is the not-signed-in failure when session/new answers authentication required, and writes no prompt (AC-READY-01)", async () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], { acpNotSignedIn: true });
     const run = await f.run();
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "not_signed_in", message: ANTIGRAVITY_NOT_SIGNED_IN } }, result: { isError: true, text: ANTIGRAVITY_NOT_SIGNED_IN } });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "not_signed_in", message: ANTIGRAVITY_NOT_SIGNED_IN } }, launchError: ANTIGRAVITY_NOT_SIGNED_IN, launchRefusal: { kind: "access" } });
     expect(run.antigravity!.promptedAt).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
   });
@@ -203,7 +249,7 @@ describe("a session that can't start its conversation", () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], facts as AgyFacts);
     const run = await f.run();
     // It is a refusal before any work, so a run with fallbacks moves to its next position as for a refused model.
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "refused_setting", message } }, result: { subtype: "antigravity_stop", isError: true, text: message }, preWorkRefusal: { kind: "selection", reason: message } });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "refused_setting", message } }, launchError: message, preWorkRefusal: { kind: "selection", reason: message }, launchRefusal: { kind: "selection" } });
     expect(run.antigravity!.confirmed).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
     // The conversation it opened is still saved before anything else.
@@ -214,6 +260,18 @@ describe("a session that can't start its conversation", () => {
     const f = fixture([{ turns: [[{ raw: "not json" }, { sleepFor: 200 }, { text: "ignored" }]] }]);
     const run = await f.run();
     expect(run).toMatchObject({ antigravity: { failure: { kind: "protocol", message: "Antigravity CLI wrote a message Kiln can't read." } }, result: { isError: true } });
+  });
+
+  // Kiln Run It Again AC-PAGE-01, AC-AGAIN-01: Kiln's account of the end is never taken for the agent's last message.
+  it.each<[string, AgySession["turns"], string | undefined]>([
+    ["exits in the middle of answering", [[{ text: "Which refund window applies?" }, { exit: 1 }, { sleepFor: 200 }]], "Which refund window applies?"],
+    ["writes a message Kiln can't read", [[{ text: "Which refund window applies?" }, { raw: "not json" }, { sleepFor: 200 }]], "Which refund window applies?"],
+    ["exits before it answers a follow-up", [[{ text: "Which refund window applies?" }, { permission: { name: "run_command", rawInput: { CommandLine: "git push --force" } } }], [{ exit: 1 }, { sleepFor: 200 }]], "Which refund window applies?"],
+    ["exits before it says anything", [[{ exit: 1 }, { sleepFor: 200 }]], undefined],
+  ])("keeps what the agent said when it %s", async (_how, turns, said) => {
+    const run = await fixture([{ turns }]).run();
+    expect(run.result).toMatchObject({ subtype: "antigravity_stop", isError: true });
+    expect(agentMessage(run)).toBe(said);
   });
 
   it("records a turn that ends in an error, with the error as the result", async () => {
@@ -243,7 +301,7 @@ describe("resuming", () => {
     await f.run();
     f.agy.setFacts({ refuseConfig: "model" });
     const run = await f.run({ prompt: "Carry on." });
-    expect(run).toMatchObject({ cause: "resume", exitCode: 1, antigravity: { failure: { kind: "refused_setting" } }, result: { subtype: "antigravity_stop", isError: true } });
+    expect(run).toMatchObject({ cause: "resume", exitCode: 1, antigravity: { failure: { kind: "refused_setting" } }, launchError: expect.any(String) });
     expect(run.preWorkRefusal).toBeUndefined();
     expect(run.antigravity!.promptedAt).toBeUndefined();
     expect(f.agy.prompts()).toHaveLength(1);
@@ -255,7 +313,8 @@ describe("resuming", () => {
     const conversation = f.session.antigravity!.conversationId;
     f.agy.setFacts({ acpNotSignedIn: true });
     const run = await f.run({ prompt: "Carry on." });
-    expect(run).toMatchObject({ antigravity: { failure: { kind: "not_signed_in" } }, result: { text: ANTIGRAVITY_NOT_SIGNED_IN } });
+    expect(run).toMatchObject({ antigravity: { failure: { kind: "not_signed_in" } }, launchError: ANTIGRAVITY_NOT_SIGNED_IN });
+    expect(run.result).toBeUndefined();
     expect(f.session.antigravity).toMatchObject({ conversationId: conversation });
     expect(f.session.antigravity!.resumeError).toBeUndefined();
   });
@@ -265,7 +324,7 @@ describe("resuming", () => {
     await f.run();
     rmSync(f.agy.conversationPath(f.session.antigravity!.conversationId!));
     const run = await f.run({ prompt: "Carry on." });
-    expect(run).toMatchObject({ antigravity: { failure: { kind: "conversation", message: SAVED_CONVERSATION_UNOPENED } }, result: { isError: true, text: SAVED_CONVERSATION_UNOPENED } });
+    expect(run).toMatchObject({ antigravity: { failure: { kind: "conversation", message: SAVED_CONVERSATION_UNOPENED } }, launchError: SAVED_CONVERSATION_UNOPENED });
     expect(f.session.antigravity!.resumeError).toBe("Internal error: use session/load to open this conversation");
     expect(f.agy.prompts()).toHaveLength(1);
   });

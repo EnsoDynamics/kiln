@@ -21,13 +21,14 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { readGate } from "../live/gate.js";
 import { scanRepository } from "./scan.js";
+import { soleHold } from "../test-support/holds.js";
 
 const darwin = it.skipIf(process.platform !== "darwin");
 let h: Harness | undefined; let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined;
 afterEach(async () => { hosted?.release(); await hosted?.server.close(); hosted = undefined; await h?.cleanup(); h = undefined; });
 
-// Catches a Kiln restarted on an unreleased Pause now that answers as a stop waiting for the person, or as paused before the release.
-darwin("places a Kiln restarted on a Pause now not yet released under Working now, Pausing, until the pause releases (AC-GROUP-05)", async () => {
+// Catches a Kiln restarted on an unreleased Pause now whose process has ended still appearing as Working now or Needs you instead of Idle with "Pausing phase 1" (Kiln Run It Again AC-LIVE-01, Kiln Home Status and Navigation AC-GROUP-05).
+darwin("places a Kiln restarted on a Pause now whose process has ended under Idle, keeping Pausing words without counting time, until the pause releases (AC-LIVE-01, AC-GROUP-05)", async () => {
   h = await createHarness({ sessions: [] });
   const harness = h;
   harness.env.KILN_STANDIN_VERSION = "2.1.311";
@@ -48,7 +49,7 @@ darwin("places a Kiln restarted on a Pause now not yet released under Working no
   writeFileSync(release, "done");
   await harness.engine.settled();
   await waitFor(async () => { await harness.engine.reconcileTakeover(); return harness.engine.liveView()?.pauseNow?.obstacle?.code === "terminal_in_use"; });
-  expect(harness.engine.record.liveControl?.takeover.releasedAt).toBeUndefined();
+  expect(soleHold(harness.engine.record)!.releasedAt).toBeUndefined();
   hosted.release(); await hosted.server.close(); hosted = undefined;
 
   // `kiln run` starts again: it carries the pause on, and answers while the pause waits for its release.
@@ -58,14 +59,15 @@ darwin("places a Kiln restarted on a Pause now not yet released under Working no
   hosted = await startFixtureController({ engine: again, folderName: "customer-returns", featureName: "Returns", token: again.record.token });
   const work = () => readWork(stateRoot(harness.env), harness.stateDirectory);
   const scan = async () => (await scanRepository({ git: { git: "git", env: harness.env }, repository: { name: "acme-shop", path: harness.repository }, works: [work()], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } })).items[0]!;
-  expect(again.record.liveControl?.takeover.releasedAt).toBeUndefined();
-  const since = again.latestSession("1")!.runs.at(-1)!.startedAt;
-  expect(await probeRun(work())).toMatchObject({ feature: "needs_you", line: { working: true, held: false, paused: false, doing: { text: "Pausing phase 1", since } } });
-  expect(await scan()).toMatchObject({ group: "workingNow", state: { kind: "working" } });
+  expect(soleHold(again.record)!.releasedAt).toBeUndefined();
+  const probed = await probeRun(work());
+  expect(probed).toMatchObject({ feature: "needs_you", line: { working: false, held: false, paused: true, words: { kind: "pausing", label: "Pausing phase 1" } } });
+  expect(probed.line).not.toHaveProperty("doing");
+  expect(await scan()).toMatchObject({ group: "idle", state: { kind: "paused", words: "Pausing phase 1" } });
 
   // Once the terminal lets go, the pause releases: the run is paused, and no longer working.
   unlinkSync(registry);
-  await waitFor(async () => { await again.reconcileTakeover(); return again.record.liveControl?.takeover.releasedAt !== undefined; }, 15000);
+  await waitFor(async () => { await again.reconcileTakeover(); return soleHold(again.record)?.releasedAt !== undefined; }, 15000);
   expect(await probeRun(work())).toMatchObject({ line: { working: false, paused: true } });
   expect(await scan()).toMatchObject({ group: "idle", state: { kind: "paused" } });
 }, 120000);

@@ -97,7 +97,7 @@ export function originLine(result: Pick<CompletedPlanResult, "origin" | "source"
 }
 
 /**
- * The Merged card's line for no new phases (Kiln After Delivery AC-WAIT-03, mockup state 3):
+ * The line for no new phases once everything is merged (Kiln After Delivery AC-WAIT-03):
  * "No new phases found. Kiln checked develop at 3:19 PM.", with the date when it was not today.
  */
 export function noNewPhasesInCardLine(branch: string, iso: string, now = new Date()): string {

@@ -11,16 +11,18 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { findExecutable, runHelper } from "../platform/helper-process.js";
-import { processStartTime } from "../platform/process-start-time.js";
 import { readJson } from "../state/state-files.js";
 import { writeSessionRecord, type CursorRunFacts, type LiveRunFacts, type SessionRecord, type SessionRun } from "../state/records.js";
 import { observeGate, readGate, recordStop, unsettled, withGate } from "../live/gate.js";
 import { operationLabel } from "../live/operation-label.js";
 import { sleepInterruption } from "./run-verdict.js";
 import { toolLineText } from "./session-output.js";
+import { questionBlock, toolQuestion } from "./session-question.js";
+import { namedAction, type LineAction } from "./agent-activity.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, launchedIdentity, launchErrorText, LaunchFailed, LaunchRefused, untilGone, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { askedCursorModel, checkAskedCursorModel, cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED, type CursorHook } from "./cursor-admission.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
@@ -44,6 +46,10 @@ const UNRESOLVED_MODEL_MS = 30_000;
 const MODEL_RECORD_MS = 10_000;
 /** After a Pause now refusal, how long the model has to end its turn before the terminal is closed. */
 const HELD_TURN_GRACE_MS = 45_000;
+/** What a hook is refused with once the attempt is ending. */
+const ADMISSION_CLOSED = "Cursor admission closed.";
+/** What Cursor CLI prints when it refuses a launch over the model or the account, rather than failing. */
+const REFUSED_AT_START = /access denied|not (?:available|authorized)|permission denied|authentication (?:required|failed)|cannot use this model|model .*(?:unavailable|denied|unknown)/i;
 /** Cursor's shell tool, its delegate tool and its question tools, as the hooks name them. */
 const SHELL = new Set(["run_terminal_command", "Shell"]);
 const DELEGATE = new Set(["spawn_subagent", "Task"]);
@@ -155,16 +161,25 @@ export function cursorOwns(command: string, chatId: string): boolean {
 }
 
 /**
- * What Cursor's question tool asked, for the person. 2.x sends a list of questions.
+ * What Cursor's question tool asked, for the person, with the question alone in `asked`. 2.x sends
+ * a list of questions.
  *
- *   question({ questions: [{ question: "Which database?" }] })
+ *   new CursorQuestion({ questions: [{ question: "Which database?" }] }).message
  *   // "Cursor needs an answer. Which database? Resume the saved conversation with your answer."
  */
-function question(input?: Record<string, unknown>): string {
+class CursorQuestion extends Error {
+  readonly asked: string;
+  constructor(input?: Record<string, unknown>) {
+    const asked = questionAsked(input);
+    super("Cursor needs an answer. " + (asked ? asked + " " : "") + "Resume the saved conversation with your answer.");
+    this.asked = asked;
+  }
+}
+function questionAsked(input?: Record<string, unknown>): string {
   const content = input?.questions ?? input?.question ?? input?.prompt;
   const text = (item: unknown): string => typeof item === "string" ? item : item && typeof item === "object" && typeof (item as { question?: unknown }).question === "string" ? (item as { question: string }).question : JSON.stringify(item);
   const detail = Array.isArray(content) ? content.map(text).join(" ") : content ? text(content) : "";
-  return "Cursor needs an answer. " + (detail ? clean(detail).slice(0, 8000) + " " : "") + "Resume the saved conversation with your answer.";
+  return clean(detail).slice(0, 8000);
 }
 
 /** The last row of a saved delegate conversation, which ends with `turn_ended` once the delegate's turn is over. */
@@ -287,6 +302,8 @@ interface Options {
   executable: string; stateDirectory: string; cwd: string; additionalRoots: string[]; env: NodeJS.ProcessEnv;
   session: SessionRecord; cause: SessionRun["cause"]; prompt: string; note?: string; control: NonNullable<SessionRun["control"]>;
   billing: BillingSummary;
+  series?: LaunchSeries;
+  launchControls?: LaunchControls;
   /**
    * Live control for a phase or audit attempt. `create` makes the attempt's gate once the
    * provider conversation is open; `onEvent` receives each instruction's receipt evidence in the
@@ -297,7 +314,8 @@ interface Options {
   checkSpending(): void;
   onSubmitted(): void;
   onSpawned(control: SessionControl): void;
-  output(source: "cursor" | "tool" | "stderr", text: string): void;
+  /** `action`: what the line starts, or the action whose end or subagent it reports. */
+  output(source: "cursor" | "tool" | "out" | "subagent" | "stderr", text: string, action?: LineAction): void;
   changed(): void;
   stopping(): boolean;
   /** Runs once the attempt's processes have stopped, before its end is judged: the engine's last sleep reading. */
@@ -323,14 +341,18 @@ export async function runCursorSession(o: Options): Promise<void> {
   const cursor = session.cursor;
   const parent = cursorParent(cursor?.launchSpec);
   const tmux = findExecutable("tmux", o.env);
-  if (!parent || !cursor || !tmux) throw new Error(parent ? "Install tmux to run Cursor sessions." : CURSOR_PARENT_UNQUALIFIED);
+  if (!parent || !cursor || !tmux) throw new LaunchRefused(parent ? "session" : "selection", parent ? "Install tmux to run Cursor sessions." : CURSOR_PARENT_UNQUALIFIED);
   const resume = o.cause !== "launch";
-  if (resume && (!cursor.chatId || !uuid.test(cursor.chatId))) throw new Error("The saved Cursor chat ID is unavailable.");
-  if (resume && session.runs.at(-1)?.cursor?.settled !== true) throw new Error("The previous Cursor attempt has not settled.");
+  if (resume && (!cursor.chatId || !uuid.test(cursor.chatId))) throw new LaunchRefused("reopen", "The saved Cursor chat ID is unavailable.");
+  // A launch refused before its attempt was set up left a run with no Cursor facts, and nothing to settle.
+  if (resume && session.runs.findLast(run => run.cursor)?.cursor?.settled !== true) throw new LaunchRefused("reopen", "The previous Cursor attempt has not settled.");
+  const controls = o.launchControls ?? LAUNCH_CONTROLS;
   const home = cursorHome(o.env);
   const dir = sessionFiles(o.stateDirectory, session).directory;
   const facts: CursorRunFacts = { attemptId: o.control.attemptId, processOwner: randomUUID(), priorMessages: 0, priorDigest: cursorHistoryDigest([]), outstanding: {}, delegates: 0 };
-  const run: SessionRun = { cause: o.cause, startedAt: new Date().toISOString(), cursor: facts, control: o.control, ...(o.note ? { note: o.note } : {}) };
+  const run: SessionRun = { cause: o.cause, startedAt: new Date().toISOString(), cursor: facts, control: o.control, ...o.series, handoff: "preparing", ...(o.note ? { note: o.note } : {}) };
+  /** What Cursor's question tool asked, which is what ended the run. */
+  let asked: Record<string, unknown> | undefined;
   const save = () => { writeSessionRecord(o.stateDirectory, session); o.changed(); };
   const now = () => new Date().toISOString();
   // Kiln names a fresh conversation, so its ID is saved before any process can open it.
@@ -344,15 +366,26 @@ export async function runCursorSession(o: Options): Promise<void> {
   let prior: string[] = [];
   const submitted = () => {
     if (run.control!.submitted) return;
-    run.control!.submitted = true;
+    run.control!.submitted = true; run.handoff = "confirmed";
     run.billing = structuredClone(o.billing);
     save();
     o.onSubmitted();
   };
-  // Keep a startup refusal readable even when the CLI immediately exits.
-  const temporary = mkdtempSync("/tmp/kiln-cr-");
+  let temporary = "";
+  try {
+    temporary = mkdtempSync("/tmp/kiln-cr-");
+    // Keep a startup refusal readable even when the CLI immediately exits.
+    writeFileSync(join(temporary, "tmux.conf"), "set-window-option -g remain-on-exit on\n");
+  } catch (error) {
+    // Nothing has started, so nothing is left to settle.
+    if (temporary) rmSync(temporary, { recursive: true, force: true });
+    facts.failure = (error as Error).message; facts.settled = true;
+    run.handoff = "not_started"; run.launchError = launchErrorText(error, o.env);
+    run.endedAt = now(); run.exitCode = 1;
+    o.output("stderr", facts.failure); save();
+    return;
+  }
   const terminalConfig = join(temporary, "tmux.conf");
-  writeFileSync(terminalConfig, "set-window-option -g remain-on-exit on\n");
   const terminal = (args: string[]) => runHelper(tmux, ["-L", name, "-f", terminalConfig, ...args], { cwd: o.cwd, env: environment, timeoutMs: 5000 });
   const cmd = async (args: string[]) => {
     const res = await terminal(args);
@@ -412,6 +445,8 @@ export async function runCursorSession(o: Options): Promise<void> {
   let writing = false, inputClosed = false;
   const wires = new Map<string, string>();
   const refused = new Set<string>();
+  /** Each open action of a delegate, with the parent's action that started that delegate. */
+  const delegateActions = new Map<string, string>();
   /** How each generation's turn ended, from its Stop hook. */
   const ends = new Map<string, TurnEnd>();
   /** Every instruction that may have reached the terminal, in the order Kiln accepted them. */
@@ -427,14 +462,22 @@ export async function runCursorSession(o: Options): Promise<void> {
   /** Cursor is still taking in an instruction until its receipt reads received: its row is saved and its generation has answered or ended. */
   const taking = () => attempted().some(input => !input.answeredAt);
   const openGate = () => { if (o.live && !run.live) run.live = o.live.create(chat); };
-  const fail = (message: string) => { facts.failure ??= message; save(); };
+  /** What Cursor last said in this run, for a run Kiln ends in its own words. */
+  let agentText: string | undefined;
+  const fail = (error: Error) => {
+    // Only the first problem says why a launch failed; a refusal after it is of a launch already failing.
+    if (facts.failure === undefined && error instanceof LaunchRefused && !run.control!.submitted) run.launchRefusal = { kind: error.kind, message: launchErrorText(error, o.env) };
+    // The agent's own last message is the question it ended on.
+    if (facts.failure === undefined && error instanceof CursorQuestion && error.asked) agentText = error.asked;
+    facts.failure ??= error.message; save();
+  };
   /**
    * Confirms the parent configuration from the session store, returning whether it is confirmed. A fresh launch requires
    * it before its prompt, and the CLI can record it a moment after its editor shows; a resume confirms none, since the CLI records none.
    */
   const confirmModel = (required: boolean): boolean => {
     const asked = askedCursorModel(home, chat);
-    if (!asked) { if (required) throw new Error("Cursor did not confirm the saved model before its prompt. Press Refresh in the Accounts card and review the selection."); return false; }
+    if (!asked) { if (required) throw new LaunchFailed("Cursor did not confirm the saved model before its prompt. Press Refresh in the Accounts card and review the selection."); return false; }
     checkAskedCursorModel(parent.selected, asked);
     modelConfirmed = true; facts.confirmedModel = asked.text;
     return true;
@@ -462,7 +505,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (!(facts.delegateEnds ??= []).includes(event.session_id)) { facts.delegateEnds.push(event.session_id); save(); }
       return {};
     }
-    if (ending || interrupted || o.stopping()) throw new Error("Cursor admission closed.");
+    if (ending || interrupted || o.stopping()) throw new Error(ADMISSION_CLOSED);
     if (!known) throw new Error("Cursor event did not match its saved conversation.");
     if (name === "SessionStart") {
       opened = true; started();
@@ -543,10 +586,10 @@ export async function runCursorSession(o: Options): Promise<void> {
           : superseded(generation) ? STEER_NOTICE : undefined;
         if (!refusal) return {};
         delete facts.outstanding[id]; refused.add(id); deletions.delete(id); answered.add(id); save();
-        o.output("tool", tool + " held");
+        o.output("tool", tool + " held", delegate ? undefined : { actionId: id });
         return deny(refusal);
       }
-      if (QUESTION.test(tool)) throw new Error(question(event.tool_input));
+      if (QUESTION.test(tool)) { asked = event.tool_input; throw new CursorQuestion(event.tool_input); }
       // Admission shares the gate's lock with Pause now and with an instruction's intent, so a
       // tool is either admitted before them and finishes, or refused.
       const refusal = run.live
@@ -574,7 +617,12 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (/^(?:Delete|delete_file)$/.test(tool) && typeof event.tool_input?.file_path === "string") deletions.set(id, event.tool_input.file_path);
       if (delegate && !(facts.delegateChats ??= []).includes(event.session_id)) facts.delegateChats.push(event.session_id);
       save();
-      o.output("tool", clean(toolLineText({ name: shown(tool), ...(event.tool_input ? { input: event.tool_input as Record<string, unknown> } : {}) })));
+      const input = event.tool_input as Record<string, unknown> | undefined;
+      const named = namedAction(shown(tool), input, o.cwd);
+      // A delegate's work folds under the action that started it: the last one still open.
+      const parentAction = delegate ? Object.keys(facts.outstanding).findLast(one => one !== id && DELEGATE.has(facts.outstanding[one]!)) : undefined;
+      if (delegate && parentAction !== undefined) delegateActions.set(id, parentAction);
+      o.output(delegate ? "subagent" : "tool", clean(toolLineText({ name: shown(tool), ...(input ? { input } : {}) })), { ...(delegate ? parentAction === undefined ? {} : { actionId: parentAction } : { actionId: id }), verb: named.verb, target: clean(named.target) });
       return {};
     }
     if (name === "PostToolUse" || name === "PostToolUseFailure") {
@@ -599,7 +647,10 @@ export async function runCursorSession(o: Options): Promise<void> {
         try { output = typeof result?.output_for_prompt === "string" ? JSON.parse(result.output_for_prompt).output : undefined; } catch { output = result?.output_for_prompt; }
         if (typeof output === "string" && output) command.output = clean(output).slice(0, 65536);
       }
-      if (name === "PostToolUseFailure") o.output("stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000));
+      const under = delegateActions.get(id);
+      delegateActions.delete(id);
+      if (name === "PostToolUseFailure") o.output(delegate ? "subagent" : "stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000), delegate ? under === undefined ? {} : { actionId: under } : { actionId: id });
+      else if (!delegate) o.output("out", command?.output ?? "", { actionId: id });
       save();
       // The notice names no instruction: its text reaches the model once, as the person's message.
       return superseded(generation) ? { hookSpecificOutput: { hookEventName: name, additionalContext: STEER_NOTICE } } : {};
@@ -616,7 +667,8 @@ export async function runCursorSession(o: Options): Promise<void> {
       events = answer.catch(() => undefined);
       res.end(JSON.stringify(await answer));
     } catch (error) {
-      fail((error as Error).message);
+      // Refusing the CLI's own start while the launch is being stopped is that stop, and nothing found wrong with it.
+      if ((error as Error).message !== ADMISSION_CLOSED || facts.inputAttemptedAt) fail(error as Error);
       res.writeHead(403).end();
     }
   });
@@ -696,13 +748,16 @@ export async function runCursorSession(o: Options): Promise<void> {
     });
   };
   const readTurn = () => cursor!.transcript && existsSync(cursor!.transcript) ? cursorTurn(cursor!.transcript, prior, o.prompt, attempted().map(input => input.digest)) : undefined;
-  const tracker = new CodexOwnedProcesses(run, save, error => fail(error.message));
+  const tracker = new CodexOwnedProcesses(run, save, fail);
   const plugin = join(dir, "cursor-plugin"); const pluginHooks = join(plugin, "hooks/hooks.json");
+  /** The watch found the terminal's process gone. */
+  let gone = false;
   let finish!: () => void;
   const closed = new Promise<void>(resolve => { finish = resolve; });
   let turn: Turn | undefined;
   try {
-    if (resume) await requireNoCursorTerminal(chat, o.cwd);
+    // Kiln not being able to tell whether a terminal has it open refuses nothing: the same check may answer the next time.
+    if (resume) try { await requireNoCursorTerminal(chat, o.cwd); } catch (error) { throw error instanceof OwnershipError && error.code === "terminal_in_use" ? new LaunchRefused("reopen", error.message) : new LaunchFailed((error as Error).message); }
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(sock, resolve); });
     // Cursor CLI 2.x binds a conversation to the plugin folder it was created with and ignores the one a resume names,
     // so each conversation keeps one folder and every attempt rewrites its hooks.
@@ -717,25 +772,28 @@ export async function runCursorSession(o: Options): Promise<void> {
     const group = (event: string) => [{ hooks: [{ type: "command", command: [process.execPath, helper, sock, event, completedTools].map(quote).join(" "), timeout: 5, ...(event === "PreToolUse" || event === "UserPromptSubmit" ? { failClosed: true } : {}) }] }];
     writeFileSync(pluginHooks, JSON.stringify({ hooks: Object.fromEntries(hooks.map(event => [event, group(event)])) }));
     if (resume) {
-      if (!cursor.transcript || basename(cursor.transcript) !== chat + ".jsonl") throw new Error("Cannot find the saved Cursor transcript for this conversation.");
+      if (!cursor.transcript || basename(cursor.transcript) !== chat + ".jsonl") throw new LaunchRefused("reopen", "Cannot find the saved Cursor transcript for this conversation.");
       prior = cursorHistory(cursor.transcript);
       facts.priorMessages = prior.length;
       facts.priorDigest = cursorHistoryDigest(prior);
-      if (!prior.length) throw new Error("The saved Cursor conversation has no readable history.");
+      if (!prior.length) throw new LaunchRefused("reopen", "The saved Cursor conversation has no readable history.");
       const children = join(dirname(cursor.transcript), "subagents");
       facts.previousDelegates = existsSync(children) ? readdirSync(children).filter(f => f.endsWith(".jsonl")) : [];
       const cutOff = interruptedDelegates(session);
-      if (facts.previousDelegates.some(file => !cutOff.has(file) && lastRow(join(children, file))?.type !== "turn_ended")) throw new Error("A previous Cursor delegate has not settled.");
+      if (facts.previousDelegates.some(file => !cutOff.has(file) && lastRow(join(children, file))?.type !== "turn_ended")) throw new LaunchRefused("reopen", "A previous Cursor delegate has not settled.");
       o.checkSpending();
       armed = true;
-      facts.inputAttemptedAt = now();
+      facts.inputAttemptedAt = now(); run.handoff = "send_intent";
       save();
     }
     // Cursor CLI 2.x opens a conversation with an added folder only once that folder is trusted,
     // and a resumed conversation keeps the folders it was created with.
     if (!resume) for (const root of added) {
       const trusted = await runHelper(o.executable, ["--trust", "--cwd", root, "status", "--format", "json"], { cwd: root, env: environment, timeoutMs: 20_000 });
-      if (trusted.exitCode !== 0) throw new Error("Cursor CLI could not trust " + root + ", a folder this session works in. Open Cursor CLI there once with agent --trust, then press Resume.");
+      if (trusted.exitCode === 0) continue;
+      const untrusted = "Cursor CLI could not trust " + root + ", a folder this session works in. Open Cursor CLI there once with agent --trust, then press Resume.";
+      // Only what Cursor CLI says itself is a refusal; one that crashed or never answered may answer the next time.
+      throw !trusted.failure && REFUSED_AT_START.test(trusted.stderr + trusted.stdout) ? new LaunchRefused("access", untrusted) : new LaunchFailed(untrusted);
     }
     // No usage read may run while the terminal starts, here or in another Kiln.
     started = await takeCursorCliLock(environment, o.stopping);
@@ -755,16 +813,22 @@ export async function runCursorSession(o: Options): Promise<void> {
     // --allow-empty -m probe` in a session, and see whether it runs without a prompt.
     await cmd(["new-session", "-d", "-s", "build", "-x", "140", "-y", "45", o.executable, "--trust", "--sandbox", "disabled", "--always-approve", "--plugin-dir", plugin, ...parent.args, ...(resume ? [] : added.flatMap(r => ["--add-dir", r])), ...(resume ? ["--resume", chat, "--", o.prompt] : ["-s", chat])]);
     run.pid = Number(await cmd(["display-message", "-p", "#{pane_pid}"]));
-    run.processStartTime = await processStartTime(run.pid) ?? "";
+    save();
     const startupError = async () => {
       // From the start of the pane's history: a refusal can scroll above a dead pane's last screen.
       const screen = await cmd(["capture-pane", "-p", "-J", "-S", "-"]);
       return clean(screen).split("\n").map(line => line.trim()).filter(line => /(?:^error\b|access denied|not (?:available|authorized)|permission denied|authentication (?:required|failed)|cannot use this model|model .*(?:unavailable|denied|unknown))/i.test(line)).slice(-3).join(" ").slice(0, 700);
     };
-    if (!run.processStartTime) throw new Error(await startupError() || "Cannot establish the Cursor terminal's process identity.");
+    /** Why the CLI didn't start the conversation: its own refusal of the model or the account, or what Kiln saw. */
+    const startupFailure = async (seen: string) => {
+      const said = await startupError();
+      return REFUSED_AT_START.test(said) ? new LaunchRefused("access", said) : new Error(said || seen);
+    };
+    try { run.processStartTime = await launchedIdentity(run.pid, "Cursor CLI", controls); }
+    catch (error) { const failure = await startupFailure((error as Error).message); throw failure instanceof LaunchRefused ? failure : error; }
     save();
     o.onSpawned({
-      pid: run.pid, closed, interrupt: () => { interrupted = true; }, endTree: () => { interrupted = true; },
+      pid: run.pid, closed, interrupt: () => { interrupted = true; }, endTree: () => { interrupted = true; }, gone: () => { gone = true; },
       ...(o.live ? { inputOpen: () => sent && !!run.live && !!run.control!.submitted && !inputClosed && !writing && !taking(), sendMessage } : {}),
     });
     await tracker.start();
@@ -775,6 +839,22 @@ export async function runCursorSession(o: Options): Promise<void> {
     let stamp: string | undefined;
     let expected = "";
     let shownBlocks = 0;
+    let shownText: string | undefined;
+    /** Puts what the saved conversation gained in the session's output, and ends the run at a question. */
+    const showBlocks = () => {
+      if (!turn) return;
+      for (const block of turn.blocks.slice(shownBlocks)) {
+        if (block.type === "text" && block.text) { shownText = clean(block.text); o.output("cursor", shownText); }
+        // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
+        const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
+        if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) {
+          asked = (block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined;
+          throw new CursorQuestion(asked);
+        }
+      }
+      if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
+      shownBlocks = turn.blocks.length;
+    };
     let quietSince: number | undefined;
     const waiting = () => unsubmitted().length > 0 && (quietSince === undefined || Date.now() - quietSince < QUEUED_INPUT_GRACE_MS);
     const finishTurn = (end: TurnEnd) => {
@@ -783,13 +863,19 @@ export async function runCursorSession(o: Options): Promise<void> {
         const reason = end.detail ?? (end.status === "cancelled" ? "the turn was cancelled" : "an error");
         const refusal = end.status === "error" && cursorQuotaRefusal(reason, new Date());
         if (refusal) run.limitRefusal = refusal;
+        // The error Cursor's provider answered with is the turn's own end.
+        if (end.status === "error" && end.detail) run.result = { subtype: "error_during_execution", isError: true, text: end.detail };
         throw new Error("Cursor ended the turn: " + reason);
       }
       // The saved conversation can trail the Stop hook: the hook's copy of the final message stands in when the saved one isn't it.
       turn = readTurn() ?? turn;
       const saved = turn?.finalText ? clean(turn.finalText) : undefined;
       const reported = end.message ? clean(end.message) : undefined;
-      const text = reported && (!saved || !saved.includes(reported.slice(0, 200))) ? reported : saved;
+      const late = !!reported && (!saved || !saved.includes(reported.slice(0, 200)));
+      const text = late ? reported : saved;
+      // What arrived with the end is the session's last message, so its output has it too (Kiln Follow Your Run UI AC-NOW-01).
+      showBlocks();
+      if (late && reported !== shownText) o.output("cursor", reported);
       if (text) run.result = { subtype: "response", isError: false, text };
       save();
     };
@@ -802,12 +888,15 @@ export async function runCursorSession(o: Options): Promise<void> {
       const refused = lines.findIndex(line => line.includes("Session creation failed:"));
       if (refused >= 0) {
         const said = [lines[refused]!, ...lines.slice(refused + 1).filter((line, i, rest) => rest.slice(0, i + 1).every(l => /^\s+[^\s╭│╰]/u.test(l)))].map(line => line.trim()).join(" ");
-        throw new Error("Cursor CLI could not open the conversation: " + said.slice(said.indexOf("Session creation failed:") + "Session creation failed:".length).trim().slice(0, 600));
+        throw new LaunchRefused("session", "Cursor CLI could not open the conversation: " + said.slice(said.indexOf("Session creation failed:") + "Session creation failed:".length).trim().slice(0, 600));
       }
-      if (!opened && (Date.now() >= openBy || (Date.now() >= unresolvedBy && (footer === parent.args[1] || !!footer?.startsWith(parent.args[1]! + " "))))) {
+      const unresolved = !opened && (footer === parent.args[1] || !!footer?.startsWith(parent.args[1]! + " "));
+      if (!opened && (Date.now() >= openBy || Date.now() >= unresolvedBy && unresolved)) {
         // The session's output keeps what the screen showed instead of an open conversation.
         o.output("stderr", "Cursor CLI's screen: " + clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-8).join(" | ").slice(0, 1500));
-        throw new Error(await startupError() || "Cursor CLI did not open the conversation" + (footer ? ", and shows the model as " + footer.slice(0, 200) : "") + ". The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.");
+        const seen = "Cursor CLI did not open the conversation" + (footer ? ", and shows the model as " + footer.slice(0, 200) : "") + ". The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.";
+        // The requested string left in the footer is the CLI failing to resolve the model.
+        throw unresolved ? new LaunchRefused("selection", await startupError() || seen) : await startupFailure(seen);
       }
       if (!sent && ready && cursorEditorReady(screen)) {
         confirmBy ??= Date.now() + MODEL_RECORD_MS;
@@ -817,14 +906,14 @@ export async function runCursorSession(o: Options): Promise<void> {
         writeFileSync(input, o.prompt, { mode: 0o600 });
         await cmd(["load-buffer", input]);
         armed = true;
-        facts.inputAttemptedAt = now(); save();
+        facts.inputAttemptedAt = now(); run.handoff = "send_intent"; save();
         // The same submission as an instruction's. A paste the terminal refused wrote nothing, so the attempt has not started.
         if (await submitPaste(terminal, () => false) === "unpasted") { delete facts.inputAttemptedAt; armed = false; save(); throw new Error("Cursor's terminal did not take the prompt, so nothing was sent. Start the session again."); }
-        sent = true; submittedBy = Date.now() + 15_000;
+        sent = true; submittedBy = Date.now() + controls.submitMs;
       } else if (!sent && Date.now() >= until) {
         // Nothing was sent. The screen's last lines say what Cursor showed instead of its editor.
         const shown = clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-3).join(" · ").slice(0, 300);
-        throw new Error(await startupError() || "Cursor did not open the expected conversation, model and prompt editor." + (shown ? " Its screen showed: " + shown : ""));
+        throw await startupFailure("Cursor did not open the expected conversation, model and prompt editor." + (shown ? " Its screen showed: " + shown : ""));
       }
       if (sent) {
         if (!cursor.transcript) {
@@ -837,14 +926,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         if (cursor.transcript && nextStamp && (nextStamp !== stamp || digests.join() !== expected)) turn = readTurn() ?? turn;
         stamp = nextStamp; expected = digests.join();
         if (turn) {
-          for (const block of turn.blocks.slice(shownBlocks)) {
-            if (block.type === "text" && block.text) o.output("cursor", clean(block.text));
-            // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
-            const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
-            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new Error(question((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined));
-          }
-          if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
-          shownBlocks = turn.blocks.length;
+          showBlocks();
           if (turn.blocks.length && !run.control!.delivered) { session.firstResponseAt ??= now(); run.control!.delivered = true; save(); }
           await observeInputs(turn);
         }
@@ -868,8 +950,8 @@ export async function runCursorSession(o: Options): Promise<void> {
         }
       } else if (ended && await seal(false, settledOn)) finishTurn(end);
       if (facts.terminal) break;
-      if (await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
-        throw new Error(await startupError() || "Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
+      if (gone || await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
+        throw await startupFailure("Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
       }
       const shown = stripVTControlCharacters(screen);
       if (sent && /›\s+Allow Delete /.test(shown) && await confirmDelete(shown)) { await delay(180); continue; }
@@ -878,7 +960,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       await delay(180);
     }
     if (interrupted || o.stopping()) { run.interruptedBy ??= "sigint"; run.interruptedAt ??= now(); }
-  } catch (error) { fail((error as Error).message); }
+  } catch (error) { fail(error as Error); }
   finally {
     ending = true; inputClosed = true; started();
     await events;
@@ -899,23 +981,27 @@ export async function runCursorSession(o: Options): Promise<void> {
       }
     }
     await terminal(["kill-server"]);
+    // A process Kiln never identified can only be ended here, straight after its own terminal: nothing later may signal it.
+    if (run.pid !== undefined && run.processStartTime === undefined) await endOwnedLaunch(run.pid, untilGone(run.pid, controls.terminateMs + controls.cleanupMs), controls);
     // No conversation opened, so the prompt reached no model: there is no input to account for.
     if (!opened && !facts.generation && facts.inputAttemptedAt) { delete facts.inputAttemptedAt; armed = false; save(); }
     // The saved conversation is read once more, so an instruction answered as the attempt ended keeps its receipt.
     try {
       if (!cursor.transcript) { const path = cursorTranscriptPath(home, chat); if (path) cursor.transcript = path; }
       const last = readTurn();
+      const said = last?.finalText?.trim() ? last.finalText : last?.blocks.findLast(block => block.type === "text" && block.text?.trim())?.text;
+      if (said) agentText ??= clean(said);
       if (last) await observeInputs(last);
     } catch { /* The attempt's own failure, or settlement below, reports an unreadable conversation. */ }
     try {
-      await stopCodexOwnedProcesses(run);
+      await stopCodexOwnedProcesses(run).catch((error: Error) => { facts.cleanupFailure = error.message; throw error; });
       // A person who resumes this conversation in their own terminal runs no hook of Kiln's, whose guards would refuse them.
       disarmCursorPlugin(o.stateDirectory, session);
       const held = run.live ? (() => { try { return !!readGate(run.live!.gateDirectory).held; } catch { return false; } })() : false;
       const unsettledWork = cursorSettlement(session, facts, o.stateDirectory, home, held || interrupted || o.stopping() || !!facts.failure);
       if (unsettledWork) facts.failure = facts.failure ? facts.failure + " " + unsettledWork : unsettledWork;
       else facts.settled = true;
-    } catch (error) { facts.failure = (error as Error).message; }
+    } catch (error) { facts.failure = (facts.failure ? facts.failure + " " : "") + (error as Error).message; }
     try { await closeCursorGate(run); }
     catch (error) { facts.failure ??= (error as Error).message; }
     if (facts.terminal && !facts.failure && (!cursor.transcript || !existsSync(cursor.transcript))) facts.failure = "Cursor's saved conversation is missing.";
@@ -923,7 +1009,18 @@ export async function runCursorSession(o: Options): Promise<void> {
     await o.beforeEnd?.();
     const sleep = run.interruptedBy || o.stopping() ? undefined : sleepInterruption(session.sleeps, session.runs.indexOf(run), modelActivityAt ? [modelActivityAt] : []);
     if (sleep) { run.interruptedBy = "sleep"; run.interruptedAt = sleep.at; delete run.limitRefusal; }
-    if (facts.failure) { run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; o.output("stderr", facts.failure); }
+    if (asked) {
+      // Kiln ended the run at the question, so its last text stands for the final message a block would be in.
+      const said = turn?.blocks.findLast(block => block.type === "text" && block.text)?.text;
+      const question = questionBlock(said ?? "") ?? toolQuestion(asked);
+      if (question) run.question = question;
+    }
+    if (run.control!.submitted) run.handoff = "confirmed";
+    else if (!facts.inputAttemptedAt) { run.handoff = "not_started"; run.launchError = launchErrorText(facts.failure ?? LAUNCH_STOPPED_FIRST, o.env); }
+    if (facts.failure) {
+      if (run.control!.submitted) run.result ??= { subtype: "cursor_stop", isError: true, text: facts.failure, ...(agentText ? { agentText } : {}) };
+      o.output("stderr", facts.failure);
+    }
     run.endedAt = now(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;
     save();
     o.live?.onExit();

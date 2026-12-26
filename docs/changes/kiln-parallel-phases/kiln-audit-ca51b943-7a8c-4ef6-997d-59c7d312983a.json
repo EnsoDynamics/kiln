@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "ca51b943-7a8c-4ef6-997d-59c7d312983a",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes for batch 4 of 7 of the Kiln Parallel Phases test audit (whole PRD), tests committed at 11a4c7a7. All four rows of the batch rose from Weak to Adequate, re-graded by fresh reviewers: AC-PAGE-01 (29 of 29 stated parts), AC-PAGE-02 (6 of 6), AC-PAGE-03 (28 of 28) and AC-PAGE-04 (25 of 25; the re-grade named two row-order parts, which this session covered in the schedule's unit tests and had re-checked). Every new test was seen red twice against its break; dropping the bringing-in list's plan-order sort stayed green because whole-number phase keys already iterate in plan order, so that implied part is not yet seen to fail. The full integration suite passed (3097 passed, 2 skipped, 93 minutes) and the unit suite passed (2265). 14 criteria remain Weak in 3 batches.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-PAGE-01", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-04"],
+  "fixBatches": [
+    { "criteria": ["AC-STOP-02", "AC-STOP-03", "AC-AUDIT-01"] },
+    { "criteria": ["AC-THRESH-01", "AC-CARD-01", "AC-THRESH-03", "AC-TREE-03"] },
+    { "criteria": ["AC-EST-01", "AC-EST-02", "AC-EST-04", "AC-MODE-01", "AC-MODE-02", "AC-MODE-04", "AC-MODE-05"] }
+  ]
+}

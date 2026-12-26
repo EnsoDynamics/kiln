@@ -39,6 +39,7 @@ A single question should find both runs, even when they belong to different repo
   - Superseded in part by: AC-GONE-02 in `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-prd.md` (while a folder is missing, a run reports Folder missing instead of its current phase).
   - Superseded in part by: AC-STAGE-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (status and commands accept the start path, Continue releases the early review, and start-build releases the final review).
   - Superseded in part by: AC-STAGE-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (`kiln feedback` joins the commands, `kiln settings` takes the early review setting, and status shows the feedback).
+  - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (a run's detail reports the choice and the maximum, every phase holding a place with its controls' availability, what each phase that hasn't started waits for, and the run's state, a stop of the whole run included, as the page's header does; the rest remains).
 
 - [ ] **AC-SEE-03 — Every answer shows its freshness.** Inventory and detail responses say when they were collected. Independently read facts, including account and usage, retain their own observation times and unavailable/stale states. A disconnected controller exposes only clearly labelled last-known facts and no executable controls. Failure to reach the Mac cannot be interpreted as “no Kiln instances.”
 
@@ -82,6 +83,9 @@ The command interface supports the common controls used after work starts. Each 
   - Superseded in part by: AC-MODEL-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the stage model, remember and forget commands join the commands).
   - Superseded in part by: AC-HOME-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (`kiln` with no arguments, or `kiln new`, opens the home screen instead of pointing to `kiln --help`).
   - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (the home screen's commands join the commands; the rest remains).
+  - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (a run's detail reports the choice and the maximum, every phase holding a place with its controls' availability, what each phase that hasn't started waits for, and the run's state, a stop of the whole run included, as the page's header does; the rest remains).
+  - Superseded in part by: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (one more command joins the controls for a run already started).
+  - Superseded in part by: AC-AGAIN-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (one more command joins the controls for a run already started).
 
 - [ ] **AC-ACT-02 — Reply, resume and verify preserve the person's intention.** The CLI exposes the distinct actions from the prerequisite handoff change, with the same eligibility, completion evidence and remaining-plan behavior. A manual phase reply or resume must never silently become an advance.
   - Superseded in part by: AC-BOT-02 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (explicit phase/audit takeover hand-back and per-message uncertain-delivery review)
@@ -129,9 +133,12 @@ The command interface supports the common controls used after work starts. Each 
   | Run control | PRD path and `--only-if-status-matches`, copied from current status; binds the action to the relevant state the person saw, including the execution and stop. The value is supplied by Kiln, not the person; a later question in the same Claude/Codex conversation has a different value. Ordinary new log output alone does not invalidate it |
 
   The bot supplies `--command-id`, a new unique identifier for one instruction, unrelated to the Claude or Codex session ID. Repeating that command identifier and inputs returns its recorded result before checking current eligibility, without repeating effects, including after a controller restart. Reusing an identifier with different inputs is refused. Concurrent browser, bot and automatic-recovery actions cannot start duplicate work or deliver a reply to a later stop.
+  - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (a command acting on one phase also names the phase while more than one holds a place; the rest remains).
 
 - [ ] **AC-ACT-05 — Acknowledgement is distinct from completion.** Every changing command returns an identified operation whose acceptance, progress, outcome and refusal reason can be queried after the bot disconnects. Operations and retry protection remain queryable for the lifetime of the run, including after completion until its saved history is removed. An unknown result remains unknown until reconciled; retrying cannot silently start a second attempt. Existing checks for work outside the workspace, authentication, billing and delivery authority continue to apply.
   - Superseded in part by: AC-CHECK-03 in `docs/changes/kiln-completion-checks/kiln-completion-checks-prd.md` (workspace auditing and acceptance only; independent completion requirements remain).
+  - Superseded in part by: AC-HOLD-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a result stays unknown only while Kiln can't tell; a launch instruction with no live session process is settled).
+  - Superseded in part by: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (the person or a bot can have Kiln stop waiting for an unknown result that is holding back other instructions when nothing is running for it; live-message delivery review stays unchanged).
 
 ### Know which account and usage limits Kiln reports
 

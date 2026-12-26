@@ -145,6 +145,11 @@ export class BillingAuthority {
     if (!scoped.summary.spending?.unavailable) return undefined;
     return (scoped.evidence ?? providerTerms(scoped)).unavailableAbout ?? "account";
   }
+  /** Whether a target's reading gives a reason only because the agent never answered it. */
+  unanswered(target: Target): boolean {
+    const reading = this.readings.get(keyFor(target));
+    return !!reading && this.valid(reading) && reading.inspection.unanswered === true;
+  }
   /** Keep the strict observation in the shared panel/cache. Admission for an existing
    * subscription conversation may use the same facts without proof of identity or plan. */
   private forDispatch(read: Inspection, target: Target): Inspection {
@@ -173,11 +178,16 @@ export class BillingAuthority {
     }
     if (this.options.cancelled()) throw new BillingError("billing_busy", "Kiln is stopping.");
     const generation = this.options.generation(target.agentId), executionId = this.options.state().executionId;
-    const serial = (this.revisions.get(key) ?? 0) + 1;
-    this.revisions.set(key, serial);
-    const pending = this.options.inspect(cwd, { ...env }, args, target, own).then(inspection => {
+    // A launch beside this read, on the same account, can admit its own reading meanwhile: this one is then taken again.
+    const inspectCurrent = async (): Promise<Inspection> => {
+      const serial = (this.revisions.get(key) ?? 0) + 1;
+      this.revisions.set(key, serial);
+      const inspection = await this.options.inspect(cwd, { ...env }, args, target, own);
+      return this.revisions.get(key) === serial || !this.valid({ cwd, generation, executionId, target, args, inspection }) ? inspection : inspectCurrent();
+    };
+    const pending = inspectCurrent().then(inspection => {
       const reading = { cwd, generation, executionId, target, args: [...args], inspection };
-      if (this.revisions.get(key) !== serial || !this.valid(reading)) throw new BillingError("execution_changed", "The selected execution or account changed. Press Refresh in the Accounts card.");
+      if (!this.valid(reading)) throw new BillingError("execution_changed", "The selected execution or account changed. Press Refresh in the Accounts card.");
       this.update(state => {
         const evidence = inspection.evidence ?? providerTerms(inspection);
         const ledger = state.spending ??= emptySpending();

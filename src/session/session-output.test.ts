@@ -18,6 +18,22 @@ const at = "2026-10-17T18:00:00.000Z";
 const assistant = (content: unknown[], parent: string | null = null): StreamEvent => ({ type: "assistant", parent_tool_use_id: parent, message: { model: "claude-opus-5-5", content } });
 const user = (content: unknown[], parent: string | null = null): StreamEvent => ({ type: "user", parent_tool_use_id: parent, message: { content } });
 
+describe("Claude Code's own notices (Kiln Follow Your Run UI AC-NOW-01)", () => {
+  it("never takes the notice of a used-up limit for the agent's last message, and still lists it", () => {
+    const reader = new SessionOutputReader();
+    reader.readEvent(assistant([{ type: "text", text: "The refund tests pass." }]), at);
+    const lines = reader.readEvent({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } }, at);
+    expect(lines).toMatchObject([{ source: "stderr", text: "You've hit your limit" }]);
+    expect(reader.activity.facts.lastMessage?.text).toBe("The refund tests pass.");
+  });
+  it("nor its text for an API error, whatever kind it gives it", () => {
+    const reader = new SessionOutputReader();
+    reader.readEvent(assistant([{ type: "text", text: "The refund tests pass." }]), at);
+    for (const error of ["server_error", undefined]) expect(reader.readEvent({ type: "assistant", parent_tool_use_id: null, ...(error ? { error } : {}), message: { model: "<synthetic>", content: [{ type: "text", text: "API Error: 529 Overloaded." }] } }, at)).toMatchObject([{ source: "stderr", text: "API Error: 529 Overloaded." }]);
+    expect(reader.activity.facts.lastMessage?.text).toBe("The refund tests pass.");
+  });
+});
+
 describe("SessionOutputReader on proof gate 2's real phase session", () => {
   const { reader, lines } = replay("proof-gate-2/one-real-phase-session.jsonl");
 
@@ -110,6 +126,35 @@ describe("SessionOutputReader", () => {
     expect(stepStates(reader.steps).find((step) => step.state === "current")?.name).toBe("Push");
   });
 
+  it("keeps plan order for steps read in the same millisecond, when Test & commit starts back at a commit", () => {
+    const reader = new SessionOutputReader();
+    const call = (id: string, name: string, input: Record<string, unknown>) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), at);
+    call("b", "Skill", { skill: "implement-from-requirements" });
+    call("d", "Skill", { skill: "deliverable-review" });
+    call("c", "Bash", { command: "git commit -m done" });
+    call("r", "Skill", { skill: "refactor-pass" });
+    call("p", "Bash", { command: "git push" });
+    expect(reader.steps.map((step) => step.name)).toEqual(["Build", "Deliverable review", "Commit", "Refactor pass", "Push"]);
+  });
+
+  it("names a phase's last step Merge back on a branch of its own, from the first rebase, merge, pull or push after its commit (Kiln Parallel Phases AC-MERGE-01)", () => {
+    const started = (mergesBack: boolean, landing: string) => {
+      const reader = new SessionOutputReader(0, { mergesBack });
+      const call = (id: string, name: string, input: Record<string, unknown>, second: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), `2026-10-17T18:00:0${second}.000Z`);
+      call("b", "Skill", { skill: "implement-from-requirements" }, 1);
+      call("early", "Bash", { command: "git rebase origin/feature/x" }, 2);
+      call("h", "Skill", { skill: "test-hardening" }, 3);
+      call("c", "Bash", { command: "git commit -m done" }, 4);
+      call("f", "Bash", { command: "git fetch origin" }, 5);
+      call("l", "Bash", { command: landing }, 6);
+      return stepStates(reader.steps, undefined, mergesBack).at(-1);
+    };
+    for (const landing of ["git rebase origin/feature/x", "git merge --ff-only origin/feature/x", "git pull --rebase", "git push origin HEAD:feature/x"]) {
+      expect(started(true, landing)).toEqual({ name: "Merge back", state: "current", startedAt: "2026-10-17T18:00:06.000Z" });
+    }
+    expect(started(false, "git rebase origin/feature/x")).toEqual({ name: "Push", state: "unreached" });
+  });
+
   it("at a push after test-hardening with no commit since, starts Test & commit back at the latest commit, then Push", () => {
     const reader = new SessionOutputReader();
     const call = (id: string, name: string, input: Record<string, unknown>, second: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), `2026-10-17T18:00:${String(second).padStart(2, "0")}.000Z`);
@@ -143,21 +188,21 @@ describe("SessionOutputReader", () => {
     expect(reader.steps.map((step) => step.name)).toEqual(["Commit"]);
   });
 
-  it("gives the top-level tool call waiting longest for its result, leaving out skills and calls a stopped run left open (Kiln Phase Progress Steps AC-PROG-02)", () => {
+  it("gives the top-level tool call waiting longest for its result, leaving out skills and calls a stopped run left open (Kiln Follow Your Run UI AC-NOW-01)", () => {
     const reader = new SessionOutputReader();
     reader.readEvent(assistant([{ type: "tool_use", id: "s", name: "Skill", input: { skill: "enso-method:test-hardening" } }]), "2026-10-17T18:00:00.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
     reader.readEvent(assistant([{ type: "tool_use", id: "gate", name: "Bash", input: { command: "npm run build && npx vitest run" } }, { type: "tool_use", id: "r", name: "Read", input: { file_path: "a.ts" } }]), "2026-10-17T18:00:01.000Z");
     reader.readEvent(assistant([{ type: "tool_use", id: "sub", name: "Bash", input: { command: "ls" } }], "agent"), "2026-10-17T18:00:02.000Z");
-    expect(reader.runningToolCall).toEqual({ text: "Bash npm run build && npx vitest run", since: "2026-10-17T18:00:01.000Z" });
+    expect(reader.activity.facts.running).toEqual({ verb: "Run", target: "npm run build && npx vitest run", since: "2026-10-17T18:00:01.000Z" });
     reader.readEvent(user([{ type: "tool_result", tool_use_id: "gate", content: "ok" }]), "2026-10-17T18:40:00.000Z");
-    expect(reader.runningToolCall).toEqual({ text: "Read a.ts", since: "2026-10-17T18:00:01.000Z" });
+    expect(reader.activity.facts.running).toEqual({ verb: "Read", target: "a.ts", since: "2026-10-17T18:00:01.000Z" });
     reader.readEvent({ type: "system", subtype: "init" }, "2026-10-17T19:00:00.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
     // A turn's result ends whatever it left open, as when a session waits for a live reply.
     reader.readEvent(assistant([{ type: "tool_use", id: "w", name: "Bash", input: { command: "npm test" } }]), "2026-10-17T19:00:01.000Z");
     reader.readEvent({ type: "result", subtype: "success" }, "2026-10-17T19:00:02.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
   });
 
   it("starts no step for a subagent's own skill calls or git commands, only the session's", () => {

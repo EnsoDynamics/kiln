@@ -5,7 +5,7 @@
 
 import type { AccountView, UsageLimit } from "../account/claude-account.js";
 import type { AccountIdentity, LimitRefusal } from "../state/records.js";
-import { isModelResponse, type SavedEvent } from "./run-verdict.js";
+import { isLimitNotice, isModelResponse, type SavedEvent } from "./run-verdict.js";
 
 /** The refusal's type, as the Agent SDK's `rate_limit_info.rateLimitType` names it, to its label (AC-LIMIT-01). */
 const TYPE_LABELS: Record<string, string> = {
@@ -84,7 +84,7 @@ export function usageLimitRefusal(events: SavedEvent[]): LimitRefusal | undefine
       const info = (event.rate_limit_info ?? {}) as RateLimitInfo;
       report = info.status === "rejected" ? reportRefusal(info, saved.at) : undefined;
       refusal = report;
-    } else if (event.type === "assistant" && event.message?.model === "<synthetic>" && event.error === "rate_limit") {
+    } else if (isLimitNotice(event)) {
       refusal = report ?? { label: UNKNOWN_LIMIT_LABEL, at: saved.at };
     } else if (isModelResponse(event)) {
       refusal = undefined;

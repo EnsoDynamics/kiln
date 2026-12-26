@@ -127,7 +127,7 @@ function startKiln(f: Feature, folder = FOLDER, openBrowser?: (address: string) 
     onServing: resolveAddress,
   }).finally(() => (finished = true));
   // A runner whose logind refuses keep-awake adds Kiln's one honest error line for it; these tests aren't about it.
-  const lines = () => stdout.split("\n").filter((line) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake"));
+  const lines = () => stdout.split("\n").filter((line, index) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake") && !(index === 0 && /^Kiln \d+\.\d+\.\d+/.test(line)));
   return { done, stdout: () => stdout, lines, signals, address, opened, finished: () => finished };
 }
 
@@ -198,7 +198,7 @@ describe("kiln run on a feature not started", () => {
     expect(new URL(address).port).toBe(PORTS[FOLDER]!.split("-")[0]);
     expect(kiln.lines().slice(0, 3)).toEqual([
       "Customer returns  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed",
-      `● Opened ${address}. Review it there and press Start.`,
+      `● Opened ${address}. Review it there and press Start the build.`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
     // AC-START-03: Kiln opens the browser itself, on the view's one address.
@@ -236,7 +236,7 @@ describe("kiln run on a feature not started", () => {
     // The billing read runs beside the base check, so either can finish first.
     const row = snapshot.documents!.plan!.phases[0]!.model;
     const billingRead = row?.state === "will_run_on" && row.choices?.[0]?.standing === "used";
-    const opus = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "high" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true },
+    const opus = { state: "will_run_on", row: "standard", from: "model_defaults", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true },
       // Kiln prints what it found before it has read how Claude Code is billed, and the row says so (Kiln Home Status and Navigation AC-BILL-05).
       choices: [{ slot: 0, choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, ...(billingRead ? { standing: "used" } : { standing: "skipped", why: "Claude Code's billing setup hasn't been read yet." }) }] };
     const notRated = { value: "not_rated" };
@@ -288,13 +288,13 @@ describe("kiln run on a feature not started", () => {
     expect(git(f.sandbox, f.repository, "branch", "--list", "feature/*")).toBe("");
 
     // Settings change before Start, and are saved as they are made (AC-START-06).
-    expect((await api(address, token, "POST", "/api/settings", { keepAwake: false })).status).toBe(200);
+    expect((await api(address, token, "POST", "/api/settings", { keepAwake: false, resumeAfterUsageLimit: false })).status).toBe(200);
     // One model for the whole PRD is no longer a setting (Kiln Phase Model Tiers AC-KEEP-01).
     expect((await api(address, token, "POST", "/api/settings", { effort: "max" })).status).toBe(400);
     const badBranch = await api(address, token, "POST", "/api/settings", { featureBranch: "no..dots" });
     expect((badBranch.body.settings as { fieldErrors: unknown }).fieldErrors).toEqual({ featureBranch: "That isn’t a valid branch name." });
     await api(address, token, "POST", "/api/settings", { featureBranch: "feature/returns" });
-    expect(readPrdRecord(stateDirectoryOf(f))!.settings).toMatchObject({ modelChoices: { phases: {} }, keepAwake: false, featureBranch: "feature/returns" });
+    expect(readPrdRecord(stateDirectoryOf(f))!.settings).toMatchObject({ modelChoices: { phases: {} }, keepAwake: false, resumeAfterUsageLimit: false, featureBranch: "feature/returns" });
 
     // Start stays unavailable until the person confirms refinement (AC-START-05).
     expect(await api(address, token, "POST", "/api/start", {})).toEqual({ status: 400, body: { ok: false, reason: "Confirm the documents have been through requirements refinement first." } });
@@ -305,6 +305,10 @@ describe("kiln run on a feature not started", () => {
 
     const started = await api(address, token, "POST", "/api/start", { refinementConfirmed: true });
     expect(started).toEqual({ status: 200, body: { ok: true } });
+    // Observe progress through the three real builds before waiting for the pull request.
+    for (const title of ["Return intake", "Store credit", "Returns dashboard"]) {
+      await waitFor(() => kiln.lines().some(line => line.includes(title) && line.includes("done · pushed")), 40_000);
+    }
     await waitFor(() => kiln.lines().some((line) => line.includes("opened #218")), 40_000);
 
     // AC-START-09: one line when the PRD starts and one each time a phase starts or is done.
@@ -335,7 +339,7 @@ describe("kiln run on a feature not started", () => {
     reopened.close();
     kiln.signals.emit("SIGINT");
     expect(await kiln.done).toBe(130);
-    expect(kiln.lines().at(-1)).toBe("Kiln stopped. Customer returns is complete.");
+    expect(kiln.lines().at(-1)).toBe("Kiln stopped. Customer returns needs you: merge #218.");
     // The server closes with Kiln, and the instance lock is released.
     await expect(fetch(address)).rejects.toThrow();
     expect(existsSync(join(stateDirectoryOf(f), "instance.lock"))).toBe(false);
@@ -362,7 +366,7 @@ describe("kiln run on a feature not started", () => {
     const address = await kiln.address;
     await waitFor(() => kiln.lines().length >= 4);
     expect(kiln.lines().slice(1, 4)).toEqual([
-      `● Kiln’s view is at ${address}. Review it there and press Start.`,
+      `● Kiln’s view is at ${address}. Review it there and press Start the build.`,
       `✗ Couldn’t open the browser: xdg-open exited with code 3. Open ${address} yourself.`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
@@ -376,7 +380,7 @@ describe("kiln run on a feature not started", () => {
     const address = await kiln.address;
     await waitFor(() => kiln.lines().length >= 3);
     expect(kiln.lines().slice(1, 3)).toEqual([
-      `● Kiln’s view is at ${address}. Open it in your browser and press Start.`,
+      `● Kiln’s view is at ${address}. Open it in your browser and press Start the build.`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
     kiln.signals.emit("SIGINT");
@@ -390,7 +394,7 @@ describe("kiln run on a feature not started", () => {
     const port = new URL(address).port;
     await waitFor(() => kiln.lines().length >= 4);
     expect(kiln.lines().slice(1, 4)).toEqual([
-      `● Kiln’s view is at ${address} on this remote machine. Open it from your own computer through an SSH tunnel to port ${port}, then press Start.`,
+      `● Kiln’s view is at ${address} on this remote machine. Open it from your own computer through an SSH tunnel to port ${port}, then press Start the build.`,
       `  For example: ssh -N -L ${port}:127.0.0.1:${port} <this host>`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
@@ -442,6 +446,11 @@ describe("kiln run on a feature not started", () => {
     await waitFor(() => existsSync(reached));
     const snapshot = (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
     expect(snapshot.documents!.starting).toBe(true);
+    // `kiln status` reads the run without its documents, and says it is being set up as the page does (Kiln Follow Your Run UI AC-JOURNEY-04).
+    let status = "";
+    await runKilnCommand(["status", `docs/prds/${FOLDER}/`], { cwd: f.repository, env: f.env, stdout: { write: (text: string) => (status += text) }, stderr: { write: () => true } });
+    expect(status).toMatch(/kind: setting_up\s+label: Setting up the worktree…/);
+    expect(status).not.toContain("Not started");
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 409, body: { ok: false, reason: "Kiln is already setting up this run. This page shows it when it’s ready." } });
     expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/other" })).toMatchObject({ status: 409 });
 
@@ -523,7 +532,7 @@ describe("kiln run on a feature not started", () => {
     const first = startKiln(f);
     const address = await first.address;
     const { token } = await tokenFromPage(address);
-    await api(address, token, "POST", "/api/settings", { keepAwake: false });
+    await api(address, token, "POST", "/api/settings", { resumeAfterUsageLimit: false });
     first.signals.emit("SIGINT");
     await first.done;
 
@@ -531,8 +540,8 @@ describe("kiln run on a feature not started", () => {
     const reopened = await second.address;
     expect(reopened).toBe(address);
     // The token is kept per PRD, so a tab left open keeps working after kiln run restarts.
-    const snapshot = (await api(reopened, token, "GET", "/api/snapshot")).body as { settings: { keepAwake: boolean } };
-    expect(snapshot.settings.keepAwake).toBe(false);
+    const snapshot = (await api(reopened, token, "GET", "/api/snapshot")).body as { settings: { resumeAfterUsageLimit: boolean } };
+    expect(snapshot.settings.resumeAfterUsageLimit).toBe(false);
     second.signals.emit("SIGINT");
     await second.done;
   });

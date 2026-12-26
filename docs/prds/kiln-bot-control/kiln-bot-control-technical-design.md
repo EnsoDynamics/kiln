@@ -102,6 +102,14 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 
 ### Command grammar
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln stop-waiting`, and `kiln check-again` for a run that couldn’t be read after it; `kiln status` adds `held_instruction` and `check_failed`; `exit` and `cancel-exit` are never refused for another instruction).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln status` counts in `working_sessions` only the sessions whose process it has confirmed, and adds `unconfirmed_sessions` and the state `unconfirmed`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln status --detail full` adds `earlier_launches`, the launches that ended before a session began).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Command line (`--phase` on every command that acts on one phase, `phase_required` listing the phases with their tokens, and `kiln settings --phases-run` and `--at-most`).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, continue at early review and start-build at final review).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln feedback`, whose status token binds the run only, and `kiln settings --wait-at-early-review`).
@@ -126,6 +134,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Command line (`kiln model`, and `kiln model-defaults`, whose changing commands take a new side effect, `computer_setting`, with no PRD path, controller or safety flags).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln new`, and `kiln` with no arguments).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln run-audit-again`).
 
 All new commands accept `--json`. Read commands need no safety arguments. Run mutations require both `--only-if-status-matches <status_token>` and `--command-id <id>`. Arguments use an argv array and HTTP JSON, never shell concatenation. Displayed commands use platform-safe quoting and also return `next_argv` arrays to bot clients.
 
@@ -180,6 +190,8 @@ Errors contain `{ code, message, retryable, next_command, next_argv }`; `next_*`
 
 ## Status, Conversations and Handoff
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Command line (status adds `phases_run`, the header's state, `phases_in_progress[]`, `phases_waiting[]` and `run_stops[]`; `kiln logs` and `kiln handoff` take `--phase`).
+
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the new status fields).
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `line`).
@@ -230,6 +242,8 @@ Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-ru
 
 ### Status-token semantics
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Design Decisions, Status tokens (while more than one phase holds a place, each has a token of its own beside the run's).
+
 Issue an opaque token binding execution, controller epoch and a persisted control revision. The revision changes for a new stop/attempt/activity, pause/setting/confirmation change, dispatch ownership or material eligibility/authority change. It includes the handoff recovery target and outside-evidence fingerprint where applicable. A later question in the same conversation is a new stop. New ordinary output, a clock tick or an identical observational refresh alone does not invalidate it. Restart changes controller epoch, so old unaccepted instructions must refresh.
 
 Under engine serialization: resolve ownership and instruction identity; look up a receipt first; compare canonical inputs; only for a new instruction validate the current token, current evidence/eligibility and actual authority. Store a refused receipt for a well-formed stale/ineligible instruction. Replaying the same instruction returns that receipt; refreshing intent requires a new command ID. Never rebind an accepted command to a later stop.
@@ -238,7 +252,13 @@ The deduplication key is OS-user context + saved PRD identity + command ID, reta
 
 ### Operations, dispatch and crash reconciliation
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Settling (a launch's instruction settles once the session's process is gone, whoever finds it gone: the launch itself, the check every five seconds, or a Kiln started again).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Settling (a launch Kiln makes again keeps its receipt `in_progress` until the last one's outcome, and a Claude Code launch that ended without saying whether it had its prompt settles as failed with `dispatch_unconfirmed`, not `indeterminate`).
+
 Superseded in part by: [Kiln Build Preflight technical design](../../changes/kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop (`check-again` at a preflight stop launches a session and settles as `session_started`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Running the Audit Again (`run-audit-again` checks completion first, starts a new session of the audit and settles on that launch's outcome).
 
 A receipt records `id`, `command_id`, `execution_id`, action/target, accepted/updated times, `state: accepted | in_progress | completed | refused | failed | indeterminate`, stable outcome/reason and separate effects:
 
@@ -290,7 +310,11 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 
 ## Durable Data and Evolution
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Data Models (a receipt records its `origin`, a refusal keeps the `held_by` it was given, a released receipt fails with `not_finished`, and the run’s record can hold a `restartReviewBarrier`).
+
 Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-run-restart/kiln-run-restart-technical-design.md), §Reset, The receipt (a reset's receipt survives the discard of the journal it belongs to).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Data Models (the journal's `run-audit-again`, with its optional note and choice).
 
 All state is local to this OS user; moving to another Mac is outside this feature. Private state loss means loss of receipts and retained output, reported explicitly, not silently reconstructed as a successful operation. History deletion is one execution-owned lifecycle operation: active or indeterminate effects must reconcile first; provider-owned conversations/credentials are not deleted with Kiln history. A later retention policy can remove one execution without changing another execution’s operation/session identity. No cloud backup or second credentials store is introduced.
 

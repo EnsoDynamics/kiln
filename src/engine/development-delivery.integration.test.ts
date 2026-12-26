@@ -7,7 +7,7 @@ import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { readPrdRecord, migrateRecord } from "../state/records.js";
 import { assertDevelopmentState, type DeliveryCheckpoint } from "../state/development-delivery.js";
-import { documentsDigest, ownerDocuments, phaseDocumentDigest, evaluateRepositories, phaseDeliveryCheck, validateStartTargets, recordAssessment, validateSplits, checkpointSatisfied, prepareOperation, type DeliveryContext } from "./development-delivery.js";
+import { documentsDigest, ownerDocuments, phaseDocumentDigest, evaluateRepositories, phaseDeliveryCheck, validateStartTargets, recordAssessment, validateSplits, checkpointSatisfied, prepareOperation, leavesClosedAtRunBase, type DeliveryContext } from "./development-delivery.js";
 import { buildSnapshot } from "./snapshot.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { codexSessionPrompt, phaseSessionPrompt, freshSessionPrompt, resumePrompt, pullRequestSessionPrompt } from "../session/prompts.js";
@@ -291,6 +291,8 @@ describe("phases closed before the run started (AC-DEV-03)", () => {
     await h.engine.changeSettings({ developmentDeployments: { enabled: true, targets: [{ target: { repository: target.repository, baseBranch: target.baseBranch } }] } });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
+    // What was built before this run is kept with its first plan (Kiln Follow Your Run UI AC-PLAN-01).
+    expect(h.engine.record.closedBefore).toEqual(["1", "2a"]);
     return h;
   }
   it("launches the first session on the first unclosed phase, with no stop on the phases closed before Start", async () => {
@@ -328,6 +330,21 @@ describe("phases closed before the run started (AC-DEV-03)", () => {
     expect(facts).toContain("Phase 2b needs a current development-delivery assessment.");
     expect(facts).not.toContain("Phase 1 needs");
     expect(facts).not.toContain("Phase 2a needs");
+  });
+  it("treats no phase as closed before Start when the run's base commit predates the plan", async () => {
+    const h = await preclosedRun();
+    // A branch Kiln cut before the PRD was written and split: its base holds no phase documents.
+    const emptyTree = git(h.sandbox, h.engine.worktreePath, "hash-object", "-t", "tree", "/dev/null").trim();
+    const beforePlan = git(h.sandbox, h.engine.worktreePath, "commit-tree", emptyTree, "-m", "Before the plan").trim();
+    const entry = h.engine.record.repositories.find(one => one.name === h.engine.record.repository.name)!;
+    delete entry.runStartCommit; entry.baseCommit = beforePlan;
+    expect(await leavesClosedAtRunBase(context(h))).toEqual(new Set());
+    const facts = (await evaluateRepositories(context(h))).checks.flatMap(check => check.facts).join("\n");
+    expect(facts).toContain("Phase 1 needs a current development-delivery assessment.");
+    expect(facts).toContain("Phase 2a needs a current development-delivery assessment.");
+    // Only a base without phase documents reads as no plan; a base Kiln cannot read still fails.
+    entry.baseCommit = "f".repeat(40);
+    await expect(leavesClosedAtRunBase(context(h))).rejects.toThrow(/not a tree object/);
   });
 });
 

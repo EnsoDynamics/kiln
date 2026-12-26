@@ -70,14 +70,16 @@ describe("kiln run", () => {
   it("prints what it found and serves Documents found when every start check passes", async () => {
     const result = await kilnUntilServing(["run", `docs/prds/${FOLDER}/`]);
     expect(result.stderr).toBe("");
-    expect(result.stdout.split("\n")[0]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed");
-    expect(result.stdout.split("\n")[1]).toMatch(/^● Opened http:\/\/127\.0\.0\.1:\d+\/customer-returns\. Review it there and press Start\.$/);
+    // The first line names the version, as `kiln --version` gives it (AC-START-09).
+    expect(result.stdout.split("\n")[0]).toMatch(/^Kiln \d+\.\d+\.\d+/);
+    expect(result.stdout.split("\n")[1]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed");
+    expect(result.stdout.split("\n")[2]).toMatch(/^● Opened http:\/\/127\.0\.0\.1:\d+\/customer-returns\. Review it there and press Start the build\.$/);
     expect(result.exitCode).toBe(130);
   });
 
   it("accepts the PRD file and works from inside the repository", async () => {
     const result = await kilnUntilServing(["run", `prds/${FOLDER}/${FOLDER}-prd.md`], join(repository, "docs"));
-    expect(result.stdout.split("\n")[0]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed");
+    expect(result.stdout.split("\n")[1]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed");
     expect(result.exitCode).toBe(130);
   });
 
@@ -86,7 +88,7 @@ describe("kiln run", () => {
     commitFiles(sandbox, repository, "docs/prds/gift-cards", { "phase-1-return-intake.md": PHASES["phase-1-return-intake.md"]! });
     const result = kiln(["run", "docs/prds/gift-cards/"]);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toBe("");
+    expect(result.stdout).toBe(kiln(["--version"]).stdout.replace(/^/, "Kiln "));
     expect(result.stderr).toBe(
       [
         "✗ Can’t start Gift cards. Missing from docs/prds/gift-cards/:",

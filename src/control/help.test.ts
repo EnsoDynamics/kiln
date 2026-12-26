@@ -33,7 +33,7 @@ describe("top-level text help", () => {
     const names = (group: string) => wrapNames(commandContracts.filter(c => c.group === group && c.side_effect !== "group").map(c => c.path.join(" "))).join("\n");
     expect(text).toContain(`Use the home screen from a terminal\n${names("home")}\nAnswer a stopped phase\n${names("answer")}\nMessage, pause or take over\n${names("live")}\nChoose models\n${names("models")}\nLook closer\n${names("inspect")}\nStart over\n${names("reset")}\n`);
     // Choose models lists each command by its full name (Kiln Phase Model Tiers, "Command line").
-    expect(names("models")).toBe("  model, model-defaults, model-defaults set, model-defaults remember,\n  model-defaults forget, model-defaults restore, model-defaults fallback,\n  model-defaults mode, model-defaults one-model, model-defaults use-defaults");
+    expect(names("models")).toBe("  model, model-defaults, model-defaults set, model-defaults remember,\n  model-defaults forget, model-defaults restore, model-defaults fallback,\n  model-defaults mode, model-defaults one-model,\n  model-defaults save-as-defaults, model-defaults use-defaults");
     // Reset is the only command of the last group (run restart "Command line").
     expect(names("reset")).toBe("  reset");
     for (const c of commandContracts.filter(c => c.group !== "kiln-sessions")) expect(text, c.path.join(" ")).toMatch(new RegExp(`(?<![\\w-])${c.path.join(" ")}(?![\\w-])`));
@@ -60,13 +60,13 @@ describe("the command contracts", () => {
   it("put each command in the group its task belongs to", () => {
     const expected: Record<string, string> = {
       run: "start", new: "start", status: "start",
-      reply: "answer", resume: "answer", "carry-on": "answer", "start-again": "answer", "verify-and-advance": "answer", "check-again": "answer", "waive-and-advance": "answer", "locate-repository": "answer", "check-for-new-phases": "answer", "continue-with-phases": "answer", merge: "answer", exit: "answer", "cancel-exit": "answer",
+      reply: "answer", resume: "answer", "carry-on": "answer", "start-again": "answer", "run-audit-again": "answer", "verify-and-advance": "answer", "check-again": "answer", "stop-waiting": "answer", "waive-and-advance": "answer", "locate-repository": "answer", "check-for-new-phases": "answer", "continue-with-phases": "answer", merge: "answer", exit: "answer", "cancel-exit": "answer",
       // The home screen's commands (Kiln Home Status and Navigation AC-CLI-01).
       home: "home", "home list": "home", "home set-aside": "home", "home put-back": "home", "home fetch": "home", "home exit": "home", "home keep-open": "home",
       message: "live", "take-over": "live", "request-pause": "live", "cancel-pause": "live", continue: "live", "start-build": "live", feedback: "live",
       logs: "inspect", handoff: "inspect", account: "inspect", settings: "inspect", "command-status": "inspect",
       reset: "reset",
-      model: "models", "model-defaults": "models", "model-defaults set": "models", "model-defaults remember": "models", "model-defaults forget": "models", "model-defaults restore": "models", "model-defaults fallback": "models", "model-defaults mode": "models", "model-defaults one-model": "models", "model-defaults use-defaults": "models",
+      model: "models", "model-defaults": "models", "model-defaults set": "models", "model-defaults remember": "models", "model-defaults forget": "models", "model-defaults restore": "models", "model-defaults fallback": "models", "model-defaults mode": "models", "model-defaults one-model": "models", "model-defaults save-as-defaults": "models", "model-defaults use-defaults": "models",
     };
     for (const c of commandContracts) {
       const name = c.path.join(" ");
@@ -81,7 +81,7 @@ describe("the command contracts", () => {
   it("warn in kiln reset --help that it can't be undone, what Kiln forgets and that nothing runs until Start", () => {
     const text = commandHelp(["reset"], false);
     const warning = text.slice(0, text.indexOf("--"));
-    for (const part of ["This can't be undone.", "which phase it was on and each phase's result", "its sessions and their output", "stops, completion waivers and audit results", "its settings for this PRD", "its record of earlier deliveries", "nothing runs until someone opens the browser view with kiln run <PRD-path> and presses Start on Documents found"]) expect(warning).toContain(part);
+    for (const part of ["This can't be undone.", "which phase it was on and each phase's result", "its sessions and their output", "stops, completion waivers and audit results", "its settings for this PRD", "its record of earlier deliveries", "nothing runs until someone opens the browser view with kiln run <PRD-path> and presses Start on the start page"]) expect(warning).toContain(part);
     expect(Object.keys(commandContracts.find(c => c.path.join(" ") === "reset")!.flags).sort()).toEqual(["command-id", "help", "json", "only-if-status-matches"]);
   });
 
@@ -96,8 +96,8 @@ describe("the command contracts", () => {
 describe("the commands that start a stopped phase's session (run restart AC-CARRY-04)", () => {
   it("lists carry-on and start-again after resume under Answer a stopped phase, wrapping the group onto a second line", () => {
     const answer = commandContracts.filter(c => c.group === "answer").map(c => c.path.join(" "));
-    expect(answer.slice(0, 4)).toEqual(["reply", "resume", "carry-on", "start-again"]);
-    expect(text).toContain("Answer a stopped phase\n  reply, resume, carry-on, start-again, verify-and-advance, check-again,\n  waive-and-advance, locate-repository, check-for-new-phases,\n  continue-with-phases, merge, exit, cancel-exit\n");
+    expect(answer.slice(0, 5)).toEqual(["reply", "resume", "carry-on", "start-again", "run-audit-again"]);
+    expect(text).toContain("Answer a stopped phase\n  reply, resume, carry-on, start-again, run-audit-again, verify-and-advance,\n  check-again, stop-waiting, waive-and-advance, locate-repository,\n  check-for-new-phases, continue-with-phases, merge, exit, cancel-exit\n");
   });
 
   it("wraps names after the last comma that fits, with the two-space indent", () => {
@@ -106,7 +106,7 @@ describe("the commands that start a stopped phase's session (run restart AC-CARR
   });
 
   it("gives each a changing command contract whose name, help and outcomes never promise to resume", () => {
-    for (const name of ["carry-on", "start-again"]) {
+    for (const name of ["carry-on", "start-again", "run-audit-again"]) {
       const contract = commandContracts.find(c => c.path.join(" ") === name)!;
       expect(contract).toMatchObject({ group: "answer", side_effect: "change", implemented: true });
       expect(contract.flags).toHaveProperty("only-if-status-matches");

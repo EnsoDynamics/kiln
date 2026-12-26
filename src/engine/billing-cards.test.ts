@@ -11,7 +11,7 @@ import type { ReviewedCharge } from "../billing/spending.js";
 import type { AgentId } from "../state/records.js";
 import { providerTerms } from "../billing/provider-terms.js";
 import { billingCards } from "./billing-cards.js";
-import { Engine } from "./engine.js";
+import { Engine, spendingHoldsOf } from "./engine.js";
 
 const at = "2026-11-30T18:00:00.000Z";
 type Standing = "used" | "alternative" | "skipped";
@@ -297,12 +297,14 @@ describe("what holds Start (AC-BILL-01)", () => {
     "cursor:account": { ...unread(cursorAccount, "This managed Cursor route has not been qualified."), about: "account" },
     "cursor:model": { ...unread(cursorAccount, "Cursor has not established every payer for model."), about: "model" },
     "cursor:pending": { pending: true }, "cursor:fine": read(cursorAccount, [charge("sam@acme-shop.dev", "Cursor Pro", "subscription")]) };
-  const hold = (targets: Target[]) => {
+  const fake = () => {
     const engine = { billingTarget: Engine.prototype.billingTarget, choiceBilling: (Engine.prototype as unknown as { choiceBilling: unknown }).choiceBilling,
       billing: { forTarget: (target: { agentId: AgentId; model: string }): BillingView => ({ executionId: "execution-1", pending: false, canLaunch: false, ...views[`${target.agentId}:${target.model}`] }),
         reasonAbout: (target: { agentId: AgentId; model: string }) => views[`${target.agentId}:${target.model}`]?.about } };
-    return Engine.prototype.spendingHold.call(engine as unknown as Engine, targets);
+    return engine as unknown as Engine;
   };
+  const hold = (targets: Target[]) => Engine.prototype.spendingHold.call(fake(), targets);
+  const all = (targets: Target[], said?: string[]) => spendingHoldsOf(fake(), targets, said);
   const choice = (agentId: AgentId, model: string, slot: number, more: Partial<Target> = {}): Target => ({ agentId, model, activity: "Phase 1", required: false, slot, ...more });
 
   it("holds nothing when every required choice can launch, whatever a choice that isn't required needs", () => {
@@ -321,6 +323,20 @@ describe("what holds Start (AC-BILL-01)", () => {
   it("gives a reason about one model itself, with the choice it is about, and names each card once", () => {
     expect(hold([choice("cursor", "model", 0, { required: true }), choice("cursor", "account", 1, { required: true }), choice("cursor", "account", 2, { required: true })]))
       .toBe("Billing holds Phase 1. First choice on Cursor CLI: Cursor has not established every payer for model. Read why Kiln can't use the account in the Cursor account card.");
+  });
+
+  it("lists what settles each held activity once, and leaves out a choice skipped for a reason already said (Kiln Follow Your Run UI AC-START-07)", () => {
+    const skipped = "Codex is not on PATH.";
+    const targets = [choice("claude_code", "fable", 0, { required: true }), choice("claude_code", "fable", 0, { required: true, activity: "Phase 2" }),
+      choice("codex", "gpt", 0, { required: true, activity: "Phase 3", skipped }), choice("cursor", "account", 0, { required: true, activity: "the test audit" }),
+      choice("codex", "gpt", 0, { activity: "Phase 4", skipped }), choice("claude_code", "fable", 1, { activity: "Phase 4", skipped: "Claude Code isn't ready." })];
+    const charges = "Billing holds Phase 1. Allow separate charges in the Anthropic API card.";
+    const account = "Billing holds the test audit. Read why Kiln can't use the account in the Cursor account card.";
+    expect(all(targets)).toEqual([charges, `Phase 3: ${skipped}`, account]);
+    expect(all(targets, [`Codex isn't ready: ${skipped} Needed by Phase 3.`])).toEqual([charges, account]);
+    // Where no choice can run, the charges the person can allow are said beside why the other is skipped, whichever comes first.
+    const both = [choice("claude_code", "fable", 0, { activity: "Phase 5" }), choice("codex", "gpt", 1, { activity: "Phase 5", skipped })];
+    for (const order of [both, [...both].reverse()]) expect(all(order).sort()).toEqual(["Billing holds Phase 5. Allow separate charges in the Anthropic API card.", `Phase 5: ${skipped}`]);
   });
 
   it("says Kiln is still checking when a needed reading isn't in yet", () => {

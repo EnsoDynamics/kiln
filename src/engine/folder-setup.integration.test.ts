@@ -19,11 +19,14 @@ import { PR_PHASE_KEY, readPrdRecord, writeSessionRecord } from "../state/record
 import { readExecution } from "./continuation-state.js";
 import { readStartIntent, writeStartIntent } from "./folder-setup-start.js";
 import { buildSnapshot } from "./snapshot.js";
+import { startLocalServer } from "../server/local-server.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { folderSetupRuns, panelOf, seedLoops, text } from "../test-support/folder-setup-fixture.js";
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
 let commands = 0;
+/** Whether going on from here would run another preflight, which keeps the Models tab's Preflight row open (what the row does with it is in models-tab.test.ts). */
+const preflightAhead = (h: Harness) => (h.engine as unknown as { preflightAhead: boolean }).preflightAhead;
 const { start, landedThenStopped, twoRepositories, failingGit } = folderSetupRuns({ keep: h => { harness = h; }, nextCommand: () => ++commands });
 
 describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", () => {
@@ -31,6 +34,12 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
     const h = await landedThenStopped();
     const oldExecution = h.engine.record.executionId!;
     seedLoops(h);
+    // The finished phase's session page has its steps and its commits (Kiln Follow Your Run UI AC-SESSION-01).
+    const finished = await h.engine.workRecord("1");
+    expect(finished!.repositories).toMatchObject([{ name: "acme-shop", label: "acme-shop", commits: [{ sha: h.engine.record.phases["1"]!.repositories["acme-shop"]!.pushedSha }] }]);
+    expect(finished!.steps.map(step => step.name)).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"]);
+    expect(finished!.steps.filter(step => step.state === "current" || step.state === "unreached")).toEqual([]);
+    expect(await h.engine.workRecord("no-such-phase")).toBeUndefined();
     const saved = h.engine.worktreePath;
     // The branch is merged into develop, as on 2026-11-06, then the folder is deleted.
     git(h.sandbox, h.repository, "fetch", "-q", "origin");
@@ -43,6 +52,8 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
 
     expect(await h.engine.folderGuard({ gather: true })).toBe(false);
     const panel = panelOf(h);
+    // A start from the base branch runs its own preflight, so that row stays open (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(preflightAhead(h)).toBe(true);
     // Nothing on the branch is missing from develop, so the base branch is suggested.
     expect(panel.suggested).toBe("base");
     expect(panel.fields.featureBranch).toBe("feature/customer-returns-2");
@@ -54,7 +65,7 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
     expect(panel.preview.again).toEqual([]);
     expect(panel.choices.base).toMatchObject({ sha: baseCommit, total: 4, done: 2, holdsAllWork: true });
     expect((panel.choices.base as { line: string }).line).toBe(`origin/develop at ${baseCommit.slice(0, 7)} · 4 phases, 2 done. Has all of this run’s work.`);
-    expect(panel.preview.lets.map(row => text(row.parts))).toEqual(["Commit and push to feature/customer-returns-2", "Open one pull request into develop once every phase closes", "Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page", "Push this PRD’s documents to develop only when you press Continue on the finished page", "Never deploy or touch other branches"]);
+    expect(panel.preview.lets.map(row => text(row.parts))).toEqual(["Commit and push to feature/customer-returns-2", "Open one pull request into develop once every phase closes", "Merge the delivery’s pull requests only when you press Merge with Claude on the run page", "Push this PRD’s documents to develop only when you press Continue on the run page", "Never deploy or touch other branches"]);
     // Editing the panel writes nothing (AC-SAFE-01).
     expect((await h.engine.changeFolderPanel({ start: "base", fields: { keepAwake: false } })).ok).toBe(true);
     expect(readFileSync(join(h.stateDirectory, "prd.json"), "utf8")).toBe(recordBefore);
@@ -95,6 +106,9 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
     expect(launched[0]!.cwd).toBe(panel.fields.worktreePath);
     expect(launched[0]!.prompt).toContain("phase-2b-store-credit.md");
     expect(launched.some(call => call.prompt.includes("phase-1-return-intake.md") || call.prompt.includes("phase-2a-card-refunds.md"))).toBe(false);
+    // The phase the earlier execution finished still opens its session there, with what it did (Kiln Follow Your Run UI AC-SESSION-01).
+    expect(buildSnapshot(h.engine).phases.find(row => row.id === "1")).toMatchObject({ state: "done", executionId: oldExecution, details: { sessionId: expect.any(String) } });
+    expect(await h.engine.workRecord("1", oldExecution)).toEqual(finished);
     // Every later kiln run uses the new branch and folder (AC-SETUP-04).
     h.engine.close();
     const later = h.reopen();
@@ -169,6 +183,35 @@ describe("Start from the run's existing feature branch (AC-SETUP-02, AC-SETUP-05
   });
 });
 
+describe("the page's models table (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  it("saves a pick while the folder is missing, and still refuses what needs the run", async () => {
+    const h = await landedThenStopped();
+    rmSync(h.engine.worktreePath, { recursive: true, force: true });
+    expect(await h.engine.folderGuard({ gather: true })).toBe(false);
+    const server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Returns", token: h.engine.record.token });
+    try {
+      const post = async (path: string, body: object) => (await fetch(new URL(path, server.address), { method: "POST", headers: { "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json", Origin: new URL(server.address).origin }, body: JSON.stringify(body) })).status;
+      const pick = { save: { target: "this_prd", changes: { rows: { audits: { first: { agentId: "claude_code", family: "haiku", effort: "low" }, fallbacks: [] } } } } };
+      expect(await post("/api/model-defaults", pick)).toBe(200);
+      expect(h.engine.modelsTab.view().table!.rows.audits).toMatchObject({ first: { family: "haiku" } });
+      // A start from the base branch runs its own preflight, so that row is open too.
+      expect((await h.engine.changeFolderPanel({ start: "base", fields: {} })).ok).toBe(true);
+      // Also for a row whose plan row had a choice of its own, which it takes the place of (AC-MODELS-04).
+      for (const [row, entry] of [["preflight", "preflight"], ["audits", "audits"], ["pull_request", "pullRequest"]] as const) {
+        h.engine.record.settings.modelChoices[entry] = { agentId: "claude_code", model: "opus", effort: "high" };
+        expect(await post("/api/model-defaults", { save: { target: "this_prd", changes: { rows: { [row]: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } } } }), row).toBe(200);
+        expect(readPrdRecord(h.stateDirectory)!.settings.modelChoices[entry], row).toBe("default");
+        expect(h.engine.modelsTab.view().table!.rows[row], row).toMatchObject({ first: { family: "sonnet" } });
+      }
+      expect(await post("/api/pause", {})).toBe(409);
+      // Finished work's session page reads its steps and commits here (AC-SESSION-01).
+      const record = (key: string) => fetch(new URL(`/api/work/${key}/record`, server.address), { headers: { "X-Kiln-Token": h.engine.record.token } });
+      expect(await (await record("1")).json()).toEqual(JSON.parse(JSON.stringify(await h.engine.workRecord("1"))));
+      expect((await record("no-such-phase")).status).toBe(404);
+    } finally { await server.close(); }
+  });
+});
+
 describe("Start's safety (AC-SAFE-01)", () => {
   it("does nothing when the page it was pressed on is out of date", async () => {
     const h = await landedThenStopped();
@@ -234,6 +277,8 @@ describe("a run with several repositories (AC-SETUP-07)", () => {
 describe("a repository the base plan names that Kiln would ask about (find repositories anywhere AC-ASK-07)", () => {
   it("is left out of a base-branch start, neither listed nor a problem, for the stop before its phase to ask", async () => {
     const h = await twoRepositories();
+    // Limit the real repository search to this fixture, including the negative lookup.
+    Object.assign(h.env, { HOME: h.sandbox.root, USERPROFILE: h.sandbox.root });
     // The plan on the base branch names, for phase 3, a repository nothing on this computer has.
     const file = join(h.repository, "docs/prds/customer-returns/phase-3-returns-dashboard.md");
     git(h.sandbox, h.repository, "checkout", "-q", "develop");
@@ -549,6 +594,18 @@ describe("more of Start's rules (AC-SETUP-02, 04, 05, AC-SAFE-01, 03)", () => {
     rmSync(h.engine.worktreePath, { recursive: true, force: true });
     await h.engine.folderGuard({ gather: true });
     expect(panelOf(h).selected).toBe("branch");
+    // Ending the pause runs a preflight; without one, this start goes on with the stopped phase alone (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(preflightAhead(h)).toBe(true);
+    const { activeSince } = h.engine.record.pause;
+    delete h.engine.record.pause.activeSince;
+    expect(preflightAhead(h)).toBe(false);
+    // With no phase held at Needs you, and no preflight settled, this start runs one.
+    const stopped = h.engine.record.phases[h.engine.stoppedPhaseKey()!]!;
+    const { stop } = stopped;
+    delete stopped.stop;
+    expect(preflightAhead(h)).toBe(true);
+    stopped.stop = stop!;
+    h.engine.record.pause.activeSince = activeSince!;
     expect(await start(h)).toEqual({ ok: true, status: 200 });
     await h.engine.settled();
     expect(readPrdRecord(h.stateDirectory)!.pause.activeSince).toBeUndefined();
@@ -694,6 +751,26 @@ describe("nothing changes until Start, and Start's own refusals (AC-SAFE-01)", (
     // Nothing is running any more, so the page stops refusing.
     await h.engine.folderGuard({ gather: true, mayLeave: false });
     expect(panelOf(h).busy).toBeUndefined();
+  });
+
+  it("doesn't say a session an earlier Kiln left is running when it can't tell whose its process is (Kiln Run It Again AC-LIVE-02)", async () => {
+    const h = await landedThenStopped();
+    const child = spawn("sleep", ["120"], { stdio: "ignore" });
+    try {
+      h.reopen();
+      const session = h.engine.latestSession("2b")!; const run = session.runs.at(-1)!;
+      // Saved with no start time, as a Kiln killed while it started the session leaves it: any process could have that number now.
+      run.pid = child.pid!; delete run.processStartTime; delete run.endedAt;
+      writeSessionRecord(h.stateDirectory, session);
+      rmSync(h.engine.worktreePath, { recursive: true, force: true });
+      await h.engine.folderGuard({ gather: true });
+      await h.engine.adoptLeftOverLive();
+      const busy = "Kiln is checking whether the session is still running. Start becomes available once Kiln knows it has ended.";
+      expect(buildSnapshot(h.engine).folderMissing!.panel).toMatchObject({ busy });
+      expect(await start(h)).toMatchObject({ ok: false, status: 409, code: "busy", reason: busy });
+      child.kill("SIGKILL");
+      await waitFor(() => h.engine.folderBusy() === undefined);
+    } finally { child.kill("SIGKILL"); }
   });
 
   it.skipIf(process.platform === "win32").each(["a Codex session", "a pull-request session"])("stops %s an earlier Kiln left before any Git write, and says so in the list", async (leftOver) => {

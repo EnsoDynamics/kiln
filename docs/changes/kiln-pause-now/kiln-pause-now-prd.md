@@ -32,6 +32,8 @@ A person choosing a pause decides one thing: stop now, or let the current phase 
   - Replaces in part: AC-LIVE-01 and AC-LIVE-02 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (the pause group's heading, and its narrow-screen order).
   - Replaces in part: AC-VIEW-02 and AC-VIEW-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the end-of-phase pause's button label).
   - Superseded in part by: AC-AUDIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (an audit is named by its title and loop, never its round, in the pause panel and the paused eyebrow)
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (in a parallel run, Pause now on the run's page and the After choice act on the run, and the After choice reads **Pause after these phases** while more than one phase holds a place)
+  - Superseded in part by: AC-PAUSE-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where the choices open and how they are worded; the rest remains)
 
   | Choice | Words beside the button | Button |
   |---|---|---|
@@ -44,6 +46,7 @@ A person choosing a pause decides one thing: stop now, or let the current phase 
   - Replaces in part: AC-AGENT-03 and AC-AGENT-04 in `docs/changes/kiln-public-release-readiness/kiln-public-release-readiness-prd.md` (the action's name in the browser, for AC-AGENT-03; the feature's name in the incompatibility report in the browser and `kiln status`, for AC-AGENT-04).
   - Replaces in part: AC-PREFLIGHT-08 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (the reason shown during the preflight names Pause now).
   - Superseded in part by: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (Pause now is also withheld while a merge or push session runs, with a reason naming Pause now)
+  - Superseded in part by: AC-STOP-02 and AC-STOP-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (in a parallel run, the run's Pause now pauses every running phase, a phase with no live control finishing its phase first; a pause of one phase holds only the phases that wait for it)
   - Superseded in part by: AC-CTRL-01 in `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md` (in an Antigravity session, Kiln stops a command the agent left running in the background once the agent moves on to something else, or at the release if the agent's turn ends with it still running, instead of waiting for it to end, and a file edit announced as the pause takes effect may still be written; the command the agent is waiting on still finishes; the rest remains).
 
 ### While Kiln is pausing
@@ -51,6 +54,7 @@ A person choosing a pause decides one thing: stop now, or let the current phase 
 Between pressing Pause now and the release, the person needs to know what Kiln is waiting for, that they can walk away, and that they can change their mind until the stop.
 
 - [ ] **AC-PAUSE-03 — The pausing state says what it is waiting for.** From Pause now until the release, wherever Kiln shows the activity (the running overview, the session page, and a stopped page reached before the release), the header shows **Pausing {activity}** beside the phases done, and the pause panel shows the wording below. In the header, {activity} names the activity the way the running header names it at that time, so an audit keeps whatever loop or round wording its running header shows. No terminal command and no "Wait before opening Claude" warning are shown while pausing; the command appears on the paused page once it is safe to use. If `kiln run` restarts while pausing, its summary says "pausing in {activity}" in place of "needs you" and its ● line reads "{Activity} is pausing. Kiln finishes the pause on its own." A separately requested end-of-activity pause stays visible under it, with its **Cancel end-of-phase pause** (or audit) action (AC-LIVE-04).
+  - Superseded in part by: AC-PAUSE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how the page words a pause that hasn't taken hold; the rest remains)
 
   | Situation | Panel wording |
   |---|---|
@@ -64,10 +68,14 @@ Between pressing Pause now and the release, the person needs to know what Kiln i
   - Replaces in part: AC-TAKE-02 and AC-TAKE-05, and the pausing rows of AC-LIVE-02 and AC-LIVE-04, in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (the pausing state's wording, and showing it until the release on every page; the release requirement and obstacle reporting remain).
   - Replaces in part: AC-STOP-05 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (the header while an audit is pausing under Pause now).
   - Replaces in part: AC-START-09 and AC-CLI-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (on a restart while Pause now is pausing, the summary says "pausing in {activity}", not "needs you", and the ● line says Kiln finishes the pause on its own).
+  - Superseded in part by: AC-STOP-02 and AC-STOP-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (in a parallel run, the run's pausing panel has a row per phase and names a phase that finishes first in place of the lid line; one phase's panel says the others carry on while another phase runs or can start)
+  - Superseded in part by: AC-PAGE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (while more than one phase holds a place, which state the header shows and which phases it names; while any phase holds a place, a stop of the whole run shown first as Needs the person, naming the stop and when it stopped; and, with In parallel chosen, the line's additions while any phase holds a place).
   - Superseded in part by: AC-CTRL-01 in `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md` (in an Antigravity session, Kiln stops a command the agent left running in the background once the agent moves on to something else, or at the release if the agent's turn ends with it still running, instead of waiting for it to end, and a file edit announced as the pause takes effect may still be written; the command the agent is waiting on still finishes; the rest remains).
 
 - [ ] **AC-PAUSE-04 — A pause can be cancelled until the stop.** Until the stop, **Cancel pause and keep going** withdraws the request: the hold ends without a hand-back, the session carries on in the same attempt as if Pause now had not been pressed, the panel returns to its two choices, and `kiln status` no longer reports the pause. From the stop on, Cancel is not offered; a cancel that arrives after it is refused with "Kiln had already paused. Press Resume once it’s paused to carry on." Cancel is unavailable while disconnected, with the usual reason, and is a browser control only (PAUSE-002). Cancelling never cancels a separately requested end-of-activity pause.
   - Replaces in part: AC-TAKE-01 and AC-LIVE-04 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (a pending Pause now can be withdrawn, ending the hold without a hand-back).
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (in a parallel run, Cancel of the run's Pause now lets every phase it was pausing that hasn't stopped carry on; a phase paused by its own Pause now stays paused)
+  - Superseded in part by: AC-PAUSE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how the page words a pause that hasn't taken hold; the rest remains)
 
 ### One paused page, two ways on
 
@@ -76,6 +84,7 @@ After an immediate pause, the person comes back to a page that says plainly wher
 - [ ] **AC-PAUSE-05 — An immediate pause reads as Paused, not Needs you.** From the release until the activity runs again or advances, Kiln shows the activity as Paused, in the neutral style of the existing Paused state and not the amber Needs you style, as the table says. A pause for an uncertain message keeps today's terminal lines.
   - Superseded in part by: AC-AUDIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (an audit is named by its title and loop, never its round, in the pause panel and the paused eyebrow)
   - Superseded in part by: AC-CTRL-01 in `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md` (in an Antigravity session, the paused activity's card also names a background command that was stopped, beside the last command that finished; the rest remains).
+  - Superseded in part by: AC-PAUSE-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how a paused card is arranged and worded; the rest remains)
 
   | Where | What it shows |
   |---|---|
@@ -92,8 +101,10 @@ After an immediate pause, the person comes back to a page that says plainly wher
   - Replaces in part: AC-START-09 in `docs/prds/kiln-v1/kiln-v1-prd.md` (after an immediate pause, how far the feature has got says "paused in {activity}", not "needs you", the ● line says to press Resume {activity}, and the activity's line reads "paused" and prints when the pause completes).
   - Replaces in part: AC-CLI-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (on reopening, an activity paused by Pause now shows as Paused rather than Needs you; it still waits for Resume).
   - Replaces in part: AC-STOP-05 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (the header while an audit is paused by Pause now).
+  - Superseded in part by: AC-PAGE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (while more than one phase holds a place, which state the header shows and which phases it names; while any phase holds a place, a stop of the whole run shown first as Needs the person, naming the stop and when it stopped; and, with In parallel chosen, the line's additions while any phase holds a place).
 
 - [ ] **AC-PAUSE-06 — Resume and the terminal sit side by side.** Below the card's sentence and the last thing the agent said (AC-PAUSE-05), the card shows two peer columns, neither hidden behind a disclosure; on narrow screens **Let Kiln carry on** comes first. The page shows no completion checks and no Check again or Mark complete: the person paused it, so nothing failed (PAUSE-004).
+  - Superseded in part by: AC-PAUSE-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how a paused card is arranged and worded; the rest remains)
 
   | Column | Words | Controls |
   |---|---|---|
@@ -109,6 +120,7 @@ After an immediate pause, the person comes back to a page that says plainly wher
   - Replaces in part: AC-REPLY-01 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` (on the page an immediate pause lands on, the reply is an optional note on Resume {activity}, not a separate Send reply & resume; delivery order remains).
   - Replaces in part: AC-STOPCHECK-01 and AC-STOPCHECK-02 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md` (the page an immediate pause lands on shows no saved rows and no Check again line until Resume finds the work complete).
   - Superseded in part by: AC-PICK-07 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (for an activity that hasn't started, **Resume {activity}** launches a new session on its current choice and gives it any note, and the column no longer says it picks up the same conversation; the take-over column offers the command that reopens the saved conversation only while its current choice is the one that session ran on, otherwise the fresh-session command for its current choice's agent; the rest remains).
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains)
 
 ## Out of Scope
 

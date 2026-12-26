@@ -6,18 +6,19 @@ import { appendFileSync } from "node:fs";
 import { realpathSync } from "node:fs";
 import { isCodexModelItem, type CodexNotification } from "../models/start-line.js";
 import { createHash, randomUUID } from "node:crypto";
-import { processStartTime } from "../platform/process-start-time.js";
 import { readSessionRecord, writeSessionRecord, sessionStorageKey, type SessionRecord, type SessionRun, type CodexRunFacts } from "../state/records.js";
 import { appendJsonLine, ensurePrivateDirectory } from "../state/state-files.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
-import { CodexWorkRpc, codexRequestDecision, type CodexMessage } from "./codex-work-rpc.js";
+import { CodexRpcError, CodexWorkRpc, codexRequestDecision, spawnCodexWorkServer, type CodexMessage, type CodexWorkServer } from "./codex-work-rpc.js";
 import { assertCodexEffective, codexAccountProvenance, codexServerArguments, codexThreadParameters, prepareCodexLaunch, type CodexEffectiveSettings, type CodexLaunchOptions } from "./codex-launch-profile.js";
 import { CodexHistoryRpc, type HistoryRpc } from "./codex-history-rpc.js";
-import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
+import { CodexOwnedProcesses, OwnershipUnread, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { readCodexTurnExecutions } from "./codex-turn-provenance.js";
 import { CODEX_NATIVE_CLEANUP_WARNING, stopCodexBackgroundTerminals } from "./codex-background-terminals.js";
-import { codexSessionPrompt, requiredBackgroundWorkPrompt } from "./prompts.js";
-import { activityUsageRelease, CodexUsageRecoveryUnavailable, codexUsageRefusal, codexUsageRelease, consumeCodexUsage, recordCodexUsageProgress } from "./codex-usage.js";
+import { newSessionPrompt, requiredBackgroundWorkPrompt } from "./prompts.js";
+import { toolQuestion } from "./session-question.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, LaunchRefused, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
+import { activityUsageRelease, CodexLaunchCancelled, CodexUsageRecoveryUnavailable, codexUsageRefusal, codexUsageRelease, consumeCodexUsage, recordCodexUsageProgress } from "./codex-usage.js";
 
 interface Turn { id: string; status: string; error?: unknown; items?: { type: string; phase?: string; text?: string }[] }
 const TERMINAL = new Set(["completed", "failed", "interrupted"]);
@@ -26,6 +27,8 @@ export interface CodexSessionOptions extends Omit<CodexLaunchOptions, "choice"> 
   record: SessionRecord; stateDirectory: string; prompt: string; cause: SessionRun["cause"];
   note?: string;
   control?: NonNullable<SessionRun["control"]>;
+  series?: LaunchSeries;
+  launchControls?: LaunchControls;
   onSpawned?(control: SessionControl): void;
   /** Provider-native messages; the output adapter must not fabricate Claude events. */
   onEvent?(event: CodexMessage, at: string): void;
@@ -77,14 +80,17 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   if (options.cause === "launch" && record.runs.length) throw new Error("A Codex conversation cannot be silently replaced by a launch.");
   const previous = record.runs.at(-1);
   if (previous?.codex?.reconciliation === "ambiguous") throw new Error("Codex's prior dispatch is ambiguous. Check its authoritative history before resuming.");
-  if (previous) await stopCodexOwnedProcesses(previous);
+  // A launch that failed before Codex was started left a run with none of its facts, so the last run with any says what may still be running.
+  // Not being able to look refuses nothing, and the next launch looks again; a process that is still there holds the conversation.
+  const started = record.runs.findLast(run => run.codex);
+  if (started) await stopCodexOwnedProcesses(started).catch((error: Error) => { throw error instanceof OwnershipUnread ? new LaunchFailed(error.message) : error; });
   const env = { ...options.env, ...(record.conversation?.codexHome ? { CODEX_HOME: record.conversation.codexHome } : {}) };
   const subscriptionContinuation = options.cause !== "launch";
   const prepared = await prepareCodexLaunch({ ...options, env, choice: { model: record.model, ...(record.effort ? { effort: record.effort } : {}) } }, subscriptionContinuation);
   if (options.signal?.aborted) throw new Error("Kiln is stopping.");
   // A launch at the end of a wait for an activity that hasn't started is bounded by the activity's own record (Kiln Phase Model Tiers, "A Wait Before the Start").
   const attempt = options.cause === "launch" ? options.automaticAttempt : undefined;
-  const releaseFor = (reading: typeof prepared.usage) => options.cause === "limit_resume" ? codexUsageRelease(record, previous!.limitRefusal!, reading) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, reading) : undefined;
+  const releaseFor = (reading: typeof prepared.usage) => options.cause === "limit_resume" ? codexUsageRelease(record, record.runs.findLast(run => run.limitRefusal)!.limitRefusal!, reading) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, reading) : undefined;
   let automaticRelease = releaseFor(prepared.usage);
   if (automaticRelease && automaticRelease.state !== "allowed") {
     writeSessionRecord(options.stateDirectory, record);
@@ -100,12 +106,11 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const save = () => { writeSessionRecord(options.stateDirectory, record); options.onRecordChange?.(); };
   record.workingDirectory ??= prepared.profile.cwd;
   record.codex ??= { launchIntent: prepared.profile, originalAccount: prepared.account };
-  const task = requiredBackgroundWorkPrompt(options.prompt);
-  const prompt = options.cause === "launch" && ["phase", "delivery_audit", "test_audit"].includes(record.kind) ? codexSessionPrompt(task, prepared.profile.skills, record.kind === "delivery_audit" ? "delivery-audit" : record.kind === "test_audit" ? "test-audit" : "implement-from-requirements") : task;
+  const prompt = options.cause === "launch" ? newSessionPrompt(options.prompt, record.kind, prepared.profile.skills) : requiredBackgroundWorkPrompt(options.prompt);
   const now = () => new Date().toISOString();
   const facts: CodexRunFacts = { intentAt: now(), requested: prepared.choice, account: prepared.account, profile: prepared.profile, humanRequests: [], modelActivityAt: [], processOwner: randomUUID(), cleanupWarning: CODEX_NATIVE_CLEANUP_WARNING };
   options.checkBilling?.(billing);
-  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), startedAt: facts.intentAt, cause: options.cause, codex: facts, ...(options.note ? { note: options.note } : {}) };
+  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), startedAt: facts.intentAt, cause: options.cause, ...options.series, handoff: "preparing", codex: facts, ...(options.note ? { note: options.note } : {}) };
   record.runs.push(run); save(); // No child exists until this durable intent succeeds.
   const terminals = new Map<string, Turn>();
   const terminalTimes = new Map<string, string>();
@@ -113,6 +118,10 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   let parentId = record.conversation?.threadId;
   let initializedWork = false;
   let admissionRefusal: SessionRun["preWorkRefusal"];
+  /** Codex told Kiln of a turn since the prompt was sent. */
+  let turnSeen = false;
+  /** Gives back the permission to go on after a usage limit that this launch took. */
+  let returnUsage: (() => void) | undefined;
   let changed!: () => void;
   let revision = 0;
   const wake = () => { revision++; changed?.(); };
@@ -125,6 +134,11 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     for (const [threadId, turnId] of active) void rpc.call("turn/interrupt", { threadId, turnId }).catch(error => rpc.fail(error as Error));
     stopTimer = setTimeout(() => rpc.fail(new Error("Codex did not settle during the stop grace.")), options.stopWaitMs ?? 30_000);
     wake();
+  };
+  // Only a request with question text is one: a request Kiln doesn't know stops the run too, and is no question.
+  const noteQuestion = (request: unknown) => {
+    const asked = Array.isArray((request as { questions?: unknown }).questions) ? toolQuestion(request) : undefined;
+    if (asked) run.question = asked;
   };
   const rememberChild = (id: unknown) => {
     if (typeof id !== "string" || !id || id === parentId) return;
@@ -144,11 +158,14 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     }
     if (message.method && message.id !== undefined) {
       const decision = codexRequestDecision(message.method);
-      facts.humanRequests.push({ at, method: message.method, request: params, decision, stopped: decision.stop }); save();
+      facts.humanRequests.push({ at, method: message.method, request: params, decision, stopped: decision.stop });
+      if (decision.stop) noteQuestion(params);
+      save();
       rpc.send({ id: message.id, ...(decision.result !== undefined ? { result: decision.result } : { error: decision.error }) });
       if (decision.stop) interrupt();
       return;
     }
+    if (facts.dispatch && message.method && params.threadId === parentId && (params.turn !== undefined || params.turnId !== undefined)) turnSeen = true;
     if (message.method === "turn/started") {
       const turn = params.turn as Turn;
       if (typeof params.threadId === "string" && turn?.id) {
@@ -184,30 +201,39 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
         if (message.method === "item/completed" && params.threadId === parentId && item.phase === "final_answer") run.result = { subtype: "codex_final", isError: false, text: item.text };
         if (item.text.trimStart().startsWith("{")) { try { const parsed = JSON.parse(item.text) as { questions?: unknown[] }; if (Array.isArray(parsed.questions)) questions.push(...parsed.questions); } catch { /* Prose is not a structured question. */ } }
       }
-      if (questions.length) { facts.humanRequests.push({ at, method: message.method!, request: params, decision: { interrupted: true }, stopped: true }); save(); interrupt(); }
+      if (questions.length) { noteQuestion({ questions }); facts.humanRequests.push({ at, method: message.method!, request: params, decision: { interrupted: true }, stopped: true }); save(); interrupt(); }
     }
   };
-  const rpc = new CodexWorkRpc({ optionalAccountReads: subscriptionContinuation, executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) }, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
+  const server: CodexWorkServer = { executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) } };
+  const spawned = await spawnOwned(() => spawnCodexWorkServer(server));
+  if ("error" in spawned) {
+    const { error } = spawned;
+    run.spawnError = { code: error.code ?? "ERROR", message: error.message };
+    facts.failure = `Could not start Codex work server. ${error.message}`;
+    facts.cleanup = "tracked_processes_stopped";
+    run.handoff = "not_started"; run.launchError = launchErrorText(facts.failure, env);
+    await options.beforeEnd?.();
+    run.endedAt = now(); save();
+    return run;
+  }
+  const rpc = new CodexWorkRpc({ ...server, child: spawned.child, optionalAccountReads: subscriptionContinuation, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
   const owned = new CodexOwnedProcesses(run, save, error => rpc.fail(error));
   const abort = () => interrupt();
   try {
-    if (!rpc.child.pid) throw new Error("Could not start Codex work server.");
-    run.pid = rpc.child.pid; save();
-    const startTime = await processStartTime(run.pid);
-    if (!startTime) throw new Error("Could not establish Codex process ownership before work.");
-    run.processStartTime = startTime; save(); await owned.start();
+    run.pid = rpc.child.pid!; save();
+    run.processStartTime = await launchedIdentity(run.pid, "Codex", options.launchControls ?? LAUNCH_CONTROLS); save(); await owned.start();
     options.onWarning?.(CODEX_NATIVE_CLEANUP_WARNING);
-    options.onSpawned?.({ pid: run.pid, interrupt, endTree: () => rpc.fail(new Error("Codex process tree termination requested.")), closed: rpc.closed });
+    options.onSpawned?.({ pid: run.pid, interrupt, endTree: () => rpc.fail(new Error("Codex process tree termination requested.")), closed: rpc.closed, gone: rpc.gone });
     options.signal?.addEventListener("abort", abort, { once: true });
     if (options.signal?.aborted) interrupt();
     const initialized = await rpc.initialize();
     initializedWork = true;
     if (stopping) throw new Error("Codex stopped before conversation creation.");
     const home = realpathSync(initialized.codexHome);
-    if (record.conversation?.codexHome && realpathSync(record.conversation.codexHome) !== home) throw new Error("Codex resumed under a different history home.");
+    if (record.conversation?.codexHome && realpathSync(record.conversation.codexHome) !== home) throw new LaunchRefused("reopen", "Codex resumed under a different history home.");
     const result = await rpc.call<CodexEffectiveSettings>(parentId ? "thread/resume" : "thread/start", { ...codexThreadParameters(prepared), ...(parentId ? { threadId: parentId, excludeTurns: true } : { ephemeral: false, allowProviderModelFallback: false }) });
     // Save even a refused effective profile's returned identity. Never lose a created thread.
-    if (parentId && result.thread.id !== parentId) throw new Error("Codex resumed a different conversation.");
+    if (parentId && result.thread.id !== parentId) throw new LaunchRefused("reopen", "Codex resumed a different conversation.");
     parentId = result.thread.id;
     record.conversation = { ...record.conversation, threadId: parentId, sessionTreeId: result.thread.sessionId, codexHome: home };
     facts.effective = { model: result.model, ...(result.reasoningEffort ? { effort: result.reasoningEffort } : {}) };
@@ -215,7 +241,8 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     save();
     try { assertCodexEffective(result, prepared); }
     catch (error) {
-      facts.verificationFailure = (error as Error).message;
+      if (!(error instanceof LaunchRefused)) throw error;
+      facts.verificationFailure = error.message;
       if (options.cause === "launch" && result.thread.id && result.modelProvider === "openai" &&
           typeof result.model === "string" && result.model !== prepared.choice.model) {
         admissionRefusal = { kind: "selection", reason: `Codex returned ${result.model} for the requested ${prepared.choice.model}. No turn was submitted.` };
@@ -225,10 +252,12 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     // A freshly created persistent thread is not materialized until its first user input.
     const prior = options.cause === "launch" ? [] : await turns(rpc, parentId);
     if (prior.length) options.onHistory?.(parentId, prior);
-    if (prior.some(turn => !TERMINAL.has(turn.status))) throw new Error("Codex conversation still has unsettled work. Check it before resuming.");
+    if (prior.some(turn => !TERMINAL.has(turn.status))) throw new LaunchRefused("reopen", "Codex conversation still has unsettled work. Check it before resuming.");
     if (options.admitBilling || automaticRelease) {
       const workAccount = await readCodexAccount(rpc, now(), subscriptionContinuation);
-      if (workAccount.error) throw new Error(workAccount.error);
+      // A reopened conversation goes on without an account it can't read, but never on a server that has gone.
+      if (rpc.failure) throw rpc.failure;
+      if (workAccount.error) throw new LaunchRefused("session", workAccount.error);
       facts.account = codexAccountProvenance(workAccount);
       const observed = codexBillingSummary(workAccount);
       billing = options.admitBilling?.(observed, env, workAccount.accountReadFailed) ?? observed;
@@ -239,13 +268,19 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
       }
     }
     if (stopping) throw new Error("Codex stopped before dispatch.");
+    if (rpc.failure) throw rpc.failure;
     options.checkBilling?.(billing);
-    if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
-    facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; save();
+    if (rpc.child.exitCode !== null || rpc.child.signalCode !== null) throw new LaunchFailed("Codex ended before Kiln sent it anything.");
+    if (automaticRelease) {
+      const recovery = attempt ? attempt.recovery : record.codex!.usageRecovery!; const { consumed } = recovery;
+      returnUsage = () => { if (consumed) recovery.consumed = consumed; else delete recovery.consumed; delete facts.automaticUsageEvidence; attempt?.save(); };
+      facts.automaticUsageEvidence = consumeCodexUsage(recovery, automaticRelease); attempt?.save();
+    }
+    facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; run.handoff = "send_intent"; save();
     const started = await rpc.call<{ turn: Turn }>("turn/start", { threadId: parentId, model: record.model, ...(record.effort ? { effort: record.effort } : {}), input: [{ type: "text", text: prompt }], clientUserMessageId: createHash("sha256").update(`${record.sessionId}:${record.runs.length}:${facts.dispatch.at}`).digest("hex") });
     run.billing = billing;
     if (!started.turn.id) throw new Error("Codex did not return a dispatched turn identity.");
-    facts.turnId = started.turn.id; if (run.control) run.control.submitted = true; save();
+    facts.turnId = started.turn.id; run.handoff = "confirmed"; if (run.control) run.control.submitted = true; save();
     options.onSubmitted?.(billing);
     if (TERMINAL.has(started.turn.status)) { terminals.set(`${parentId}:${started.turn.id}`, started.turn); if (!terminalTimes.has(`${parentId}:${started.turn.id}`)) terminalTimes.set(`${parentId}:${started.turn.id}`, now()); }
     else if (!terminals.has(`${parentId}:${started.turn.id}`)) active.set(parentId, started.turn.id);
@@ -303,11 +338,21 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     }
   } catch (error) {
     facts.failure = error instanceof Error ? error.message : String(error);
+    // Codex answered the prompt with an error and began no turn, so the launch ended before it had its work.
+    if (facts.dispatch && !facts.turnId && !turnSeen && error instanceof CodexRpcError) { delete facts.dispatch; returnUsage?.(); }
+    if (!facts.dispatch) {
+      run.handoff = "not_started"; run.launchError = launchErrorText(error, env);
+      if (error instanceof LaunchRefused || error instanceof CodexRpcError && error.refused ||
+          error instanceof CodexLaunchCancelled || error instanceof CodexUsageRecoveryUnavailable) run.launchRefusal = { kind: options.cause === "launch" ? "session" : "reopen", message: run.launchError };
+    }
   } finally {
     clearTimeout(stopTimer); options.signal?.removeEventListener("abort", abort);
+    // A process Kiln never identified can only be ended here, while it is still this launch's own child.
+    if (run.pid !== undefined && run.processStartTime === undefined) await endOwnedLaunch(run.pid, rpc.closed, options.launchControls ?? LAUNCH_CONTROLS);
     await owned.close();
-    let cleanupError: unknown = owned.failure ?? (initializedWork && parentId ? rpc.failure : undefined);
-    if (initializedWork && parentId && !rpc.failure) {
+    // A server lost before it was given any work left none to account for: its own end below settles the cleanup.
+    let cleanupError: unknown = owned.failure ?? (facts.dispatch && initializedWork && parentId ? rpc.failure : undefined);
+    if (initializedWork && parentId && !rpc.failure && (facts.dispatch || rpc.child.exitCode === null && rpc.child.signalCode === null)) {
       const cleanupController = new AbortController();
       const cleanupTimer = setTimeout(() => { const error = new Error("Codex background cleanup exceeded its deadline."); cleanupController.abort(error); rpc.fail(error); }, 10_000);
       try { await stopCodexBackgroundTerminals(rpc, [parentId, ...(record.conversation?.knownThreadIds ?? [])], run, save, cleanupController.signal); }
@@ -348,8 +393,9 @@ export async function reconcileCodexAttempt(options: { executable: string; env: 
     const home = record.conversation?.codexHome;
     if (threadId && home) {
       const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 30_000);
-      const rpc = new CodexHistoryRpc(options.executable, facts.profile.cwd, { ...options.env, CODEX_HOME: home }, controller.signal);
+      let rpc: CodexHistoryRpc | undefined;
       try {
+        rpc = new CodexHistoryRpc(options.executable, facts.profile.cwd, { ...options.env, CODEX_HOME: home }, controller.signal);
         await rpc.initialize();
         const history = await turns(rpc, threadId);
         const turn = history.find(turn => turn.id === facts.turnId);
@@ -358,7 +404,7 @@ export async function reconcileCodexAttempt(options: { executable: string; env: 
           result = "settled";
         }
       } catch (error) { facts.failure = `Codex dispatch could not be reconciled: ${(error as Error).message}`; }
-      finally { clearTimeout(timer); await rpc.close(); }
+      finally { clearTimeout(timer); await rpc?.close(); }
     }
   }
   facts.reconciliation = result; facts.cleanup = "tracked_processes_stopped"; facts.cleanupWarning = CODEX_NATIVE_CLEANUP_WARNING; run.endedAt ??= new Date().toISOString();

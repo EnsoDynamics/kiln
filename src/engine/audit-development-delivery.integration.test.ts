@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { Engine } from "./engine.js";
 import { acceptAuditDocuments, documentsDigest, evaluateRepositories, finishedWhileOff, ownerDeliveryCheck, ownerDocuments, phaseDeliveryCheck, prepareOperation, recordAssessment, reconcileDelivery, type DeliveryContext } from "./development-delivery.js";
 import { assignAuditObligations } from "./development-owners.js";
+import { historyFixture } from "../test-support/codex-history-fixture.js";
 import { deliveryFixture } from "../test-support/development-delivery-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { deliveryOwner, ownerFields, type DeliveryOwner } from "../state/development-delivery.js";
@@ -21,6 +22,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { runDelivery } from "../delivery-command.js";
 import { buildSnapshot } from "./snapshot.js";
 import { git } from "../test-support/git-repositories.js";
+import { question, submit } from "../test-support/stopped-run.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { commandContracts } from "../control/help.js";
 
@@ -343,6 +345,18 @@ describe("audit development owners", () => {
     expect(page.problems).toEqual([]); expect(engine.current).toBeUndefined();
   });
 
+  it("reads again whether a finished audit's Codex conversation can be reopened when Check again reruns only its delivery check (Kiln Run It Again AC-PAGE-02)", async () => {
+    const f = await fixture(); const key = `audit-${f.activity.activityId}`;
+    const history = historyFixture(); cleanups.push(async () => history.sandbox.cleanup());
+    const at = f.activity.createdAt; const sessionId = randomUUID();
+    const session = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "codex", createdAt: at, model: "gpt-6.1-sol", modelDisplayName: "GPT Sol", firstResponseAt: at, workingDirectory: f.h.engine.worktreePath, conversation: { threadId: "parent", codexHome: history.codexHome }, codex: { launchIntent: { skills: [] }, originalAccount: {}, conversationUnavailable: true, resumeError: "Codex conversation cannot be opened: deadline" }, runs: [{ cause: "launch", pid: 99999999, startedAt: at, endedAt: at, exitCode: 0, handoff: "confirmed", codex: { turnId: "parent-turn-0", dispatch: { at }, outcome: "completed", cleanup: "tracked_processes_stopped" } }], sleeps: [], steps: [] } as unknown as SessionRecord;
+    Object.assign(f.record.phases[key]!, { sessionIds: [sessionId], doneAt: at }); f.activity.sessionIds = [sessionId]; writeSessionRecord(f.h.stateDirectory, session);
+    const engine = new Engine({ record: f.record, stateDirectory: f.h.stateDirectory, paths: f.h.engine.paths, tools: { ...f.h.tools, gh: f.context.gh, codex: history.options.executable }, env: { ...history.options.env, ...f.context.env } }); cleanups.push(async () => engine.close());
+    expect(buildSnapshot(engine).needsYou!.audit).toMatchObject({ mainCard: "run_again", reopen: { state: "unavailable", reason: "codex" } });
+    await engine.checkAgain({}, key);
+    expect(buildSnapshot(engine).needsYou).toMatchObject({ checks: [{ name: "Required development delivery verified", passed: false }], audit: { mainCard: "reply", reopen: { state: "available" } } });
+  });
+
   it("owes nothing for an audit finished before the settings switched early merges on, until it is assessed (Kiln Development Deployments AC-PERMIT-04)", async () => {
     const f = await fixture();
     f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };
@@ -362,7 +376,7 @@ describe("audit development owners", () => {
     f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };
     f.record.developmentDelivery!.assessments = [];
     const sessionId = randomUUID(); const key = `audit-${f.activity.activityId}`;
-    const session: SessionRecord = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "claude_code", createdAt: f.activity.createdAt, model: "sonnet", modelDisplayName: "Sonnet", firstResponseAt: f.activity.createdAt, runs: [{ cause: "launch", pid: 99999999, startedAt: f.activity.createdAt, endedAt: f.activity.createdAt }], sleeps: [], steps: [] };
+    const session: SessionRecord = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "claude_code", createdAt: f.activity.createdAt, model: "sonnet", modelDisplayName: "Sonnet", initModel: "claude-sonnet-5-5", firstResponseAt: f.activity.createdAt, runs: [{ cause: "launch", pid: 99999999, startedAt: f.activity.createdAt, endedAt: f.activity.createdAt }], sleeps: [], steps: [] };
     f.record.phases[key]!.sessionIds = [sessionId]; f.activity.sessionIds = [sessionId]; writeSessionRecord(f.h.stateDirectory, session);
     // This case exercises a resumable conversation's authority prompt. Keep
     // actual usable provider history; a PID alone cannot establish resumption.
@@ -451,4 +465,49 @@ describe("audit development owners", () => {
     } finally { current.mockRestore(); assign.mockRestore(); if (existsSync(saved)) { rmSync(path,{recursive:true,force:true}); renameSync(saved,path); } }
   });
 
+  it("goes on past documents an audit wrote that don't read, handing its obligations to the phase it added (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
+    const f = await fixture();
+    await recordAssessment(f.context, f.assess()); f.synchronize(); await reconcileDelivery(f.context);
+    acceptRepair(f);
+    for (const copy of ["a", "b"]) writeFileSync(join(f.h.engine.worktreePath, directory, `phase-9-copy-${copy}.md`), "# Phase 9: A copy\n\n## Acceptance criteria covered\nAC-RET-02\n\n## Phase dependencies\n1\n");
+    git(f.h.sandbox, f.h.engine.worktreePath, "add", "--", directory);
+    git(f.h.sandbox, f.h.engine.worktreePath, "commit", "-m", "test(audit): append a repair beside documents that don't read");
+    git(f.h.sandbox, f.h.engine.worktreePath, "push", "origin", f.record.settings.featureBranch);
+    f.h.tools.gh = f.context.gh; Object.assign(f.h.env, f.context.env);
+    const current = vi.spyOn(admission, "auditCurrentness").mockResolvedValue({ deliveryCurrent: true, testsCurrent: true });
+    f.record.pause.requestedAt = new Date().toISOString();
+    const { engine } = f.h, key = `audit-${f.activity.activityId}`;
+    try {
+      await submit(engine, "check-again");
+      expect(engine.record.phases[key]!.stop!.checks.filter(check => !check.passed).map(check => check.name)).toContain("Phase plan reads");
+      expect(await submit(engine, "waive-and-advance", { check_run_id: question(engine).checkRunId, via: "browser" })).toMatchObject({ outcome: "marked_complete" });
+      expect(engine.record.phases[key]!.doneAt).toBeDefined();
+      expect(new Set(engine.record.developmentDelivery!.assignments!.map(one => JSON.stringify(one.owner)))).toEqual(new Set([JSON.stringify({ kind: "phase", phaseId: "2" })]));
+    } finally { current.mockRestore(); }
+  });
+
+  it("asks at a finished audit for what a late development grant left to do, and goes on past that once (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
+    const f = await fixture();
+    // The audit itself owes nothing and says so; phase 1, done before the grant, does.
+    f.record.developmentDelivery!.checkpoints = [];
+    await recordAssessment(f.context, f.assess({ required: false, checkpoints: [], reason: "Nothing here needs development delivery" }));
+    f.record.developmentDelivery!.assessments = f.record.developmentDelivery!.assessments.filter(one => one.owner?.kind === "audit");
+    f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };
+    const engine = new Engine({ record: f.record, stateDirectory: f.h.stateDirectory, paths: f.h.engine.paths, tools: f.h.tools, env: f.h.env }); cleanups.push(async () => engine.close()); await engine.refreshAgents();
+    expect(engine.authorizeDevelopmentTarget({ executionId: f.record.executionId, authorizationRevision: 1, target: f.checkpoint.target, confirmedNonProduction: true })).toEqual({ ok: true });
+    const key = `audit-${f.activity.activityId}`;
+    const sessionId = randomUUID();
+    writeSessionRecord(f.h.stateDirectory, { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "claude_code", createdAt: f.activity.createdAt, model: "sonnet", modelDisplayName: "Sonnet", firstResponseAt: f.activity.createdAt, runs: [{ cause: "launch", pid: 99999999, startedAt: f.activity.createdAt, endedAt: f.activity.createdAt }], sleeps: [], steps: [] });
+    f.activity.sessionIds = [sessionId];
+    Object.assign(f.record.phases[key]!, { sessionIds: [sessionId], doneAt: new Date().toISOString() });
+    await submit(engine, "check-again");
+    expect(ownerDeliveryCheck(f.context, f.owner).passed).toBe(true);
+    expect(f.record.phases[key]!.stop!.checks.filter(check => !check.passed).flatMap(check => check.facts).join(" ")).toMatch(/phase 1/i);
+    const offer = question(engine);
+    expect(await submit(engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).toMatchObject({ outcome: "continued" });
+    const read = readPlanAt(f.h.engine.worktreePath, directory); if (!read.ok) throw new Error(read.problem);
+    const next = await (engine as unknown as { nextActivity(plan: unknown): Promise<{ kind: string; key?: string }> }).nextActivity(read.plan);
+    expect(next.kind === "stopped" && next.key === key).toBe(false);
+    expect(f.record.phases[key]!.stop).toBeUndefined();
+  });
 });

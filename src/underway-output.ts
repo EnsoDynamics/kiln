@@ -5,6 +5,7 @@ import { developmentDeliverySummary } from "./state/development-delivery.js";
 // item 5): the summary line, saying where Kiln left the feature, and the ● line, saying what
 // it does next. Every part comes from Kiln's own record and checks, never a guessed cause.
 
+import { CHECK_NAMES } from "./engine/checks.js";
 import { awaitingMergeText } from "./engine/awaiting-merge.js";
 import { openAfterDeliveryKey, openMerge, openPlanPush } from "./engine/delivery-reading.js";
 import { addedSentence, commandPurpose, notReadLine, offersContinue, uncommittedLine } from "./engine/new-phases-wording.js";
@@ -12,11 +13,13 @@ import type { CompletedPlanCheck } from "./engine/completed-plan-discovery.js";
 import type { Engine, UnderwayDecision } from "./engine/engine.js";
 import type { FolderMissingView } from "./engine/folder-facts.js";
 import { recordedLeaves } from "./engine/plan-reading.js";
-import { effectiveRecordedClosed } from "./engine/waivers.js";
 import { PR_PHASE_KEY } from "./state/records.js";
+import { samePull } from "./engine/run-state.js";
+import { buildSnapshot, closedLeaf, headerOf } from "./engine/snapshot.js";
+import { headerNames, headerText } from "./engine/parallel-view.js";
 import { resetClock, type TerminalColors } from "./terminal-output.js";
 
-const phaseName = (key: string, engine?: Engine) => (key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : `phase ${key}`);
+const phaseName = (key: string, engine?: Engine) => (engine && activityKeyKind(key) === "requirements" ? engine.stageName(key) : key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : activityKeyKind(key) === "run" ? "the run" : `phase ${key}`);
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -25,8 +28,23 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
  * "phase 3 is next" or "complete".
  */
 export function whereItStands(engine: Engine): string {
+  // While phases run side by side it says what the run's header says (Kiln Parallel Phases AC-PAGE-03).
+  const header = engine.currentlyComplete ? undefined : headerOf(engine);
+  if (!header) return standsAlone(engine);
+  const stoppedAt = header.state?.runStop?.stoppedAt ?? header.state?.stoppedAt;
+  return headerText(header, header.state ? "" : standsAlone(engine), stoppedAt === undefined ? undefined : resetClock(new Date(stoppedAt), engine.clock()));
+}
+
+/** The run's header as one clause, for a run at a review or past its build: "needs you · merge #118", "merged". */
+function headerClause(engine: Engine): string {
+  const header = buildSnapshot(engine).header!;
+  const text = header.beside?.label === "Waiting for you" ? `${header.words} · ${header.beside.value.charAt(0).toLowerCase()}${header.beside.value.slice(1)}` : header.words;
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function standsAlone(engine: Engine): string {
   const { record } = engine;
-  if (engine.currentlyComplete) return engine.record.completedPlanCheck ? "earlier delivery complete; current plan checked" : "complete";
+  if (engine.currentlyComplete || engine.reviewStop) return headerClause(engine);
   if (record.completedAt && record.developmentAuthorization?.enabled && !openAfterDeliveryKey(record)) return "previously complete; current delivery is being reconciled";
   const waiting = engine.waitingPhaseKey();
   if (waiting !== undefined) return `${phaseName(engine.judgedId(waiting), engine)} is waiting for usage`;
@@ -36,16 +54,15 @@ export function whereItStands(engine: Engine): string {
   const stopped = engine.stoppedPhaseKey();
   if (stopped !== undefined) return `${phaseName(engine.judgedId(stopped), engine)} needs you`;
   for (const [key, facts] of Object.entries(record.phases)) {
-    const session = engine.latestSession(key);
-    const run = session?.runs.at(-1);
-    if (!engine.isPhaseDone(key) && facts.stop === undefined && run && (run.endedAt === undefined || run.interruptedBy !== undefined)) {
+    if (!engine.isPhaseDone(key) && facts.stop === undefined && engine.cutOff(key)) {
       return `${phaseName(engine.judgedId(key), engine)} was interrupted`;
     }
   }
   if (openMerge(record)) return "the merge session is next";
   const push = openPlanPush(record);
   if (push) return push.doneAt ? "the plan is pushed; checking for new phases" : "the push session is next";
-  const next = engine.nextKeyFromRecordedPlan();
+  // Before the build, what comes next is a requirements stage, by its number.
+  const next = engine.requirementsOpen ? "req-next" : engine.nextKeyFromRecordedPlan();
   if (record.pause.activeSince !== undefined) return `paused before ${phaseName(next, engine)}`;
   return `${phaseName(next, engine)} is next`;
 }
@@ -53,7 +70,7 @@ export function whereItStands(engine: Engine): string {
 /** `Customer returns  ·  2 of 5 phases done  ·  phase 2b was interrupted` */
 export function formatSummaryLine(engine: Engine, colors: TerminalColors): string {
   const leaves = recordedLeaves(engine.record.plan ?? []);
-  const done = leaves.filter(leaf => effectiveRecordedClosed(engine.record, leaf) && (!engine.record.developmentAuthorization?.enabled || !engine.record.phases[leaf.id]?.stop && !engine.record.phases[leaf.id]?.wait && engine.current?.phaseKey !== leaf.id)).length;
+  const done = leaves.filter(leaf => closedLeaf(engine, leaf) && (!engine.record.developmentAuthorization?.enabled || !engine.record.phases[leaf.id]?.stop && !engine.record.phases[leaf.id]?.wait && engine.current?.phaseKey !== leaf.id)).length;
   return engine.paths.featureName + colors.grey(`  ·  ${done} of ${leaves.length} phases done  ·  ${whereItStands(engine)}`);
 }
 
@@ -62,6 +79,19 @@ function pullRequestsReady(pulls: { repository: string; number: number }[], labe
   if (pulls.length <= 1) return `Pull request #${pulls[0]?.number ?? "?"} is ready for review.`;
   return `Pull requests ${pulls.map((pull) => `${label(pull.repository)} #${pull.number}`).join(" · ")} are ready for review.`;
 }
+
+/** What needs the person while phases are in progress, as a sentence: "Phases 3 and 4 need you.", "Needs you: billing needs a decision." */
+function needsPerson(engine: Engine): string | undefined {
+  const state = headerOf(engine)?.state;
+  if (state?.kind !== "needs_you") return undefined;
+  const { runStop } = state;
+  if (runStop) return `Needs you: ${runStop.title.charAt(0).toLowerCase()}${runStop.title.slice(1)}.`;
+  return `${capitalized(headerNames(state))} ${state.phases.length + (state.preflight ? 1 : 0) > 1 ? "need" : "needs"} you.`;
+}
+
+/** Whether a stop before new work is the feature branch's, rather than the phase plan's. */
+const branchStop = (engine: Engine, key: string): boolean =>
+  engine.record.phases[key]?.stop?.checks.some(check => !check.passed && check.name === CHECK_NAMES.featureBranch) ?? false;
 
 /**
  * The ● line: what Kiln does next, then "Opened <address>" with no closing period, as drawn.
@@ -74,8 +104,11 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
   let text: string;
   switch (decision.kind) {
     case "start_audit": text = `Starting ${decision.name}.`; break;
-    case "start_stage": return "Ready to run the next requirements stage.";
-    case "requirements_review": return `Waiting at the ${decision.review} stakeholder review.`;
+    case "start_stage":
+      text = "Ready to run the next requirements stage.";
+      if (!engine.restartReview) return text;
+      break;
+    case "requirements_review": return `Needs you: the ${decision.review} stakeholder review is ready.`;
     case "start_phase":
       text = `Starting ${titled(decision.phaseId)}.`;
       break;
@@ -101,24 +134,30 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
       break;
     }
     case "plan_stop":
-      text = `${capitalized(phaseName(decision.phaseKey))} hasn’t started: the phase plan doesn’t read.`;
+      text = `${activityKeyKind(decision.phaseKey) === "run" ? "Nothing new starts" : `${capitalized(phaseName(decision.phaseKey, engine))} hasn’t started`}: ${branchStop(engine, decision.phaseKey) ? "the feature branch isn’t current" : "the phase plan doesn’t read"}.`;
       break;
     case "paused": {
-      const next = phaseName(decision.beforePhaseKey, engine);
-      text = `Paused before ${next}. Press Start ${next} to go on.`;
+      // Before the build, what the pause is before is a requirements stage (Kiln Follow Your Run UI AC-JOURNEY-04).
+      const next = phaseName(engine.requirementsOpen ? "req-next" : decision.beforePhaseKey, engine);
+      text = `Paused before ${next}. Press Resume in Kiln to go on.`;
       break;
     }
-    case "complete":
+    case "complete": {
+      // A pull request that still waits, or was closed without merging, is the person's, whatever else is known of the finished run (Kiln Follow Your Run UI AC-JOURNEY-04).
+      const { header } = buildSnapshot(engine);
+      const waits = header!.words === "Needs you" ? `Needs you${header!.beside ? `: ${header!.beside.value.charAt(0).toLowerCase()}${header!.beside.value.slice(1)}` : ""}. ` : "";
       if (engine.record.completedPlanCheck) {
-        text = formatCompletedPlanCheck(engine.record.completedPlanCheck, writtenDirectory(engine.record));
+        text = waits + formatCompletedPlanCheck(engine.record.completedPlanCheck, writtenDirectory(engine.record));
         break;
       }
-    {
       // Each repository by its label (find repositories anywhere AC-FOLDER-02).
       const label = (name: string) => engine.labelOf(name);
+      const open = (engine.record.pullRequests ?? []).filter(pull => !engine.record.afterDelivery?.pullRequests.some(read => samePull(pull)(read) && read.state !== "open"));
+      const ready = open.length ? pullRequestsReady(open, label) : "";
       text = engine.record.developmentAuthorization?.enabled ? developmentDeliverySummary(engine.record, label) : engine.record.mergedBranches?.length
-        ? `${engine.record.pullRequests?.length ? pullRequestsReady(engine.record.pullRequests, label) + " " : ""}Already merged: ${engine.record.mergedBranches.map(branch => `${label(branch.repository)} into ${branch.base}`).join(" · ")}.`
-        : pullRequestsReady(engine.record.pullRequests ?? [], label);
+        ? `${ready ? `${ready} ` : ""}Already merged: ${engine.record.mergedBranches.map(branch => `${label(branch.repository)} into ${branch.base}`).join(" · ")}.`
+        : ready || `${header!.words}.`;
+      text = waits + text;
     }
       break;
     case "resume":
@@ -133,6 +172,9 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
     case "folder_missing":
       text = "This run’s folder is missing; nothing has run.";
       break;
+    case "check_failed":
+      text = `Kiln could not check the run after it stopped waiting for an instruction: ${decision.error} Press Check again in Kiln.`;
+      break;
     case "waiting": {
       const subject = decision.phaseKey === PR_PHASE_KEY ? "The pull-request session" : capitalized(phaseName(engine.judgedId(decision.phaseKey), engine));
       const reset = decision.limit.resetsAt === undefined ? "" : `, resets ${resetClock(new Date(decision.limit.resetsAt), engine.clock())}`;
@@ -140,7 +182,12 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
       break;
     }
   }
-  if (engine.restartReview) text = "Ready to resume. Review the phase plan and press Resume in Kiln, or use kiln run <path> --resume on the next launch.";
+  // Reopened, the run waits for Resume Kiln. What needs the person is said first, as the header says it (Kiln Follow Your Run UI AC-JOURNEY-04).
+  if (engine.restartReview) {
+    const stopped = needsPerson(engine) ?? (decision.kind === "plan_stop" || decision.kind === "needs_you" && engine.pauseNowPhase()?.key !== decision.phaseKey ? text : undefined);
+    // After Kiln stopped waiting for an instruction, only a person's Resume Kiln ends the review: --resume doesn't.
+    text = `${stopped ?? "Interrupted."} Press Resume Kiln on its page to go on${stopped ? " with the rest" : ""}${engine.record.restartReviewBarrier ? "." : ", or use kiln run <path> --resume on the next launch."}`;
+  }
   const doneFirst = "doneFirst" in decision ? decision.doneFirst : undefined;
   if (doneFirst) text = `${capitalized(phaseName(doneFirst.phaseId, engine))} is done${doneFirst.byPerson ? ", finished by you" : ""}. ${text}`;
   return `${colors.red("●")} ${text}${openedAddress === undefined ? "" : ` Opened ${colors.red(openedAddress)}`}`;
@@ -148,7 +195,7 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
 
 /**
  * One retained observation supplies startup and later browser-triggered terminal notices: while the
- * delivery waits, the pull request card's sentence (Kiln After Delivery AC-WAIT-02); otherwise one of
+ * delivery waits, the line under the pull request (Kiln After Delivery AC-WAIT-02); otherwise one of
  * the two answers (AC-BACK-01, AC-BACK-04). Never "Plan needs reconciliation" on a finished run.
  */
 export function formatCompletedPlanCheck(check: CompletedPlanCheck, prdDirectory = ""): string {

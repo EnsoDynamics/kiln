@@ -121,6 +121,8 @@ Two released refusals are lifted: a `passed` report may list new items, and a te
 
 ### What each kind does
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Answer for Every Stop (the hold stop has a terminal command, which starts a new session; it still has no reply).
+
 | Kind | Effect | How Kiln applies it |
 |---|---|---|
 | `critical_next_step` | Stops | Arrives only on a `needs_you` report, which is the ordinary Needs you stop; once that audit is marked complete, the item is waived (below) and goes on |
@@ -174,6 +176,7 @@ When the row fails, at the routing decision or in the engine loop the pull reque
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Closing-Audit Names (a session of test fixes names its loop and session on its row).
 
 Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (the wording, and `batch` in `position`).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Header Line (the header names a phase an audit added like any other running phase).
 
 During the closing audits the status line names what is running, from a `position` the snapshot derives from the current or stopped activity and the ledger:
 

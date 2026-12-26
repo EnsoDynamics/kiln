@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cursorKey, parseCursorSpec, type CursorChoice } from "../models/cursor-choice.js";
+import { LaunchRefused } from "./launch-end.js";
 
 /** Where Cursor CLI 2.x keeps its sign-in, sessions and transcripts. */
 export function cursorHome(env: NodeJS.ProcessEnv): string {
@@ -81,11 +82,11 @@ export function askedCursorModel(home: string, chat: string): { text: string; mo
  * doesn't name, such as the context window, is the model's own. Throws on a difference.
  */
 export function checkAskedCursorModel(selected: CursorChoice, asked: NonNullable<ReturnType<typeof askedCursorModel>>): void {
-  if (asked.model !== selected.model) throw new Error(`Cursor started ${asked.model} in place of the saved ${selected.model}. Press Refresh in the Accounts card and review the selection.`);
+  if (asked.model !== selected.model) throw new LaunchRefused("selection", `Cursor started ${asked.model} in place of the saved ${selected.model}. Press Refresh in the Accounts card and review the selection.`);
   for (const [id, value] of Object.entries(selected.parameters)) {
     const recorded = asked.settings[id === "reasoning_effort" ? "effort" : id];
-    if (recorded === undefined) throw new Error(`Cursor did not confirm the saved ${id} setting for ${selected.model}.`);
-    if (recorded !== String(value)) throw new Error(`Cursor started ${selected.model} with ${id}=${recorded} in place of the saved ${id}=${value}. Press Refresh in the Accounts card and review the selection.`);
+    if (recorded === undefined) throw new LaunchRefused("selection", `Cursor did not confirm the saved ${id} setting for ${selected.model}.`);
+    if (recorded !== String(value)) throw new LaunchRefused("selection", `Cursor started ${selected.model} with ${id}=${recorded} in place of the saved ${id}=${value}. Press Refresh in the Accounts card and review the selection.`);
   }
 }
 

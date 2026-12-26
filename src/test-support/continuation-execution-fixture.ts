@@ -27,3 +27,13 @@ export async function reviewContinuationSpending(engine: Engine, waitForWork = t
   if (waitForWork) await engine.settled();
   if (engine.record.billing?.hold) throw new Error(engine.record.billing.hold.reason);
 }
+
+/** Continue prepares Git worktrees and activates the new execution before it can dispatch a session. */
+export async function waitForActivation(engine: Engine): Promise<void> {
+  await waitFor(() => {
+    const current = engine.record.continuation;
+    const accepted = current?.acceptances.find(row => row.id === current.currentAcceptanceId);
+    if (accepted?.state === "blocked") throw new Error(accepted.reason ?? "Continuation blocked");
+    return accepted?.state === "active" && accepted.newExecutionId === engine.record.executionId;
+  });
+}

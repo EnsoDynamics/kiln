@@ -6,7 +6,7 @@ import { writtenDirectory } from "../requirements/run-path.js";
 // only reads: the draft lives in the engine's memory until Start succeeds (AC-SAFE-01).
 
 import { mergeAllowedLine, NEVER_LINE, pushAllowedLine } from "./authority-statement.js";
-import { AGENT_NAMES } from "../state/records.js";
+import { AGENT_SAID } from "../state/agent-ids.js";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -14,6 +14,7 @@ import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { PrdRecord, RepositoryEntry, RepositoryKind } from "../state/records.js";
 import { ensureObjects, listWorktrees, originBranches, runGit, localBranchCommit, type GitContext, type OriginBranches, type WorktreeEntry } from "./git-reads.js";
 import { observeGitPlan } from "./completed-plan-sources.js";
+import { listed } from "../live/holds.js";
 import { ancestry, inBaseBranch, type FolderMissingView, type RepositoryRead } from "./folder-facts.js";
 import { worktreeAt } from "./folder-check.js";
 import { findRepository, repositoriesParent } from "./repositories.js";
@@ -89,8 +90,12 @@ export interface PanelContext {
   pausePhaseId?: string;
   /** A failed start intent of this execution, whose names the draft starts from. */
   intent?: FolderSetupStart;
-  /** A process left by an earlier Kiln that Start stops before any Git write. */
-  stopsLeftOver?: number;
+  /** Each process left by an earlier Kiln, which Start stops before any Git write. */
+  stopsLeftOver: number[];
+  /** Each parallel phase paused or taken over by its own Pause now, whose hold a start on the existing branch keeps (Kiln Parallel Phases, "The run"). */
+  staysPaused?: string[];
+  /** A start on the existing branch hands back a hold or ends the run's Pause now: the phases the run paused, or one working in the PRD's worktree. */
+  handsBack?: boolean;
   busy?: string;
   /** The merge session's agent, for what Start lets Kiln do (Kiln After Delivery AC-MERGE-08). */
   mergeAgent?: string;
@@ -196,13 +201,15 @@ export async function buildPanel(context: PanelContext, draft: PanelDraft): Prom
     lets.push({ allowed: true, parts: [{ text: "Commit and push to " }, { text: branch, tone: "code" }] });
     lets.push({ allowed: true, parts: early ? [{ text: "Early merges may happen on approved repository branches; remaining work stays open for review" }] : [{ text: "Open one pull request into " }, { text: chosen.fields.baseBranch, tone: "code" }, { text: " once every phase closes" }] });
   }
-  if (context.stopsLeftOver !== undefined) lets.push({ allowed: true, parts: [{ text: `Stop the session left by an earlier Kiln (process ${context.stopsLeftOver})` }] });
-  if (record.liveControl?.takeover) lets.push({ allowed: true, parts: [{ text: "End your terminal takeover and take control back" }] });
+  for (const pid of context.stopsLeftOver) lets.push({ allowed: true, parts: [{ text: `Stop the session left by an earlier Kiln (process ${pid})` }] });
+  const staying = selected === "branch" ? context.staysPaused ?? [] : [];
+  if (staying.length) lets.push({ allowed: false, parts: [{ text: staying.length === 1 ? `End the pause on Phase ${staying[0]}, which stays paused until you resume it` : `End the pause on Phases ${listed(staying)}, which stay paused until you resume them` }] });
+  if (selected === "branch" ? context.handsBack : record.liveControl !== undefined) lets.push({ allowed: true, parts: [{ text: "End your terminal takeover and take control back" }] });
   const pauseFor = pauseCarried(context, selected, chosen);
   if (pauseFor) lets.push({ allowed: true, parts: [{ text: `Kiln will pause after Phase ${pauseFor} is Done` }] });
   for (const path of chosen.clearRecords) lets.push({ allowed: true, parts: [{ text: "Clear git’s record of the missing folder " }, { text: displayPath(path), tone: "code" }] });
   // After delivery, the merge and, in the PRD's repository, the plan push (Kiln After Delivery AC-MERGE-08).
-  lets.push({ allowed: true, parts: [{ text: mergeAllowedLine(context.mergeAgent ?? AGENT_NAMES.claude_code, record.settings.autoMerge === true) }] });
+  lets.push({ allowed: true, parts: [{ text: mergeAllowedLine(context.mergeAgent ?? AGENT_SAID.claude_code, record.settings.autoMerge === true) }] });
   const prdBase = chosen.repositories.find(repository => repository.kind === "prd")?.baseBranch ?? chosen.fields.baseBranch;
   lets.push({ allowed: true, parts: [{ text: `${multi ? "In the PRD’s repository, p" : "P"}${pushAllowedLine(prdBase).slice(1)}` }] });
   lets.push({ allowed: false, parts: [{ text: early ? "Early merges only into approved repository branches; no unrelated or destructive actions" : NEVER_LINE }] });
@@ -638,7 +645,7 @@ async function branchLeftBehind(context: PanelContext, leafIds: string[], runIds
   let unknown = false;
   const missingIn = new Map<string, { names: string[]; shas: string[] }>();
   for (const read of reads) {
-    const tip = read.localSha ?? read.originSha;
+    const tip = read.tip ?? read.localSha ?? read.originSha;
     if (!tip) continue;
     const cwd = expandHome(read.entry.mainCheckoutPath);
     if (createLocal[read.name]) await ensureObjects(git, cwd, tip);

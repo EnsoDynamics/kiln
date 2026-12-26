@@ -3,18 +3,20 @@
 // computer, or with `--prd` prints the settings in force for one PRD and saves for that PRD only,
 // through the same module as the page and with the same refusals, so a PRD whose settings come to
 // match the defaults follows them again. It changes a settings file, not a run, so it needs no
-// controller and neither safety flag. The one exception is a `--prd` save that returns the PRD's
-// audits to the Audits row: that changes the PRD's record, which only its running Kiln does, so
-// the save goes to its live controller. Each installed agent's model list and readiness are read
+// controller and neither safety flag. What changes the PRD's record goes to its live controller,
+// since only its running Kiln does that: a `--prd` save that returns the PRD's preflight, audits or
+// final pull request to its row, and `use-defaults` or `save-as-defaults` while Kiln is running for
+// the PRD, which first keep what the rows that can't change ran with. Each installed agent's model list and readiness are read
 // on demand, as the page reads them.
 
 import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/cursor-choice.js";
 import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
-import { holdsAuditsChoice, namesAuditsFirstChoice } from "../models/audits-row.js";
-import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type Followed, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
-import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, readModelDefaults, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
+import { entriesGivenUp } from "../models/plan-entries.js";
+import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveAsDefaults, saveSettings, settingsView, useDefaults, type DefaultsSideView, type Followed, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
+import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, readModelDefaults, settingsInForce, modelDefaultsPath, prdSettingsPath, settingsRevision, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
+import { rowsChangedByFollowing } from "../models/model-differences.js";
 import { type SettingsChange } from "../models/settings-change.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { featureNameFor } from "../prd-location.js";
@@ -22,6 +24,10 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { ensurePrivateDirectory, stateRoot } from "../state/state-files.js";
 import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
+import { NEW_PHASES_ON_THESE, recordedFixedRows } from "../engine/models-tab.js";
+import { readExecution } from "../engine/continuation-state.js";
+import { earlierRequirements, newPhasesStanding, worksAgain } from "../engine/setting-moments.js";
+import { readSessionRecord } from "../state/records.js";
 import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 
@@ -68,12 +74,12 @@ function sideLine(side: DefaultsSideView): string {
  * The fallback setting in the page's words (AC-WHEN-01): the one threshold while every agent has
  * the same, otherwise each agent's, which the next line lists (Kiln Accounts and Usage AC-CLI-01).
  *
- *   fallbackWords({ use: "threshold", threshold: 95, … })  // "when the first choice's usage reaches 95% of a limit"
- *   fallbackWords({ use: "threshold", thresholds: { … cursor: { percent: 80 } } … })  // "when a choice's usage reaches its agent's threshold"
+ *   fallbackWords({ use: "threshold", threshold: 95, … })  // "near a usage limit, when the first choice's usage reaches 95% of a limit"
+ *   fallbackWords({ use: "threshold", thresholds: { … cursor: { percent: 80 } } … })  // "near a usage limit, when a choice's usage reaches its agent's threshold"
  */
 function fallbackWords(fallback: ModelDefaultsView["fallback"]): string {
-  if (fallback.use === "threshold") return fallback.threshold === undefined ? "when a choice's usage reaches its agent's threshold" : `when the first choice's usage reaches ${fallback.threshold}% of a limit`;
-  return `${fallback.use === "everything" ? "for everything, until you change this" : "never"}${fallback.threshold === undefined ? "" : ` (threshold ${fallback.threshold}%)`}`;
+  if (fallback.use === "threshold") return fallback.threshold === undefined ? "near a usage limit, when a choice's usage reaches its agent's threshold" : `near a usage limit, when the first choice's usage reaches ${fallback.threshold}% of a limit`;
+  return `${fallback.use === "everything" ? "always, until you change this" : "never"}${fallback.threshold === undefined ? "" : ` (threshold ${fallback.threshold}%)`}`;
 }
 
 /** "Claude Code 95% · Codex 95% · Cursor CLI 80%", with each one the file doesn't hold marked as Kiln's. */
@@ -87,10 +93,10 @@ function thresholdsLine(fallback: ModelDefaultsView["fallback"]): string {
  * the first lines say which is in force.
  *
  *   Model defaults, for every PRD on this computer
- *   How Kiln picks a model: Model for each kind of work
+ *   How models are picked: By kind of work
  *   Demanding: Claude Code · Fable · high (Fable 5.2), Kiln's default; fallback Codex · GPT Astra · high (GPT-6-Astra), Kiln's default
  *   …
- *   Use the fallback: never (threshold 95%)
+ *   Use a fallback: never (threshold 95%)
  *   Fallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default)
  *   One model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default
  */
@@ -101,10 +107,10 @@ export function modelDefaultsText(view: ModelDefaultsView): string {
       : `Models for ${view.prd}: it follows Model defaults, for every PRD on this computer.`;
   return [heading,
     ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}${one.modelName ? ` (${one.modelName})` : ""}`),
-    `How Kiln picks a model: ${oneModel ? "One model for everything" : "Model for each kind of work"}`,
-    ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Model for each kind of work, and not used while one model runs everything:"] : []),
-    ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
-    `Use the fallback: ${fallbackWords(view.fallback)}`,
+    `How models are picked: ${oneModel ? "One for everything" : "By kind of work"}`,
+    ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for By kind of work, and not used while one model runs everything:"] : []),
+    ...DEFAULTS_ROWS.map(row => `${row === "pull_request" ? "Pull request" : ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
+    `Use a fallback: ${fallbackWords(view.fallback)}`,
     `Fallback threshold for each agent: ${thresholdsLine(view.fallback)}`,
     ...(oneModel ? [] : [`One model for everything, not selected: ${sideLine(view.oneModel)}`])].join("\n");
 }
@@ -215,8 +221,10 @@ const FOLLOWS_TEXT: Record<Followed, string> = {
   still: "Saved. This PRD's settings match Model defaults, so it still follows the defaults.",
 };
 
-/** Sends a save for one PRD to that PRD's live controller, which runs the page's save, and returns its result. */
-export type ControllerSave = (work: SavedWork, changes: SettingsChange) => Promise<Result>;
+/** What one PRD's live controller saves for a command, as the page sends it. */
+export type ControllerSaveBody = { save: { target: "this_prd"; changes: SettingsChange } } | { useDefaults: true } | { saveAsDefaults: true; revision: string };
+/** Sends a save for one PRD to that PRD's live controller, which runs the page's save, and returns its result; undefined when no Kiln is running for the PRD and the save may be made without one. */
+export type ControllerSave = (work: SavedWork, body: ControllerSaveBody) => Promise<Result | undefined>;
 
 /**
  * Runs a `kiln model-defaults` command and returns its result with the text that leads it.
@@ -224,9 +232,13 @@ export type ControllerSave = (work: SavedWork, changes: SettingsChange) => Promi
  * settings in force for that PRD, saving for that PRD only, which gives it settings of its own
  * when it has none and removes them when they come to match Model defaults.
  *
- * A `--prd` save that names the Audits row's first position (`set --row audits` with a first
- * choice, or `restore`) while the PRD's saved record holds a choice for the audits goes to
- * `controllerSave`, since only a running Kiln changes a PRD's record (AC-MODELS-03).
+ * A `--prd` save that names the first choice of Preflight, Audits or Final pull request (`set
+ * --row audits` with a first choice, or `restore`) while the PRD's saved record holds a choice made
+ * on the plan for it goes to `controllerSave`, since only a running Kiln changes a PRD's record
+ * (AC-MODELS-03; Kiln Follow Your Run UI AC-PLAN-02). `use-defaults` and `save-as-defaults` go there
+ * too while Kiln is running for the PRD, so the rows that can't change keep what they ran with
+ * (AC-DEFAULTS-02). A row whose work is over is refused, as the
+ * PRD's Models tab refuses it.
  *
  *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--for-everything", "--prd", "docs/prds/returns"]), env, cwd, controllerSave)
  *   // { answer: { ok: true, source: "prd", data: { rows: …, fallback: { use: "everything", thresholds: { claude_code: { percent: 95, set: false }, … }, threshold: 95, enabled: true }, … } }, lead: "Models for Returns: this PRD has its own settings. …" }
@@ -235,7 +247,7 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   const [, sub] = parsed.contract.path;
   const prdFlag = typeof parsed.flags.prd === "string" ? parsed.flags.prd : undefined;
   // The flags are read before anything is looked up, so a malformed command changes nothing and reads nothing.
-  const asked = sub && sub !== "use-defaults" ? changeOf(parsed) : undefined;
+  const asked = sub && sub !== "use-defaults" && sub !== "save-as-defaults" ? changeOf(parsed) : undefined;
   const work = prdFlag === undefined ? undefined : await recordedPrd(prdFlag, cwd, env);
   const paths: SettingsPaths = { defaultsPath: modelDefaultsPath(env), ...(work ? { settingsPath: prdSettingsPath(work.directory) } : {}) };
   const current = settingsInForce(paths).read;
@@ -245,12 +257,15 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   // Remembered skill choices live in Model defaults even when a PRD has its own settings, and the view lists them.
   const remembered = readModelDefaults(paths.defaultsPath);
   if (remembered.ok) choices.push(...Object.values(remembered.defaults.skills));
+  // A save as the defaults compares the PRD's choices with the saved ones, so it needs what both name.
+  if (remembered.ok && sub === "save-as-defaults") choices.push(remembered.defaults.oneModel, ...Object.values(remembered.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]));
   const { lists, agents } = await readAgents(env, cwd, choices.flatMap(value => { const choice = cursorChoice(value); return choice ? [choice] : []; }), choices.some(value => value?.agentId === "antigravity"));
   const context = { ...(work ? { prd: work.record.prdDirectory ? featureNameFor(basename(work.record.prdDirectory)) : work.record.featureName } : {}), lists, agents };
   const facts = (path: string) => ({ path, ...(work ? { prd_path: work.canonical } : {}) });
   /** A refusal as the command reports it: a file that can't be read names its one allowed write as the next step. */
   const refused = (refusal: Refusal): { answer: Result } => {
     // A save with --prd goes to the PRD's own settings, so that is the file a refused save was for.
+    if (refusal.code === "setting_fixed" || refusal.code === "nothing_to_save") return { answer: result(facts(paths.settingsPath ?? paths.defaultsPath), [errorFact(refusal.code, refusal.reason)]) };
     if (refusal.status !== 409) return { answer: result({ ...facts(paths.settingsPath ?? paths.defaultsPath), ...(refusal.committed ? { committed: true, transactionId: refusal.transactionId } : {}) }, [errorFact(refusal.status === 500 ? "state_unavailable" : "invalid_input", refusal.reason)]) };
     const next = !refusal.canRestore ? null : refusal.source === "prd" ? ["kiln", "model-defaults", "use-defaults", "--prd", work!.canonical] : ["kiln", "model-defaults", "restore"];
     return { answer: result({ ...facts(refusal.path ?? paths.defaultsPath), source: refusal.source, can_restore: refusal.canRestore }, [errorFact("state_unavailable", refusal.reason, next)]) };
@@ -258,20 +273,52 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
 
   let notice: string | undefined;
   let follows: Followed | undefined;
-  if (work && settingsAsked && namesAuditsFirstChoice(settingsAsked) && holdsAuditsChoice(work.record.settings?.modelChoices)) {
-    const sent = await controllerSave(work, settingsAsked);
+  const processRan = (key: string) => (work?.record.phases[key]?.sessionIds ?? []).some(id => readSessionRecord(work!.directory, key, id)?.runs.some(run => run.pid !== undefined));
+  const fixed = work ? recordedFixedRows(work.record, processRan, earlierRequirements(work.record, summary => readExecution(work.directory, summary).record)) : {};
+  /** Why the PRD can't follow the defaults with no Kiln running: a row that can't change would show another choice than its work's, which only the PRD's record can keep. */
+  const rowsNeedKiln = (saving: boolean): { answer: Result } | undefined => {
+    const own = settingsInForce(paths);
+    if (own.source !== "prd" || !own.read.ok || !remembered.ok) return undefined;
+    const rows = rowsChangedByFollowing(own.read.defaults, remembered.defaults, lists, fixed, saving);
+    if (!rows.length) return undefined;
+    return { answer: result(facts(paths.settingsPath!), [errorFact("controller_unreachable", `${rows.map(row => ROW_NAMES[row]).join(" and ")} can't be changed now, and only this PRD's running Kiln can keep what ${rows.length === 1 ? "it shows" : "they show"} when the PRD follows the defaults. Start Kiln for it, then run the command again. Nothing changed.`, ["kiln", "run", work!.canonical])]) };
+  };
+  const newPhases = work && newPhasesStanding(work.record, processRan);
+  if (work && newPhases === "accepted" && settingsInForce(paths).read.ok && (sub === "save-as-defaults" || sub === "use-defaults")) return refused({ ok: false, status: 409, code: "nothing_to_save", reason: NEW_PHASES_ON_THESE });
+  if (work && settingsAsked && entriesGivenUp(settingsAsked, work.record.settings?.modelChoices, fixed).length) {
+    const sent = (await controllerSave(work, { save: { target: "this_prd", changes: settingsAsked } }))!;
     if (!sent.ok) return { answer: sent };
     const saved = (sent.data as { saved?: { followsAgain?: true }; follows?: boolean } | undefined);
     follows = saved?.saved?.followsAgain ? "again" : saved?.follows ? "still" : undefined;
-  } else if (sub === "use-defaults") {
-    const used = useDefaults(paths);
-    if (!used.ok) return refused(used);
+  } else if (work && sub === "save-as-defaults") {
+    // The page's Save as my defaults, which it no longer has once the build is over (Kiln Follow Your Run UI AC-DEFAULTS-02). A finished run that is working again has it again.
+    if (work.record.completedAt && !newPhases && !worksAgain(work.record)) return refused({ ok: false, status: 409, code: "nothing_to_save", reason: "The build is over, so these models can no longer be saved as your defaults." });
+    const sent = await controllerSave(work, { saveAsDefaults: true, revision: settingsRevision(paths) });
+    if (sent && !sent.ok) return sent.source === undefined ? { answer: sent } : refused({ ok: false, status: 409, source: sent.source as "prd" | "defaults", path: sent.path as string, canRestore: sent.can_restore === true, reason: sent.errors[0]!.message });
+    if (sent) follows = "again";
+    else {
+      const needsKiln = rowsNeedKiln(true);
+      if (needsKiln) return needsKiln;
+      const saved = saveAsDefaults(paths, lists, fixed);
+      if (!saved.ok) return refused(saved);
+      follows = saved.follows;
+    }
+  } else if (work && sub === "use-defaults") {
+    // A file that can't be read is reported below as this command found it, whichever Kiln tried.
+    const sent = await controllerSave(work, { useDefaults: true });
+    if (sent && !sent.ok && sent.source === undefined) return { answer: sent };
+    if (!sent) {
+      const needsKiln = rowsNeedKiln(false);
+      if (needsKiln) return needsKiln;
+      const used = useDefaults(paths);
+      if (!used.ok) return refused(used);
+    }
   } else if (asked && ("remember" in asked || "forget" in asked)) {
     const saved = editSkillChoice(paths.defaultsPath, asked, lists);
     if (!saved.ok) return refused(saved);
   } else if (asked) {
     // A change goes with what the page shows under the choice it changes: the one model with the mode, the threshold with the threshold setting.
-    const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true);
+    const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true, fixed);
     if (!saved.ok) return refused(saved);
     notice = saved.notice;
     follows = saved.follows;

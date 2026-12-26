@@ -23,11 +23,11 @@ const SINCE = new Date(Date.now() - 42 * 60_000).toISOString();
 /** A home that started fifteen runs, each working. */
 function longList(): HomeList {
   const titles = Array.from({ length: 15 }, (_, index) => `Run ${index + 1}`);
-  const line = (title: string): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "workingNow", branch: { name: `feature/${title.toLowerCase().replace(/ /g, "-")}`, marks: ["not_merged"] }, lastChanged: SINCE, canSetAside: false, canPutBack: false, alsoChanges: [], startedHere: true, button: "open", state: { kind: "working", words: "Implementing phase 2", since: SINCE } });
+  const line = (title: string): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "workingNow", branch: { name: `feature/${title.toLowerCase().replace(/ /g, "-")}`, marks: ["not_merged"] }, lastChanged: SINCE, canSetAside: false, canPutBack: false, alsoChanges: [], startedHere: true, button: "open", state: { kind: "working", words: "Running phase 2", since: SINCE } });
   return {
     scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] },
     plan: { status: "read" }, counts: { needsYou: 0, working: 15 }, fetch: { state: "idle", unreachable: [] },
-    exit: { state: "open", token: "token-1", stops: titles.map(title => ({ id: `acme-shop:${title}`, title, doing: { text: "Implementing phase 2", since: SINCE } })), keepsRunning: [] },
+    exit: { state: "open", token: "token-1", stops: titles.map(title => ({ id: `acme-shop:${title}`, title, doing: { text: "Running phase 2", since: SINCE } })), keepsRunning: [] },
     needsYou: [], workingNow: titles.map(line), idle: [], ready: [], notReady: [], finished: [], setAside: [],
   };
 }
@@ -49,6 +49,33 @@ it("scrolls a long list of runs by itself, keeping the choices under it in view 
     await page.waitFor(`document.querySelector("[data-stops]").scrollTop > 0`);
     expect(await page.evaluate<boolean[]>(inView)).toEqual([true, true, true]);
     expect(await page.evaluate<number>("scrollY")).toBe(0);
+  } finally { await page.close(); }
+}, 60_000);
+
+// Catches a home page that goes on saying its runs work once its Kiln hangs, or is suspended, with the page's stream still open.
+it.each(["/home", "/home/exit"])("stops saying anything works at %s once the home has been quiet for 15 seconds (Kiln Run It Again AC-LIVE-01)", async path => {
+  const list = longList();
+  list.workingNow = [{ ...list.workingNow[0]!, moving: true, waitedFor: true }];
+  list.exit = { ...list.exit, state: "waiting", stops: [list.exit.stops[0]!], keepsRunning: [{ id: "acme-shop:Run 2", title: "Run 2" }] };
+  list.idle = [{ ...list.workingNow[0]!, id: "acme-shop:Run 3", title: "Run 3", group: "idle", state: { kind: "held", words: "Step finished · ends when the home screen exits" } }];
+  // The fixture sends a home page its list and no heartbeat, and keeps the stream open.
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: list });
+  const page = await chrome.open(`${new URL(server.address).origin}${path}`, { width: 1280, height: 900 });
+  try {
+    const text = () => page.evaluate<string>("document.body.innerText");
+    await page.waitFor(`document.body.innerText.includes("The home screen exits when Run 1 finishes its current step.")`, 15_000);
+    expect(await page.evaluate<boolean>(`!!document.querySelector(".spin")`)).toBe(path === "/home");
+    expect(await text()).toContain(path === "/home" ? "Home screen exits after this" : "Run 2 was started in its own terminal and keeps running.");
+    // Only the 15-second wait is shortened, from the next event on.
+    await page.evaluate(`(() => { const real = window.realTimeout = window.setTimeout; window.setTimeout = (run, ms, ...rest) => real(run, ms === 15000 ? 300 : ms, ...rest); })()`);
+    server.send("home", list);
+    await page.waitFor(`document.body.innerText.includes("Last known: the home screen was waiting to exit.")`, 10_000);
+    expect(await page.evaluate<boolean>(`!!document.querySelector(".spin")`)).toBe(false);
+    expect(await text()).not.toMatch(/exits when|exits after this|on this step|keeps running/i);
+    // A heartbeat alone brings it back, and with the real wait again it stays.
+    await page.evaluate("window.setTimeout = window.realTimeout");
+    server.send("heartbeat", new Date().toISOString());
+    await page.waitFor(`document.body.innerText.includes("The home screen exits when Run 1")`);
   } finally { await page.close(); }
 }, 60_000);
 

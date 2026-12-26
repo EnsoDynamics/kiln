@@ -256,6 +256,12 @@ it("keeps the decision of a launch its own checks stopped, across a restart, unt
   expect(told(engine)).toMatchObject({ fallback: { used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 } } });
   const reopened = h!.reopenFromDisk();
   expect(told(reopened)).toEqual(told(engine));
+  // Stopped before any session began, the accounts show the one its launch settled on, not today's first choice (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+  const { unlaunchedRoute } = reopened.record.phases["1"]!;
+  reopened.record.phases["1"]!.unlaunchedRoute = { ...unlaunchedRoute!, fallback: { ...unlaunchedRoute!.fallback!, used: true, slot: 1 } } as typeof unlaunchedRoute & object;
+  expect(reopened.accountsContext("1", false).subject).toMatchObject({ name: "phase 1", inUse: true, agentId: "codex" });
+  reopened.record.phases["1"]!.unlaunchedRoute = unlaunchedRoute!;
+  expect(reopened.accountsContext("1", false).subject).toMatchObject({ inUse: true, agentId: "claude_code" });
   renameSync(aside, method);
   // A later launch that stops in the decision itself leaves nothing of the earlier one's to tell.
   await reopened.refreshAgents();
@@ -291,6 +297,10 @@ it.skipIf(process.platform === "win32")("goes on to the merge's next fallback wh
   const offered = buildSnapshot(engine).afterDelivery!.mergeModel!;
   expect(offered).toMatchObject({ state: "will_run_on", choice: { agentId: "codex" }, fallback: { used: true, slot: 1, forEverything: true, first: { agentId: "cursor" } } });
   expect(offered.choices!.map(one => [one.slot, one.standing])).toEqual([[0, "skipped"], [1, "used"], [2, "alternative"]]);
+  // The merge card names the agent the session starts on, not the first choice (Kiln Follow Your Run UI AC-MERGE-01).
+  const card = buildSnapshot(engine).work!.find(one => one.key === MERGE_KEY)!;
+  expect(card.strip.agent).toBe("Codex");
+  expect(JSON.stringify(card.merge)).toContain("Merge with Codex");
   const deciding = engine as unknown as { decideLaunch: (...args: unknown[]) => Promise<unknown> };
   const decide = deciding.decideLaunch.bind(deciding);
   let stalled = false;
@@ -303,7 +313,14 @@ it.skipIf(process.platform === "win32")("goes on to the merge's next fallback wh
   const reopened = h!.reopenFromDisk();
   await reopened.refreshAgents(); await reopened.refreshBilling();
   await reopened.prepare();
-  expect(await reopened.decide()).toEqual({ kind: "start_merge" });
+  // After Kiln stopped waiting for an instruction, the merge waits for Resume Kiln (Kiln Run It Again AC-HOLD-03).
+  reopened.record.restartReviewBarrier = { releasedReceiptId: "a", releaseOperationId: "b", state: "ready" };
+  await reopened.decide();
+  expect(reopened.restartReview).toMatchObject({ activityKey: MERGE_KEY, action: "start" });
+  expect(ran(reopened, MERGE_KEY)).toHaveLength(1);
+  delete reopened.record.restartReviewBarrier;
+  expect(await reopened.decide({ review: true })).toEqual({ kind: "start_merge" });
+  expect(reopened.restartReview).toBeUndefined();
   await reopened.continue();
   await waitFor(() => !!reopened.record.afterDelivery?.merge?.closedAt, 30_000);
   expect(ran(reopened, MERGE_KEY)).toMatchObject([{ agentId: "codex" }, { agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2 } } }]);

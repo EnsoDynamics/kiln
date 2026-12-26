@@ -1,8 +1,31 @@
 // Work-only private stdio transport. Metadata and evidence retain their separate allowlists.
-import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, spawnPiped, type PipedChild } from "../platform/helper-process.js";
 import { codexWindowsJob } from "../platform/codex-windows-job.js";
+import { outputDrained } from "./child-end.js";
 
 const METHODS = new Set(["initialize", "account/read", "account/rateLimits/read", "thread/start", "thread/resume", "thread/read", "thread/turns/list", "thread/list", "thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "turn/start", "turn/interrupt"]);
+/**
+ * Whether an error an agent's server answered a request with denies it. Any other, such as an
+ * internal error, refuses nothing: the same request may be answered later.
+ *
+ *   refusesRequest({ code: -32603, message: "internal error" })            // false
+ *   refusesRequest({ code: -32000, message: "Authentication required" })   // true
+ */
+export function refusesRequest(detail: unknown): boolean {
+  const error = detail as { code?: number; message?: string } | null | undefined;
+  const message = error?.message ?? "";
+  if ([401, 403, 429].includes(error?.code ?? 0) ||
+      /unauthori[sz]ed|authentication required|sign in|forbidden|access denied|(?:do not|don't) have access to|not authori[sz]ed|usage limit|quota exceeded/i.test(message)) return true;
+  if (/connection refused/i.test(message)) return false;
+  return /(?:invalid|unsupported|unknown|unavailable|unrecognized) (?:model|reasoning|effort|setting|sandbox)/i.test(message) ||
+    /(?:model|effort|sandbox|setting|provider|reasoning).{0,80}(?:not (?:supported|allowed|available|found)|unavailable (?:on|for) (?:this|your) account|invalid|denied|refused|unsupported)/i.test(message);
+}
+/** An answered RPC error is not necessarily a refusal. Only an explicit denial rules out another launch. */
+export class CodexRpcError extends Error {
+  constructor(readonly detail: unknown) { super(`Codex RPC: ${JSON.stringify(detail)}`); }
+  get refused(): boolean { return refusesRequest(this.detail); }
+}
+
 export interface CodexMessage { id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown }
 
 /** Only verified client request contracts receive a response. No authority is auto-granted. */
@@ -13,9 +36,21 @@ export function codexRequestDecision(method: string): { result?: unknown; error?
   return { error: { code: -32601, message: "Kiln cannot supply a human answer. Resume this conversation in a terminal." }, stop: true };
 }
 
+export interface CodexWorkServer { executable: string; args?: string[]; cwd: string; env: NodeJS.ProcessEnv }
+
+/** Starts Codex's work server, under Kiln's own supervisor on Windows. Throws when the computer couldn't. */
+export function spawnCodexWorkServer(options: CodexWorkServer): PipedChild {
+  const args = options.args ?? ["app-server", "--listen", "stdio://"];
+  if (process.platform === "win32" && !options.env.KILN_CODEX_JOB_POWERSHELL) throw new Error("The qualified Windows PowerShell supervisor is unavailable.");
+  const command = process.platform === "win32" ? codexWindowsJob(options.executable, args, options.cwd, options.env.KILN_CODEX_JOB_POWERSHELL!, options.env) : { executable: options.executable, args, env: options.env };
+  return spawnPiped(command.executable, command.args, { cwd: options.cwd, env: command.env, stdin: "pipe" });
+}
+
 export class CodexWorkRpc {
-  readonly child;
+  readonly child: PipedChild;
   readonly closed: Promise<void>;
+  /** The server is known to have ended: what it wrote is read, then its work is over. */
+  readonly gone: () => void;
   readonly failed: Promise<Error>;
   failure: Error | undefined;
   private failPromise!: (error: Error) => void;
@@ -23,15 +58,18 @@ export class CodexWorkRpc {
   private closing = false;
   private pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
 
-  constructor(options: { executable: string; args?: string[]; cwd: string; env: NodeJS.ProcessEnv; onMessage(message: CodexMessage): void; onStderr(text: string): void; timeoutMs?: number; optionalAccountReads?: boolean }) {
+  /** `child`: a work server already started, for a caller that has to know why one couldn't be. */
+  constructor(options: CodexWorkServer & { child?: PipedChild; onMessage(message: CodexMessage): void; onStderr(text: string): void; timeoutMs?: number; optionalAccountReads?: boolean }) {
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.optionalAccountReads = options.optionalAccountReads === true;
     this.failed = new Promise(resolve => { this.failPromise = resolve; });
-    const args = options.args ?? ["app-server", "--listen", "stdio://"];
-    if (process.platform === "win32" && !options.env.KILN_CODEX_JOB_POWERSHELL) throw new Error("The qualified Windows PowerShell supervisor is unavailable.");
-    const command = process.platform === "win32" ? codexWindowsJob(options.executable, args, options.cwd, options.env.KILN_CODEX_JOB_POWERSHELL!, options.env) : { executable: options.executable, args, env: options.env };
-    this.child = spawnDetached(command.executable, command.args, { cwd: options.cwd, env: command.env, stdin: "pipe" });
-    this.closed = new Promise(resolve => this.child.once("close", () => { if (!this.closing) this.fail(new Error("Codex work server disconnected before cleanup.")); resolve(); }));
+    this.child = options.child ?? spawnCodexWorkServer(options);
+    const disconnected = () => { if (!this.closing) this.fail(new Error("Codex work server disconnected before cleanup.")); };
+    this.closed = new Promise(resolve => this.child.once("close", () => { disconnected(); resolve(); }));
+    // A tool can hold the pipes open after the server has exited. The work ends there; `close` still waits for the pipes.
+    let ending = false;
+    this.gone = () => { if (!ending) { ending = true; void outputDrained(this.child).then(disconnected); } };
+    this.child.once("exit", this.gone);
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let buffer = "";
     const receive = (line: string) => {
@@ -46,7 +84,7 @@ export class CodexWorkRpc {
           const pending = this.pending.get(value.id);
           if (!pending) return;
           this.pending.delete(value.id); clearTimeout(pending.timer);
-          if (value.error !== undefined) pending.reject(new Error(`Codex RPC: ${JSON.stringify(value.error)}`));
+          if (value.error !== undefined) pending.reject(new CodexRpcError(value.error));
           else pending.resolve(value.result);
         }
       } catch (error) { this.fail(error instanceof Error ? error : new Error(String(error))); }

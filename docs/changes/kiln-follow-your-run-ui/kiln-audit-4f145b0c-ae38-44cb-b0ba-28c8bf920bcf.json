@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "10ae3a7e-cca7-499f-aa1e-53908a670b67",
+  "activityId": "4f145b0c-ae38-44cb-b0ba-28c8bf920bcf",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The delivery audit read all 62 criteria at 1cad7f83. 23 are fully built and 39 have a missing part, most of them in narrow states. The widest: after Kiln is reopened with one phase needing the person and another interrupted, nothing on the page has Resume Kiln; a stopped preflight has no card beside phases in progress; and on the Folder missing page no model choice can be saved. Three phases at the end of the plan build what is missing: 7 (stops, pauses and restarts), 8 (the plan, models, settings and accounts) and 9 (the session page, the home and terminal lines, phones and the kept parts). Five criteria were amended to match decisions already made. The fourth and last reading round still confirmed new gaps, all narrow, so a few may remain for the next delivery audit.",
+  "completionPhases": ["7", "8", "9"],
+  "needsYou": [],
+  "afterDeliveryActions": ["Go through one real run on the new pages before the release, since how quickly a page reads can't be tested by a script."]
+}

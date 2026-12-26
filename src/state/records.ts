@@ -1,8 +1,9 @@
 import { writtenDirectory } from "../requirements/run-path.js";
+import { withoutDocumentLabel } from "../requirements/source-title.js";
 import { assertPreparationState } from "../engine/preparation-state.js";
 import { assertContinuationState } from "../engine/continuation-state.js";
-import { validLiveTarget } from "../live/target.js";
-import { assertBillingState, newBillingState, type BillingState } from "../billing/authority.js";
+import { liveControlProblem, migrateLiveControl } from "../live/holds.js";
+import { assertBillingState, newBillingState, type BillingHold, type BillingState } from "../billing/authority.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -20,18 +21,27 @@ import { writeDurableMetadata } from "../control/durable-file.js";
 import { readJson, writeJsonAtomically } from "./state-files.js";
 import type { AuditState } from "../audit/contracts.js";
 import { AuditStore } from "../audit/storage.js";
-import { assertPreflightState } from "../engine/preflight.js";
+import { assertPreflightState, type PreflightActivity } from "../engine/preflight.js";
 import { MERGE_KEY, preflightKey } from "./activity-keys.js";
 import type { ModelChoice } from "../models/model-defaults.js";
 import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, assertModelChoices } from "../models/keep.js";
 import { assertPhaseSteps, assertStepsOff, type OptionalStep, type PhaseSteps } from "./optional-steps.js";
-import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
+import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, loopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
+import { SAVABLE_ROWS, savableValue, type SavableRowKey } from "../engine/setting-rows.js";
+import { assertRowsOver, type ModelRowsOver } from "../models/rows-over.js";
+import { SHIPPED_SETTINGS } from "./settings-defaults.js";
 
+import { isParallelMaximum, phasesRunOf, type PhasesRunChoice, type PhasesRunSetting, type ParallelMaximum } from "./phases-run.js";
+import type { PhaseWaits } from "../plan/parallel-dependencies.js";
+import type { RunsAlone } from "../engine/phase-schedule.js";
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
 // Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
-export const SCHEMA_VERSION = 34;
+// Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
+// Schema 36: the bar's furthest position, the requirements rows done before Kiln, and a PRD's own settings and the models of work that is over (Kiln Follow Your Run UI, "Data Models").
+// Schema 37: a run's place in a series of launches, what it knows of its handoff, and why it failed (Kiln Run It Again, "Data Models").
+export const SCHEMA_VERSION = 37;
 
 export type Effort = string;
 import { AGENT_IDS, type AgentId } from "./agent-ids.js";
@@ -41,6 +51,8 @@ export type { ModelChoice } from "../models/model-defaults.js";
 export const EFFORT_LEVELS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export interface Settings {
+  /** Absent means One at a time, including records saved before schema 35. */
+  phasesRun?: PhasesRunSetting;
   developmentDeployments?: DevelopmentSettings;
   /** The folder every worktree of a multi-repository PRD is made in, `<workspace folder>/<name>`. */
   workspaceFolder: string;
@@ -112,7 +124,7 @@ export interface CheckResult {
  * The rows that report why an activity stopped rather than what its work satisfies (run restart
  * "Nothing to check yet"): set where each row is made, and by name on a stop saved before schema 21.
  */
-export const REASON_CHECK_NAMES = ["Claude recovery", "Codex recovery", "Recovered conversation", "Codex process cleanup and dispatch", "Billing approval", "Agent selection and readiness", "Codex launch settings", "Preparation permissions", "Completion audit readiness", "Phase plan reads", "Prerequisite preparation", "Preparation recovery", "Prepared checkpoint"];
+export const REASON_CHECK_NAMES = ["Claude recovery", "Codex recovery", "Recovered conversation", "Codex process cleanup and dispatch", "Billing approval", "Agent selection and readiness", "Codex launch settings", "Preparation permissions", "Completion audit readiness", "Phase plan reads", "Feature branch current", "Phase workspace ready", "Prerequisite preparation", "Preparation recovery", "Prepared checkpoint"];
 
 /** Marks each row a stop's reason by its name (run restart AC-CASE-03). */
 export function markReasonRows(checks: CheckResult[]): CheckResult[] {
@@ -126,6 +138,14 @@ export interface CheckRun {
   at: string;
   origin: "stop" | "recheck";
   finished: boolean;
+  /** Set on a finished recheck that found the same things missing as the check before it. */
+  unchanged?: true;
+  /** Who asked for it (Kiln Follow Your Run UI AC-WAIVE-01); absent on a check recorded before that change, which counts as Kiln's. */
+  askedBy?: "person" | "kiln";
+  /** Why it couldn't finish; absent when it finished, was cut short by an exit, or never looked because another stop stands ahead. */
+  unfinishedReason?: string;
+  /** Set when an unfinished check leaves nothing to go on with, so going on without a fix isn't offered: none of the phase plan could be read, or the feature branch couldn't be brought current. */
+  nothingToGoOnWith?: "plan" | "branch";
 }
 
 export interface PhaseStop {
@@ -161,6 +181,20 @@ export interface PhaseStop {
    * AC-WHY-01, "Why Kiln Stopped"). Absent on every stop written before it, which keeps today's heading.
    */
   ownStep?: OwnStep;
+  /**
+   * A plan stop recorded because the plan didn't read (Kiln Parallel Phases, "Data Models"), so a
+   * change to In parallel can make it the run's stop. Absent on a setup stop and on older records.
+   */
+  planRead?: true;
+  /**
+   * The usage wait this stop took the place of while Kiln couldn't tell whether the session's process
+   * was still running, waited on again once it can (Kiln Run It Again, "A process Kiln leaves alone").
+   */
+  heldWait?: PhaseWait;
+  /** A plan stop over a repository the phase names and Kiln couldn't add, while the plan itself reads: the phase's own, never the run's (Kiln Follow Your Run UI AC-STOP-03). */
+  repository?: true;
+  /** What the session asked the person, when the run whose end this stop records asked something (Kiln Follow Your Run UI AC-STOP-01). */
+  question?: string;
 }
 
 /** Kiln's own step that stopped a requirements stage. */
@@ -230,6 +264,26 @@ export interface RepositoryPhaseFacts {
   /** The feature head when this repository's uncommitted or unpushed work was waived, in place of `pushedSha` (AC-WAIVE-09). */
   waivedHead?: string;
   commitCount?: number;
+  /** A parallel phase's own worktree of this repository (Kiln Parallel Phases, "Data Models"); absent when it works in the PRD's. */
+  worktreePath?: string;
+}
+
+/**
+ * A workspace Kiln made for one phase (Kiln Parallel Phases, "Data Models"). Without `startedAt` it
+ * is a prepared workspace no session has run in.
+ *
+ *   { workspaceFolder: "/work/.worktrees/gift-cards-phase-2", branch: "wt/gift-cards-phase-2", startedAt: "2026-12-16T14:00:00.000Z", executionId: "…" }
+ */
+export interface ParallelWorkspace {
+  workspaceFolder: string;
+  branch: string;
+  /** Its first dispatch, which makes the phase a parallel phase for the life of the record. */
+  startedAt?: string;
+  /** The execution that dispatched it: only the current execution's phases make the run a parallel one. */
+  executionId?: string;
+  removedAt?: string;
+  /** A removal Git or Kiln refused; `repository` is absent when what was left is the folder. */
+  removalRefused?: { at: string; repository?: string; message: string };
 }
 
 export interface PhaseFacts {
@@ -252,8 +306,14 @@ export interface PhaseFacts {
   repositoryRequests?: { addressPath: string; at: string }[];
   /** Waiting for usage (usage-limit recovery AC-AUTO-01); never beside `stop`. */
   wait?: PhaseWait;
+  /** Each usage limit it waited out: the run it refused and, when the wait became a stop for the person, when (Kiln Follow Your Run UI AC-SESSION-01). */
+  usageWaits?: { sessionId: string; run: number; until?: string }[];
   /** By repository name. */
   repositories: Record<string, RepositoryPhaseFacts>;
+  /** The workspace Kiln made for this phase (Kiln Parallel Phases AC-TREE-01). */
+  parallel?: ParallelWorkspace;
+  /** Where the schedule decided this phase works, while it holds its place; absent reads as the PRD's worktree. */
+  worksIn?: "prd_worktree" | "own_workspace";
   /** The waiver this activity was marked complete on (AC-WAIVE-08). */
   waiverId?: string;
   /**
@@ -326,7 +386,10 @@ export interface RecordedPlanPhase {
   closed: boolean;
   /** The names on the document's `**Repositories:**` line; empty when it has none. */
   repositories: string[];
-  /** The `**Attended:**` line's text (build preflight, schema 23). Display only: nothing that orders, starts or stops work reads it. */
+  /** Strict dependency reading for parallel scheduling. Older records are read in sequential order until the plan is read again. */
+  waits?: PhaseWaits;
+  runsAlone?: RunsAlone;
+  /** The `**Attended:**` line's text (build preflight, schema 23). */
   attended?: string;
   /** The `**Early merge:**` line's text (build preflight, schema 23). Display only. */
   earlyMerge?: string;
@@ -406,7 +469,10 @@ export interface CompatibilityNotice {
 
 /** The `settings` receipt's echo; the loop fields are absent on a receipt saved before them. */
 /** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
-export interface ControlSettingsEcho { keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
+export interface ControlSettingsEcho { phases_run?: PhasesRunChoice; at_most?: ParallelMaximum; keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
+
+/** `pending_check`: the run is still to be read again. `check_failed`: it couldn't be, and why. `ready`: it was, and waits for Resume Kiln. */
+export interface RestartReviewBarrier { releasedReceiptId: string; releaseOperationId: string; state: "pending_check" | "check_failed" | "ready"; error?: string }
 
 export interface PrdRecord {
   /** The audit loop ledger, append-only (Kiln Deliver When Audit Loops Run Out, "Loops and the Ledger"); absent before Start. */
@@ -429,12 +495,19 @@ export interface PrdRecord {
    * "The Plan Check", step 3): its completions with no waiver are this execution's carried-finished set.
    */
   continuationBaselineId?: string;
-  liveControl?: { version: 1; revision: number; takeover: import("../live/target.js").TakeoverHold };
+  /** The takeover record: a hold per activity and the run's Pause now (Kiln Parallel Phases, "Data Models"). */
+  liveControl?: import("../live/holds.js").LiveControl;
   planReconciliation?: import("../engine/plan-reconciliation.js").PlanReconciliationState;
   controlEpoch?: string;
   controlRevision?: number;
   controlFingerprint?: string;
   controlApplied?: { operationId: string; outcome: string; settings?: ControlSettingsEcho };
+  /**
+   * Stop waiting for a held instruction leaves the run in a restart review until a person lets it go
+   * on (Kiln Run It Again, "Stop waiting and check the run"). Saved before that instruction is
+   * settled, so a Kiln that stops part-way finishes the check at its next start.
+   */
+  restartReviewBarrier?: RestartReviewBarrier;
   billing?: BillingState;
   nextActivityKey?: string;
   activities?: import("../audit/workflow.js").ExecutionActivity[];
@@ -468,6 +541,8 @@ export interface PrdRecord {
   mergedBranches?: MergedBranchFacts[];
   deliveryHistory?: DeliveryHistory;
   plan?: RecordedPlanPhase[];
+  /** The phases already closed when this run first read its plan: they were built before it, and one closed since wasn't (Kiln Follow Your Run UI AC-PLAN-01). Absent on a record from before Kiln kept it until its next plan read. */
+  closedBefore?: string[];
   /** When `plan` was last read and saved (schema 20); absent for records from earlier schemas until the next read. */
   planReadAt?: string;
   /** Append-only; Kiln never edits or removes an entry (AC-WAIVE-08). */
@@ -483,6 +558,22 @@ export interface PrdRecord {
   branchCatchUps?: BranchCatchUp[];
   /** The build preflight's mark and activities (schema 23; build preflight "Data Models"). */
   preflight?: import("../engine/preflight.js").PreflightState;
+  /** The furthest the bar has reached in this execution, from 0 to 1 (schema 36; Kiln Follow Your Run UI AC-JOURNEY-03). */
+  journey?: { furthest: number };
+  /** The Requirements rows done before Kiln's run began (schema 36; Kiln Follow Your Run UI AC-PLAN-01). */
+  requirementsBefore?: import("../requirements/rows.js").RequirementBefore[];
+  /** This PRD has settings of its own, so the person's saved ones don't reach it; it decides nothing after Start (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-03). */
+  ownSettings?: true;
+  /** The settings rows the person changed on this PRD and hasn't saved or gone back from (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-02). */
+  settingsChangedHere?: SavableRowKey[];
+  /** While Save as my defaults writes the saved settings: the revision they had before it. One left by a Kiln that closed meanwhile says the save was cut off (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-02). */
+  savingSettingsOver?: string;
+  /** Merge automatically was turned on while this finished run offered new phases: it is for the run they start, never for this one's pull requests (schema 36; Kiln Follow Your Run UI AC-SETTINGS-01). */
+  autoMergeNextRun?: true;
+  /** Before Start, how much of the requirements the last save found done by hand: 0 none that closes a row, 1 the design, which closes the early review, 2 all of them (Kiln Follow Your Run UI AC-DEFAULTS-03). */
+  overBeforeStart?: 0 | 1 | 2;
+  /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */
+  modelRowsOver?: ModelRowsOver;
 }
 
 export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
@@ -541,6 +632,8 @@ export interface CursorRunFacts {
   terminal?: boolean;
   settled?: boolean;
   failure?: string;
+  /** Why the attempt's processes couldn't be shown to have stopped, until a later look shows it. */
+  cleanupFailure?: string;
 }
 
 /** An action Antigravity CLI asked permission for, which Kiln refused (Kiln Antigravity CLI, "The refusal record"). */
@@ -587,7 +680,37 @@ export interface AntigravityRunFacts {
   messages?: { id: string; writtenAt: string; receivedAt?: string }[];
 }
 
+/** The most launches Kiln makes for one request before it stops (Kiln Run It Again AC-RETRY-01). */
+export const LAUNCH_TRIES = 3;
+
+/**
+ * What Kiln knows of whether a launch got its prompt (Kiln Run It Again, "Data Models"):
+ * `preparing` until Kiln is about to send it, `send_intent` from just before the write,
+ * `confirmed` once the agent took it, `not_started` once Kiln knows it never did, and
+ * `unconfirmed_cleared` when a later check found nothing of it in Claude Code's saved history.
+ */
+export type LaunchHandoff = "preparing" | "send_intent" | "confirmed" | "not_started" | "unconfirmed_cleared";
+
+/** Claude Code's saved conversation as it stood before a prompt was sent, which a later check compares. */
+export type PriorTranscript = { exists: false } | { exists: true; path: string; size: number; sha256: string; subagents: string[] };
+
 export interface SessionRun {
+  /** Which launch of its series this run was, from 1, and the series it belongs to: its first launch's attempt ID. */
+  launchTry?: number;
+  seriesId?: string;
+  handoff?: LaunchHandoff;
+  priorTranscript?: PriorTranscript;
+  /** Why the launch failed, in Kiln's words, with no credential in it. */
+  launchError?: string;
+  /**
+   * The agent refused the launch before any prompt: its sign-in or access, the model or settings
+   * asked for, the new session itself, or reopening the conversation. Never a launch to make again.
+   */
+  launchRefusal?: { kind: "access" | "selection" | "session" | "reopen"; message: string };
+  /** The processes of an ended launch Kiln couldn't confirm stopped; nothing else launches for the step until they are. */
+  cleanupUnresolved?: string;
+  /** Why Kiln can't tell whether an ended Claude Code run took its prompt; a safety problem until a check settles it. */
+  deliveryUnresolved?: string;
   antigravity?: AntigravityRunFacts;
   cursor?: CursorRunFacts;
   live?: LiveRunFacts;
@@ -612,16 +735,23 @@ export interface SessionRun {
   preWorkRefusal?: { kind: "quota" | "selection"; reason: string };
   /** The account the reading just before a resume found signed in. */
   account?: AccountIdentity;
-  /** The note the person sent with Resume, trimmed, as the session got it (AC-RESUME-03). */
+  /** The note the person sent with Resume, or when they had Kiln run an audit again, trimmed, as the session got it (AC-RESUME-03; Kiln Run It Again AC-AGAIN-01). */
   note?: string;
-  interruptedBy?: InterruptCause;
+  /** `kiln_stopped`: its process ended while no Kiln ran, and a restarted Kiln found it gone, so when it was cut off isn't known. */
+  interruptedBy?: InterruptCause | "kiln_stopped";
   interruptedAt?: string;
   /** Result sidecars retain per-result cost deltas; this is the final cumulative observation, never their sum. */
   claudeResults?: { count: number; cumulativeCostUsd?: number };
   /** Why a hook, not Kiln's pause, ended a Claude session that gave no final message, as its output says. */
   hookStop?: string;
-  /** `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. */
-  result?: { subtype: string; isError: boolean; text?: string; terminalReason?: string };
+  /**
+   * `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. Under `cursor_stop` and
+   * `antigravity_stop`, `text` is what Kiln says ended the run and `agentText` the agent's own last
+   * message, when it left one; read it with `agentMessage` (run-verdict.ts).
+   */
+  result?: { subtype: string; isError: boolean; text?: string; agentText?: string; terminalReason?: string };
+  /** What the agent asked through its own question tool, when that is what ended the run (Kiln Follow Your Run UI AC-STOP-01). */
+  question?: string;
 }
 
 export interface CodexAccountProvenance {
@@ -707,6 +837,9 @@ export const STEP_LABELS: Record<StepName, string> = {
   Push: "Push",
 };
 
+/** The name a step is shown by; the last step of a phase on a branch of its own is its merge back (Kiln Parallel Phases AC-MERGE-01). */
+export const stepLabel = (step: StepName, mergesBack: boolean): string => step === "Push" && mergesBack ? "Merge back" : STEP_LABELS[step];
+
 export interface SessionRecord {
   /**
    * An Antigravity CLI session (Kiln Antigravity CLI, "Data Models"): the saved family and the base
@@ -735,8 +868,12 @@ export interface SessionRecord {
   initModel?: string;
   /** When the session got its first response from the model (Kiln Phase Model Tiers, "When an Activity Starts"). */
   firstResponseAt?: string;
-  /** The refused run a launch at the end of a wait follows (Kiln Phase Model Tiers, "A Wait Before the Start"). */
-  relaunchOf?: { sessionId: string; run: number; reason?: "next_slot" };
+  /**
+   * The refused run a launch at the end of a wait follows (Kiln Phase Model Tiers, "A Wait Before
+   * the Start"); `next_slot`: the run whose choice was refused, so the next one launched;
+   * `ended_before_began`: the launch that never got its work, launched again (Kiln Run It Again).
+   */
+  relaunchOf?: { sessionId: string; run: number; reason?: "next_slot" | "ended_before_began" };
   /**
    * The launch decision this session was launched on (Kiln Phase Model Tiers, "The launch
    * decision"; Kiln Model Modes, "Data Models"), saved before its process starts: where the choice
@@ -748,6 +885,8 @@ export interface SessionRecord {
     from: "model_defaults" | "changed" | "one_model" | "saved";
     claudeCodeMissing?: true;
     ownSettings?: true;
+    /** Picked for this one audit when it was run again (Kiln Run It Again AC-PAGE-04). */
+    forThisAudit?: true;
     decisionId?: string;
     executionId?: string;
     reviewedTerms?: string[];
@@ -782,8 +921,14 @@ export interface SessionRecord {
    * leaves the earlier run's delivery unchanged.
    */
   deliveryBlock?: { block: string; run: number };
-  /** `carry_on`: the launch was a carry-on session for a stopped phase (run restart AC-CARRY-05); absent for an ordinary launch. */
-  startedAs?: "carry_on";
+  /**
+   * `carry_on`: the launch was a carry-on session for a stopped phase (run restart AC-CARRY-05).
+   * `run_again`: a person had Kiln run a stopped audit again (Kiln Run It Again AC-AGAIN-01).
+   * Absent for an ordinary launch.
+   */
+  startedAs?: "carry_on" | "run_again";
+  /** A run-again launch: the choice and skill its audit takes on once this session has its work, removed as it does (Kiln Run It Again, "Data Models"). */
+  auditLaunch?: { runOn?: import("../audit/contracts.js").AuditPick; skill?: { name: string; path: string; digest: string } };
 }
 
 export const PR_PHASE_KEY = "pr";
@@ -841,9 +986,14 @@ interface SchemaOnePhase {
 export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRecord {
   assertContinuationState(record.continuation);
   assertPreparationState(record.preparation);
-  if (record.liveControl && (record.liveControl.version !== 1 || !Number.isSafeInteger(record.liveControl.revision) || !validLiveTarget(record.liveControl.takeover?.target) || record.liveControl.takeover.target.executionId !== record.executionId || !record.liveControl.takeover.operationId || !record.liveControl.takeover.instructionId || !Number.isFinite(Date.parse(record.liveControl.takeover.requestedAt)) || !["pending", "released"].includes(record.liveControl.takeover.state))) throw new Error("Malformed takeover authority; no effects authorized.");
+  // Schema 35 reads version 1's one hold as the one entry of version 2's holds; a run paused or taken over before the upgrade carries on as it was.
+  const liveControl = migrateLiveControl(record.liveControl);
+  if (!liveControl) delete record.liveControl;
+  else { const problem = liveControlProblem(liveControl, record.executionId); if (problem) throw new Error(problem); record.liveControl = liveControl; }
   if (record.controlEpoch !== undefined && typeof record.controlEpoch !== "string" || record.controlRevision !== undefined && (!Number.isSafeInteger(record.controlRevision) || record.controlRevision < 0) || record.controlFingerprint !== undefined && !/^[a-f0-9]{64}$/.test(record.controlFingerprint) || record.controlApplied !== undefined && (typeof record.controlApplied.operationId !== "string" || typeof record.controlApplied.outcome !== "string")) throw new Error("Malformed durable control metadata.");
   if (record.controlApplied?.settings && (typeof record.controlApplied.settings.keep_awake !== "boolean" || typeof record.controlApplied.settings.resume_after_usage_limit !== "boolean")) throw new Error("Malformed durable control settings.");
+  const barrier = record.restartReviewBarrier;
+  if (barrier !== undefined && (typeof barrier.releasedReceiptId !== "string" || typeof barrier.releaseOperationId !== "string" || !["pending_check", "check_failed", "ready"].includes(barrier.state) || (barrier.state === "check_failed") !== (typeof barrier.error === "string"))) throw new Error("Malformed restart review.");
   for (const phase of Object.values(record.phases ?? {})) if (phase.completedByOperation !== undefined && typeof phase.completedByOperation !== "string") throw new Error("Malformed completion operation reference.");
   const reconciliation = record.planReconciliation;
   if (reconciliation) {
@@ -858,6 +1008,12 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
     // A missing legacy environment is corruption, never a new branch-wide grant.
     for (const grant of record.developmentAuthorization?.grants ?? []) normalizeTarget(grant.target);
     for (const candidate of record.settings.developmentDeployments?.targets ?? []) normalizeTarget(candidate.target);
+  }
+  // A run from a brief or intake saved with a document label in its name, such as ": Business Intent", carries on under the name alone.
+  if (record.origin?.kind === "brief" || record.origin?.kind === "intake") {
+    // The run's name is its PRD's title once that is written, and is then left whole.
+    if (record.featureName === record.origin.title) record.featureName = withoutDocumentLabel(record.featureName);
+    record.origin.title = withoutDocumentLabel(record.origin.title);
   }
   // Retired cross-PRD preference metadata is not execution authority. Keep the
   // effective choices and grants so reopening this PRD preserves its scope.
@@ -923,6 +1079,9 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   assertLedger(record.auditLoops);
   // Schema 32 adds the optional steps (Kiln Optional Implementation Steps, "Data Models"); nothing migrates.
   assertStepsOff(record.settings.stepsOff);
+  // Schema 35 adds the optional parallel setting. Older PRDs continue one at a time.
+  const phasesRun = record.settings.phasesRun;
+  if (phasesRun !== undefined && (!phasesRun || !isParallelMaximum(phasesRun.max))) throw new Error("Malformed Phases run setting.");
   // Auto merge when done and its decision are optional, so older records need nothing (Kiln After Delivery, "Auto Merge When Done").
   if (record.settings.autoMerge !== undefined && typeof record.settings.autoMerge !== "boolean") throw new Error("Malformed Auto merge when done setting.");
   const auto = record.afterDelivery?.autoMerge;
@@ -935,6 +1094,18 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   if (record.continuationBaselineId !== undefined && !/^[a-f0-9]{64}$/.test(record.continuationBaselineId)) throw new Error("Malformed continuation baseline reference.");
   // Schema 23 adds `preflight`; a record from earlier has none, so its preflight is not settled (build preflight "Upgrade").
   assertPreflightState(record.preflight);
+  // Schema 36 adds the bar's furthest position, which the first snapshot works out for an older record, and the rows done before Kiln.
+  if (record.journey !== undefined && !(Number.isFinite(record.journey?.furthest) && record.journey.furthest >= 0 && record.journey.furthest <= 1)) throw new Error("Malformed furthest position.");
+  if (record.closedBefore !== undefined && !(Array.isArray(record.closedBefore) && record.closedBefore.every(id => typeof id === "string"))) throw new Error("Malformed phases closed before Kiln.");
+  if (record.requirementsBefore !== undefined && !(Array.isArray(record.requirementsBefore) && record.requirementsBefore.every(row => typeof row?.key === "string" && typeof row.title === "string" && typeof row.skill === "string"))) throw new Error("Malformed requirements rows done before Kiln.");
+  // Until schema 36 a new PRD started with what Kiln ships, so a person changed every setting that differs from it.
+  // The models of work already over are filled in by the engine, which reads the settings files.
+  if (record.schemaVersion < 36) {
+    const changed = differsFromShipped(record.settings);
+    if (changed.length) { record.settingsChangedHere = changed; if (!record.startedAt) record.ownSettings = true; }
+  }
+  if (record.ownSettings !== undefined && record.ownSettings !== true || record.settingsChangedHere !== undefined && !(Array.isArray(record.settingsChangedHere) && record.settingsChangedHere.every(key => SAVABLE_ROWS.includes(key))) || record.savingSettingsOver !== undefined && typeof record.savingSettingsOver !== "string") throw new Error("Malformed settings of this PRD.");
+  assertRowsOver(record.modelRowsOver);
   // Schema 20 adds `planReadAt`, written with the next plan read; the migration leaves it unset.
   if (record.planReadAt !== undefined && !Number.isFinite(Date.parse(record.planReadAt))) throw new Error("Malformed plan read time.");
   if (record.schemaVersion >= 2) {
@@ -987,6 +1158,12 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   return record;
 }
 
+/** The rows a default can hold whose value isn't the one Kiln ships; an audit limit of 0 is kept on its PRD and never counts. */
+function differsFromShipped(settings: Settings): SavableRowKey[] {
+  const values = { waitAtEarlyReview: settings.waitAtEarlyReview !== false, phasesRun: phasesRunOf(settings.phasesRun), auditLoops: loopSettings(settings), resumeAfterUsageLimit: settings.resumeAfterUsageLimit, keepAwake: settings.keepAwake };
+  return SAVABLE_ROWS.filter(key => { const value = savableValue(values, key); return value !== savableValue(SHIPPED_SETTINGS, key) && !(value === 0 && key.endsWith("_loops")); });
+}
+
 /** Schema 23 to 24: the loop settings and ledger as this design counts them (technical design, "Upgrade"). */
 function migrateLoops(record: PrdRecord): void {
   const saved = record.settings.auditLoops as (AuditLoopSettings & { afterLastTest?: unknown; afterLastTestSource?: unknown }) | undefined;
@@ -1014,6 +1191,75 @@ function assertWaivers(waivers: unknown): void {
   if (!Array.isArray(waivers) || !waivers.every(w => w && typeof w === "object" && typeof w.waiverId === "string" && Number.isFinite(Date.parse(w.at)) && typeof w.activityKey === "string" && ["completed", "continued"].includes(w.effect) && Array.isArray(w.items) && Array.isArray(w.checks) && w.source && ["browser", "command_line"].includes(w.source.via))) throw new Error("Malformed waiver record.");
 }
 
+/**
+ * The stop, wait or billing hold a launch is about to end, and a preflight's items, held out of the live record
+ * while the launch starts (Kiln Run It Again, "One predicate"): every screen and command reads an
+ * ordinary start, and every save still writes them, so a Kiln that ends before the session has its
+ * work finds them again.
+ */
+export interface WithheldEnd extends Pick<PhaseFacts, "stop" | "wait"> { hold?: BillingHold; admitted?: boolean; items?: { activity: PreflightActivity; result: NonNullable<PreflightActivity["result"]> } }
+const withheldEnds = new WeakMap<PhaseFacts, WithheldEnd>();
+
+/** What a starting launch holds back for these facts; a stop, wait or completion recorded since has taken its place. */
+export function withheldEnd(facts: PhaseFacts | undefined): WithheldEnd | undefined {
+  if (facts && (facts.stop || facts.wait || facts.doneAt)) withheldEnds.delete(facts);
+  return facts && withheldEnds.get(facts);
+}
+
+export function withholdEnd(facts: PhaseFacts, preflight?: PreflightActivity): void {
+  const items = preflight?.result?.outcome === "items" ? { activity: preflight, result: preflight.result } : undefined;
+  if (!facts.stop && !facts.wait && !items) return;
+  const { stop, wait } = facts;
+  delete facts.stop; delete facts.wait;
+  if (items) delete items.activity.result;
+  withheldEnds.set(facts, { ...withheldEnds.get(facts), ...(stop ? { stop } : {}), ...(wait ? { wait } : {}), ...(items ? { items } : {}) });
+}
+
+/** The same for a billing hold, at each launch of a series: `admitted` once billing let one of them through. */
+export function withholdBillingHold(facts: PhaseFacts, billing: BillingState, admitted: boolean): void {
+  const held = withheldEnd(facts); const hold = billing.hold ?? held?.hold;
+  if (!hold) return;
+  delete billing.hold;
+  withheldEnds.set(facts, { ...held, hold, admitted: admitted || !!held?.admitted });
+}
+
+/** The launches are over, whatever came of them, and with them a billing hold that let one through. Whether there was one. */
+export function dropAdmittedHold(facts: PhaseFacts | undefined): boolean {
+  const held = withheldEnd(facts);
+  if (!held?.hold || !held.admitted) return false;
+  delete held.hold;
+  return true;
+}
+
+/** The launch began: the next save drops what it held back. */
+export function dropWithheldEnd(facts: PhaseFacts | undefined): boolean { return !!facts && withheldEnds.delete(facts); }
+
+/** The launch was called off: what it held back stands again as it was. Whether anything did. */
+export function restoreWithheldEnd(facts: PhaseFacts | undefined, billing: BillingState | undefined): boolean {
+  const held = withheldEnd(facts);
+  if (!facts || !held) return false;
+  withheldEnds.delete(facts);
+  const { items, hold, stop, wait } = held;
+  Object.assign(facts, { ...(stop ? { stop } : {}), ...(wait ? { wait } : {}) });
+  if (hold && billing) billing.hold ??= hold;
+  if (items) items.activity.result ??= items.result;
+  return true;
+}
+
+/** The record as it is saved: with what each starting launch holds back. */
+function savedRecord(record: PrdRecord): PrdRecord {
+  const held = Object.entries(record.phases).flatMap(([key, facts]) => { const end = withheldEnd(facts); return end ? [{ key, facts, end }] : []; });
+  if (!held.length) return record;
+  const items = held.flatMap(({ end }) => end.items ?? []);
+  const hold = held.find(({ end }) => end.hold)?.end.hold;
+  return {
+    ...record,
+    phases: { ...record.phases, ...Object.fromEntries(held.map(({ key, facts, end: { stop, wait } }) => [key, { ...facts, ...(stop ? { stop } : {}), ...(wait ? { wait } : {}) }])) },
+    ...(hold && record.billing && !record.billing.hold ? { billing: { ...record.billing, hold } } : {}),
+    ...(items.length && record.preflight ? { preflight: { ...record.preflight, activities: record.preflight.activities.map(activity => { const one = items.find(item => item.activity === activity); return one && !activity.result ? { ...activity, result: one.result } : activity; }) } } : {}),
+  };
+}
+
 export function writePrdRecord(stateDirectory: string, record: PrdRecord): void {
   assertContinuationState(record.continuation);
   assertPreflightState(record.preflight);
@@ -1021,7 +1267,21 @@ export function writePrdRecord(stateDirectory: string, record: PrdRecord): void 
   if (record.schemaVersion > SCHEMA_VERSION) throw new NewerSchemaError("Update Kiln before writing this record.");
   assertBillingState(record.billing, record.executionId);
   assertModelChoices(record.settings.modelChoices);
-  writeDurableMetadata(prdRecordPath(stateDirectory), record);
+  writeDurableMetadata(prdRecordPath(stateDirectory), savedRecord(record));
+}
+
+const HANDOFFS: readonly unknown[] = ["preparing", "send_intent", "confirmed", "not_started", "unconfirmed_cleared"];
+
+/** Refuses a record whose launch facts Kiln can't act on, so no launch is judged or repeated from them. */
+function assertLaunchFacts(record: SessionRecord): void {
+  const link = record.relaunchOf;
+  if (link && (typeof link.sessionId !== "string" || !link.sessionId || link.sessionId === record.sessionId || !Number.isSafeInteger(link.run) || link.run < 0 || link.reason !== undefined && link.reason !== "next_slot" && link.reason !== "ended_before_began")) throw new Error("Malformed relaunch link.");
+  for (const run of record.runs) {
+    if ((run.launchTry === undefined) !== (run.seriesId === undefined) || run.launchTry !== undefined && (!Number.isSafeInteger(run.launchTry) || run.launchTry < 1 || run.launchTry > LAUNCH_TRIES || typeof run.seriesId !== "string" || !run.seriesId)) throw new Error("Malformed launch series.");
+    if (run.handoff !== undefined && !HANDOFFS.includes(run.handoff)) throw new Error("Malformed launch handoff.");
+    const prior = run.priorTranscript;
+    if (prior && prior.exists !== false && (prior.exists !== true || typeof prior.path !== "string" || !Number.isSafeInteger(prior.size) || !/^[a-f0-9]{64}$/.test(prior.sha256) || !Array.isArray(prior.subagents))) throw new Error("Malformed saved-conversation baseline.");
+  }
 }
 
 export function readSessionRecord(stateDirectory: string, phaseKey: string, sessionId: string): SessionRecord | undefined {
@@ -1035,12 +1295,14 @@ export function readSessionRecord(stateDirectory: string, phaseKey: string, sess
     const control = run.control;
     if (control && (typeof control.operationId !== "string" || !control.operationId || typeof control.attemptId !== "string" || !control.attemptId || !/^[a-f0-9]{64}$/.test(control.promptDigest) || control.submitted !== undefined && typeof control.submitted !== "boolean" || control.delivered !== undefined && typeof control.delivered !== "boolean")) throw new Error("Malformed session control correlation.");
   }
+  assertLaunchFacts(record);
   record.schemaVersion = SCHEMA_VERSION;
   return record;
 }
 
 export function writeSessionRecord(stateDirectory: string, record: SessionRecord): void {
   if (record.schemaVersion > SCHEMA_VERSION) throw new NewerSchemaError("Update Kiln before writing this session.");
+  assertLaunchFacts(record);
   const phaseKey = sessionStorageKey(record);
   writeDurableMetadata(join(sessionDirectory(stateDirectory, phaseKey, record.sessionId), "session.json"), record);
 }

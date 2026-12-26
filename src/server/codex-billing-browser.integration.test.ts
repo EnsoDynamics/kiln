@@ -42,6 +42,8 @@ it("gives each signed-in subscription its own account card, with no spending car
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 360 });
   try {
+    await page.waitFor(`document.querySelector('[data-every-limit]')`);
+    await page.click("[data-every-limit]");
     await page.waitFor(`${panel}?.querySelector('.aemail')?.textContent.includes('fixture@example.test') && ${claudePanel}?.querySelector('.aemail')?.textContent.includes('alex@acme-shop.dev')`);
     expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(4);
     // Cursor CLI isn't installed and the run doesn't use it: one line saying how to install it, in real Chrome (AC-ACCT-01).
@@ -69,8 +71,8 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
     const page = await chrome.open(server.address, { width });
     try {
       await page.waitFor(`${panel}?.innerText.includes('ChatGPT plan.')`);
-      await page.evaluate(`document.querySelector('#refined').click()`);
-      await page.waitFor(`!document.querySelector('button.start').disabled`);
+      await page.evaluate(`document.querySelector('[data-start] .refined input').click()`);
+      await page.waitFor(`!document.querySelector('[data-start] .go').disabled`);
       expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("fixture@example.test · pro");
       await page.waitFor(`${details}.includes('ChatGPT usage settings')`);
       const text = await page.evaluate<string>(`${panel}.textContent`);
@@ -79,7 +81,7 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
       expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")?.held).toBeFalsy();
       expect(await page.evaluate(`${panel}.querySelector('[data-details] a').href`)).toBe("https://chatgpt.com/codex/settings/usage");
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(false);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(false);
       // Every usage row the reading holds is on the entry, under the card's name for it (Kiln Accounts and Usage, "Limit names").
       const windows = [...new Set(h.engine.accountReadings().find(reading => reading.agentId === "codex")!.limits.map(row => limitName("codex", row)))];
       expect(windows.length).toBeGreaterThan(0);
@@ -100,7 +102,7 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate<string>(`document.body.innerText`)).not.toContain("Credit draw after the included allowance");
       expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(true);
       // Wait for the page to receive the completed refresh. The subscription controls credit use.
-      await page.waitFor(`!document.querySelector('button.start').disabled`);
+      await page.waitFor(`!document.querySelector('[data-start] .go').disabled`);
       const safeResponse = await fetch(new URL("/api/snapshot", server.address), { headers: { "X-Kiln-Token": record.token } });
       expect(await safeResponse.text()).not.toContain("credit-secret-canary");
       expect(JSON.stringify(h.engine.record)).not.toContain("credit-secret-canary");
@@ -115,17 +117,17 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter]').length`)).toBe(0);
       expect(h.engine.accountReadings().find(reading => reading.agentId === "codex")!.status).toBe("failed");
       expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")).toMatchObject({ identity: "Account identity unavailable", plan: "Plan unavailable" });
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       f.set({ apiKey: true }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}?.innerText.includes('codex login')`);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
       f.set({ provider: "other" }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}?.innerText.includes('OpenAI provider')`);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       f.set({ configError: true }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}?.textContent.includes('Could not inspect Codex provider and hooks')`);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       const origin = new URL(server.address).origin;
       const denied = await fetch(`${origin}/api/billing/approval`, { method: "POST", headers: { "X-Kiln-Token": record.token, origin, "Content-Type": "application/json" }, body: JSON.stringify({ approved: true }) });
       expect(denied.status).toBe(400); expect(await denied.text()).toContain("Specify the execution");
@@ -153,7 +155,7 @@ it("keeps launched billing separate from the next account in Details and freezes
   // The entry is the server's: the next account's identity and plan, its two usage rows under the card's names, and its billing card.
   const entryOf = (shown: Snapshot) => {
     withBillingCards(shown);
-    shown.accounts.entries = [{ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", identity: shown.agents[0]!.billing!.next!.email!, plan: "pro", usage: "read", readAt: at, billingLine: "ChatGPT plan.", billing: shown.billingCards[0]!,
+    shown.accounts.entries = [{ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", shown: "in_use", identity: shown.agents[0]!.billing!.next!.email!, plan: "pro", usage: "read", readAt: at, billingLine: "ChatGPT plan.", billing: shown.billingCards[0]!,
       limits: [{ label: "Daily inference · primary", state: "read", percent: 31, near: false }, { label: "Other allowance · secondary", state: "read", percent: 12, near: false }] }];
     return shown;
   };

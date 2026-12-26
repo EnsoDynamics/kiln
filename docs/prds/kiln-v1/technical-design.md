@@ -55,7 +55,7 @@ All already on the person's machine (AC-INSTALL-02); Kiln has no account, creden
 | `caffeinate` (macOS); `gnome-session-inhibit` (Linux, GNOME) or `systemd-inhibit` (Linux, elsewhere); `powershell` (Windows) | Keep-awake; on Windows also process start times and sleep readings ([Windows](#windows)) |
 | `open` (macOS), `xdg-open` (Linux) or `cmd /c start` (Windows) | Opening the browser view, except over SSH ([Opening the view](#ports-and-one-kiln-per-prd)) |
 
-Every `git`, `gh` and helper `claude` call Kiln makes (everything except a session) runs detached, in its own process group, on macOS and Linux (on Windows in Kiln's console, [Windows](#windows)), with a timeout of 2 minutes and with no terminal to prompt on: stdin closed and `GIT_TERMINAL_PROMPT=0`. A credential prompt or a hung network call becomes that call's error, shown where its result would have been, instead of a stall. Two setup calls get 30 minutes instead, the base check's objects-only fetch and `git worktree add`: a first fetch of a base, or a checkout of a large repository whose Git LFS files download at checkout, can take longer than 2 minutes, while a stalled fetch with no timeout would hang for good, since git's https and ssh transports have no stall timeout of their own. A timeout ends the call with SIGTERM; on SIGTERM, `git worktree add` removes its half-made worktree and leaves only Kiln's branch, which a retry reuses ([Worktree and Branch Setup](#worktree-and-branch-setup)). Git LFS asks for credentials through `git credential`, which with `GIT_TERMINAL_PROMPT=0` fails rather than prompting. Kiln's timeouts and waits, these and the [stop sequence's](#stopping-a-session-ctrlc-a-closed-terminal-and-signals), count on Node's monotonic clock, which on macOS includes sleep, so a wait in progress when the computer sleeps may end at wake; the done check's origin retry is the one wait that [starts again](#the-done-check).
+Every `git`, `gh` and helper `claude` call Kiln makes (everything except a session) runs detached, in its own process group, on macOS and Linux (on Windows in Kiln's console, [Windows](#windows)), with a timeout of 2 minutes and with no terminal to prompt on: stdin closed and `GIT_TERMINAL_PROMPT=0`. A credential prompt or a hung network call becomes that call's error, shown where its result would have been, instead of a stall. On Linux a Ctrl+C can still catch a call in the moment before it leaves Kiln's group, which ends it before it has run anything; `runHelper`, which makes nearly all of these calls, starts one that ended that way once more. Two setup calls get 30 minutes instead, the base check's objects-only fetch and `git worktree add`: a first fetch of a base, or a checkout of a large repository whose Git LFS files download at checkout, can take longer than 2 minutes, while a stalled fetch with no timeout would hang for good, since git's https and ssh transports have no stall timeout of their own. A timeout ends the call with SIGTERM; on SIGTERM, `git worktree add` removes its half-made worktree and leaves only Kiln's branch, which a retry reuses ([Worktree and Branch Setup](#worktree-and-branch-setup)). Git LFS asks for credentials through `git credential`, which with `GIT_TERMINAL_PROMPT=0` fails rather than prompting. Kiln's timeouts and waits, these and the [stop sequence's](#stopping-a-session-ctrlc-a-closed-terminal-and-signals), count on Node's monotonic clock, which on macOS includes sleep, so a wait in progress when the computer sleeps may end at wake; the done check's origin retry is the one wait that [starts again](#the-done-check).
 
 ## Design Decisions
 
@@ -80,6 +80,10 @@ Superseded in part by: docs/prds/kiln-codex-support/kiln-codex-support-technical
 | Permission mode | `--permission-mode auto --permission-prompts none` | The only mode an unattended session can work in: `dontAsk` and `acceptEdits` deny the Bash commands that run tests and Git, and `bypassPermissions` drops every safeguard (AC-RUN-05; the proposal's open question 3) |
 
 ## Where a Feature Stands: what `kiln run` does
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Run's Page and §Interfaces, Snapshot (while more than one phase holds a place, the header's words name the phases in progress, or the stop of the whole run, with In parallel's additions; the terminal says the same).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start and §Phases in Progress, Restart (with In parallel chosen, which phase starts next and how many are in progress; one restart review listing every phase Resume Kiln acts on).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Starting and Starting the Build, requirements before phase execution).
 
@@ -177,6 +181,10 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 
 ## The Plan Reader
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule (the recorded plan includes a strict dependency reading for parallel scheduling; Start checks retain their own reading).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, The plan and The run's stop (once In parallel is chosen or a parallel phase has started, the plan is read at one commit, the local or origin's feature tip, whichever contains the other; a plan that doesn't read, an origin out of reach or a feature branch that can't be brought current is the run's stop, recorded on the run rather than on the first unclosed leaf).
+
 Superseded in part by: [Kiln Continue Added Phases — active handback](../../changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md#active-execution-handback), Phase 1 (coherent active/known-source document reads before advancement; unrelated startup checks remain skipped).
 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Named in the phase documents (a `**Repositories:**` line is read)
@@ -238,11 +246,15 @@ provider finish queued outcome-processing turns before judging the process exit.
 
 ### Starting a phase's session
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a parallel phase's session starts in its own workspace and may write there and in the PRD's).
+
 Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md`, §Approval and Dispatch (Claude billing safeguards and additive private billing state only).
 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Sessions (the workspace in place of the one worktree; no PowerShell tool)
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §The launch decision (each session's model and effort come from its activity's choice, not the settings).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a launch that ended before it began is launched again, up to three in all, before any stop).
 
 ```
 claude -p --input-format stream-json
@@ -262,6 +274,8 @@ Before spawning, Kiln writes the session record (ID, phase, model, the effort it
 **When `claude` can't be started.** If `spawn` returns no PID (ENOENT, EACCES or any other spawn error), Kiln records the run with no `pid` or `processStartTime`, `endedAt` equal to `startedAt`, no `exitCode`, and `spawnError: { code, message }`, in one write, and ignores the process's `close`, whose code is minus the errno, not an exit code, so no `exit` line follows. The error becomes a `stderr` output line, `Couldn't start claude in <worktree>: <message>` (ENOENT also means the working directory is missing). The run ended on its own, for a launch and a resume alike: the done check runs, or the pull-request check for the pull-request session, and a failure is a `done_check` Needs you (`pull_request_check` for the pull-request session) with no final message, its facts row headed by the error code ([How a session ended](#output-and-progress)). Kiln never retries (AC-STOP-01). A session with at least one run that started keeps the resume command on Needs you, and the line under the headline says Kiln couldn't restart it (wording: UI-007). When no run of the session ever started, nothing ran: the resume command and the last skill seen are left out, the line under the headline says Kiln couldn't start the session, step 1 offers the fresh session in the resume command's place, and that prompt omits the previous-session sentence (wording: UI-007).
 
 ### The prompts
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, What the session is told (a parallel phase starts and resumes from its own templates).
 
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a phase's prompts carry its skip request).
 
@@ -306,6 +320,8 @@ For the pull-request session, "Carry on with `<phase doc>`" reads "Carry on open
 The Needs you resume command is `cd <worktree>` then `claude --resume <session ID>` (AC-STOP-05), its path shown and quoted as [Snapshot](#snapshot) gives under Paths shown; `<worktree path>` in the session prompts stays absolute.
 
 ### Output and progress
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check (a parallel phase's sixth step is Merge back, with its own start).
 
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a step can be skipped; in a phase asked to skip a review, only its reviewer starts the step, and the skill opening neither starts it nor sets the last skill seen).
 
@@ -389,13 +405,19 @@ Kiln handles SIGINT (Ctrl+C), SIGHUP (the terminal closed) and SIGTERM the same 
 4. If it is still running, end it with its whole process tree: SIGTERM to the group, then SIGKILL 5 seconds later, on macOS and Linux; `taskkill /T /F /PID <pid>` on Windows. A session ended this way is still resumable, since Claude Code writes its transcript as it goes; only the step in progress is lost.
 5. Release keep-awake, close the server, release the instance lock, print one line, and exit with 128 plus the signal's number (130 for Ctrl+C, 129 for a closed terminal, 143 for SIGTERM). When a phase's run was live in step 1, the line is "Interrupted phase <n>, <title>. Its session and uncommitted work are kept.", naming the session's [judged leaf](#snapshot). Otherwise it is the line UI-010 gives for the state Kiln stopped in (the pull-request session working, Needs you, a check running, Paused, Complete, Documents found, or setup); in the moment between a phase's Done and the next session's spawn, it is the setup line naming the next phase ("Kiln stopped before phase 3 started. kiln run picks it back up.", or "before the pull request started"). When the terminal is gone, Kiln prints nothing.
 
-**Once a stop begins, nothing is judged.** From step 1 on, a process that exits only has its run's `endedAt`, `exitCode` and `signal` recorded; events it still writes are saved as usual. No sleep marking, done check, pull-request check, not-resumable verdict, stop, resume, next phase or setup rollback follows; a check in progress is abandoned as in step 1. The next `kiln run` judges from the record. A setup stopped after `startedAt` was recorded keeps it, and `kiln run` finishes the setup ([Worktree and Branch Setup](#worktree-and-branch-setup)); one stopped before that point (during the base check at Start) recorded nothing, so step 5 prints the Documents found line (UI-010). On macOS and Linux every `git`, `gh` and helper `claude` call is spawned detached, like a session, so Ctrl+C or a closed terminal reaches only Kiln; step 2 also ends any of them still running (SIGINT to the group; `taskkill /T /F` on Windows), and Kiln ignores their results. On Windows they and the session share Kiln's console ([Windows](#windows)), so a Ctrl+C reaches them too and one may end before Kiln's own handler runs. Kiln therefore handles a session's end there one second after its process closes, and holds a helper call's abnormal end (no exit code, or a code of 128 or more) for the same second; Kiln's handler runs within it, marking a session's run interrupted in step 1 and turning the call's result into the stop's, so neither is judged.
+**Once a stop begins, nothing is judged.** From step 1 on, a process that exits only has its run's `endedAt`, `exitCode` and `signal` recorded; events it still writes are saved as usual. No sleep marking, done check, pull-request check, not-resumable verdict, stop, resume, next phase or setup rollback follows; a check in progress is abandoned as in step 1. The next `kiln run` judges from the record. A setup stopped after `startedAt` was recorded keeps it, and `kiln run` finishes the setup ([Worktree and Branch Setup](#worktree-and-branch-setup)); one stopped before that point (during the base check at Start) recorded nothing, so step 5 prints the Documents found line (UI-010). On macOS and Linux every `git`, `gh` and helper `claude` call is spawned detached, like a session, so once it is running Ctrl+C or a closed terminal reaches only Kiln; step 2 also ends any of them still running (SIGINT to the group; `taskkill /T /F` on Windows), and Kiln ignores their results. On Windows they and the session share Kiln's console ([Windows](#windows)), so a Ctrl+C reaches them too and one may end before Kiln's own handler runs. Kiln therefore handles a session's end there one second after its process closes, and holds a helper call's abnormal end (no exit code, or a code of 128 or more) for the same second; Kiln's handler runs within it, marking a session's run interrupted in step 1 and turning the call's result into the stop's, so neither is judged.
 
 Kiln never touches the worktree on the way out (AC-KEEP-03). If Kiln itself is killed outright, the session's latest run still has no end time, and the next `kiln run` treats it as interrupted. The session's stdin closes with Kiln, so it ends after its current turn at the latest; a session still running then is stopped by the next `kiln run` (below).
 
 **Never two processes on one session.** The record keeps the `claude` process's PID and start time. Before resuming, and on every `kiln run`, Kiln checks whether that process is still alive (same PID and [process start time](#ports-and-one-kiln-per-prd), so a reused PID isn't mistaken for it). If it is, Kiln stops it as in steps 3 and 4 before going on; a run with no PID never started, so there is nothing to check. Step 2's interrupt request can't reach it, since its stdin closed with the Kiln that started it, so on macOS and Linux Kiln first sends SIGINT to its group, the stop proof gate 1 showed leaves a session resumable; on Windows it waits, then ends the tree. Nothing starts after a stop until Check again or `kiln run` (AC-STOP-08).
 
 ### Interruptions, sleep and resume
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Stop waiting and check the run (a saved `restartReviewBarrier` has a Kiln started again read the run again and hold its next step for **Resume Kiln**, even with `--resume`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §A Kiln that is started again (a Kiln started again checks each saved session's process before it serves a page, records the ones with no process as ended, settles the instructions that launched them, and carries on a launch series cut off between tries once the restart review is released, or at once with `--resume`; while it runs, a check every five seconds finds a session that ended without Kiln seeing it).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a parallel phase is resumed in its own workspace, made again from its branch when it has gone).
 
 Superseded in part by: [Safe Checkpoint and Release](../../changes/kiln-live-session-control/kiln-live-session-control-technical-design.md) — deliberate Claude takeover and safe recovered release; application shutdown and ordinary completed-attempt recovery retain their existing policy.
 
@@ -442,6 +464,8 @@ Kiln has no watchdog for a session that stops producing output without exiting; 
 
 ## The Done Check
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, The check (a parallel phase's Closed and Pushed rows).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (How a stage ends, validating the stage report and pushing the feature branch).
 
 Superseded in part by: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Completion Evidence and Errors (manual phase evaluation/acceptance and unavailable-check display).
@@ -465,6 +489,8 @@ A check Kiln can't run at all (the worktree is gone, `git` or `gh` fails) fails 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Delivery-history evidence (the no-further-GitHub-queries rule only for auxiliary delivery history; original completion facts remain historical).
 
 ## Worktree and Branch Setup
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (Kiln makes and removes a parallel phase's worktrees and branch, and fast-forwards the PRD's worktree).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Branch and worktree, cutting the feature branch from the local shared tip).
 
@@ -518,6 +544,13 @@ Kiln holds a keep-awake while a session's process is running and keep-awake is o
 - **macOS:** a child process `caffeinate -i -w <Kiln's PID>`. `-i` prevents idle sleep only, so closing the lid still sleeps the machine (AC-KEEP-07); `-w` makes it exit if Kiln dies without releasing it.
 - **Linux, in a GNOME session** (`XDG_CURRENT_DESKTOP` contains `GNOME`): a child process `gnome-session-inhibit --inhibit suspend --app-id kiln --reason "Kiln: <feature name> is being implemented" <a command that exits when Kiln's PID does>`. GNOME's automatic suspend honors only gnome-session's own inhibitors, never a logind lock, so this is the one hold it sees. It stops automatic suspend only: the screen still blanks and locks, a suspend the person asks for still happens, and GNOME hands the lid to logind, which ignores inhibitors for it, so closing the lid still suspends.
 - **Linux, elsewhere:** a child process `systemd-inhibit --what=sleep --mode=block --who=Kiln --why="Kiln: <feature name> is being implemented"` holding the same command. KDE's power manager and logind's IdleAction honor a `sleep` block, and logind ignores inhibitors for the lid switch by default, so where logind handles the lid, closing it still suspends. `idle` is left out: no desktop's automatic suspend honors it, and KDE reads it as "don't change screen settings", so it would stop the screen locking. `--mode=delay` is not an alternative, since it only postpones a suspend. **Known limitation:** from systemd 257, a block lock is enforced for every caller, so outside GNOME a suspend the person asks for (from the desktop's menu, or `systemctl suspend`) is refused while a session works (PLAT-001); the screens keep the drawn "Stops idle sleep only", which is exact on macOS and GNOME.
+
+**Cloud servers.** On a recognized cloud server there is no hold, no error and no setting on screen (AC-KEEP-06). `src/platform/cloud-server.ts` recognizes one on Linux only when both hold:
+
+- **The hardware names the provider,** in a file under `/sys/class/dmi/id/` any user can read, matched exactly: `sys_vendor` is `Amazon EC2`; `product_name` is `Google Compute Engine`; or `chassis_asset_tag` is `7783-7084-3265-9085-8269-3286-77`, Azure's own tag. These are the values systemd's `virt.c` (Amazon, Google) and cloud-init's `ds-identify` (Google, Azure) match. `Microsoft Corporation` is not used, since a Hyper-V virtual machine on someone's PC, or a Surface, can carry it. EC2's older Xen-based types, such as T2, give `Xen` as `sys_vendor` and are left unrecognized: AWS calls the one marker it documents for them, a UUID beginning `ec2`, only a probable sign.
+- **No desktop environment is installed or in use:** `XDG_CURRENT_DESKTOP` is unset, and neither `/usr/share/xsessions` nor `/usr/share/wayland-sessions` has an entry. A cloud-hosted desktop's power manager can suspend it.
+
+Anything else, a file that can't be read included, is not a recognized cloud server, and keep-awake works as described above. logind's refusal is not a sign of a server: polkit denies a `sleep` block to any SSH login, on a desktop that will sleep too, where the message is true. The snapshot carries `keepAwakeNotNeeded: true`, which each screen that shows or mentions the setting reads. `settings.keepAwake` and `kiln settings --keep-awake` are unchanged, so a PRD continued on another computer keeps its choice.
 
 If the tool for the session is missing (`gnome-session-inhibit` in a GNOME session, `systemd-inhibit` elsewhere), Kiln says so in the terminal and the keep-awake setting shows the error, in the wording the Documents found mockup's source gives with the missing tool's name, rather than appearing on while doing nothing. A hold whose process ends while Kiln still holds it (the tool refused, such as logind denying the lock) is shown the same way, as "Can’t keep this computer awake: <the tool's first line of error output>". Kiln never falls back from one to the other: GNOME's automatic suspend ignores a `systemd-inhibit` lock.
 
@@ -573,6 +606,14 @@ Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-sta
 
 ### HTTP API
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §HTTP (`POST /api/stop-waiting`; `POST /api/check-again` with an empty body reads the run again after that read failed; a refusal caused by a held instruction carries `held_by`).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, HTTP (a route that acts on one phase takes the phase, and needs it while more than one phase holds a place).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces (the settings route also accepts the Phases run choice and maximum).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Helper commands a session runs (the repositories and delivery routes take the phase).
+
 Superseded in part by: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Needs you Layout (implementation-phase Needs you presentation; manual request contracts are in §Local Interfaces).
 
 Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md`, §Local Interfaces (Claude billing safeguards and additive private billing state only).
@@ -588,6 +629,9 @@ Superseded in part by: `docs/changes/kiln-usage-limit-recovery/technical-design.
 Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-technical-design.md`, §Interfaces (`POST /api/settings` takes `auditLoops`, changeable after Start; two new stop routes; `POST /api/check-again` at a loop stop starts nothing the gate refuses).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Interfaces (`POST /api/merge`, `POST /api/exit` and the `exited` event).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §When the Connection Is Lost (while disconnected, a stop keeps its card and the page its arrangement, and controls are disabled, not hidden).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §HTTP (`POST /api/run-audit-again` and its read-only `/preview`).
 
 All under the view's origin; JSON bodies; times in UTC ISO 8601, shown in local time by the view, with a day when not today (UI-010). A control not allowed in the current state returns 409 with the reason.
 
@@ -602,6 +646,8 @@ All under the view's origin; JSON bodies; times in UTC ISO 8601, shown in local 
 | `POST /api/pause` | Pause after this phase; not offered during the pull-request session (AC-VIEW-03, AC-PR-05) |
 | `DELETE /api/pause` | Keep going: cancel a pending pause; 409 once the pause is active (AC-VIEW-03, UI-002) |
 | `POST /api/check-again` | Run the stopped phase's check (AC-STOP-07); for a `plan` stop, read the plan again ([A plan that breaks after Start](#where-a-feature-stands-what-kiln-run-does)) |
+
+**An answer that arrives late.** An answer to a request carries the status token that goes with it, so a second press needn't wait for the next snapshot. The two travel on separate connections, and an answer can reach the page after a snapshot Kiln wrote later. Kiln therefore numbers both from one count as it writes them, a snapshot in its event ID and an answer in the `X-Kiln-Order` header, and the page ignores the token of an answer numbered lower than the last snapshot or answer it took. The count starts again with each Kiln, so a snapshot's tokens always replace the page's.
 
 **The phase route.** `/<PRD folder name>/phase/<id>` renders from the snapshot. When `current.phaseId` is the phase, it is the live Phase detail, including the moments between the session's exit and its verdict, with `exit` as the latest line ([While Kiln is busy between states](#snapshot)). When `needsYou.phaseId` is the phase and it has a session, it is [Full session output](#snapshot), keeping the lines already loaded when the live Phase detail turns into it. Otherwise the route is replaced by the progress view: the phase is Done, the next phase has started, or Kiln is Paused, Complete or at a `plan` stop. While disconnected, the route keeps its screen, by the rules below.
 
@@ -621,6 +667,16 @@ While disconnected, every screen renders from that last snapshot by the rules th
 
 ### Snapshot
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (adds `heldInstruction`, `feature.underlyingState` and `restartReviewCheckFailed`).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`current` and the rows of the steps add `unconfirmed`, since when and why Kiln can't tell whether a session is still running; its clock stops at the last time Kiln confirmed the process).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Snapshot (`inProgress` lists each phase in progress while more than one holds a place).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces (the snapshot includes Phases run and estimates for two and three at once).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a phase's row carries a workspace Kiln kept, its card the phase's own worktree and branch, and a parallel phase's commits are read from its own branch).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, the source identity before a PRD exists).
 
 Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-technical-design.md`, §Interfaces (the snapshot gains `auditLoops`).
@@ -638,6 +694,9 @@ Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-tec
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Snapshot (settings and each phase's model).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (The Home Screen: the home screen's header names its scope).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Snapshot (the fields the per-state screens were drawn from).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`needsYou.audit`: a stopped audit's work, whether its conversation can be reopened, its main card and what running it again starts on).
 
 **Running and waiting time (AC-WATCH-01, 02, 06).** Derive timing from saved runs across all sessions belonging to a phase; no schema migration. Count the union of run intervals, capped at interruption or exit, as running. For an unended run not currently executing, use its last recorded output as the known boundary. Everything else from the original start through Done (or now while unfinished) is waiting, including Needs you and usage limits. Feature totals use all runs, from feature start to completion, including pauses between phases. Snapshots carry running/waiting milliseconds, the calculation time and which clock advances; the view ticks only that clock and freezes on disconnect. A running process includes tests and tool waits; this does not claim model compute time.
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Snapshot, PRD totals: the totals count requirements sessions from Start and both review stops as waiting; a plan read counts toward no PRD).
@@ -664,7 +723,7 @@ Snapshot:
                                                             leafCount: every leaf; closedCount: leaves with a Closed line, so
                                                             leafCount − closedCount are to implement; wording: UI-010 item 12)
   settings: { agent: "Claude Code", model: { value, displayName }, effort, effortLevels: [ level ] | null, modelListError?,
-             keepAwake, keepAwakeError?, worktreePath, featureBranch, baseBranch, baseBranches?: [ name ],
+             keepAwake, keepAwakeError?, keepAwakeNotNeeded?, worktreePath, featureBranch, baseBranch, baseBranches?: [ name ],
              baseCheck?: checking | ok | error, fixed, fieldErrors }
                                                            (effortLevels: the chosen model's supported levels, [] when it takes
                                                             no effort, null when Kiln has no entry for it: all five enabled;
@@ -751,6 +810,10 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 - **Effort (AC-START-06):** defaults to `high`. Claude Code never refuses an `--effort` the model can't honor: max or xhigh on a model without them quietly runs at high, and a model whose `supportsEffort` is false gets no effort at all. Kiln matches the setting to the chosen model so its records say what actually ran. Effort always shows all five buttons, as drawn; levels missing from the chosen entry's `supportedEffortLevels` are disabled (UI-011). For a model that takes effort, when the model list loads or the model changes and the saved effort isn't supported, Kiln saves the highest supported level below it, or the lowest supported level when none is below. If `supportsEffort` is false, all five are disabled, Kiln passes no `--effort`, and the model is shown without an effort wherever model and effort appear (UI-011); the saved effort is kept for the next model that takes one. A session records the effort Kiln passed, none when it passed none.
 
 ## Kiln's State on Disk
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Data Models (schema 34 adds the optional Phases run setting and records each phase’s strict dependencies and whether it runs alone).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Data Models (a phase's own workspace, branch and where it works, and the run's stop).
 
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the record gains `settings.stepsOff` and each phase's `steps`).
 
@@ -893,7 +956,7 @@ Superseded in part by: docs/prds/kiln-codex-support/kiln-codex-support-technical
 - **Instance lock and process start time (AC-MULTI-04):** against real processes: a second `kiln run` while the holder is live prints the address and starts nothing; a lock whose PID is gone, whose PID now belongs to another process (a different start time), or that is unreadable is replaced; the start-time reader on the running platform, including a command name with spaces and parentheses.
 - **Ports (AC-MULTI-02):** against a real `ports.json` and real listeners: a PRD keeps its port across runs, two repositories with the same PRD folder get different ports, a port held by another program stops `kiln run`, and a full range takes the least recently served stopped PRD's port.
 - **Account and usage (AC-WATCH-08, AC-WATCH-09):** unit tests over recorded `claude auth status --json` output (signed in, `loggedIn` false, no plan, unparseable) and a recorded `/usage` report: labels and short labels (a surface-named `weekly_scoped` row included), server order kept, rows left out (an unknown `kind`, a `weekly_scoped` row with no name), an empty list, a missing report with and without a plan, `nearLimit` at 80%, and an unrecognized shape giving `limitsError`.
-- **Keep-awake (AC-KEEP-06, AC-KEEP-07):** against the real `caffeinate`, `gnome-session-inhibit` or `systemd-inhibit` on the running platform: the tool chosen for the session type, held only while a session's process runs and keep-awake is on, released at Needs you, pause, completion and exit, and the error shown when no tool is available.
+- **Keep-awake (AC-KEEP-06, AC-KEEP-07):** against the real `caffeinate`, `gnome-session-inhibit` or `systemd-inhibit` on the running platform: the tool chosen for the session type, held only while a session's process runs and keep-awake is on, released at Needs you, pause, completion and exit, and the error shown when no tool is available. Recognizing a cloud server: over folders holding each provider's values, with and without a desktop, and against the machine the tests run on.
 - **Keep-awake on Linux desktops (optional compatibility check, not a release gate):** on Ubuntu GNOME and on KDE, with automatic suspend at its shortest timeout, a working session keeps the computer awake past the timeout. On GNOME the screen still locks and suspend from the menu still works. Closing the lid suspends on both; on KDE with systemd 257 or newer, record whether suspend from the menu is refused while a session works (PLAT-001).
 - **Origin and the pull-request check:** unit tests over each origin URL form the [Command line](#command-line-ac-cli-01-ac-cli-02-ac-start-09) accepts and rejects, and over recorded `gh pr list` output with a draft and a fork's pull request; a stand-in `gh` that records its arguments confirms every call carries `--repo`.
 - **Done check, worktree setup, the worktree path check (a relative path, `~`, a path inside the main checkout or another worktree), base check, pushed check, the `kiln run` path rules ([Command line](#command-line-ac-cli-01-ac-cli-02-ac-start-09); a path inside Kiln's worktree reaches the main checkout's record and repository name, and a path in a submodule reaches the submodule's own):** against real temporary Git repositories with a local bare repository as `origin`, never a mocked Git.

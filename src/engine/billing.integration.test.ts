@@ -316,7 +316,10 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(h.engine.record.billing!.hold).toMatchObject({ action: "resume", sessionId: wait.sessionId });
     expect(h.engine.record.phases["1"]!.wait).toMatchObject({ since: wait.since, run: wait.run, sessionId: wait.sessionId });
     expect(h.engine.latestSession("1")!.runs[0]!.limitRefusal).toEqual(first.limitRefusal);
+    // The hold's card still says which limit stopped the work and when it resets, and once the charges are allowed how to use another account (Kiln Follow Your Run UI AC-STOP-04).
+    expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", limit: { label: first.limitRefusal!.label, resetsAt: first.limitRefusal!.resetsAt }, terminal: { kind: "withheld" } });
     await h.engine.billingCommand("approval", approval(h)); await h.engine.settled(); expect(h.claudeCalls()).toHaveLength(1);
+    expect(buildSnapshot(h.engine).work![0]).toMatchObject({ limit: { resetsAt: first.limitRefusal!.resetsAt }, terminal: { also: { command: "claude auth login" } } });
     claude.queue(signedIn([usageRow("session", 100)]));
     await h.engine.resume(recoveryRequest(h.engine)); await h.engine.settled();
     expect(h.engine.latestSession("1")!.runs[1]).toMatchObject({ cause: "person_resume", billing: { route: "metered", approved: true } });

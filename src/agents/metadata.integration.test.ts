@@ -153,6 +153,53 @@ describe("Claude Code enabled-skill readiness", () => {
     expect(await read()).not.toHaveProperty("readingFailed");
   });
 
+  // Kiln Run It Again AC-RETRY-01: a check that got no answer refuses nothing, so the launch goes ahead and asks again.
+  it("keeps the model list over a read that got no answer, and calls only signed out a refused sign-in", async () => {
+    sandbox = createSandbox();
+    const { claude } = installStandIns(join(sandbox.root, "bin"));
+    const [auth, scenario, models] = ["auth.json", "scenario.json", "models.json"].map(name => join(sandbox.root, name)) as [string, string, string];
+    writeFileSync(scenario, JSON.stringify({ sessions: [] }));
+    const signIn = (email: string) => writeFileSync(auth, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email, subscriptionType: "max" }));
+    signIn("first@example.invalid");
+    const env: NodeJS.ProcessEnv = { ...sandbox.env, KILN_STANDIN_ACCOUNT: auth, KILN_STANDIN_SCENARIO: scenario };
+    info = new AgentInfo({ agentId: "claude_code", executable: { claude }, cwd: sandbox.root, claudeCwd: sandbox.root, env });
+    const forLaunch = () => info!.refreshClaudeForLaunch(sandbox.root, env, AbortSignal.timeout(10000));
+    await info.refresh();
+    const list = structuredClone(info.state.models!);
+    expect(list.length).toBeGreaterThan(0); expect(info.state.unanswered).toBeUndefined();
+
+    writeFileSync(models, JSON.stringify({ fail: "models: request timed out", modelsOnly: true })); env.KILN_STANDIN_MODELS = models;
+    for (const read of [() => info!.refresh(), () => info!.refreshClaudeModels(), forLaunch]) {
+      await read();
+      expect(info.state).toMatchObject({ models: list, blockers: [], unanswered: info.state.modelListError, modelListError: expect.stringContaining("Couldn’t load") });
+    }
+    // The next good read ends it.
+    delete env.KILN_STANDIN_MODELS; await info.refreshClaudeModels();
+    expect(info.state).toMatchObject({ models: list, modelListError: undefined, unanswered: undefined });
+
+    writeFileSync(auth, "Error: connect ETIMEDOUT");
+    for (const read of [() => info!.refresh(), forLaunch]) {
+      await read();
+      expect(info.state).toMatchObject({ models: list, blockers: [expect.stringContaining("Could not read Claude Code")], unanswered: info.state.blockers[0] });
+    }
+    // The reading on Kiln's own schedule keeps the list too.
+    signIn("first@example.invalid"); await info.refresh();
+    writeFileSync(auth, "Error: connect ETIMEDOUT"); writeFileSync(models, JSON.stringify({ fail: "models: request timed out", modelsOnly: true })); env.KILN_STANDIN_MODELS = models;
+    await info.claude.refreshAccount(); await info.refresh();
+    expect(info.state).toMatchObject({ models: list, unanswered: expect.stringContaining("Could not read Claude Code") });
+
+    // A version, a sign-out or a skill Claude Code answered about refuses the launch, whatever else got no answer.
+    env.KILN_STANDIN_VERSION = "2.1.310 (Claude Code)"; await info.refresh();
+    expect(info.state.unanswered).toBeUndefined(); await forLaunch(); expect(info.state.unanswered).toBeUndefined();
+    delete env.KILN_STANDIN_VERSION;
+    writeFileSync(auth, JSON.stringify({ loggedIn: false })); await info.refresh();
+    expect(info.state).toMatchObject({ blockers: [expect.stringContaining("Not signed in")], unanswered: undefined });
+    await forLaunch(); expect(info.state.unanswered).toBeUndefined();
+    // Another account's list is never offered for this one.
+    signIn("second@example.invalid"); await info.refresh();
+    expect(info.state.models).toBeUndefined(); expect(info.state.modelListError).toBeDefined();
+  });
+
   it("does not accept an unrelated plugin's matching skill names", async () => {
     setup(METHOD_SKILLS.map(name => `other-plugin:${name}`));
     await info!.refresh();

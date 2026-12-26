@@ -7,7 +7,7 @@
  *   auditLoopsView(engine).position   // { audit: "delivery", loop: 2, limit: 4 }
  */
 import { auditKey } from "../audit/workflow.js";
-import { closedKinds, countedLoops, limitFloor, limitOf, limitsInForce, loopSettings, loopsUsed, ranByHand, type AuditLoopSettings, type LoopKind } from "../state/audit-loops.js";
+import { closedKinds, countedLoops, limitOf, limitsInForce, loopSettings, loopsUsed, ranByHand, type AuditLoopSettings, type LoopKind } from "../state/audit-loops.js";
 import type { Engine } from "./engine.js";
 import type { LoopPosition } from "../audit/audit-names.js";
 import { sessionBatch } from "../audit/fix-plan.js";
@@ -26,9 +26,10 @@ export interface AuditLoopsView {
   settings: AuditLoopSettings;
   /** `skipped`: the limit in force is 0, so that audit does not run (Kiln Optional Implementation Steps AC-ZERO-03). */
   /** `byHand`: the run counted that audit from work done by hand; `used` counts Kiln's loops alone (Kiln Pick Up Work Built by Hand AC-HAND-02). */
-  delivery: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean; byHand?: true };
-  test: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean; byHand?: true };
-  /** `atPullRequest` is written: a change applies to a continuation. */
+  /** `underWay`: an audit of the kind has begun and isn't done, a session of its test fixes included, so a kind that is closed still has its last one to finish. */
+  delivery: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean; byHand?: true; underWay?: true };
+  test: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean; byHand?: true; underWay?: true };
+  /** `atPullRequest` is written: the limits are set for this run. */
   frozen?: { at: string };
   position?: LoopPosition;
 }
@@ -77,7 +78,8 @@ export function auditLoopsView(engine: Engine): AuditLoopsView {
   const limits = limitsInForce(record);
   const closed = closedKinds(record);
   const ledger = record.auditLoops;
-  const kind = (one: LoopKind) => ({ used: loopsUsed(ledger, one), limit: limitOf(limits, one), closed: closed[one], floor: limitFloor(record, one), skipped: limitOf(limits, one) === 0, ...(ranByHand(record, one) ? { byHand: true as const } : {}) });
+  const underWay = (one: LoopKind) => (record.completionAudits?.activities ?? []).some(audit => audit.kind === `${one}_audit` && record.phases[auditKey(audit)]?.doneAt === undefined);
+  const kind = (one: LoopKind) => ({ used: loopsUsed(ledger, one), limit: limitOf(limits, one), closed: closed[one], floor: engine.loopFloor(one), skipped: limitOf(limits, one) === 0, ...(ranByHand(record, one) ? { byHand: true as const } : {}), ...(underWay(one) ? { underWay: true as const } : {}) });
   const position = loopPosition(engine);
   return {
     settings: loopSettings(record.settings),

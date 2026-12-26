@@ -1,10 +1,12 @@
 // The Needs you there marker and the early-merge warning in real Chrome, from the built view under
 // Kiln's Content Security Policy (Kiln Build Preflight PRD, Phase 2: AC-ATTEND-01, AC-ATTEND-05):
-// the marker's text shows on pointing, keyboard focus and a press, and ticking Allow early merges
+// the marker's text shows on pointing, keyboard focus and a press, and allowing early merges
 // removes the warning. What the snapshot carries is proved in src/engine/attended-marks.integration.test.ts.
 import { afterEach, expect, it } from "vitest";
 import { documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
+import { sampleSettingsRows } from "../test-support/sample-tabs.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
 let chrome: HeadlessChrome | undefined;
@@ -43,7 +45,9 @@ it("Documents found's marker shows the Attended text on pointing, focus and a pr
   snapshot.documents!.plan!.phases[0]!.attended = ATTENDED;
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   chrome = await launchChrome();
-  await proveMarker(await chrome.open(server.address));
+  const page = await chrome.open(server.address);
+  await openTab(page, "plan");
+  await proveMarker(page);
 });
 
 it("the run's phase plan marker shows the Attended text on pointing, focus and a press", async () => {
@@ -55,44 +59,36 @@ it("the run's phase plan marker shows the Attended text on pointing, focus and a
   await proveMarker(await chrome.open(server.address, { clock: RUNNING_NOW, timeZone: "America/New_York" }));
 });
 
-it("ticking Allow early merges removes the warning, and unticking it brings it back", async () => {
+it("allowing early merges removes the warning, and turning them off brings it back", async () => {
   const snapshot = documentsFoundSnapshot();
   snapshot.documents!.plan!.phases[4]!.earlyMerge = "develop, for AC-RET-09";
-  snapshot.settings.developmentDeployments = { enabled: false, targets: [] };
+  const branches = (covered: boolean) => ({ mergeBranches: [{ label: "acme-shop", target: { repository: "github.com/acme/acme-shop", baseBranch: "develop" }, covered, setUp: false }] });
+  snapshot.settingsRows = sampleSettingsRows({}, {}, branches(false));
   server = await serveViewFixture({
     port: 0, folder: "customer-returns", snapshot,
     // The saved setting comes back as the server would answer the save.
-    respond: async (command, body) => command === "POST /api/settings" ? { status: 200, body: { ok: true, settings: { ...snapshot.settings, ...JSON.parse(body) } } } : { status: 200, body: { ok: true } },
+    respond: async (command, body) => command === "POST /api/settings" ? { status: 200, body: { ok: true, settingsRows: sampleSettingsRows({}, { earlyMerges: JSON.parse(body).earlyMerges }, branches(JSON.parse(body).earlyMerges)) } } : { status: 200, body: { ok: true } },
   });
   chrome = await launchChrome();
   const page = await chrome.open(server.address);
-  const warning = "The run will stop at Phase 3. It merges into develop early. Tick Allow early merges to keep it going.";
+  await openTab(page, "settings");
+  const warning = "The run will stop at Phase 3. It merges into develop early. Turn on Allow early merges to keep it going.";
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(warning)})`);
-  const box = `[aria-label="Early merges"] input[type="checkbox"]`;
-  // Directly beneath the checkbox, and set apart from the text around it: its own border and
-  // background, neither of which the paragraph after it or its container has (AC-ATTEND-05).
-  const look = await page.evaluate<{ follows: boolean; border: string; borderWidth: string; background: string; container: string; paragraph: string; paragraphBorder: string }>(`(() => {
-    const note = document.querySelector('.early-stop');
-    const style = getComputedStyle(note);
-    const paragraph = note.nextElementSibling;
-    return {
-      follows: note.previousElementSibling === document.querySelector('${box}').closest('label'),
-      border: style.borderTopStyle, borderWidth: style.borderTopWidth, background: style.backgroundColor,
-      container: getComputedStyle(note.parentElement).backgroundColor,
-      paragraph: getComputedStyle(paragraph).backgroundColor, paragraphBorder: getComputedStyle(paragraph).borderTopStyle,
-    };
+  const row = "[data-setting=early_merges]"; const flip = `${row} [role=switch]`;
+  // Directly beneath the setting, and set apart from the line above it by its own colour (AC-ATTEND-05).
+  const look = await page.evaluate<{ follows: boolean; colour: string; help: string }>(`(() => {
+    const note = document.querySelector('[data-early-stops]');
+    return { follows: note.previousElementSibling === document.querySelector('${row}'), colour: getComputedStyle(note).color, help: getComputedStyle(document.querySelector('${row} .help')).color };
   })()`);
   expect(look.follows).toBe(true);
-  expect(look.border).toBe("solid");
-  expect(look.borderWidth).not.toBe("0px");
-  expect(look.paragraphBorder).toBe("none");
-  expect(look.background).not.toBe(look.container);
-  expect(look.background).not.toBe(look.paragraph);
-  await page.evaluate(`document.querySelector('${box}').click()`);
+  expect(look.colour).not.toBe(look.help);
+  await page.click(flip);
+  await page.waitFor(`document.querySelector("[data-settings-tab] [role=alertdialog]")`);
+  await page.evaluate(`[...document.querySelectorAll("[data-settings-tab] [role=alertdialog] button")].find(one => one.innerText.startsWith("Yes")).click()`);
   await page.waitFor(`!document.body.innerText.includes("The run will stop at Phase 3.")`);
-  expect(await page.evaluate<boolean>(`document.querySelector('${box}').checked`)).toBe(true);
+  expect(await page.evaluate<string>(`document.querySelector('${flip}').getAttribute("aria-checked")`)).toBe("true");
   expect(server.commands.filter(command => command.startsWith("POST /api/settings"))).toHaveLength(1);
-  await page.evaluate(`document.querySelector('${box}').click()`);
+  await page.click(flip);
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(warning)})`);
   expect(page.problems).toEqual([]);
 });

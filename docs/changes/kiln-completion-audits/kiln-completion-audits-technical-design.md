@@ -23,6 +23,8 @@ Extend Kiln's foreground execution loop with delivery-audit and test-audit activ
 
 ## Architecture and Scheduling
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start (with In parallel chosen, phases an audit adds start by the schedule; an audit still starts only when every phase is done).
+
 This is an extension of the local TypeScript application; no new service, database, queue, timer or external credential is needed. Store scheduling facts beside existing private execution state. Store portable audit reports with the governing PRD, and retain immutable copies in private state when accepted. Single-engine serialization owns scheduling, result acceptance, repository additions and recovery; do not add a second lock protocol.
 
 ### One completion decision
@@ -178,6 +180,8 @@ Superseded in part by: `docs/changes/kiln-completion-checks/kiln-completion-chec
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §The launch decision (audit sessions run on the Audits choice, with the skill looked up for the launching agent).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (an audit or test-fix launch that ended before it began is launched again, up to three launches in all, before it stops).
+
 External audit prompt templates name the installed `delivery-audit` or `test-audit` skill, whole-PRD paths, round, record contract, current snapshots, prior report/continuation, repository roots and effective authority. They expressly require fresh assessment/re-grading per the method and instruct the session to finish its assigned activity, leaving the next activity to Kiln. A resumed audit's prompt quotes what the latest check of its unaccepted report found, a refusal or failed checks, with its time, including a check Kiln made at Check again after the session ended, so the session can correct it without a hand-written reply. They supply scoped commit/push authority for records, tests and permitted small fixes on the assigned feature branches. A delivery audit cannot implement its gaps.
 
 Claude Code invokes the available skill through its normal Skill mechanism; persist the tool call and its result from authoritative saved events. Missing skill or failed invocation is Needs you. Codex resolves the exact enabled installed skill path for the activity at launch rather than unconditionally invoking implement-from-requirements. Persist the discovered path/source digest and require authoritative conversation evidence of reading that skill and conducting the requested audit. Both providers retain subagent assessment/re-grade evidence and actual command/result references, including errors. Missing/incomplete authoritative history cannot be replaced by rendered success text. Follow the existing bounded transcript/history collection and workspace audit for each provider, including subagent work. Never add writable roots solely to let a provider edit private state; the CLI supplies the local interface.
@@ -198,6 +202,8 @@ Superseded in part by: [Kiln Continue Added Phases — active handback](../kiln-
 Superseded in part by: [Message Delivery and Attempt Settlement](../kiln-live-session-control/kiln-live-session-control-technical-design.md#message-delivery-and-attempt-settlement) — uncertain-message review and explicit phase/audit hand-back; acknowledgement alone keeps the hold.
 
 Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md`, §Approval and Dispatch (Claude billing safeguards and additive private billing state only).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Running the Audit Again (a person can have Kiln start a new session of a stopped audit, in the same loop and against its first snapshot).
 
 Persist activity intent, session association, submitted report attempts and accepted decision before their corresponding next action. On restart acquire the existing instance lock; settle or stop any owned live provider process before checking artifacts. Check completion first, then resume only the still-unfinished activity. For Codex retain dispatch/turn reconciliation and refuse ambiguous dispatch or cleanup; a private server exit is not proof of turn completion. For Claude retain session ID, run records, transcript and resume semantics. A valid report may be accepted after interruption even if the final process result was never saved, once current checks and workspace evidence pass.
 

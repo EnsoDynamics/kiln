@@ -35,6 +35,7 @@ Kiln stops a start only for something that would change what gets built, and nam
   - Replaces in part: AC-REPO-03 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (the passed row no longer names the PRD's repository).
   - Replaces in part: AC-SEE-04 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (this passed row's words on Documents found).
   - Replaces in part: AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (this passed row's words on Documents found with **Start from**).
+  - Superseded in part by: AC-START-06 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one line says that every check passed, in place of a row for each; the rest remains)
 - [ ] **AC-DIRTY-04 — A case that already has its own rule keeps it.** Each case in the table behaves as it does today, and AC-DIRTY-01's line is never printed beside the line the case already has.
 
   | Case | What Kiln does |

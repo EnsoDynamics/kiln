@@ -3,6 +3,7 @@
 // page say Folder missing instead of a phase state, the page shows what Kiln still knows, and
 // Check again leaves the mode once the folder is put back.
 
+import { nextViewSnapshot, viewEventReader } from "./test-support/view-event-stream.js";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +21,7 @@ import { reservePortRange } from "./test-support/os-ports.js";
 import { displayPath } from "./engine/worktree-setup.js";
 import { readSessionRecord, writePrdRecord, writeSessionRecord } from "./state/records.js";
 import { processStartTime } from "./platform/process-start-time.js";
+import { holding } from "./test-support/holds.js";
 
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
@@ -30,7 +32,7 @@ function kilnEnv(h: Harness): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(h.env).filter(([key]) => key.toUpperCase() !== "PATH"));
   return { ...env, PATH: [join(h.sandbox.root, "bin"), h.env.PATH ?? h.env.Path ?? ""].join(delimiter), KILN_NO_BROWSER: "1", KILN_PORT_RANGE: ports };
 }
-const withoutKeepAwakeError = (stdout: string) => stdout.split("\n").filter(line => !line.startsWith("✗ Can’t keep this computer awake")).join("\n");
+const withoutKeepAwakeError = (stdout: string) => stdout.split("\n").filter((line, index) => !line.startsWith("✗ Can’t keep this computer awake") && !(index === 0 && /^Kiln \d+\.\d+\.\d+/.test(line))).join("\n");
 
 /** `kiln run` until its output shows `until`, `whileRunning` against its served page, then Ctrl+C. */
 async function kilnRunUntil(h: Harness, until: (stdout: string) => boolean, whileRunning?: (page: Page, stdout: () => string) => Promise<void>, resume = true) {
@@ -250,13 +252,9 @@ describe("an unfinished run whose folder is missing", () => {
       const address = /Opened (\S+)/.exec(stdout())![1]!;
       const abort = new AbortController();
       const events = await fetch(`${new URL(address).origin}/api/events?token=${h.engine.record.token}`, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(20_000)]) });
-      const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
-      let text = ""; let state: string | undefined;
-      while (state !== "folder_missing") {
-        text += (await reader.read()).value ?? "";
-        const latest = [...text.matchAll(/^event: snapshot\ndata: (.*)$/gm)].at(-1);
-        if (latest) state = (JSON.parse(latest[1]!) as Snapshot).feature.state;
-      }
+      const readEvent = viewEventReader(events);
+      let snapshot;
+      do { snapshot = await nextViewSnapshot(readEvent); } while (snapshot.feature.state !== "folder_missing");
       abort.abort();
       await waitFor(() => stdout().includes("Set the run up again:"));
     });
@@ -474,7 +472,7 @@ describe("an unfinished run whose folder is missing", () => {
       // Pause now was pending on that session when the earlier Kiln ended.
       const at = new Date().toISOString();
       const record = h.engine.record;
-      record.liveControl = { version: 1, revision: 1, takeover: { target: { executionId: record.executionId!, activityId: "1", activityKey: "1", sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: "attempt-1" }, operationId: "hold", instructionId: "hold", requestedAt: at, state: "pending", observedAt: at, reason: "Pause now is pausing — finishing the current operation." } };
+      record.liveControl = holding({ target: { executionId: record.executionId!, activityId: "1", activityKey: "1", sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: "attempt-1" }, operationId: "hold", instructionId: "hold", requestedAt: at, state: "pending", observedAt: at, reason: "Pause now is pausing — finishing the current operation." });
       writePrdRecord(h.stateDirectory, record);
       rmSync(saved, { recursive: true, force: true });
       let busy: string | undefined;

@@ -12,6 +12,286 @@ section to the new version.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-26
+
+### Highlights
+
+- Kiln has a new interface: one page follows a run from its requirements to its merge, with a bar
+  for how far the PRD has got and a card for each piece of work.
+- A PRD can build its phases in parallel, two or three at once, and Kiln shows how much time that
+  saves and how many more tokens it uses before you choose.
+- One start page offers every model and setting before anything runs, and any PRD's choices can be
+  saved as your defaults.
+- When a session ends before the agent has its instructions, Kiln starts it again by itself, and a
+  step shows as working only while its session is running.
+- When an audit stops and its conversation can't be reopened, one button has Kiln run it again, on
+  another agent or model if you like.
+- A pull request that waits or merges shows what GitHub itself says of it.
+
+### Added
+
+- A bar across the top of a run's page goes from **Requirements** through **Phases** and **Audits**
+  to **Merge** and marks where the run is. The line above it says what Kiln is doing and the next
+  stop that will wait for you.
+- Every piece of work, from a requirements stage to the merge, has the same card: its agent, model,
+  effort and time, its steps, what the agent last said, what it is doing and its last actions, with
+  a message to the agent, **Pause** and **Watch the session**. The session's page shows everything
+  the agent said and did, in order, and finished work's page has its steps and commits.
+- **Save as my defaults** and **Go back to my defaults**, on the Models and Settings tabs, make a
+  PRD's choices the ones new PRDs start with, or return it to them.
+- Every stop, pause, review and waiting pull request has a terminal command to copy. When the
+  conversation can't be reopened, the command starts a new session that knows what is missing.
+- **Resume them all** goes on with every phase a pause stopped.
+- While a pull request waits and while it merges, its card shows what GitHub itself says: whether it
+  is up to date with its base branch or conflicts with it, how its checks stand, and whether it is
+  merged, with when Kiln last read it.
+- An account close to its limit says how many points are left and where new work goes then, and
+  shows the command that signs in to another account.
+- `kiln settings --save-as-defaults` and `--back-to-defaults`, `kiln model-defaults
+  save-as-defaults --prd` and `kiln resume --all` do the same from a terminal while a run is under
+  way. `kiln status` gives each stop's terminal command and what GitHub last said of each pull
+  request.
+- **How many phases to build at once** on the Settings tab: **One at a time**, as before, **Up to 2
+  at once** or **Up to 3 at once**. With more than one, each phase builds in a folder and branch of
+  its own, cut from the PRD's feature branch, with every repository the PRD uses. Its session brings
+  its own work into the feature branch, and the phase's last step reads **Merge back**. Kiln counts
+  the phase done once that work is in the feature branch on origin, then removes the folder and
+  branch. One that still holds work is kept, and the plan and the phase's card say where it is.
+- With more than one at once, Kiln starts each phase as soon as the phases it depends on are done,
+  including phases an audit adds and the parts of a phase that splits itself. A phase that needs
+  you, merges early or first merges in earlier work runs by itself. Changing the choice during a
+  build applies to phases that haven't started.
+- With more than one at once, a phase that needs you or waits for usage holds up only the phases
+  that depend on it. One that would start on an account at its usage limit waits for that account
+  too. A pending billing approval or a plan that can't be read starts nothing new, while the phases
+  already running finish. After a restart, one **Resume Kiln** carries on every phase that was in
+  progress.
+- With phases side by side, **Pause the run** offers **Pause now**, which pauses every running phase
+  after the command it is running, and **Pause after these phases**. A Codex phase, which can't be
+  paused part way, finishes and merges back first, and the page says so. Until the pause takes hold
+  you can take it back. Pausing one phase from its own card, or taking it over in a terminal, holds
+  up only the phases that depend on it.
+- Each number of phases at once says how much time it saves and how many more tokens it uses on this
+  plan, and a diagram shows which phases would run together.
+- With phases side by side, the heading over the cards says how many are in progress and what starts
+  next, the plan says what each phase that hasn't started waits for and tags the phases that run
+  alone, and a phase merging back says whose work it is bringing in. The home screen and the
+  terminal say the same.
+- `kiln settings --phases-run in-parallel --at-most 2|3` sets the choice from a terminal, at a
+  requirements run's final review too, before `kiln start-build`. While more than one phase is in
+  progress, `kiln status` reports each as it reports one phase, with its own controls and status
+  token, and a command that acts on one phase names it with `--phase`, by the part it is on when
+  the phase split itself. Restart any Kiln still running an earlier version
+  before using these options.
+- A session that fails to start, or ends before the agent has its instructions, is started again by
+  Kiln itself, up to three launches in all, on every agent and for every kind of session. The run's
+  page shows an ordinary start meanwhile. The session's details, and `earlier_launches` in
+  `kiln status --detail full`, list the launches that didn't get through and what Kiln found. A
+  usage limit, a billing hold or an agent that isn't installed or signed in is handled as before.
+- When the computer is too busy to say whether a session is still running, its step reads
+  **Checking session** on the run's page, the home screen and in `kiln status` instead of a running
+  timer, and says why. Kiln checks again every five seconds and starts nothing in its place
+  meanwhile. `kiln status --json` lists these under `unconfirmed_sessions`, and `working_sessions`
+  counts only the sessions Kiln has confirmed.
+- When Kiln can't tell whether an instruction finished, such as a model choice for every PRD that it
+  was killed in the middle of saving, a card directly under the bar names it, says where it
+  came from and when, and offers **Stop waiting and check the run**. That records the instruction as
+  not finished, reads the run again and shows where it stands, starting nothing. `kiln stop-waiting`
+  does the same, `kiln status` reports `held_instruction`, and every button or command refused
+  meanwhile says which instruction holds it back.
+- A stopped delivery audit or test audit whose conversation can't be reopened now has **Have Kiln
+  run the audit again** on its card. The button starts a new session of the same audit, which is told what
+  the earlier one said, committed and added to the plan, and carries on from there. **Change** picks
+  another agent, model or effort for that audit alone, and you can add a note. While the
+  conversation can be reopened, its card offers **Resume** as before.
+- `kiln run-audit-again` does the same from the command line, with an optional note and
+  `--agent`, `--model` and `--effort`.
+
+### Changed
+
+- One start page with **Plan**, **Models** and **Settings** tabs replaces Documents found, the
+  requirements plan and the review screens, and the run's page keeps the same three tabs. At a
+  review a fourth, **Review**, holds the review and your feedback. Settings that can't change any
+  more stay in place and say why.
+- A PRD's models are changed on its **Models** tab, for that PRD only. **Model defaults** no longer
+  switches between every PRD and one PRD.
+- **Auto merge when done** is now **Final pull request**, with **Wait for me** or **Merge
+  automatically**, and **Wait for me at the early review** is **Early stakeholder review**. Letting
+  Kiln merge asks first, naming the branches it would merge into.
+- The pages no longer list what starting lets Kiln do. The README keeps the list.
+- A run whose pull request waits for you reads **Needs you** until it is merged.
+- **Mark phase N done anyway** stands beside **Check again** once a check still finds something
+  missing or can't finish, says exactly what is passed over, and asks for no reason.
+- **Pause** acts as soon as you pick one of its two choices, without a further question.
+- `kiln run` prints its version first, as `kiln --version` gives it. While it checks where a run
+  stands, the line it shows says what it is checking and, after five seconds, counts them, so a slow
+  start no longer looks like a hang.
+- The home screen no longer slows to a crawl near the end of reading a folder of repositories. It
+  asks Git about all of a repository's branches at once and reads documents that several branches
+  share once, rather than reading every branch one by one.
+- Starting from source material no longer stops at "That branch already exists" when the branch
+  name is left over from work already merged: Kiln proposes the next free name (`-2`, `-3`) and says
+  why. A name held by a branch with unmerged work now says where that branch is, how many commits
+  it has that the base lacks and its last commit, with one button for the next free name.
+- Above the title, a run's page says which shared branch its source material is on before Start,
+  and names the feature branch once it has started.
+- With more than one phase at once and fallbacks used near a usage limit, an account's threshold comes down
+  5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+- When all three launches of a session end before the agent has its instructions, the stop says what
+  Kiln found and that it tried again by itself, whichever step it is. A preflight still doesn't stop
+  the run: it ends as No report, and its row says the same.
+- On an Amazon EC2, Azure or Google Compute Engine server with no desktop installed, Kiln no longer
+  shows **Keep this computer awake** or prints "Can’t keep this computer awake", because those
+  servers don't go to sleep when idle. Older EC2 types such as T2, and every other computer, are
+  unchanged.
+
+### Fixed
+
+- Reading an Antigravity CLI account's plan now works on Linux and other setups where `agy` keeps
+  its sign-in token in a file instead of a system keyring, so the account no longer stays at
+  **Plan unknown**.
+- A long message you sent, such as a review reply pasted as feedback, no longer stretches the page. It
+  scrolls in its own box, with all of its text there, and what your feedback changed still shows in
+  full.
+- A build whose repository holds a symbolic link, such as a `CLAUDE.md` that points at `AGENTS.md`,
+  no longer stops before its audits with "Path escapes assigned repository or is not a regular
+  file". Kiln records the link itself and never follows it. A run already stopped there carries on
+  with **Check again** once it is on this version.
+- **Update Kiln** waits until the page can tell you which builds will keep running.
+- The terminal and `kiln status` name a requirements stage by its number, such as "stage 2", and no
+  longer by the key Kiln saves it under.
+- A pause set for the end of a phase takes hold there even when the next step can't start: a phase
+  whose repository Kiln can't add, a plan or GitHub it can't read, an audit it can't get ready, or
+  an item for you before the final pull request.
+- Claude Code's own notice that a usage limit is reached, or that its API failed, no longer takes the
+  place of what Claude last said.
+- A pause that is set takes hold even when a pull request that is already open would complete the
+  run.
+- A run that finishes a second time waits for its new pull request, decides again whether to merge it
+  by itself, and shows that merge rather than the earlier one's.
+- Feedback sent while Kiln refreshes a review, from the page or with `kiln feedback`, keeps your
+  choice of what comes next, and so does a pause between the final review and the build.
+- A start on an existing branch lists every problem with that branch at once, and is no longer held
+  by a repository that only your checkout's plan names.
+- **Check again** finds a Codex CLI or Antigravity CLI you installed after opening Kiln.
+- At a review, a feature branch that has newer commits on origin is named as what holds the start,
+  with the command that brings them in, instead of the button being refused.
+- When Kiln closes while a finished run goes on, the terminal says what was under way, such as
+  preparing the new phases, and no longer that the run is complete. `kiln status` no longer says
+  "Not started" while Kiln sets a run up.
+- After a Start that failed, the page reads the phase plan again rather than keeping the one that
+  Start read.
+- A requirements stage marked done with a check waived stays in the plan and says so, and a phase
+  skipped by a waiver counts as done.
+- **Pause now** stops a background command that Antigravity CLI reported just before its
+  turn ended, even if the next process scan hadn't run yet.
+- Kiln stays responsive during handback by saving progress once when it replays a Claude Code
+  session's recorded events.
+- A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
+  with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
+  phase on such a branch as closed during the run.
+- A launch that failed no longer leaves the button or command that started it waiting for a result,
+  which held back every later instruction. When Claude Code ends without saying whether it had its
+  instructions, Kiln says so, doesn't send them again by itself, and **Check again** settles it from
+  the saved conversation.
+- When Codex refuses to start a session you asked for, such as while it is signed out, the run takes
+  your next instruction again without restarting Kiln. A command whose session a check held back now
+  says what the check found.
+- Kiln no longer crashes when the computer has too many files open for a check it makes before a
+  session starts. It makes the check again.
+- A step no longer shows as working, with its timer running, after its session has ended. Kiln now
+  checks every five seconds that each session is still running, so an open page changes by itself
+  within a few seconds. Nor does a step that is waiting for a billing approval, a pause, an exit or
+  **Resume Kiln** before it can start.
+- A home screen page whose Kiln has stopped answering says so within 15 seconds, instead of showing
+  its runs as working with their times going up. A page that has lost its Kiln no longer names a
+  step, a pause or an exit as still under way.
+- When Kiln can't save an instruction you give it, such as on a full disk, the run's page and
+  `kiln status` now say that Kiln has to be started again, once the step it is on ends. The page used
+  to go on showing that step as working.
+- A Kiln started again after a crash no longer shows a session that is gone as working, or refuses
+  every button and command because of it. It records the session as ended and goes on from there,
+  including starting a session again that ended before the agent had its instructions.
+- A Kiln started again reads from the run's record whether an instruction it was killed in the middle
+  of took effect: a pause, **Continue**, **Start the build**, **Merge**, feedback, an exit, or a change
+  of settings or model. One that didn't no longer holds up the run or is reported as done.
+- **Exit Kiln** and `kiln exit` are no longer refused, or left waiting, because Kiln can't tell
+  whether another instruction finished. The run's exit page still names the step it would interrupt.
+- When Kiln can't resume a session because its conversation has gone, the stop describes the session's
+  latest run instead of an older one, and no longer says Kiln was interrupted when the
+  session had ended at a usage limit.
+- **Pause now** on an Antigravity CLI session no longer leaves a command running that it says was stopped,
+  when the session ended just after starting it.
+- A Codex conversation whose saved file is gone no longer offers **Resume** again and again. The page
+  now says Codex no longer has it and offers what works without it.
+- Work started from a brief or an intake record goes by its PRD's title once the PRD is written.
+  Until then its name leaves out a "Brief", "Business Intent" or "Requirements Intake" label
+  before or after it, set off by a colon or dash. Runs already started change too.
+- `kiln delivery status` answers on a long run instead of timing out, so a phase can still record
+  its delivery assessment. If reading every session's commands takes more than 90 seconds, it reads
+  the current phase's first and says the list is incomplete.
+- A change made on a run's page is no longer refused with "The observed execution or control state
+  changed" because Kiln's answer to an earlier change reached the page late.
+- **Model defaults** no longer saves a threshold you were still typing when you reload or close the
+  page, when Kiln exits, or when the page loses its connection to Kiln.
+- On Linux, a Ctrl+C in the home screen's terminal that only asks before interrupting work no longer
+  makes a repository's lines disappear from the list. It could end a Git command that Kiln was just
+  starting.
+- A PRD whose `Replaces:` or `Superseded by:` line names a document in another repository starts
+  instead of stopping with "Linked document is missing". Write it as
+  ``in the `billing` repository's `docs/refunds.md` ``; Kiln lists the document on the Settings
+  tab and tells the agent. A path missing from the PRD's own repository still stops Kiln, and the
+  message now names the document that points at it and says how to name another repository.
+- A Codex session's file changes and tool calls no longer show twice, once as raw JSON.
+- `kiln status` says of each pull request whether it is merged or was closed without merging. After
+  a restart it also gives the terminal command of work that was waiting for usage.
+- On the Folder missing page, models can be changed again before you start.
+- When a Cursor CLI or Antigravity CLI session ends in an error, its stop gives the reason as Kiln's
+  and keeps what the agent really said last.
+- A stop keeps its usage limit, its reset time and the command for another account when Kiln
+  couldn't read the repository or GitHub after the session ended.
+- **Check again** tests what stopped Kiln in more cases: a repository or folder it can't get ready, a
+  missing Enso Method skill, and a launch Codex refused. If the problem is still there, you can go
+  on without fixing it.
+- Feedback sent from a session's card or page during a review also asks what comes next, and a choice
+  to start the build no longer stands once your feedback sends the PRD back to an earlier stage.
+- The terminal's last line says a finished run needs you while its pull request waits or was closed,
+  and names every phase that was in progress, not only one.
+- **Check again** at the start drops early merges agreed for a repository the plan no longer names,
+  so they no longer block the start.
+- When Kiln can't read your account, the run says it keeps trying and carries on by itself, not that
+  billing needs a decision.
+- After an audit adds phases, the plan shows the delivery audit that checks them.
+- Claude Code or Codex picked before Kiln has read its models starts on the model Kiln recommends once
+  they are read, where it used to stay empty.
+- A model chosen for the **Next stage** before the start is kept when the plan arrives.
+- After a pause, and while an agent hasn't answered yet, the plan and the Accounts card go by the work
+  that really comes next, a preflight included, when they say what it starts on.
+- **Model defaults** offers the models of an agent whose list is read after the page opened, and a
+  fallback you remove while it is still being saved stays removed.
+- `kiln model-defaults use-defaults --prd` keeps what finished work ran with. Kiln does that itself
+  while it is running for the PRD, and the command says when it has to be.
+- A finished run that is working again lets you change the models of what is still to run, and the
+  Accounts card shows the account the next work uses.
+- A question from the session that prepares a phase's prerequisites is shown on its card.
+- When Kiln itself found the problem, the stop's terminal command always starts a session that is told
+  of it, where some reopened a conversation that knew nothing of it.
+- A phase plan that can't be read stands above the cards whenever Kiln meets it, a repository Kiln
+  can't add stands on its own phase's card, and a finished phase that stops again beside others has a
+  card.
+- After a restart, the card says which work can't carry its conversation on and what still holds each.
+  A preflight goes on ahead of a phase that waits for usage.
+- **Carry on without fixing it** and **Mark … done anyway** come at stops where they never did, or
+  came once, such as an agent that can't start and an audit that can't be made ready. The question
+  names what really starts next.
+- Long PRD, model, tool, folder and repository names no longer push a page wider than a phone, and a
+  long command or message that is cut can be opened to the whole of it.
+- On a build whose plan names repositories that aren't set up yet, as when the run began at a
+  requirements stage or the plan gained a repository after Start, the preflight reported adding
+  them as an item to settle, and **Check Preflight again** reported it again. The preflight is now
+  told which repositories Kiln sets up before which phase, and which phase will stop on one Kiln
+  can't find.
+
 ## [1.7.1] - 2026-12-21
 
 ### Highlights

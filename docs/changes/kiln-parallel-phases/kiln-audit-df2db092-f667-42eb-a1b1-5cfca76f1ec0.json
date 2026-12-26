@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "df2db092-f667-42eb-a1b1-5cfca76f1ec0",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes for batch 3 of 7 of the Kiln Parallel Phases test audit (whole PRD), tests committed at ae9ee371. AC-PAGE-05 rose from Weak to Adequate (2 of 2), re-graded by a fresh reviewer. AC-PAGE-03 rose from 9 to 24 of 26 stated parts and AC-PAGE-01 from 25 to 27 of 29: every part this batch worked is covered, but the re-grades named new ones (a phase that runs alone about to start, and that row's rank, for AC-PAGE-03; each running card's own steps and link, and a waiting card offering no Check again, for AC-PAGE-01), so both stay Weak and lead batch 4 with AC-PAGE-04 and AC-PAGE-02. Every new test was seen red twice against its break. The full integration suite ran 3093 passed, 2 skipped and 1 failed under load in 89 minutes; the failure is an AC-CLI-01 pausing test untouched by this batch that passes twice run alone. 18 criteria remain Weak in 4 batches.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-PAGE-05"],
+  "fixBatches": [
+    { "criteria": ["AC-PAGE-01", "AC-PAGE-03", "AC-PAGE-04", "AC-PAGE-02"] },
+    { "criteria": ["AC-STOP-02", "AC-STOP-03", "AC-AUDIT-01"] },
+    { "criteria": ["AC-THRESH-01", "AC-CARD-01", "AC-THRESH-03", "AC-TREE-03"] },
+    { "criteria": ["AC-EST-01", "AC-EST-02", "AC-EST-04", "AC-MODE-01", "AC-MODE-02", "AC-MODE-04", "AC-MODE-05"] }
+  ]
+}

@@ -11,6 +11,7 @@ import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
 import { boundPort } from "../test-support/os-ports.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
+import { soleHold } from "../test-support/holds.js";
 
 const darwin = it.skipIf(process.platform !== "darwin");
 let h: Harness; let server: LocalServer | undefined; let origin: string;
@@ -41,7 +42,7 @@ async function pausedStage(sessions: Record<string, unknown>[]) {
   expect((await post("live/take-over", { instructionId: "pause-stage", target })).status).toBe(202);
   writeFileSync(release, "done");
   await h.engine.settled();
-  await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; }, 15_000);
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; }, 15_000);
   return target.activityKey;
 }
 

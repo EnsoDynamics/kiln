@@ -35,6 +35,7 @@ Pause now is the existing safe takeover, renamed and re-presented. The hold, its
 
 ## The Stop and Cancel
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing, The run (in a parallel run, the run's Cancel withdraws each hold the run's Pause now wrote that hasn't reached its stop; a phase paused by its own Pause now keeps its hold).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
 
 Replaces in part: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Safe Checkpoint and Release (a pending takeover hold can be withdrawn before its stop).
@@ -61,11 +62,14 @@ The take-over receipt stays `takeover_requested`; the cancel receipt records `ta
 
 ## The Pause Now State
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing (in a parallel run, a hold per phase, and the run pause beside them; one phase's panel says the others carry on while another runs or can start).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Stage Sessions, pausing a requirements stage).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §After-Delivery Activities, "No live controls" (Pause now is withheld while the merge session runs, with the reason the page prints), and §Closing-Audit Names (an audit's label in the pause panel and the paused page's eyebrow).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Showing Working Only While It Is (once the pausing session's process has ended, the phase plan row leaves its running pill for a non-spinning Pausing pill, the header and session-page Pausing pills stop spinning while keeping the words "Pausing {activity}", and while Kiln can't confirm the session the pause panel shows that Kiln is checking the session rather than a running command).
 
 Replaces in part: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Snapshot and browser (the pause panel's heading, choices and narrow-screen order, and the requested and completed takeover wording, for a hold that is not delivery recovery).
 
@@ -120,7 +124,13 @@ The session page takes its pill, back link, phase circle and pause panel from th
 
 ## The Paused Page
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Run's Page (reached from a card while more than one phase holds a place).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing, The run (in a parallel run, Resume on any paused phase ends the run's Pause now; the other paused phases stay paused).
+
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §An activity that hasn't started goes on in a new session and §Snapshot (for an activity that hasn't started, **Resume {activity}** launches a new session on its current choice and gives it any note, instead of calling the takeover resume of the same conversation, and the terminal column's released command reopens the saved conversation only while its current choice is the one that session ran on, otherwise it is the fresh-session command for its current choice's agent).
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Pausing and Going On (a card on the run page).
 
 Replaces in part: `docs/changes/kiln-run-restart/kiln-run-restart-technical-design.md`, §A Held Phase That Can't Be Reopened (for a Pause now hold, the page's header is the Paused header and the page shows no checks).
 

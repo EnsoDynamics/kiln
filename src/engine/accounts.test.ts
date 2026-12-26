@@ -2,6 +2,7 @@
 // entry is, tags and order, limit names, threshold marks, what happens next, a fallback in use and
 // the billing line, from contexts as the engine gathers them. The same rules through real engine
 // states: accounts.integration.test.ts.
+import { closenessWords } from "../../view/src/lib/accounts.js";
 import { describe, expect, it } from "vitest";
 import type { BillingCard } from "../billing/cards.js";
 import type { AccountReading, AccountReadingLimit } from "./account-readings.js";
@@ -28,7 +29,7 @@ const reading = (agentId: AccountReading["agentId"], change: Partial<AccountRead
 /** Claude Code first, Codex Fallback 1, Cursor CLI installed and not used: Phase 3 runs on Claude Code. */
 function context(change: { [K in keyof AccountsContext]?: AccountsContext[K] | undefined } = {}, subject: Partial<NonNullable<AccountsContext["subject"]>> = {}): AccountsContext {
   const built = {
-    readings: [reading("claude_code"), reading("codex"), reading("cursor")], installed: ["claude_code", "codex", "cursor"], needed: ["claude_code", "codex"], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false,
+    readings: [reading("claude_code"), reading("codex"), reading("cursor")], installed: ["claude_code", "codex", "cursor"], needed: ["claude_code", "codex"], named: [], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false,
     subject: { name: "phase 3", inUse: true, agentId: "claude_code", model: "opus", positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "codex", slot: 1 }], ...subject },
     ...change,
   };
@@ -202,80 +203,110 @@ describe("limit names, marks and the headline (AC-ACCT-03, AC-ACCT-04, AC-NEXT-0
   });
 });
 
-describe("what happens next (AC-NEXT-02)", () => {
-  const close = (percent: number, next: AccountsContext["next"]) => entryOf(buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(percent) }), reading("codex")], next }), []), "claude_code").next;
+describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)", () => {
+  const CURSOR = { agentId: "cursor" as const, model: "composer-2.5" };
+  /** Phase 4 next, its choices in order: `usedUp` names the agents a launch would pass over, and `starts` where it goes. */
+  const nextWork = (percent: number, { usedUp = [], starts = CLAUDE, then = CODEX, choices = [CLAUDE, CODEX] }: { usedUp?: string[]; starts?: RoutePick; then?: RoutePick; choices?: RoutePick[] } = {}, change: Parameters<typeof context>[0] = {}, subject: Parameters<typeof context>[1] = {}) =>
+    buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(percent) }), reading("codex"), reading("cursor")], next: { name: "phase 4", choices: choices.map(choice => ({ ...choice, ...(usedUp.includes(choice.agentId) ? { usedUp: true as const } : {}) })), preview: adjust => adjust?.past ? then : starts }, ...change }, subject), []);
+  const claude = (view: ReturnType<typeof buildAccounts>) => entryOf(view, "claude_code").closeness;
 
-  it("close names where the next activity starts once this account is past its threshold; past where it starts now", () => {
-    expect(close(84, { name: "the next phase", preview: preview(CLAUDE, CODEX, 84) })).toEqual({ state: "close", limit: "Weekly", activity: "the next phase", to: { agentId: "codex", agent: "Codex" } });
-    expect(close(97, { name: "the next phase", preview: preview(CLAUDE, CODEX, 97) })).toEqual({ state: "past", limit: "Weekly", activity: "the next phase", to: { agentId: "codex", agent: "Codex" } });
-    // The fallback can't be used: it stays.
-    expect(close(97, { name: "the next phase", preview: preview(CLAUDE, CLAUDE, 97) })).toEqual({ state: "past", limit: "Weekly", activity: "the next phase", stays: true });
-    // Below 80%, no line.
-    expect(close(70, { name: "the next phase", preview: preview(CLAUDE, CODEX, 70) })).toBeUndefined();
+  it("starts at 80%, or within 5 points of the mark when that comes first, and counts the points left", () => {
+    expect(claude(nextWork(79))).toBeUndefined();
+    expect(claude(nextWork(80))).toEqual({ state: "close", points: 15, mark: 95, percent: 80, limit: "Weekly", activity: "phase 4", fallback: true, to: { agentId: "codex", agent: "Codex" } });
+    const low = { thresholds: { ...THRESHOLDS, claude_code: 60 } };
+    expect(claude(nextWork(54, {}, low))).toBeUndefined();
+    expect(claude(nextWork(55, {}, low))).toMatchObject({ state: "close", points: 5, mark: 60 });
   });
 
-  it("says close from 80% up to one below the threshold and past at it, and that it stays when the next activity starts here either way", () => {
-    const next = (percent: number) => ({ name: "the next phase", preview: preview(CLAUDE, CODEX, percent) });
-    expect(close(80, next(80))).toEqual({ state: "close", limit: "Weekly", activity: "the next phase", to: { agentId: "codex", agent: "Codex" } });
-    expect(close(79, next(79))).toBeUndefined();
-    expect(close(94, next(94))).toMatchObject({ state: "close", limit: "Weekly" });
-    expect(close(95, next(95))).toMatchObject({ state: "past", limit: "Weekly" });
-    // Close, and the fallback can't take the next activity once this account is past: it stays.
-    expect(close(84, { name: "the next phase", preview: preview(CLAUDE, CLAUDE, 84) })).toEqual({ state: "close", limit: "Weekly", activity: "the next phase", stays: true });
+  it("names nowhere to go when no other choice could take the work", () => {
+    expect(claude(nextWork(84, { then: CLAUDE }))).toEqual({ state: "close", points: 11, mark: 95, percent: 84, limit: "Weekly", activity: "phase 4", fallback: true });
   });
 
-  it("says today's line from 80% under Never, Always or one model, and nothing below it", () => {
-    const today = (policy: AccountsContext["policy"], percent: number) => entryOf(buildAccounts(context({ policy, thresholds: undefined, readings: [reading("claude_code", { limits: claudeLimits(percent) }), reading("codex")], next: { name: "the next phase", preview: () => CLAUDE } }), []), "claude_code").next;
-    // One model reads as never.
-    for (const policy of ["never", "everything"] as const) {
-      expect(today(policy, 80)).toEqual({ state: "close_to_limit", limit: "Weekly" });
-      expect(today(policy, 79)).toBeUndefined();
-    }
+  it("says past the mark where the work starts, naming the other accounts used up on the way", () => {
+    expect(claude(nextWork(97, { usedUp: ["claude_code"], starts: CODEX }))).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 4", fallback: true, to: { agentId: "codex", agent: "Codex" } });
+    const both = nextWork(97, { usedUp: ["claude_code", "codex"], starts: CURSOR, choices: [CLAUDE, CODEX, CURSOR] });
+    expect(claude(both)).toMatchObject({ to: { agent: "Cursor CLI" }, usedUp: ["Codex"] });
+    expect(entryOf(both, "codex").closeness).toBeUndefined();
+    // No other choice can take it: it still starts there.
+    const stays = claude(nextWork(97, { usedUp: ["claude_code", "codex"] }));
+    expect(stays).toMatchObject({ state: "past", usedUp: ["Codex"] });
+    expect(stays).not.toHaveProperty("to");
   });
 
-  it("reads the limits counted for the model the next activity starts on here, else for the model the activity runs on", () => {
-    const FABLE = "claude-fable-5-2";
-    const limits: AccountReadingLimit[] = [{ label: "Weekly · Fable", kind: "weekly_scoped", state: "read", percent: 97, scope: { by: "model", name: "Fable" } }, { label: "Weekly", kind: "weekly_all", state: "read", percent: 40 }];
-    const line = (subjectModel: string, next: AccountsContext["next"]) => entryOf(buildAccounts(context({ readings: [reading("claude_code", { limits }), reading("codex")], next }, { model: subjectModel }), []), "claude_code").next;
-    // The activity runs on Opus; the next one starts here on Fable, whose limit is past.
-    expect(line("opus", { name: "the next phase", preview: () => ({ agentId: "claude_code", model: FABLE }) })).toEqual({ state: "past", limit: "Weekly · Fable", activity: "the next phase", stays: true });
-    // The activity runs on Fable; the next one starts here on Opus, for which the Fable limit doesn't count.
-    expect(line(FABLE, { name: "the next phase", preview: () => CLAUDE })).toBeUndefined();
-    // The next one starts on Codex anyway, so the line names nothing next and reads for the model the activity runs on.
-    expect(line(FABLE, { name: "the next phase", preview: () => CODEX })).toEqual({ state: "past", limit: "Weekly · Fable" });
-    expect(line("opus", { name: "the next phase", preview: () => CODEX })).toBeUndefined();
+  it("also says how close the account it starts on is", () => {
+    const view = nextWork(97, { usedUp: ["claude_code"], starts: CODEX, then: CURSOR, choices: [CLAUDE, CODEX, CURSOR] }, { readings: [reading("claude_code", { limits: claudeLimits(97) }), reading("codex", { limits: [{ label: "codex · primary", kind: "codex:primary", state: "read", percent: 92, durationMinutes: 300 }] }), reading("cursor")] });
+    expect(claude(view)?.state).toBe("past");
+    expect(entryOf(view, "codex").closeness).toMatchObject({ state: "close", points: 3, limit: "5-hour", to: { agent: "Cursor CLI" } });
   });
 
-  it("says past for a limit at a threshold below 80, and nothing below that threshold", () => {
-    const low = (percent: number) => entryOf(buildAccounts(context({ thresholds: { ...THRESHOLDS, claude_code: 60 }, readings: [reading("claude_code", { limits: claudeLimits(percent) }), reading("codex")], next: { name: "phase 4", preview: preview(CLAUDE, CODEX, percent, 60) } }), []), "claude_code");
-    expect(low(65).next).toEqual({ state: "past", limit: "Weekly", activity: "phase 4", to: { agentId: "codex", agent: "Codex" } });
-    expect(low(65).limits[1]).toMatchObject({ past: true, near: false });
-    expect(low(60).next).toMatchObject({ state: "past", limit: "Weekly" });
-    expect(low(55).next).toBeUndefined();
+  it("starts at 80% of the limit itself without a fallback, with nowhere to go", () => {
+    const alone = { policy: "never" as const, thresholds: undefined };
+    expect(claude(nextWork(79, { choices: [CLAUDE] }, alone))).toBeUndefined();
+    expect(claude(nextWork(84, { choices: [CLAUDE] }, alone))).toEqual({ state: "close", points: 16, mark: 100, percent: 84, limit: "Weekly", activity: "phase 4", fallback: false });
+    expect(claude(nextWork(100, { choices: [CLAUDE] }, alone))).toMatchObject({ state: "past", mark: 100, fallback: false });
   });
 
-  it("says only close or past when the next activity starts elsewhere anyway, its start is unknown, or none follows (NEXT-001)", () => {
-    expect(close(84, { name: "the pull request", preview: () => CODEX })).toEqual({ state: "close", limit: "Weekly" });
-    expect(close(97, { name: "phase 4", unknown: true })).toEqual({ state: "past", limit: "Weekly" });
-    expect(close(97, undefined)).toEqual({ state: "past", limit: "Weekly" });
+  it("reads the limits counted for the model the work would run on there", () => {
+    const limits: AccountReadingLimit[] = [{ label: "Weekly", kind: "weekly_all", state: "read", percent: 40 }, { label: "Weekly · Fable", kind: "weekly_scoped", state: "read", percent: 88, scope: { by: "model", name: "Fable" } }];
+    const on = (model: string) => { const pick = { agentId: "claude_code" as const, model }; return claude(nextWork(0, { choices: [pick, CODEX], starts: pick }, { readings: [reading("claude_code", { limits }), reading("codex")] })); };
+    expect(on("claude-fable-5-2")).toMatchObject({ state: "close", points: 7, limit: "Weekly · Fable" });
+    expect(on("opus")).toBeUndefined();
   });
 
-  it("takes a held decision's or recovering attempt's pick, with no preview: stays when it is this account's, whatever it reads", () => {
-    expect(close(97, { name: "phase 4", pick: CLAUDE })).toEqual({ state: "past", limit: "Weekly", activity: "phase 4", stays: true });
-    expect(close(97, { name: "phase 4", pick: CODEX })).toEqual({ state: "past", limit: "Weekly" });
+  it("stands on an account no work is on, and not on the one in use when the next work goes elsewhere", () => {
+    const view = nextWork(88, { choices: [CLAUDE, CURSOR], then: CURSOR }, { readings: [reading("claude_code", { limits: claudeLimits(88) }), reading("codex", { limits: [{ label: "codex · primary", kind: "codex:primary", state: "read", percent: 93, durationMinutes: 300 }] }), reading("cursor")] }, { agentId: "codex" });
+    expect(entryOf(view, "claude_code")).toMatchObject({ shown: "named", closeness: { state: "close" } });
+    expect(entryOf(view, "codex")).toMatchObject({ shown: "in_use" });
+    expect(entryOf(view, "codex").closeness).toBeUndefined();
   });
 
-  it("reads only limits counted for the model: a limit scoped to another model keeps its mark but sets no line", () => {
-    const limits: AccountReadingLimit[] = [{ label: "Weekly · Fable", kind: "weekly_scoped", state: "read", percent: 97, scope: { by: "model", name: "Fable" } }, { label: "Weekly", kind: "weekly_all", state: "read", percent: 40 }];
-    const view = buildAccounts(context({ readings: [reading("claude_code", { limits })], next: { name: "the next phase", preview: () => CLAUDE } }), []);
-    expect(entryOf(view, "claude_code").next).toBeUndefined();
-    expect(entryOf(view, "claude_code").limits[0]).toMatchObject({ past: true });
+  it("names where new work goes after a choice settled already, and never says no other could take it", () => {
+    const pick = { pick: CLAUDE };
+    const settled = (percent: number, choices: (RoutePick & { usedUp?: true; unusable?: true })[]) => claude(nextWork(percent, {}, { next: { name: "phase 4", ...pick, choices, preview: () => choices.find(one => one !== choices[0] && !one.unusable) ?? CLAUDE } }));
+    expect(settled(90, [CLAUDE, CODEX])).toMatchObject({ state: "close", points: 5, to: { agent: "Codex" } });
+    expect(settled(97, [CLAUDE, CODEX])).toMatchObject({ state: "past", settled: true });
+    expect(closenessWords({ agent: "Claude Code", closeness: settled(97, [CLAUDE, CODEX])! })).toEqual({ headline: "Phase 4 still starts on Claude Code", detail: "Claude Code’s weekly limit is at 97%." });
+    // With no other choice that could, it says so.
+    expect(closenessWords({ agent: "Claude Code", closeness: settled(97, [CLAUDE, { ...CODEX, unusable: true }])! })!.detail).toContain("No other choice can take it.");
   });
 
-  it("says today's line under Never, Always or one model, and only on the lead entry", () => {
-    const view = buildAccounts(context({ policy: "everything", thresholds: undefined, readings: [reading("claude_code", { limits: claudeLimits(84) }), reading("codex", { limits: [{ label: "codex · primary", kind: "codex:primary", state: "read", percent: 90, durationMinutes: 300 }] })] }), []);
-    expect(entryOf(view, "claude_code").next).toEqual({ state: "close_to_limit", limit: "Weekly" });
-    expect(entryOf(view, "codex")).not.toHaveProperty("next");
+  it("names the agent the limit hands work to while fallbacks are used for everything", () => {
+    const everything = { policy: "everything" as const, thresholds: undefined };
+    const view = (choices: (RoutePick & { unusable?: true })[]) => claude(nextWork(84, { starts: CLAUDE, then: CLAUDE, choices }, everything));
+    expect(view([CODEX, CLAUDE, CURSOR])).toMatchObject({ state: "close", points: 16, to: { agent: "Cursor CLI" } });
+    expect(view([CODEX, CLAUDE, { ...CURSOR, unusable: true }])).not.toHaveProperty("to");
+  });
+
+  it("has no line with no work next, or while Kiln can't tell whether it started", () => {
+    for (const next of [undefined, { name: "phase 4", unknown: true as const }]) expect(nextWork(97, {}, { next }).entries.some(one => one.closeness)).toBe(false);
+  });
+
+  it("stays on a choice already made for it", () => {
+    expect(claude(nextWork(97, {}, { next: { name: "phase 4", pick: CLAUDE } }))).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 4", fallback: true });
+  });
+});
+
+describe("what the card shows of each account (Kiln Follow Your Run UI AC-ACCOUNTS-01)", () => {
+  const shown = (view: ReturnType<typeof buildAccounts>) => Object.fromEntries(view.entries.map(one => [one.agentId, one.shown]));
+  it("shows the one in use, one line for each the choices name, and the rest under Show every limit", () => {
+    expect(shown(buildAccounts(context({ named: ["claude_code", "codex", "cursor"] }), []))).toEqual({ claude_code: "in_use", codex: "named", cursor: "named", antigravity: "other" });
+    // Nothing in progress: the account the next work would run on.
+    expect(shown(buildAccounts(context({ named: ["claude_code", "codex"] }, { inUse: false, agentId: "codex" }), []))).toMatchObject({ claude_code: "named", codex: "in_use", cursor: "other" });
+    // Phases at once: every account one is on, not the next phase's.
+    expect(shown(buildAccounts(context({ several: true, phasesOn: { codex: { count: 1, first: 0 }, cursor: { count: 1, first: 1 } }, named: ["claude_code", "codex", "cursor"] }, { inUse: false }), []))).toMatchObject({ claude_code: "named", codex: "in_use", cursor: "in_use" });
+  });
+
+  it("shows the account the last work ran on once nothing is in progress or next", () => {
+    const { subject: _subject, ...rest } = context({ named: ["claude_code", "codex"] }); void _subject;
+    expect(shown(buildAccounts({ ...rest, last: "codex" }, []))).toMatchObject({ claude_code: "named", codex: "in_use" });
+  });
+
+  it("says where new work goes from each account", () => {
+    const three = { positions: [{ agentId: "claude_code" as const, slot: 0 }, { agentId: "codex" as const, slot: 1 }] };
+    const falls = (view: ReturnType<typeof buildAccounts>) => ["claude_code", "codex", "cursor"].map(agentId => entryOf(view, agentId).falls);
+    expect(falls(buildAccounts(context({}, three), []))).toEqual([{ agentId: "codex", agent: "Codex" }, "nowhere", undefined]);
+    expect(falls(buildAccounts(context({ policy: "everything", thresholds: undefined }, three), []))).toEqual(["skipped", "nowhere", undefined]);
+    expect(falls(buildAccounts(context({ policy: "never", thresholds: undefined }, three), []))).toEqual(["nowhere", "nowhere", undefined]);
   });
 });
 
@@ -283,18 +314,12 @@ describe("a fallback in use (AC-NEXT-03)", () => {
   it("puts the started line on the limit's agent, with the limit while it reads past its threshold", () => {
     const started = { to: "codex" as const, limit: { agentId: "claude_code" as const, label: "Weekly" }, firstModel: "opus" };
     const past = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex")] }, { agentId: "codex", started }), []);
-    expect(entryOf(past, "claude_code").handedOver).toEqual({ started: true, activity: "phase 3", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS });
+    expect(entryOf(past, "claude_code").handedOver).toEqual({ activity: "phase 3", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS });
     const reset = buildAccounts(context({}, { agentId: "codex", started }), []);
-    expect(entryOf(reset, "claude_code").handedOver).toEqual({ started: true, activity: "phase 3", to: { agentId: "codex", agent: "Codex" } });
+    expect(entryOf(reset, "claude_code").handedOver).toEqual({ activity: "phase 3", to: { agentId: "codex", agent: "Codex" } });
     // A recorded label that names no row: the highest past limit counted for the first choice's model.
     const blocked = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex")] }, { agentId: "codex", started: { ...started, limit: { agentId: "claude_code", label: "The provider refused the first choice before any work." } } }), []);
     expect(entryOf(blocked, "claude_code").handedOver).toMatchObject({ limit: "Weekly" });
-  });
-
-  it("puts the heads-up's future tense on the first choice's entry", () => {
-    const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex"), reading("cursor")] }, { inUse: false, agentId: "codex", name: "phase 4", headsUp: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus" } }), []);
-    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used", "antigravity not_used"]);
-    expect(entryOf(view, "claude_code").handedOver).toEqual({ started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS });
   });
 });
 
@@ -332,5 +357,59 @@ describe("the second route preview's usage", () => {
     expect(adjustedAccount(account, "claude_code", { agentId: "claude_code", threshold: 95, past: { label: "5-hour window", kind: "session" } })!.limits.map(limit => limit.percent)).toEqual([94, 95]);
     expect(adjustedAccount(account, "codex", { agentId: "codex", threshold: 95 })).not.toHaveProperty("codexUsage");
     expect(adjustedAccount(account, "codex", { agentId: "claude_code", threshold: 95 })).toBe(account);
+  });
+});
+
+describe("with phases in parallel (Kiln Parallel Phases AC-THRESH-02, AC-CARD-01)", () => {
+  const RULE = { maximum: 2, own: THRESHOLDS };
+  /** Two phases holding a place: `on` gives each agent's count and its earliest phase's position; phase 6 is the next activity, not in use. */
+  const parallel = (on: AccountsContext["phasesOn"], change: Parameters<typeof context>[0] = {}, subject: Parameters<typeof context>[1] = {}) =>
+    context({ rule: RULE, several: true, phasesOn: on, readings: [reading("claude_code", { limits: claudeLimits(92) }), reading("codex"), reading("cursor")], ...change }, { name: "phase 6", inUse: false, ...subject });
+
+  it("tags every account a phase is on In use, with how many, and leads with the one most phases are on, then the earliest phase's", () => {
+    const both = buildAccounts(parallel({ claude_code: { count: 2, first: 0 } }, { thresholds: { ...THRESHOLDS, claude_code: 90 } }), []);
+    expect(tags(both)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used", "antigravity not_used"]);
+    expect(entryOf(both, "claude_code")).toMatchObject({ phases: 2, threshold: 90, rule: { own: 95, maximum: 2, phases: 2 } });
+    // One phase on each: the account the earlier phase is on leads, whichever agent it is.
+    const split = buildAccounts(parallel({ codex: { count: 1, first: 0 }, claude_code: { count: 1, first: 1 } }), []);
+    expect(tags(split)).toEqual(["codex in_use", "claude_code in_use", "cursor not_used", "antigravity not_used"]);
+    // More phases outrank an earlier phase.
+    const three = buildAccounts(parallel({ codex: { count: 1, first: 0 }, claude_code: { count: 2, first: 1 } }, { rule: { maximum: 3, own: THRESHOLDS } }), []);
+    expect(tags(three).slice(0, 2)).toEqual(["claude_code in_use", "codex in_use"]);
+  });
+
+  it("tags every account a preflight and the phases beside it are on In use (Kiln Follow Your Run UI AC-ACCOUNTS-01)", () => {
+    const view = buildAccounts(context({ besideOn: ["claude_code", "codex"] }), []);
+    expect(tags(view).slice(0, 2)).toEqual(["claude_code in_use", "codex in_use"]);
+    expect(view.entries.filter(entry => entry.shown === "in_use").map(entry => entry.agentId)).toEqual(["claude_code", "codex"]);
+  });
+
+  it("marks the threshold in force and judges where the next activity starts at the figure it would meet", () => {
+    // Weekly at 92%: close to the 95% in force for one phase, past the 90% the next phase would meet beside it.
+    const view = buildAccounts(parallel({ claude_code: { count: 1, first: 0 } }, { nextMeets: { ...THRESHOLDS, claude_code: 90 }, next: { name: "phase 6", choices: [{ ...CLAUDE, usedUp: true }, CODEX], preview: preview(CLAUDE, CODEX, 92, 90) } }), []);
+    const lead = entryOf(view, "claude_code");
+    expect(lead.limits.find(limit => limit.label === "Weekly")!.past).toBeUndefined();
+    expect(lead.closeness).toEqual({ state: "past", mark: 90, beside: 2, percent: 92, limit: "Weekly", activity: "phase 6", fallback: true, to: { agentId: "codex", agent: "Codex" } });
+    // Below the figure it would meet: where it starts once past that figure.
+    const below = buildAccounts(parallel({ claude_code: { count: 2, first: 0 } }, { thresholds: { ...THRESHOLDS, claude_code: 90 }, nextMeets: THRESHOLDS, next: { name: "phase 6", choices: [CLAUDE, CODEX], preview: preview(CLAUDE, CODEX, 92) } }), []);
+    expect(entryOf(below, "claude_code").closeness).toEqual({ state: "close", points: 3, mark: 95, percent: 92, limit: "Weekly", activity: "phase 6", fallback: true, to: { agentId: "codex", agent: "Codex" } });
+    expect(entryOf(below, "claude_code").limits.find(limit => limit.label === "Weekly")!.past).toBe(true);
+  });
+
+  it("labels other accounts by the next activity while both phases are on one account", () => {
+    const onClaude = { claude_code: { count: 2, first: 0 } };
+    const needed: AccountsContext["needed"] = ["claude_code", "codex", "cursor"];
+    const withSecondFallback = buildAccounts(parallel(onClaude, { needed }, { positions: [{ agentId: "codex", slot: 0 }, { agentId: "claude_code", slot: 1 }, { agentId: "cursor", slot: 2 }] }), []);
+    expect(tags(withSecondFallback)).toEqual(["claude_code in_use", "codex first_choice", "cursor fallback 2", "antigravity not_used"]);
+    const withLaterAccount = buildAccounts(parallel(onClaude, { needed }, { positions: [{ agentId: "cursor", slot: 0 }, { agentId: "claude_code", slot: 1 }] }), []);
+    expect(tags(withLaterAccount)).toEqual(["claude_code in_use", "cursor first_choice", "codex used_later", "antigravity not_used"]);
+  });
+
+  it("names each phase that started on a fallback with the figure it met, on the entry of the limit's account", () => {
+    const view = buildAccounts(parallel({ claude_code: { count: 1, first: 0 }, codex: { count: 1, first: 1 } }, { handovers: [{ name: "phase 4", to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus", met: 90 }] }), []);
+    expect(entryOf(view, "claude_code").phasesHandedOver).toEqual([{ activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 90 }]);
+    // With one phase in progress, the subject's own started session carries the figure too.
+    const one = buildAccounts(context({ rule: RULE, phasesOn: { codex: { count: 1, first: 0 } } }, { agentId: "codex", started: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus", met: 95 } }), []);
+    expect(entryOf(one, "claude_code").handedOver).toEqual({ activity: "phase 3", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 95 });
   });
 });

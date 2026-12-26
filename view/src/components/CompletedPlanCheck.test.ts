@@ -20,7 +20,7 @@ describe("the check the page makes as it opens (AC-FIND-01, AC-FIND-04)", () => 
 });
 
 describe("the offer on the branch holding later work (Kiln Pick Up Work Built by Hand AC-PICKUP-01, AC-PICKUP-06, AC-HAND-02)", () => {
-  const body = (offer: Check, more: Record<string, unknown> = {}) => render(CompletedPlanCheck, { props: { check: offer, connected: true, config: { token: "t", base: "/customer-returns" }, prdDirectory: "docs/changes/customer-returns", mergeAgent: "Claude Code", ...more } }).body.replace(/<!--.*?-->/g, "");
+  const body = (offer: Check, more: Record<string, unknown> = {}) => render(CompletedPlanCheck, { props: { check: offer, connected: true, config: { token: "t", base: "/customer-returns" }, prdDirectory: "docs/changes/customer-returns", ...more } }).body.replace(/<!--.*?-->/g, "");
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const continueButton = (html: string) => /<button[^>]*>(?=Continue with)([^<]*)/.exec(html)!;
 
@@ -33,7 +33,9 @@ describe("the offer on the branch holding later work (Kiln Pick Up Work Built by
     expect(page).toContain("feature/refund-emails · unavailable: Refund emails is running on it.");
     expect(page).toContain("A new branch from develop");
     expect(page).toContain("Kiln works on feature/return-labels as it is on this machine and pushes it to feature/return-labels on origin, including the 3 commits not on origin yet. The work ends with that branch’s pull request into develop. Nothing is merged or pushed to develop.");
-    expect(page).toContain("Open its pull request into develop once the audits are done");
+    // What starting lets Kiln do is the README's (Kiln Follow Your Run UI AC-START-05).
+    expect(page).not.toContain("Open its pull request into develop once the audits are done");
+    expect(page).not.toMatch(/lets Kiln|Never deploy|Commit and push to/);
     expect(page).toContain("Kiln adds to feature/return-labels and never rewrites it.");
     expect(continueButton(html)[1]).toBe("Continue with the test audit");
     expect(continueButton(html)[0]).not.toContain("disabled");
@@ -58,18 +60,25 @@ describe("the offer on the branch holding later work (Kiln Pick Up Work Built by
   });
   it("names an open pull request, several repositories, and early merges where the offer needs them", () => {
     const open = text(body(branchOffer({}, { branchView: { closedCount: 5, repositories: [{ name: "acme-shop", hasBranch: true, ref: "origin", pullRequest: 41 }] } })));
-    expect(open).toContain("Use its open pull request into develop , #41, once the audits are done");
     expect(open).toContain("Kiln works on feature/return-labels as it is on origin, and pushes to it there.");
     expect(open).not.toContain("Open its pull request");
     const two = ["acme-shop", "acme-mail"].map(name => ({ name, identity: `acme/${name}`, path: `/work/${name}`, baseBranch: "develop", baseRevision: "1a2b3c4" }));
     const several = text(body(branchOffer({}, { repositories: two })));
-    expect(several).toContain("In each repository, commit and push to feature/return-labels");
+    expect(several).not.toContain("In each repository, commit and push to feature/return-labels");
     expect(several).toContain("pull request in each repository it changed, into develop.");
     const targets = [{ target: { repository: "github.com/acme/acme-shop", baseBranch: "develop" }, granted: false }];
     const early = text(body(branchOffer({}, { authorization: { revision: 0, superseded: false, targets }, grantEligible: true })));
-    expect(early).toContain("Early merges may happen on approved repository branches");
     expect(early).not.toContain("Nothing is merged or pushed to develop.");
   });
+});
+
+it("says why preparing the new phases stopped, with Retry preparation in a command's place (Kiln Follow Your Run UI AC-STOP-02)", () => {
+  const acceptance = { id: "acceptance-1", completedExecutionId: "execution-1", state: "blocked", reason: "acme-shop’s worktree couldn’t be made: No space left on device.", repositories: [{ label: "acme-shop", ready: false, worktreePath: "~/w/acme-shop" }] };
+  const html = render(CompletedPlanCheck, { props: { check, connected: true, config: { token: "t", base: "/customer-returns" }, prdDirectory: "docs/prds/customer-returns", acceptance } as never }).body.replace(/<!--.*?-->/g, "");
+  expect(html).toContain("Preparation needs attention");
+  expect(html).toContain("acme-shop’s worktree couldn’t be made: No space left on device.");
+  expect(/<button[^>]*>(?=Retry preparation)/.exec(html)![0]).not.toContain("disabled");
+  expect(html).not.toContain("data-command");
 });
 
 it("says what the push Continue makes first would run on, and that it is the fallback (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {

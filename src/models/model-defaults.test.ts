@@ -263,7 +263,12 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
     expect(inForce.source).toBe("prd");
     expect(inForce.read).toMatchObject({ ok: false, path: file, reason: expect.stringContaining(file) });
     expect(!inForce.read.ok && inForce.read.reason).toContain("This PRD's own settings");
-    own({ schemaVersion: 7 });
+    // A PRD's own file also holds what was changed there, in a schema of its own (Kiln Follow Your Run UI, "Data Models").
+    own({ schemaVersion: 7, changedHere: ["standard"] });
+    expect(settingsInForce(paths()).read).toMatchObject({ ok: true, defaults: { changedHere: ["standard"] } });
+    own({ schemaVersion: 7, changedHere: ["not-a-row"] });
+    expect(settingsInForce(paths()).read).toMatchObject({ ok: false, canRestore: true });
+    own({ schemaVersion: 8 });
     expect(settingsInForce(paths()).read).toMatchObject({ ok: false, canRestore: false, reason: expect.stringContaining("newer Kiln") });
   });
 

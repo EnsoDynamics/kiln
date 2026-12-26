@@ -11,6 +11,9 @@ it("says what a working run is doing and, under it, how long it has been at this
   expect(doingWords(working, now)).toBe("Implementing phase 3");
   expect(atItFor(working, now)).toBe("42 min on this step");
   expect(atItFor({ state: { kind: "working", words: "Setting up the worktree…" } }, now)).toBeUndefined();
+  // Disconnected home page stops counting running time and prefixes working/waiting states with Last known (AC-LIVE-01).
+  expect(doingWords(working, now, false)).toBe("Last known: Implementing phase 3");
+  expect(atItFor(working, now, false)).toBeUndefined();
 });
 
 it("says the usage limit a run waits for and when it resets, and how long it has waited (AC-GROUP-03)", () => {
@@ -37,6 +40,7 @@ it("gives a track step's tip words as its accessible name, with its skill, statu
   expect(trackStepLabel({ title: "Test audit of the whole PRD", skill: "test-audit", status: "skipped", reason: "Turned off in this PRD's settings." }, "Audits")).toBe("Audits: Test audit of the whole PRD, test-audit. Skipped. Turned off in this PRD's settings.");
   expect(trackStepLabel({ title: "Review the technical design", skill: "review-technical-design", status: "waiting_for_usage" }, "Technical design")).toBe("Technical design: Review the technical design, review-technical-design. Waiting for usage.");
   expect(trackStepLabel({ title: "Merge feature/a into develop", status: "needs_you" }, "Merge")).toBe("Merge: Merge feature/a into develop. Needs you.");
+  expect(trackStepLabel({ title: "Phase 3", skill: "implement-from-requirements", status: "running_now" }, "Build", undefined, false)).toBe("Build: Phase 3, implement-from-requirements. Last known: Running now.");
 });
 
 describe("a Finished line's words (Kiln Home Next Step AC-FIN-01, AC-FIN-02)", () => {

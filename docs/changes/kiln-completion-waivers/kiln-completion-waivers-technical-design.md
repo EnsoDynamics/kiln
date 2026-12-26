@@ -28,6 +28,8 @@ An extension of the local TypeScript engine, browser view and CLI. No new servic
 
 ## Failing Items (AC-WAIVE-11)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, What a waived item is checked against (a parallel phase's `repository_work` item is checked against its own worktree and branch tip).
+
 A check result gains a list of its failing items. `facts` stays the display list; for a failing check each failing item is one fact line, in the same order.
 
 ```
@@ -70,6 +72,8 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Check Runs and When Mark Complete Is Offered (at a **Nothing holds the run** stop the offer is Continue anyway with effect `continued`, even after a pull request session ran, so waiving it never completes the run).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §After-Delivery Activities, "At the stop" (a merge stop never offers Mark complete).
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Going On Without a Fix (only after a check the person asked for, and also after one that couldn't finish).
 
 A stop records the identity of its latest check run:
 
@@ -131,6 +135,8 @@ An activity can complete normally on a carried waiver, with no waiver of its own
 
 ## Mark Complete (AC-WAIVE-03, AC-WAIVE-04)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, What a waived item is checked against (a parallel phase's waived head is its branch tip, and its waived development assessment is the one read in its own worktree).
+
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop (no rerun at a preflight stop; the waiver is saved from the stop's items).
 
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §What a Delivered Run Says (at a pull request check stop whose only failing row is **Pull request description**, Mark final delivery complete's rerun keeps the stop rather than starting the session, and its waiver marks the row **Waived** only in the rows it completes the run with).
@@ -138,6 +144,8 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Mark Complete (at a **Nothing holds the run** stop the offer is Continue anyway with effect `continued`, even after a pull request session ran, so waiving it never completes the run).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (Check again and Mark complete) (a requirements stage completes through its own judgement, pushing the feature branch unless the push was waived, not through `recordDone`).
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Going On Without a Fix (a check that can't finish no longer refuses the press).
 
 Under the exclusive checking boundary, held from admission until the record write or refusal:
 
@@ -200,6 +208,8 @@ One accessor, `effectiveAudit(activity)`, returns the accepted result or the wai
 
 ## Normal Order Under a Waived Problem (AC-WAIVE-04)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, The plan and The run's stop (once the plan is read at a commit, the order is read at that commit, and the run's stop offers Continue in normal order only while every failing row is Phase plan reads).
+
 A waived `known_problem` carries forward while its text is unchanged, whichever of the two checks raises it again, so a plan problem that resurfaces at audit allocation is covered too. Where Kiln would otherwise stop on a covered problem, it marks the activity it reaches or skips with `waiverWarning: { kind: plan | audit, waiverId }` on that activity's phase facts and goes on. A problem text no waiver covers stops Kiln as today, once, and can then be waived.
 
 - **Phase plan reads.** When the plan does not read and its problem text is covered, take plan order from the readable phases the parser already returns; when none read, from the plan Kiln last recorded. Apply the effective-plan closures. Take the next leaf in plan order that is not closed, closed by waiver, skipped or done and whose own document reads; dependencies are not consulted. A leaf whose own document does not read cannot start on the waived problem, so it is recorded `skippedByWaiver` like a phase whose start fails on it, and counts as closed wherever an audit or final delivery checks for open phases. When that leaf's start fails with a problem whose text a waiver covers, such as a repository Kiln cannot add, record `skippedByWaiver: waiverId` on that phase's facts and take the next. With no leaf left, go on to the completion audits. An unavailable read (a missing worktree, an I/O error) is a check that could not finish: it stops, and Mark complete is not offered for it. A covered activation-recovery problem ("The activation-recovery phase is missing from the current plan.") lifts the recovery gate, the rule that no future leaf can overtake the recovery leaf, wherever it applies, the next-leaf choice included: Kiln takes the next leaf in normal order, and the leaf it reaches carries the plan warning marker. Unmet recovery obligations are not waived by this; they stop Kiln as their own failing development checks (the closed-leaf delivery check, the audit done check and final delivery).
@@ -245,6 +255,8 @@ Superseded in part by: [Kiln Run Restart technical design](../kiln-run-restart/k
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop and §Display Contract (Mark complete's label, placement and sentence at a preflight stop).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Snapshot (for a phase that hasn't started, the hand-back page's terminal card is **Start a fresh session in your terminal** also while its current choice isn't the one its saved conversation ran on).
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Going On Without a Fix (the choice's names, where it stands, and a question before anything is waived).
 
 Build arrangement and wording from the approved mockup.
 

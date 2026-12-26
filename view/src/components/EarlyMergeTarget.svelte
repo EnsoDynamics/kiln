@@ -1,21 +1,18 @@
 <script lang="ts">
-  let { name, repository, branch, disabled, authorized = false, legacyEnvironment, mode, onauthorize }: {
+  let { name, repository, branch, disabled, authorized = false, legacyEnvironment, onauthorize }: {
     name: string; repository?: string; branch: string; disabled: boolean;
-    authorized?: boolean; legacyEnvironment?: string; mode: "summary" | "grant";
-    onauthorize?: () => void;
+    authorized?: boolean; legacyEnvironment?: string; onauthorize: () => void;
   } = $props();
 </script>
 
 <article class="merge-target" aria-label={`Early merges for ${name}`}>
   <div class="target-copy">
-    <h4>{mode === "summary" ? "May merge into" : "Allow merging into"}{" "}<strong>{`${name} / ${branch || "Choose a base branch"}`}</strong></h4>
+    <h4>Allow merging into{" "}<strong>{`${name} / ${branch || "Choose a base branch"}`}</strong></h4>
     <p class="repository">{repository ?? "Repository identity unavailable"}</p>
     {#if legacyEnvironment}<p class="legacy">Existing permission is limited to {legacyEnvironment}.</p>{/if}
   </div>
-  {#if mode === "grant"}
-    {#if authorized}<span class="authorized">Authorized for this run</span>
-    {:else}<button type="button" disabled={disabled || !repository || !branch.trim()} onclick={() => onauthorize?.()}>Authorize early merges</button>{/if}
-  {/if}
+  {#if authorized}<span class="authorized">Authorized for this run</span>
+  {:else}<button type="button" disabled={disabled || !repository || !branch.trim()} onclick={() => onauthorize()}>Authorize early merges</button>{/if}
 </article>
 
 <style>

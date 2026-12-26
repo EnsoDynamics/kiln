@@ -58,6 +58,15 @@ describe("the keep-awake hold on this platform", () => {
     expect(keepAwake.error).toBeUndefined();
     if (process.platform === "win32") expect(systemRequests()).not.toMatch(/powershell\.exe/i);
   });
+
+  it("holds nothing and reports nothing on a computer that never sleeps when idle, even with no tool to hold it", () => {
+    const errors: string[] = [];
+    keepAwake = new KeepAwake({ featureName: "Customer returns", env: { PATH: "" }, platform: "linux", notNeeded: true, onError: (message) => errors.push(message) });
+    keepAwake.set(true);
+    expect(keepAwake.holderPid).toBeUndefined();
+    expect(keepAwake.error).toBeUndefined();
+    expect(errors).toEqual([]);
+  });
 });
 
 /**

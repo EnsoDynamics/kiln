@@ -1,3 +1,4 @@
+import { viewEventReader } from "../test-support/view-event-stream.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // The local server against a real engine and the built view: reachable only from this machine
 // and closed to other web pages (PRD AC-VIEW-01, AC-VIEW-06), one address per PRD
@@ -9,12 +10,12 @@ import { request } from "node:http";
 import { networkInterfaces } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 import { KilnUpdate } from "../kiln-update.js";
-import type { Snapshot } from "../engine/snapshot.js";
+import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
 
 let harness: Harness | undefined;
 let server: LocalServer | undefined;
@@ -79,10 +80,10 @@ describe("the local server", () => {
     expect(css).toMatch(/h1\.svelte-[a-z0-9]+\{[^}]*font-size:clamp\(48px,6\.4vw,76px\)/);
     const sizes = [...css.matchAll(/font-size:([\d.]+)px/g)].map((match) => Number(match[1]));
     expect(Math.max(...sizes)).toBeLessThan(48);
-    // Each color has one role (AC-LOOK-04): amber for messages that need the person, green for done, red for the keep-awake box.
+    // Each color has one role (AC-LOOK-04): amber for messages that need the person, green for done, red for the phase in progress.
     expect(css).toMatch(/\.message\.svelte-[a-z0-9]+\{[^}]*color:var\(--amber\)/);
-    expect(css).toMatch(/\.closed\.svelte-[a-z0-9]+\{[^}]*color:var\(--green\)/);
-    expect(css).toMatch(/\.awake\.svelte-[a-z0-9]+ input:where\(\.svelte-[a-z0-9]+\)\{accent-color:var\(--red\)\}/);
+    expect(css).toMatch(/\.complete\.svelte-[a-z0-9]+\{[^}]*color:var\(--green\)/);
+    expect(css).toMatch(/\.red\.svelte-[a-z0-9]+\{background:var\(--red\)/);
     expect(css).toMatch(/--red:#e2694f;--red-hover:#f0866e;--amber:#e6b450/);
     // A path outside the view's folder isn't served.
     expect((await raw(port, "/assets/../../package.json", { Host: `127.0.0.1:${port}` })).status).toBe(404);
@@ -214,21 +215,34 @@ describe("the local server", () => {
     const abort = new AbortController();
     const response = await fetch(`${origin}/api/events?token=${token}`, { signal: abort.signal });
     expect(response.headers.get("content-type")).toContain("text/event-stream");
-    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const readEvent = viewEventReader(response);
     let text = "";
     const events = () => [...text.matchAll(/^event: (\w+)$/gm)].map((match) => match[1]);
     const snapshots = () => [...text.matchAll(/^event: snapshot\ndata: (.*)$/gm)].map((match) => JSON.parse(match[1]!));
     const readUntil = async (condition: () => boolean) => {
-      while (!condition()) text += (await reader.read()).value ?? "";
+      while (!condition()) text += await readEvent();
     };
     await readUntil(() => events().includes("heartbeat") && snapshots().some((snapshot) => snapshot.settings.baseCheck === "ok"));
     expect(events()[0]).toBe("snapshot");
     const last = snapshots().at(-1);
     expect(last.settings).toMatchObject({ baseBranch: "develop", baseBranches: ["develop"], baseCheck: "ok", fieldErrors: {} });
 
-    // A change reaches the open view without a reload.
+    // An answer counts on from every snapshot written before it, one sent while Kiln worked on the request included, so the page can tell a late answer from a current one.
+    const lastNumber = () => Number([...text.matchAll(/^id: (\d+)$/gm)].at(-1)![1]);
+    const change = h.engine.changeSettings.bind(h.engine);
+    vi.spyOn(h.engine, "changeSettings").mockImplementationOnce(async (settings) => {
+      await change({ resumeAfterUsageLimit: false });
+      await readUntil(() => snapshots().at(-1).settings.resumeAfterUsageLimit === false);
+      return change(settings);
+    });
+    const answer = await fetch(`${origin}/api/settings`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ keepAwake: true }) });
+    const answered = Number(answer.headers.get("X-Kiln-Order"));
+    expect(answered).toBeGreaterThan(lastNumber());
+
+    // A change reaches the open view without a reload, numbered after that answer.
     await h.engine.changeSettings({ keepAwake: false });
     await readUntil(() => snapshots().at(-1).settings.keepAwake === false);
+    expect(lastNumber()).toBeGreaterThan(answered);
     abort.abort();
   });
 
@@ -238,13 +252,13 @@ describe("the local server", () => {
     const { h, origin, token } = await serve([session]);
     const abort = new AbortController();
     const response = await fetch(`${origin}/api/events?token=${token}`, { signal: abort.signal });
-    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const readEvent = viewEventReader(response);
     let text = "";
     const data = (event: string) => [...text.matchAll(new RegExp(`^event: ${event}\\ndata: (.*)$`, "gm"))].map((match) => JSON.parse(match[1]!));
     // A connecting view runs the base check, which Start waits out.
     await waitFor(() => h.engine.baseCheck === "ok");
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
-    while (!data("output").some((event) => event.lines.some((line: { text: string }) => line.text === "Building the phase."))) text += (await reader.read()).value ?? "";
+    while (!data("output").some((event) => event.lines.some((line: { text: string }) => line.text === "Building the phase."))) text += await readEvent();
     const sessionId = h.engine.latestSession("1")!.sessionId;
     expect(data("partial")).toEqual([
       { sessionId, source: "claude", text: "Building " },
@@ -266,9 +280,9 @@ describe("the local server", () => {
     expect(await post("/api/settings", { effort: "extreme" })).toMatchObject({ status: 400, body: { reason: "effort is no longer a setting: Kiln chooses each phase's model from its tier and Model defaults." } });
     expect(await post("/api/settings", { colour: "red" })).toMatchObject({ status: 400, body: { reason: "Unknown setting: colour." } });
     expect(await post("/api/settings", { keepAwake: "yes" })).toMatchObject({ status: 400 });
-    // Allow early merges reaches the engine through this route, which refuses it before Start (Kiln Development Deployments AC-PERMIT-01, AC-PERMIT-04).
+    // Allow early merges reaches the engine through this route, which takes only the branches the question named (Kiln Follow Your Run UI AC-SETTINGS-04).
     expect(await post("/api/settings", { earlyMerges: "yes" })).toMatchObject({ status: 400, body: { reason: "earlyMerges must be true or false." } });
-    expect(await post("/api/settings", { earlyMerges: true })).toMatchObject({ status: 409, body: { reason: "Before Start, choose Allow early merges on Documents found." } });
+    expect(await post("/api/settings", { earlyMerges: true, earlyMergeTargets: [{ repository: "github.com/acme/acme-shop", baseBranch: "elsewhere" }] })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("branches") } });
     // Auto merge when done reaches the engine through this route and is saved before the pull request opens (Kiln After Delivery AC-MERGE-10).
     expect(await post("/api/settings", { autoMerge: "yes" })).toMatchObject({ status: 400, body: { reason: "autoMerge must be true or false." } });
     expect(await post("/api/settings", { autoMerge: true })).toMatchObject({ status: 200 });
@@ -367,7 +381,7 @@ describe("the local server", () => {
 
     expect(await send("/api/start", { refinementConfirmed: true })).toBe(200);
     await waitFor(() => existsSync(reached));
-    expect(h.engine.phaseUnderWay()).toEqual({ id: "1", title: "Return intake" });
+    expect(buildSnapshot(h.engine).estimates.carryingOn).toEqual(["1"]);
     expect(await send("/api/settings", { steps: { refactorPass: false } })).toBe(200);
     expect(h.engine.record.settings.stepsOff).toEqual(["refactor_pass"]);
     expect(await send("/api/settings", { steps: { deliverableReview: false } })).toBe(200);

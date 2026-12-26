@@ -10,6 +10,7 @@ import { buildSnapshot } from "../engine/snapshot.js";
 import { createHarness, landingSession, pullRequestSession, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { runPrdOn } from "../test-support/model-choices.js";
+import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { prdRecordPath, readPrdRecord, SCHEMA_VERSION, type PrdRecord } from "./records.js";
 
 let harness: Harness | undefined;
@@ -47,7 +48,11 @@ function asSchemaOne(record: PrdRecord): Record<string, unknown> {
     copy.pullRequest = pullRequest;
     delete copy.pullRequests;
   }
-  for (const phase of copy.plan ?? []) delete phase.repositories;
+  for (const phase of copy.plan ?? []) {
+    delete phase.repositories;
+    delete phase.waits;
+    delete phase.runsAlone;
+  }
   return copy;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -115,16 +120,24 @@ describe("a schema 1 record read by this Kiln", () => {
       feature: { ...before.feature, timing: advanceWaiting(before.feature.timing!, after.feature.timing!) },
       activities: before.activities!.map((activity, index) => activity.timing ? { ...activity, timing: advanceWaiting(activity.timing, after.activities![index]!.timing!) } : activity),
       phases: before.phases.map((phase, index) => phase.timing ? { ...phase, timing: advanceWaiting(phase.timing, after.phases[index]!.timing!) } : phase),
-      // The next kiln run's check of the stop is a recheck, so Mark complete is now offered on it (waivers "Check Runs"),
+      // The plan's rows carry their phases' timing (Kiln Follow Your Run UI, the snapshot's plan).
+      plan: { ...before.plan!, sections: before.plan!.sections.map((section, at) => ({ ...section, rows: section.rows.map((row, index) => row.timing ? { ...row, timing: advanceWaiting(row.timing, after.plan!.sections[at]!.rows[index]!.timing!) } : row) })) },
+      // So does the card of the phase that is stopped (the snapshot's work).
+      work: before.work!.map((card, index) => card.strip.timing ? { ...card, strip: { ...card.strip, timing: advanceWaiting(card.strip.timing, after.work![index]!.strip.timing!) } } : card),
+      // The next kiln run's check of the stop is Kiln's own recheck, so going on without a fix waits for one the person asks for
+      // (waivers "Check Runs"; Kiln Follow Your Run UI AC-WAIVE-01),
       // and its rows are the completion checks (checks at a stop AC-STOPCHECK-03).
       needsYou: { ...before.needsYou, checkedAt: after.needsYou!.checkedAt, checkRun: after.needsYou!.checkRun, markComplete: after.needsYou!.markComplete, rowsAreCompletionChecks: true },
     });
     expect(before.needsYou!.rowsAreCompletionChecks).toBeUndefined();
-    expect(after.needsYou!.markComplete).toMatchObject({ offered: true });
+    expect(after.needsYou!.markComplete).toMatchObject({ offered: false });
+    expect(await engine.checkAgain(recoveryRequest(engine, "verify"))).toMatchObject({ ok: true, outcome: "still_stopped" });
+    expect(buildSnapshot(engine).needsYou!.markComplete).toMatchObject({ offered: true });
     expect(before.needsYou!.markComplete).toMatchObject({ offered: false });
     expect(after.developmentDelivery?.authorization).toEqual({ revision: 0, enabled: false, grants: [] });
     expect(after.developmentDelivery?.executionId).toBe(before.developmentDelivery?.executionId);
     expect(after.feature.multiRepository).toBe(false);
+    expect(after.settings.phasesRun).toEqual({ choice: "one_at_a_time" });
   });
 
   it("renders a complete PRD as it does under schema 2, its pull request and each phase's pushed commit included", async () => {

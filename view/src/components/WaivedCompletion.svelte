@@ -46,15 +46,15 @@
 <style>
   .waived-completion { gap: 14px; }
   .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
-  h3 { margin: 0; font-size: 19px; font-weight: 600; color: var(--text); }
+  h3 { margin: 0; min-width: 0; font-size: 19px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .complete { color: var(--green); font-weight: 600; }
-  p { margin: 0; line-height: 1.6; }
+  p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
   .counts { color: var(--muted); font-size: 14px; }
   .feedback { font-size: 13px; color: var(--muted); border-left: 3px solid var(--amber); padding: 8px 12px; background: var(--deep); }
   .checks { list-style: none; margin: 0; padding: 0; }
   .checks li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .check { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .check { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
   .verdict { white-space: nowrap; color: var(--amber); }
   .verdict.passed { color: var(--green); }
   .verdict.waived { font-weight: 600; }
@@ -62,6 +62,6 @@
   dt { color: var(--dim); }
   dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }
   .item { display: block; }
-  code { font-family: var(--mono); font-size: 12px; }
+  code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
   .note { font-size: 12.5px; color: var(--dim); }
 </style>

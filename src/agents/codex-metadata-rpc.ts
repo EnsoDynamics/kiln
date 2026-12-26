@@ -1,8 +1,24 @@
 // Private, metadata-only JSONL transport. The allowlist makes starting a work turn impossible.
 import { onJsonLines } from "../platform/json-lines.js";
-import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, spawnPiped } from "../platform/helper-process.js";
+import { refusesRequest } from "../session/codex-work-rpc.js";
 
 const METHODS = new Set(["initialize", "model/list", "account/read", "account/rateLimits/read", "skills/list", "configRequirements/read", "config/read", "windowsSandbox/readiness"]);
+
+/** The agent's program never gave the answer: it couldn't start, ended, lost its connection, ran out of time or reported an error of its own. It refused nothing, so the same read may be answered later. */
+export class MetadataUnanswered extends Error {}
+
+/** An error the program answered a read with: a refusal keeps its own message, and any other refused nothing. */
+function answeredError(provider: string, detail: unknown): Error {
+  const message = (detail as { message?: unknown } | null)?.message;
+  const said = typeof message === "string" && message.trim() ? message.trim() : JSON.stringify(detail);
+  // Cursor CLI words a sign-in it wants in more ways than Codex, as `inspect` in cursor-catalog.ts reads them.
+  if (refusesRequest(detail) || provider === "Cursor" && /sign[ -]?in|log[ -]?in|unauthenticated/i.test(said)) {
+    return new Error(provider === "Cursor" ? "Cursor refused the model catalog request. Check the active team, then press Refresh in the Accounts card." : `Codex ${JSON.stringify(detail)}`);
+  }
+  return new MetadataUnanswered(provider === "Cursor" ? `Cannot read the Cursor model catalog: Cursor answered with an error, ${said}. Press Refresh in the Accounts card or update Cursor CLI.` : `Codex answered with an error: ${said}`);
+}
+
 export class MetadataRpc {
   private child;
   private sequence = 0;
@@ -14,15 +30,16 @@ export class MetadataRpc {
   private readonly abort;
   constructor(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal | undefined, timeoutMs: number, args: string[], private provider: string, private methods: ReadonlySet<string>) {
     this.deadline = Date.now() + timeoutMs;
-    this.child = spawnDetached(executable, args, { cwd, env, stdin: "pipe" });
-    this.timer = setTimeout(() => this.fail(new Error(`${provider} metadata timed out.`)), timeoutMs);
+    const unstarted = () => new MetadataUnanswered(`Could not start ${provider}. Check its installation in a terminal.`);
+    try { this.child = spawnPiped(executable, args, { cwd, env, stdin: "pipe" }); } catch { throw unstarted(); }
+    this.timer = setTimeout(() => this.fail(new MetadataUnanswered(`${provider} metadata timed out.`)), timeoutMs);
     this.abort = () => this.fail(new Error("Kiln is stopping."));
     signal?.addEventListener("abort", this.abort, { once: true });
     if (signal?.aborted) this.abort();
     this.signal = signal;
     let bytes = 0;
-    this.child.stdout!.on("data", (data: Buffer) => { bytes += data.length; if (bytes > (provider === "Cursor" ? 64 : 16) * 1024 * 1024) this.fail(new Error(`${provider} metadata exceeds the bounded response size.`)); });
-    onJsonLines(this.child.stdout!, (line) => {
+    this.child.stdout.on("data", (data: Buffer) => { bytes += data.length; if (bytes > (provider === "Cursor" ? 64 : 16) * 1024 * 1024) this.fail(new Error(`${provider} metadata exceeds the bounded response size.`)); });
+    onJsonLines(this.child.stdout, (line) => {
       try {
         const message = JSON.parse(line) as { id?: number; method?: string; result?: unknown; error?: unknown };
         if (message.method && message.id !== undefined) {
@@ -31,18 +48,18 @@ export class MetadataRpc {
         } else if (message.id !== undefined) {
           const pending = this.pending.get(message.id);
           this.pending.delete(message.id);
-          if (message.error) pending?.reject(new Error(provider === "Cursor" ? "Cursor refused the model catalog request. Check the active team, then press Refresh in the Accounts card." : `Codex ${JSON.stringify(message.error)}`));
+          if (message.error) pending?.reject(answeredError(provider, message.error));
           else pending?.resolve(message.result);
         }
       } catch { this.fail(new Error(`${provider} returned malformed metadata.`)); }
     });
     // Drain stderr without exposing authentication or personal payloads in diagnostics.
-    this.child.stderr!.resume();
-    this.child.stdin!.on("error", () => this.fail(new Error(`${provider} metadata input disconnected.`)));
-    this.child.stdout!.on("error", () => this.fail(new Error(`${provider} metadata output disconnected.`)));
+    this.child.stderr.resume();
+    this.child.stdin!.on("error", () => this.fail(new MetadataUnanswered(`${provider} metadata input disconnected.`)));
+    this.child.stdout.on("error", () => this.fail(new MetadataUnanswered(`${provider} metadata output disconnected.`)));
     this.child.on("close", () => { this.closed = true; });
-    this.child.on("error", () => this.fail(new Error(`Could not start ${provider}. Check its installation in a terminal.`)));
-    this.child.on("exit", (code) => this.fail(new Error(`${provider} metadata process exited (${code}).`)));
+    this.child.on("error", () => this.fail(unstarted()));
+    this.child.on("exit", (code) => this.fail(new MetadataUnanswered(`${provider} metadata process exited (${code}).`)));
   }
   private signal: AbortSignal | undefined;
   private fail(error: Error): void {
@@ -54,11 +71,11 @@ export class MetadataRpc {
   async call<T>(method: string, params: unknown = {}): Promise<T> {
     if (!this.methods.has(method)) throw new Error(`Work dispatch unavailable: ${method}.`);
     if (this.failure) throw this.failure;
-    if (Date.now() >= this.deadline) throw new Error(`${this.provider} metadata deadline exceeded.`);
+    if (Date.now() >= this.deadline) throw new MetadataUnanswered(`${this.provider} metadata deadline exceeded.`);
     const id = ++this.sequence;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: (value) => resolve(value as T), reject });
-      this.child.stdin!.write(JSON.stringify({ ...(this.provider === "Cursor" ? { jsonrpc: "2.0" } : {}), id, method, params }) + "\n", (error) => { if (error) this.fail(error); });
+      this.child.stdin!.write(JSON.stringify({ ...(this.provider === "Cursor" ? { jsonrpc: "2.0" } : {}), id, method, params }) + "\n", (error) => { if (error) this.fail(new MetadataUnanswered(`${this.provider} metadata input disconnected.`)); });
     });
   }
   protected notifyInitialized(): void {

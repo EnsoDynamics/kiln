@@ -71,7 +71,7 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
   expect(read.code, read.stdout).toBe(0);
   expect(read.json().data).toMatchObject({ keep_awake: expect.any(Boolean), resume_after_usage_limit: expect.any(Boolean), delivery_audit_loops: 4, test_audit_loops: 4 });
   expect(read.json().data).not.toHaveProperty("after_last_test_audit_loop");
-  expect((await cli(["settings", target()])).stdout).toMatch(/^Each implementation phase runs: Deliverable review on · Test hardening on · Refactor pass on\nMax delivery audit loops: 4 · Max test audit loops: 4\n/);
+  expect((await cli(["settings", target()])).stdout).toMatch(/^How many phases to build at once: One at a time\nExtra steps in each phase: Deliverable review on · Test hardening on · Refactor pass on\nMax delivery audit loops: 4 · Max test audit loops: 4\n/);
 
   // A loop flag makes settings a changing command, and a limit that isn't a whole number of 0 or more is invalid_input with nothing sent.
   expect((await cli(["settings", target(), "--test-audit-loops", "2", "--json"])).code).toBe(2);
@@ -101,6 +101,10 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
   expect((await cli(["settings", target(), "--delivery-audit-loops", "2", "--only-if-status-matches", await token(), "--command-id", "at-floor", "--json"])).code).toBe(0);
   await h.engine.commands.settled();
   expect(h.engine.record.settings.auditLoops).toEqual({ deliveryLimit: 2, testLimit: 5 });
+  // A setting whose row can't change now is refused with the row's reason, as on the page (Kiln Follow Your Run UI AC-SETTINGS-01).
+  const fixed = await cli(["settings", target(), "--wait-at-early-review", "off", "--only-if-status-matches", await token(), "--command-id", "fixed-row", "--json"]);
+  expect(fixed.code, fixed.stdout).not.toBe(0);
+  expect(fixed.json().errors).toEqual([expect.objectContaining({ code: "setting_fixed", message: "Early stakeholder review can’t be changed now: Done before Kiln." })]);
 
   // kiln status: the counts, closure and floors in JSON and on one line of text, and no stop page.
   const status = await cli(["status", target(), "--json"]);
@@ -212,6 +216,12 @@ it("sends continue-with-phases with its proposal and the loop limits, and refuse
 
 it("prints the loop lines and a finished run's facts only from a controller that moves on at the limits (Compatibility, AC-BOT-02)", async () => {
   await stopped();
+  // Once the pull request's session has started, kiln settings says the limits are set (Kiln Follow Your Run UI AC-GUIDE-01).
+  const setNow = "The limits are set for this run, because the pull request’s session has started. Once Kiln offers new phases, a change is for the run those start.";
+  expect((await cli(["settings", target()])).stdout).not.toContain("The limits are set");
+  h.engine.record.auditLoops!.atPullRequest = { at: "2026-11-20T01:00:00Z", deliveryLimit: 4, testLimit: 4 };
+  (h.engine as unknown as { save(): void }).save();
+  expect((await cli(["settings", target()])).stdout).toContain(`Max test audit loops: 4\n${setNow}`);
   await server!.close(); server = undefined;
   const answer = {
     state: "complete",
@@ -241,7 +251,7 @@ it("reads and changes the optional steps with kiln settings, one at a time, and 
   await stopped();
   const read = await cli(["settings", target(), "--json"]);
   expect(read.json().data).toMatchObject({ deliverable_review: true, test_hardening: true, refactor_pass: true });
-  expect((await cli(["settings", target()])).stdout).toMatch(/^Each implementation phase runs: .*Test hardening on/);
+  expect((await cli(["settings", target()])).stdout).toMatch(/^How many phases to build at once: One at a time\nExtra steps in each phase: .*Test hardening on/);
   // A value other than on or off is invalid_input with nothing sent.
   const bad = await cli(["settings", target(), "--test-hardening", "no", "--only-if-status-matches", await token(), "--command-id", "bad-step", "--json"]);
   expect(bad.code).toBe(2); expect(bad.json().errors).toEqual([expect.objectContaining({ code: "invalid_input" })]);

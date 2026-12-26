@@ -20,4 +20,6 @@
   .attended-text { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 5; width: 320px; max-width: 80vw; box-sizing: border-box; background: #26241e; border: 1px solid var(--amber-border); border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 400; line-height: 1.5; color: var(--text); white-space: normal; text-align: left; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
   .source { display: block; margin-top: 4px; font-size: 12px; color: var(--dim); }
   .marker:hover .attended-text, .marker:focus-within .attended-text, .marker.open .attended-text { display: block; }
+  /* On a phone there may be no room beside the marker, so what it opens stands under it. */
+  @media (max-width: 640px) { .marker { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; } .attended-text { position: static; flex: 0 1 100%; width: auto; max-width: 100%; margin-top: 6px; } }
 </style>

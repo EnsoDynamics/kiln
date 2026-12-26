@@ -421,7 +421,7 @@ describe("asking where a repository is after Start", () => {
     const before = await statusOf(f);
     const refused = await kiln(f, ["locate-repository", f.prdPath, "acme-labs/ledger", "/tmp/ledger", "--only-if-status-matches", before.status_token, "--command-id", "c-before"]);
     expect(refused.code).toBe(3);
-    expect(refused.stdout).toContain("Refused: Customer returns hasn’t started. Tell Kiln where acme-labs/ledger is on Documents found, in the browser.");
+    expect(refused.stdout).toContain("Refused: Customer returns hasn’t started. Tell Kiln where acme-labs/ledger is on the start page, in the browser.");
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 200, body: { ok: true } });
     await waitFor(() => recordOf(f).phases["1"]?.stop?.locate !== undefined);
     first.signals.emit("SIGINT");

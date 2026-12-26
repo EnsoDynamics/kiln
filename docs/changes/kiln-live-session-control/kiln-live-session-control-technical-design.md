@@ -27,6 +27,8 @@ Superseded in part by: `docs/changes/kiln-completion-checks/kiln-completion-chec
 
 ## Architecture and Durable Authority
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Data Models (the takeover record) and §Pausing, One phase (a hold per activity, each resting only its own phase, and the run's Pause now beside them).
+
 No hosted service, new database, daemon or scheduled job. The existing controller owns all state-changing decisions. A small packaged hook helper reads the attempt's private control state and reports provider checkpoint observations; it does not own scheduling, execute instructions, or expand permissions. Prompts and hook reason text are external package resources.
 
 ### Identity and serialization
@@ -92,6 +94,8 @@ A result finishes a provider turn, not necessarily the attempt. Persist every re
 On eventual process exit, reconcile the entire attempt and its input ledger before normal completion checks. Any unaccounted write becomes uncertain and holds progression; an earlier successful result cannot clear it. An accounted input with provider error still preserves that error for normal activity settlement. A takeover hook's successful result is an intentional yield, never a completed phase/audit. Aggregate usage/result evidence without counting cumulative provider cost twice; retain per-result deltas and the final cumulative observation distinctly.
 
 ### Uncertainty recovery
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Stop waiting and check the run (an unknown result that isn’t a live message can be released by `stop-waiting`; delivery review is unchanged).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Feedback: feedback to a requirements session takes no hold and asks no acknowledgement when its delivery is uncertain; it waits for a feedback session).
 
@@ -185,6 +189,8 @@ Keep the existing advance-without-sending acknowledgement and browser draft pres
 Replaces in part: [Needs you handoff design](../kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md), §Manual Phase Recovery, §Local Interfaces, §Completion Evidence and Errors, §Reply and Agent Integration and §Needs you Layout (takeover phases/audits, ownership and uncertain-message recovery only); [completion audits design](../kiln-completion-audits/kiln-completion-audits-technical-design.md), §Recovery and Upgrade and §Progress and Detail Contract (manual takeover audit evaluate/accept and hold semantics; ordinary automatic recovery remains).
 
 ## Local Interfaces
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, HTTP (each route that acts on one phase takes the phase).
 
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop (a running preflight offers no message, takeover or pause, and `request-pause` is refused with its reason).
 

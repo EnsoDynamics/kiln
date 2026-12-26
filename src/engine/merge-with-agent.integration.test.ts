@@ -10,16 +10,20 @@ import { CODEX_CHOICE, reviewCodexFixtureWarning, runPrdOn } from "../test-suppo
 import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { createHarness, finalPhaseRun, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
+import { pullRequestTerminal } from "./terminal-view.js";
 import { createBareOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
+import { terminalColors } from "../terminal-output.js";
+import { formatDecisionLine, whereItStands } from "../underway-output.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import { findExecutable } from "../platform/helper-process.js";
-import { statusProjection } from "../control/projection.js";
+import { cacheSnapshot, statusProjection } from "../control/projection.js";
 import { afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
-import { writeSessionRecord } from "../state/records.js";
+import { readPrdRecord, writePrdRecord, writeSessionRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { Receipt } from "../control/commands.js";
@@ -37,9 +41,11 @@ const mergeStep = { bash: `git push -q origin HEAD:develop && node "${MARK_MERGE
 const merging = (extra: Record<string, unknown>[] = []): ScenarioSession => ({ actions: [...extra, mergeStep, { result: SUMMARY }, { exit: 0 }] });
 const stopping = (message: string): ScenarioSession => ({ actions: [{ result: message }, { exit: 0 }] });
 
-/** A finished run: three phases and pull request #218 opened, GitHub showing it open at the feature head. */
-async function finished(after: ScenarioSession[], view: "open" | "conflicting" = "open"): Promise<Harness> {
-  h = await createHarness({ sessions: [landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218), ...after] });
+/** A finished run: pull request #218 opened, GitHub showing it open at the feature head. */
+async function finished(after: ScenarioSession[], view: "open" | "conflicting" = "open", phases: "all" | "last" = "last"): Promise<Harness> {
+  h = await createHarness(phases === "all"
+    ? { sessions: [landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218), ...after] }
+    : finalPhaseRun(pullRequestSession(218), ...after));
   h.useGithubOrigin();
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
@@ -72,14 +78,19 @@ function mergeByHand(): void {
 
 describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, AC-MERGE-07, AC-WAIT-03, AC-BOT-01, AC-BOT-02)", () => {
   it("offers the merge from GitHub's reading, merges with one press, shows Merged with the session's summary and checks for new phases unasked", async () => {
-    await finished([merging()]);
+    // This case compares the merge model with phase 1 and checks the multi-commit summary.
+    await finished([merging()], "open", "all");
     const authorization = structuredClone(h!.engine.record.developmentAuthorization);
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("complete");
-    expect(page.afterDelivery?.offer).toEqual({ kind: "offered", available: true, note: "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub." });
+    expect(page.afterDelivery?.offer).toEqual({ kind: "offered", available: true, note: "Merge with Claude starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub." });
     // kiln status lists the control and says what the card says (AC-BOT-01, AC-BOT-02).
     expect(status().controls.find(one => one.name === "merge")).toMatchObject({ available: true, reason: null });
-    expect(afterDeliveryText(status().after_delivery, false)).toMatch(/^Merge with the agent: Merge with Claude Code starts one more session/);
+    expect(afterDeliveryText(status().after_delivery, false)).toMatch(/^Needs you: merge #218\.\nMerge with the agent: Merge with Claude starts one more session/);
+    // The conversation that opened the pull request can be reopened in a terminal (Kiln Follow Your Run UI AC-MERGE-01).
+    expect(pullRequestTerminal(h!.engine, page)).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h!.engine.latestSession("pr")!.sessionId}`) as string });
+    // kiln status gives that command and what GitHub said beside it (Kiln Follow Your Run UI AC-CLI-01).
+    expect(status().after_delivery).toMatchObject({ terminal_command: { kind: "reopens", state: "current", command: (pullRequestTerminal(h!.engine, page) as { command: string }).command }, pullRequests: [{ number: 218, github: { conflicts: expect.any(Boolean) as boolean, checks: { rows: [] } } }] });
     const phasesDone = page.feature.phasesDone;
     // The run's effort changed after the build: the merge session takes the run's model and effort as they are now (AC-MERGE-05).
     // It runs on the Pull request choice (Kiln Preflight and Pull Request Models AC-SPLIT-01), changed here the way the page changes it.
@@ -88,7 +99,12 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     const effort = h!.engine.modelEntry(choice.model)!.supportedEffortLevels.find(level => level !== choice.effort)!;
     h!.engine.record.settings.modelChoices.pullRequest = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
 
+    // What the terminal says of a stop between the press and its session: the merge session, not the pull request it merges (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const stops: unknown[] = [];
+    const heard = h!.engine.onChange(() => { if (h!.engine.record.afterDelivery?.merge && !h!.engine.latestSession(MERGE_KEY)) stops.push((h!.engine as unknown as { describeStop(): unknown }).describeStop()); });
     const receipt = await control("merge", { via: "command_line" });
+    heard();
+    expect(new Set(stops.map(stop => JSON.stringify(stop)))).toEqual(new Set([JSON.stringify({ text: "Kiln stopped before the merge session started.", grey: "kiln run picks it back up." })]));
     expect(receipt).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
     // One session, with the run's agent and model, given the pull request and the rules (AC-MERGE-02, AC-MERGE-03).
@@ -126,6 +142,8 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(done.phases.at(-1)).toMatchObject({ id: MERGE_KEY, kind: "merge", title: "Merge", state: "done" });
     expect(done.phases.at(-1)!.file).toMatch(/^Claude Code · .+ · merged #218 into develop$/);
     expect(done.feature.phasesDone).toBe(phasesDone);
+    // Once the whole run has finished, a phase's own conversation can be reopened from its session page (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(done.sessionTerminals!["1"]).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h!.engine.latestSession("1")!.sessionId}`) });
     expect(h!.events.some(event => event.kind === "merge" && event.event === "merged")).toBe(true);
     // Once per delivery: the press is never offered again, and a second command starts nothing (AC-MERGE-02).
     expect(controlOf("merge")).toMatchObject({ available: false, reason: "A merge session was already started for this delivery." });
@@ -134,6 +152,8 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     const mergedAt = h!.engine.record.afterDelivery!.pullRequests[0]!.mergedAt!;
     expect(afterDeliveryText(status().after_delivery, false)).toMatch(new RegExp(`^Merged: #218 at ${mergedAt.replace(/\./g, "\\.")} \\(merge ${featureHead().slice(0, 7)}\\)\nThe merge session's summary: ${SUMMARY.replace(/\./g, "\\.")}\nKiln brought develop in .+ up to date with origin: \\d+ commits, to ${featureHead().slice(0, 7)}\\.$`));
     expect(status().after_delivery).toMatchObject({ waiting: false, pullRequests: [{ repository: "acme-shop", number: 218, state: "merged", mergedAt, mergeCommit: featureHead() }], merge: { state: "done", summary: SUMMARY } });
+    // Its session page has the merge commit (Kiln Follow Your Run UI AC-SESSION-01).
+    expect((await h!.engine.workRecord("merge"))!.repositories[0]!.commits[0]!.sha).toBe(featureHead());
     // Nothing is remembered as a setting or a grant.
     expect(JSON.stringify(h!.engine.record.settings)).not.toContain("merge");
     expect(h!.engine.record.developmentAuthorization).toEqual(authorization);
@@ -147,7 +167,7 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     h!.engine.modelChoicesChanged();
     expect(h!.engine.notStartedChoice(MERGE_KEY)).toMatchObject({ agentId: "claude_code", model: "opus", effort: "low", row: "pull_request", everything: { first: { agentId: "codex" } } });
     // Merge with {agent} names the agent the merge session will run on.
-    expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringMatching(/^Merge with Claude Code starts one more session/) });
+    expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringMatching(/^Merge with Claude starts one more session/) });
     expect(await control("merge", { via: "command_line" })).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
     expect(mergeCalls(), h!.engine.record.billing?.hold?.reason).toHaveLength(1);
@@ -179,6 +199,15 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(running.afterDelivery?.merge?.sessionId).toBe(h!.engine.latestSession(MERGE_KEY)!.sessionId);
     expect(status().after_delivery).toMatchObject({ merge: { state: "running" } });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Merging: the merge session is running.");
+    // While Kiln can't check its process, nothing says the merge is running (Kiln Run It Again AC-LIVE-01).
+    const current = h!.engine.current!; const unconfirmed = { since: "2026-12-23T10:00:00.000Z", reason: "ps took longer than 5 seconds." };
+    await waitFor(() => !h!.engine.isStarting(MERGE_KEY));
+    current.livenessUnconfirmed = { ...unconfirmed, lastConfirmedAt: "2026-12-23T09:59:55.000Z" };
+    const checking = buildSnapshot(h!.engine);
+    expect(checking.afterDelivery?.merge).toMatchObject({ state: "unconfirmed", unconfirmed });
+    expect(checking.phases.at(-1)).toMatchObject({ id: MERGE_KEY, unconfirmed });
+    expect(status()).toMatchObject({ working_sessions: 0, unconfirmed_sessions: [{ activity_key: MERGE_KEY, ...unconfirmed }] });
+    delete current.livenessUnconfirmed;
     // No message box, pause or takeover, and the reason says so (AC-MERGE-05's part for a running session).
     for (const name of ["take-over", "message", "request-pause"]) expect(controlOf(name)).toMatchObject({ available: false, reason: "Like the pull request session, the merge session can’t be messaged, paused or taken over while it runs." });
     expect(h!.engine.liveView()).toBeUndefined();
@@ -201,6 +230,9 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     const stop = buildSnapshot(h!.engine).needsYou!;
     expect(stop).toMatchObject({ phaseId: MERGE_KEY, kind: "merge_check", finalMessage: message, resumeOffered: true, markComplete: { offered: false } });
     expect(stop.carryOn).toBeUndefined(); expect(stop.startAgain).toBeUndefined();
+    // The merge has a card like any other work (Kiln Follow Your Run UI AC-STOP-01, AC-STOP-02).
+    expect(buildSnapshot(h!.engine).work).toMatchObject([{ key: MERGE_KEY, kind: "merge", state: "needs_you", said: { text: message }, stop: { resume: true, checkAgain: true, missing: [{ facts: [expect.stringContaining("Open on GitHub")] }] } }]);
+    expect(terminalOffer(h!.engine, MERGE_KEY)).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h!.engine.latestSession(MERGE_KEY)!.sessionId}`) });
     expect(stop.checks).toEqual([expect.objectContaining({ name: "acme-shop #218", passed: false, facts: ["Open on GitHub and not merged into develop. GitHub shows it conflicts with develop."] })]);
     expect(buildSnapshot(h!.engine).afterDelivery?.merge?.state).toBe("stopped");
     expect(controlOf("carry-on").available).toBe(false); expect(controlOf("start-again").available).toBe(false);
@@ -211,6 +243,8 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     // Check again while it is still open keeps the stop.
     expect(await control("check-again")).toMatchObject({ state: "completed", outcome: "completion_checks_failed" });
     expect(h!.engine.stoppedPhaseKey()).toBe(MERGE_KEY);
+    // A stopped merge can't be passed over, even once the person's own check still finds it open (Kiln Follow Your Run UI AC-WAIVE-01).
+    expect(h!.engine.markCompleteOffer()).toEqual({ offered: false, reason: "GitHub decides whether the merge is done. Press Check again once the pull requests are merged." });
     // Merged by hand on GitHub, and a phase planned on develop since: Check again shows Merged with no summary, and the check finds it (AC-WAIT-03).
     mergeByHand();
     git(h!.sandbox, h!.repository, "pull", "-q", "--ff-only", "origin", "develop");
@@ -226,16 +260,39 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(mergeCalls()).toHaveLength(1);
   });
 
+  it("shows Merged with no summary when Kiln closed after the session ended and reopening confirms the merge (Kiln Follow Your Run UI AC-MERGE-02)", async () => {
+    await finished([stopping(SUMMARY)]);
+    await control("merge");
+    // Kiln closed between the session's end and its reading of GitHub: the record has the ended run and no stop.
+    await h!.engine.stop("sigterm");
+    const record = readPrdRecord(h!.stateDirectory)!;
+    delete record.phases[MERGE_KEY]!.stop;
+    writePrdRecord(h!.stateDirectory, record);
+    mergeByHand();
+    const engine = h!.reopenFromDisk();
+    await engine.decide();
+    await engine.settled();
+    expect(engine.record.afterDelivery!.merge).toMatchObject({ closedAt: expect.any(String) });
+    expect(engine.record.afterDelivery!.merge!.summary).toBeUndefined();
+    expect(buildSnapshot(engine).afterDelivery?.merge?.state).toBe("done");
+  });
+
   it("kiln status, the built command, says in text and JSON that a stopped merge session needs you, with no Kiln running (AC-BOT-02)", async () => {
     await finished([stopping("A required review is missing on #218.")]);
     await control("merge");
     expect(h!.engine.stoppedPhaseKey()).toBe(MERGE_KEY);
+    // As an open Kiln does with each snapshot it publishes.
+    cacheSnapshot(h!.engine, buildSnapshot(h!.engine));
     await h!.engine.stop("sigterm");
     const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "cli.js");
     const env = { ...h!.env, PATH: [join(h!.sandbox.root, "bin"), h!.env.PATH ?? ""].join(delimiter) };
     const run = (json: boolean) => { const child = spawnSync(process.execPath, [cli, "status", join(h!.repository, "docs/prds", FOLDER), ...(json ? ["--json"] : [])], { cwd: h!.sandbox.root, env, encoding: "utf8" }); expect(child.stdout, `${child.status} ${child.stderr}`).not.toBe(""); return child.stdout; };
     expect(run(false).split("\n")).toContain("Merging: the merge session stopped before merging; it needs you.");
-    expect(JSON.parse(run(true)).after_delivery).toMatchObject({ waiting: true, pullRequests: [{ number: 218, state: "open" }], merge: { state: "stopped", pullRequests: [{ repository: "acme-shop", number: 218 }] } });
+    // With Kiln closed, what GitHub last said and the stop's command are the last known (Kiln Follow Your Run UI AC-CLI-01).
+    expect(run(false)).toMatch(/\nWhat GitHub says of #218, read .+:\n {2}Up to date with develop: /);
+    expect(run(false)).toMatch(/\nIn a terminal, .*merge.* \(reopens its conversation, last known .+\):\n {2}cd /);
+    expect(JSON.parse(run(true)).stop).toMatchObject({ terminal_command: { kind: "reopens", state: "stale", command: expect.stringContaining("claude --resume ") } });
+    expect(JSON.parse(run(true)).after_delivery).toMatchObject({ waiting: true, pullRequests: [{ number: 218, state: "open", github: { checks: { rows: [] } } }], merge: { state: "stopped", pullRequests: [{ repository: "acme-shop", number: 218 }] } });
   });
 
   it("resumes the same session with the reply after reading GitHub, and saves the resumed run's summary, not the stop's message (AC-MERGE-06, AC-MERGE-04)", async () => {
@@ -444,7 +501,7 @@ describe("the press from the page (AC-MERGE-02)", () => {
       writeSettings(h!.env, {});
       h!.engine.record.settings.modelChoices.preflight = { ...CODEX_CHOICE };
       h!.engine.modelChoicesChanged();
-      expect(named()).toEqual(["Claude Code", "Merge with Claude Code"]);
+      expect(named()).toEqual(["Claude Code", "Merge with Claude"]);
       h!.engine.record.settings.modelChoices.pullRequest = { ...CODEX_CHOICE };
       h!.engine.modelChoicesChanged();
       expect(named()).toEqual(["Codex", "Merge with Codex"]);
@@ -482,6 +539,9 @@ describe("what the card offers (AC-MERGE-07) and the press's own checks", () => 
     await finished([]);
     show("closed");
     await h!.engine.checkCompletedPlan({ press: true });
+    // The terminal's opening lines say what the header does, never that the run is complete (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(whereItStands(h!.engine)).toBe("needs you · reopen #218");
+    expect(formatDecisionLine({ kind: "complete" }, h!.engine, terminalColors({ isTTY: false }, {}))).toContain("Needs you: reopen #218.");
     const closed = buildSnapshot(h!.engine).afterDelivery!.offer;
     expect(closed).toMatchObject({ kind: "closed", available: false, line: "Pull request #218 was closed without merging, so Kiln doesn’t offer to merge it. Reopen it on GitHub and the merge comes back." });
     expect(controlOf("merge")).toMatchObject({ available: false, reason: "A pull request of this delivery was closed on GitHub without merging." });
@@ -604,7 +664,7 @@ describe("a delivery of two pull requests (AC-MERGE-01, AC-MERGE-02, AC-MERGE-04
     const offer = buildSnapshot(h!.engine).afterDelivery!.offer;
     // One press for the whole delivery, whose note names both in the stated order (AC-MERGE-01).
     expect(offer).toMatchObject({ kind: "offered", available: true });
-    expect(offer.note).toBe("Merge with Claude Code starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
+    expect(offer.note).toBe("Merge with Claude starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
     expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
     expect(mergeCalls()).toHaveLength(1);
@@ -655,18 +715,44 @@ describe("a delivery of two pull requests (AC-MERGE-01, AC-MERGE-02, AC-MERGE-04
     expect(h!.engine.record.afterDelivery!.merge!.closedAt).toBeUndefined();
   });
 
+  it("finds a closed one reopened when the page's own check arrives during Kiln's timed reading, which leaves closed ones alone (Kiln Follow Your Run UI AC-MERGE-03)", async () => {
+    await finished([]);
+    withApi();
+    views({ state: "open" }, { state: "open" });
+    const answers = () => (JSON.parse(readFileSync(h!.ghStatePath, "utf8")) as { views: Record<string, object> }).views;
+    h!.setPullRequestViews({ ...answers(), [API_KEY]: recordedPullRequest("closed", { number: 57, base: "develop", url: "https://github.com/acme/acme-api/pull/57", head: apiHead() }) } as never);
+    await h!.engine.checkCompletedPlan();
+    expect(buildSnapshot(h!.engine).afterDelivery!.offer.kind).toBe("closed");
+    views({ state: "open" }, { state: "open" });
+    // A page that connects more than 3 minutes after the last reading starts a timed one, and its own check follows at once.
+    (h!.engine as unknown as { githubReadAt: number }).githubReadAt -= 4 * 60_000;
+    const leave = h!.engine.pageConnected();
+    expect((h!.engine as unknown as { readingTimed: boolean; afterDeliveryReading?: unknown })).toMatchObject({ readingTimed: true, afterDeliveryReading: expect.anything() as unknown });
+    await h!.engine.checkCompletedPlan();
+    expect(h!.engine.record.afterDelivery!.pullRequests.map(row => row.state)).toEqual(["open", "open"]);
+    expect(buildSnapshot(h!.engine).afterDelivery!.offer).toMatchObject({ kind: "offered", available: true });
+    leave();
+  });
+
   it("merges only the one still open when the other is already merged, shows the merged one beside the press, and is not Merged while one is open", async () => {
     await finished([{ actions: [mergeShop, { result: SUMMARY }, { exit: 0 }] }]);
     withApi();
     // acme-api #57 merged on GitHub by hand before the press.
     git(h!.sandbox, apiWorktree, "push", "-q", "origin", "HEAD:develop");
     views({ state: "open" }, { state: "merged" });
+    // Each has its own checks on GitHub (Kiln Follow Your Run UI AC-MERGE-03).
+    const answers = (JSON.parse(readFileSync(h!.ghStatePath, "utf8")) as { views: Record<string, object> }).views;
+    const check = (name: string, conclusion: string) => ({ __typename: "CheckRun", workflowName: "CI", name, status: "COMPLETED", conclusion, startedAt: "2026-12-16T00:50:00Z", detailsUrl: "https://github.com/acme/acme-shop/actions/runs/1" });
+    h!.setPullRequestViews({ [KEY]: { ...answers[KEY], behindBy: 2, statusCheckRollup: [check("shop tests", "FAILURE")] }, [API_KEY]: { ...answers[API_KEY], statusCheckRollup: [check("api tests", "SUCCESS")] } } as never);
     expect((await h!.engine.checkCompletedPlan()).status).toBe("awaiting_merge");
+    const facts = buildSnapshot(h!.engine).afterDelivery!.pullRequests;
+    expect(facts.find(row => row.repository === "acme-shop")!.github).toMatchObject({ behind: { commits: 2 }, checks: { rows: [{ name: "shop tests", state: "failed" }] } });
+    expect(facts.find(row => row.repository === "acme-api")!.github).toMatchObject({ checks: { rows: [{ name: "api tests", state: "passed" }] } });
     const card = buildSnapshot(h!.engine).afterDelivery!;
     expect(card.pullRequests.find(row => row.repository === "acme-api")).toMatchObject({ number: 57, state: "merged", mergeCommit: apiHead() });
     expect(card.pullRequests.find(row => row.repository === "acme-shop")).toMatchObject({ number: 218, state: "open" });
     expect(card.offer).toMatchObject({ kind: "offered", available: true });
-    expect(card.offer.note).toBe("acme-api #57 is already merged, so Merge with Claude Code merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
+    expect(card.offer.note).toBe("acme-api #57 is already merged, so Merge with Claude merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
     // One merged and one open is not Merged.
     expect(h!.engine.currentlyComplete).toBe(true);
     expect(card.merge).toBeUndefined();

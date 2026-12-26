@@ -30,7 +30,7 @@ const files = (count: number) => count === 0 ? "no uncommitted files" : `${count
 
 /**
  * What stays exactly as it is: per repository the branch and the worktree, both named even at zero,
- * its pull requests, then the phases closed on the feature branch. A count Kiln couldn't read says so.
+ * its pull requests, then each workspace made for a phase, and the phases closed on the feature branch. A count Kiln couldn't read says so.
  */
 export function stayLines(preview: ResetPreview): ResetLine[] {
   const multi = preview.stays.length > 1;
@@ -42,6 +42,7 @@ export function stayLines(preview: ResetPreview): ResetLine[] {
     if (stay.unknown.includes("pullRequests")) lines.push({ text: `${where}${multi ? "any" : "Any"} pull request; Kiln couldn't read them` });
     for (const pull of stay.pullRequests) lines.push({ text: `${where}${multi ? "pull" : "Pull"} request #${pull.number}`, href: pull.url });
   }
+  for (const workspace of preview.workspaces ?? []) lines.push({ code: workspace.folder, text: `, the workspace made for Phase ${workspace.phaseId}, and its branch ${workspace.branch}` });
   const prd = preview.stays.find(stay => stay.unknown.includes("closedOnBranch"));
   if (preview.closedOnBranch !== undefined && preview.closedOnBranch > 0) lines.push({ text: "The phases closed in the plan on the feature branch" });
   else if (prd) lines.push({ text: "The phases closed in the plan on the feature branch, which Kiln couldn't count" });

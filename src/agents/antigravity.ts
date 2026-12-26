@@ -4,11 +4,12 @@
 // opens Antigravity's credential files or keychain entry. What the output means is
 // `antigravity-models.ts`'s.
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { endProcessTree, runHelper, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, runHelper, spawnPiped, type PipedChild } from "../platform/helper-process.js";
+import { antigravityFolder } from "./antigravity-conversation.js";
 import { compareVersionOutput } from "./tooling-minimums.js";
 import { accountKindOf, ANTIGRAVITY_MINIMUM, commandReply, ANTIGRAVITY_NOT_SIGNED_IN, antigravityLimits, antigravityModels, parseConfig, parseModelList, parseSignIn, parseSkills, parseUsage, signInOf, tooOldProblem, type AccountKind, type AgyConfig, type AntigravityLimit } from "./antigravity-models.js";
 import type { ModelEntry } from "../account/model-list.js";
@@ -120,21 +121,28 @@ export async function readAntigravity(executable: string, cwd: string, env: Node
 
 const compareToMinimumVersion = (output: string | undefined) => compareVersionOutput(ANTIGRAVITY_MINIMUM, output);
 
-/**
- * Step 5: the plan's name and tier from `session/new`'s `_meta.antigravity.tier`, in an ACP session
- * opened in a private folder and closed with no prompt sent, so nothing is written to the person's
- * own Antigravity folder. Undefined when it can't be read, a refused `session/new` included: only a
- * session that opened says the account has no tier.
- */
-export async function readPlan(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<PlanRead | undefined> {
-  if (signal.aborted) return undefined;
-  const folder = mkdtempSync(join(tmpdir(), "kiln-agy-plan-"));
-  const child = spawnDetached(executable, ["acp", "--gemini-dir", folder], { cwd, env, stdin: "pipe" });
+type PlanAttempt =
+  | { outcome: "ok"; plan: PlanRead; sessionId?: string }
+  | { outcome: "auth_required" }
+  | { outcome: "failed"; sessionId?: string };
+
+/** How long a plan read waits for `agy acp` to exit before removing its folder or cleaning up a session. */
+const PLAN_EXIT_WAIT_MS = 5000;
+/** How long the fallback plan read waits for `session/close` before shutting `agy acp` down. */
+const PLAN_CLOSE_WAIT_MS = 2000;
+/** Safe session ID characters: prevents CLI flag injection and path traversal during fallback cleanup. */
+const SAFE_SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+
+async function openPlanSession(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, closeBeforeExit: boolean): Promise<PlanAttempt> {
+  if (signal.aborted) return { outcome: "failed" };
+  let child: PipedChild;
+  try { child = spawnPiped(executable, args, { cwd, env, stdin: "pipe" }); }
+  catch { return { outcome: "failed" }; }
   const pending = new Map<number, (reply: { result?: unknown; error?: unknown }) => void>();
   let next = 0;
   const send = (message: object) => child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
   const call = (method: string, params: object) => new Promise<{ result?: unknown; error?: unknown }>(resolve => { const id = ++next; pending.set(id, resolve); send({ id, method, params }); });
-  const lines = createInterface({ input: child.stdout! });
+  const lines = createInterface({ input: child.stdout });
   lines.on("line", line => {
     let message: { id?: number; method?: string; result?: unknown; error?: unknown };
     try { message = JSON.parse(line); } catch { return; }
@@ -142,40 +150,115 @@ export async function readPlan(executable: string, cwd: string, env: NodeJS.Proc
     // Any request from the program is answered as unsupported, so nothing holds the session open.
     else if (message.id !== undefined) send({ id: message.id, error: { code: -32601, message: "unsupported" } });
   });
-  child.stderr!.resume();
+  child.stderr.resume();
   const stop = () => { child.stdin!.end(); void endProcessTree(child.pid, "SIGTERM"); };
-  const timeout = new Promise<undefined>(resolve => { const timer = setTimeout(() => resolve(undefined), STEP_TIMEOUT_MS); timer.unref(); signal.addEventListener("abort", () => { clearTimeout(timer); resolve(undefined); }, { once: true }); });
-  const exited = new Promise<undefined>(resolve => child.on("close", () => resolve(undefined)));
+  let timer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
+  const timeout = new Promise<PlanAttempt>(resolve => {
+    timer = setTimeout(() => resolve({ outcome: "failed" }), STEP_TIMEOUT_MS);
+    timer.unref();
+    onAbort = () => { clearTimeout(timer); resolve({ outcome: "failed" }); };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const exited = new Promise<PlanAttempt>(resolve => child.on("close", () => resolve({ outcome: "failed" })));
   child.on("error", () => { /* the read gives nothing */ });
   // An `agy` that exits early closes its input; the write fails and the read gives nothing.
   child.stdin!.on("error", () => { /* the read gives nothing */ });
+  let openedSessionId: string | undefined;
+  let answer: PlanAttempt | undefined;
   try {
-    const work = (async () => {
+    const open = (async (): Promise<PlanAttempt> => {
       await call("initialize", { protocolVersion: 1, clientCapabilities: {} });
       const opened = await call("session/new", { cwd, mcpServers: [] });
-      const result = opened.result as { sessionId?: string; _meta?: { antigravity?: { tier?: { name?: unknown; id?: unknown } } } } | undefined;
-      if (!result || typeof result !== "object") return undefined;
+      const error = opened.error as { code?: unknown } | undefined;
+      if (error?.code === -32000) return { outcome: "auth_required" };
+      const result = opened.result as { sessionId?: unknown; _meta?: { antigravity?: { tier?: { name?: unknown; id?: unknown } } } } | undefined;
+      if (!result || typeof result !== "object") return { outcome: "failed" };
+      const sessionId = typeof result.sessionId === "string" && result.sessionId ? result.sessionId : undefined;
+      openedSessionId = sessionId;
       const tier = result._meta?.antigravity?.tier;
       // A tier Kiln can't read the id of is no answer: the account has a tier, and which one is unknown.
-      if (tier && typeof tier.id !== "string") return undefined;
-      return { ...(typeof tier?.name === "string" ? { name: tier.name } : {}), ...(typeof tier?.id === "string" ? { tier: tier.id } : {}) } as PlanRead;
+      if (tier && typeof tier.id !== "string") return { outcome: "failed", ...(sessionId ? { sessionId } : {}) };
+      const plan: PlanRead = { ...(typeof tier?.name === "string" ? { name: tier.name } : {}), ...(typeof tier?.id === "string" ? { tier: tier.id } : {}) };
+      return { outcome: "ok", plan, ...(sessionId ? { sessionId } : {}) };
     })();
-    return await Promise.race([work, timeout, exited]);
+    answer = await Promise.race([open, timeout, exited]);
+    if (closeBeforeExit && openedSessionId && !signal.aborted) {
+      let closeTimer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          call("session/close", { sessionId: openedSessionId }),
+          exited,
+          new Promise<void>(resolve => { closeTimer = setTimeout(resolve, PLAN_CLOSE_WAIT_MS); closeTimer.unref(); }),
+        ]);
+      } finally {
+        clearTimeout(closeTimer);
+      }
+    }
+    return answer;
   } catch {
-    return undefined;
+    return answer ?? { outcome: "failed", ...(openedSessionId ? { sessionId: openedSessionId } : {}) };
   } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener("abort", onAbort);
     lines.close();
     stop();
-    // The program writes into its folder while it shuts down (seen on agy 1.5.32), so the folder is
-    // removed once it has exited. A folder that still can't be removed is left for the startup sweep
-    // below: the reading has its answer, and a leftover folder must never fail it.
+    // The program writes into its folder while it shuts down (seen on agy 1.5.32), so wait for exit
+    // before removing its folder or cleaning up a throwaway conversation.
     await Promise.race([exited, new Promise(resolve => setTimeout(resolve, PLAN_EXIT_WAIT_MS).unref())]);
-    try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* removed at the next startup */ }
   }
 }
 
-/** How long a plan read waits for `agy acp` to exit before removing its folder. */
-const PLAN_EXIT_WAIT_MS = 5000;
+/** Removes a directory tree only when it contains no files or symlinks (empty subdirectories only). */
+function removeEmptyFolderTree(directory: string): void {
+  const isEmpty = (path: string): boolean => {
+    let stats;
+    try { stats = lstatSync(path); } catch { return false; }
+    if (!stats.isDirectory()) return false;
+    for (const name of readdirSync(path)) {
+      if (!isEmpty(join(path, name))) return false;
+    }
+    return true;
+  };
+  try {
+    if (isEmpty(directory)) rmSync(directory, { recursive: true, force: true });
+  } catch { /* best-effort cleanup; never fails the plan reading */ }
+}
+
+/** Deletes the throwaway conversation `agy acp` opened in the default folder when `--gemini-dir` hid file-based credentials. */
+async function cleanThrowawayPlanSession(executable: string, sessionId: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<void> {
+  if (!SAFE_SESSION_ID.test(sessionId)) return;
+  try {
+    await runHelper(executable, ["conversations", "clean", "--yes", sessionId], { cwd, env, signal, timeoutMs: PLAN_EXIT_WAIT_MS });
+  } catch { /* best-effort cleanup; never fails the plan reading */ }
+  removeEmptyFolderTree(join(antigravityFolder(env), "brain", sessionId));
+}
+
+/**
+ * Step 5: the plan's name and tier from `session/new`'s `_meta.antigravity.tier`, in an ACP session
+ * opened in a private folder and closed with no prompt sent, so nothing is written to the person's
+ * own Antigravity folder when credentials live in an OS keyring. When `session/new` returns -32000
+ * (authentication required, as on file-based token storage where `--gemini-dir` hides the token),
+ * retries on `agy`'s default folder (keeping logs in the private folder) and deletes the empty
+ * throwaway conversation immediately afterward. Undefined when it can't be read, a refused
+ * `session/new` included: only a session that opened says the account has no tier.
+ */
+export async function readPlan(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<PlanRead | undefined> {
+  if (signal.aborted) return undefined;
+  const folder = mkdtempSync(join(tmpdir(), "kiln-agy-plan-"));
+  try {
+    const isolated = await openPlanSession(executable, ["acp", "--gemini-dir", folder], cwd, env, signal, false);
+    if (isolated.outcome === "ok") return isolated.plan;
+    if (isolated.outcome !== "auth_required" || signal.aborted) return undefined;
+    const fallback = await openPlanSession(executable, ["acp", "--log-file", join(folder, "acp.log")], cwd, env, signal, true);
+    if (fallback.outcome !== "auth_required" && fallback.sessionId) await cleanThrowawayPlanSession(executable, fallback.sessionId, cwd, env, signal);
+    return fallback.outcome === "ok" ? fallback.plan : undefined;
+  } finally {
+    // A folder that still can't be removed is left for the startup sweep below: the reading has its
+    // answer, and a leftover folder must never fail it.
+    try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* removed at the next startup */ }
+  }
+}
 
 /**
  * Kiln's own leftovers from a reading a crash cut short, removed at startup (technical design,

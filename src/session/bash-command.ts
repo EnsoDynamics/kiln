@@ -25,6 +25,11 @@ export function runsGitPush(command: string): boolean {
   return gitSubcommands(command).includes("push");
 }
 
+/** Whether a command starts a phase's merge back, on a branch of its own: the first of a rebase, merge, pull or push (Kiln Parallel Phases, "The check"). */
+export function runsGitLanding(command: string): boolean {
+  return gitSubcommands(command).some(subcommand => ["rebase", "merge", "pull", "push"].includes(subcommand));
+}
+
 const LEADING_KEYWORDS = new Set(["do", "then", "else", "{"]);
 /** Global options that take the next word as their value. */
 const GIT_OPTIONS_WITH_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"]);

@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { AGENT_NAMES, SCHEMA_VERSION, writeSessionRecord, type AgentId, type SessionRecord, type SessionRun } from "../state/records.js";
 import { ensurePrivateDirectory } from "../state/state-files.js";
 import { launchArguments, runSessionProcess, type SessionControl } from "../session/claude-session.js";
+import type { LaunchControls } from "../session/launch-end.js";
 import { runCodexSession } from "../session/codex-session.js";
 import { runCursorSession } from "../session/cursor-session.js";
 import { antigravityClosing, cursorPromptText, cursorUnattendedPrompt, planReadPrompt } from "../session/prompts.js";
@@ -43,6 +44,8 @@ export interface PlanReadOptions {
   methodFolder: string;
   signal: AbortSignal;
   limitMs?: number;
+  /** How Claude Code's launch is checked and ended, as a session's is. */
+  launchControls?: LaunchControls;
 }
 
 export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string; sessionId: string } | PlanReadFailure;
@@ -94,7 +97,7 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
         checkSpending: () => options.checkSpending?.(), onSpawned: one => { control = one; }, stopping: () => timedOut || options.signal.aborted });
     } else run = options.agentId === "codex"
       ? await runCodexSession({ executable: options.codex ?? "codex", cwd: directory, writableRoots: [directory], repositories: [], planRead: true, env: options.env, signal: options.signal, record, stateDirectory: options.root, prompt, cause: "launch", onSpawned: one => { control = one; } })
-      : await runSessionProcess({ claude: options.claude, args: launchArguments(sessionId, record.model, record.effort), cwd: directory, env: options.env, prompt, cause: "launch", stateDirectory: options.root, record, onSpawned: one => { control = one; } });
+      : await runSessionProcess({ claude: options.claude, args: launchArguments(sessionId, record.model, record.effort), cwd: directory, env: options.env, prompt, cause: "launch", stateDirectory: options.root, record, onSpawned: one => { control = one; }, ...(options.launchControls ? { launchControls: options.launchControls } : {}) });
   } catch (error) {
     if (options.signal.aborted) return { ok: false, reason: "Kiln stopped while the plan was being read.", sessionId, stopped: true };
     return { ok: false, reason: `The session reading the plan couldn't start: ${(error as Error).message}`, sessionId };
@@ -104,6 +107,8 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
   }
   if (timedOut) return { ok: false, reason: "The session reading the plan ran past its 10-minute limit.", sessionId };
   if (options.signal.aborted) return { ok: false, reason: "Kiln stopped while the plan was being read.", sessionId, stopped: true };
+  // A launch Kiln ended before it had its prompt has no process error, only what Kiln found.
+  if (options.agentId === "claude_code" && run.launchError && run.handoff === "not_started" && !run.spawnError) return { ok: false, reason: `The session reading the plan couldn't start: ${run.launchError}`, sessionId };
   if (run.spawnError) return { ok: false, reason: `The session reading the plan couldn't start: ${run.spawnError.message}`, sessionId };
   if (run.preWorkRefusal && !run.interruptedBy) return { ok: false, reason: run.preWorkRefusal.reason, sessionId, refused: record };
   const failure = providerFailure(options.agentId, run);

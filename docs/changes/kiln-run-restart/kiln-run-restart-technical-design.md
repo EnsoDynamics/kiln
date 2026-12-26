@@ -85,6 +85,8 @@ Until Start, a record with no `start` gets its choice computed at each preview. 
 
 ### The branch list
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Removal (a parallel phase's branch not yet removed is listed as one its run started).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (What `kiln run` accepts: a refinement or feedback round part-way through in any worktree fails the start with its own line in place of the adopted worktree's).
 
 One list for the PRD: every local and origin branch name in each of today's repositories, which are the PRD's repository and the repositories the checkout's plan names, found by the start checks. Each name is classified per repository by the first row of AC-FROM-03's table that fits, and is unavailable for the PRD when any repository makes it so, naming that repository.
@@ -204,7 +206,11 @@ A held phase (§A Stopped Phase's Facts) gets no offer and no catch-up. Verify, 
 
 ## A Stopped Phase's Facts (AC-CASE-01, 03, 04)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Where its session starts (a parallel phase's work is read from its own worktrees and branch).
+
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Screens (a stopped phase's page gains the question about a repository a session asked for, below the card for how its session ended)
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §The last launch (`launchFailure` carries `launches`, is published for every stopped step and is read from the latest run).
 
 A **stopped phase** is an implementation leaf that is not held, one of whose sessions has a run, and that has a stop of kind `done_check` or `not_resumable` or a billing hold on a resume (`action: "resume"`). A billing hold on a launch (`action: "launch"`) is a launch hold. While it lasts, the phase is not a stopped phase and keeps today's page, **The next AI launch is held for review.**, whatever stop the phase also keeps. When it clears, the kept stop's page returns.
 
@@ -366,6 +372,8 @@ While Folder missing is set, reset is the only control left. `kiln status` retur
 
 ### The confirmation
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Removal (each parallel phase's workspace not yet removed is named among what stays).
+
 Opening it in the reset footer (§Availability) reads `GET /api/reset/preview`, computed at that moment:
 
 ```
@@ -467,6 +475,8 @@ liveControl.takeover: adds history?: ReopenCheck
 ### Command line
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Command line (a fifth help group, `models`, headed **Choose models** and printed after **Message, pause or take over**).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Settling (a `carry-on` or `start-again` receipt settles once on the outcome of its series of launches, or as failed with `dispatch_unconfirmed` when the session ended without saying whether it had its prompt).
 
 All three are changing commands under bot control's contract: a PRD path, `--only-if-status-matches`, `--command-id`, text and JSON results, the same exit classes, no prompt. Each has a command contract with examples and joins `kiln status`'s controls and the controller's advertised features (`carry_on`, `start_again`, `reset`).
 

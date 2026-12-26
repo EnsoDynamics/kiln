@@ -299,15 +299,15 @@ describe("every installed agent's account is read wherever the Accounts card sho
       // Claude Code under its threshold: the first choice, with no fallback reason.
       expect(await weighed()).toEqual({ on: "claude_code", candidates: ["claude_code", "codex"], limit: undefined, reason: undefined });
       // Past its threshold: the activity's own fallback, Codex, is the one weighed, never Cursor CLI. (With no run folder before Start,
-      // Codex's launch is refused for that reason alone, and the first choice is kept.)
+      // Codex's check before a launch fails for that reason alone, and the first choice is kept.)
       claude.reading = signedIn([usageRow("session", 20), usageRow("weekly_all", 97)]);
       await claude.refreshAccount();
-      expect(await weighed()).toMatchObject({ candidates: ["claude_code", "codex"], limit: { agentId: "claude_code", percent: 97 }, reason: expect.stringMatching(/^Fallback 1 \(GPT-6\.1-Sol\): ENOENT/) });
+      expect(await weighed()).toMatchObject({ candidates: ["claude_code", "codex"], limit: { agentId: "claude_code", percent: 97 }, reason: expect.stringMatching(/^Fallback 1 \(GPT-6\.1-Sol\): .*ENOENT/) });
       // Cursor's next reading fails: nothing the decision weighs changes.
       h.env.KILN_CURSOR_USAGE_FAILS = "1";
       scheduled(h);
       await waitFor(() => reading(h, "cursor").status === "failed", 20_000);
-      expect(await weighed()).toMatchObject({ candidates: ["claude_code", "codex"], limit: { agentId: "claude_code", percent: 97 }, reason: expect.stringMatching(/^Fallback 1 \(GPT-6\.1-Sol\): ENOENT/) });
+      expect(await weighed()).toMatchObject({ candidates: ["claude_code", "codex"], limit: { agentId: "claude_code", percent: 97 }, reason: expect.stringMatching(/^Fallback 1 \(GPT-6\.1-Sol\): .*ENOENT/) });
       claude.reading = signedIn([usageRow("session", 20), usageRow("weekly_all", 30)]);
       await claude.refreshAccount();
       expect(await weighed()).toEqual({ on: "claude_code", candidates: ["claude_code", "codex"], limit: undefined, reason: undefined });

@@ -6,8 +6,12 @@ import { once } from "node:events";
 import type { Harness } from "../test-support/engine-harness.js";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
+import { stopWaitingFor } from "../test-support/held-instruction.js";
+import { instruct } from "../test-support/launch-failures.js";
 import { readPrdRecord } from "../state/records.js";
-import { continuationFixture, reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
+import { buildSnapshot } from "./snapshot.js";
+import { runWords } from "./run-words.js";
+import { continuationFixture, reviewContinuationSpending, waitForActivation } from "../test-support/continuation-execution-fixture.js";
 let h: Harness;
 afterEach(async () => { vi.restoreAllMocks(); await h?.engine.stop("sigint"); await h?.cleanup(); });
 const { fixture, request } = continuationFixture(() => h, next => { h = next; });
@@ -30,8 +34,10 @@ it("holds an accepted workspace when its base moves during setup and requires a 
   finally { probe.mockRestore(); }
   const accepted = h.engine.continuationAcceptance()!; expect(accepted.state).toBe("blocked"); expect(moved).toBe(true); expect(h.claudeCalls()).toHaveLength(0);
   const pinned = git(h.sandbox, retainedPath, "rev-parse", "HEAD").trim();
+  // Trying again ends a review an earlier Stop waiting left, as Continue does (Kiln Run It Again AC-HOLD-03).
+  h.engine.record.restartReviewBarrier = { releasedReceiptId: "released", releaseOperationId: "release", state: "ready" };
   expect((await h.engine.continuationCommand("retry", { acceptanceId: accepted.id, commandId: "retry-moved-base", executionId: accepted.completedExecutionId, statusToken: h.engine.controlView().token })).ok).toBe(true);
-  await h.engine.settled(); expect(h.engine.continuationAcceptance()).toMatchObject({ state: "blocked", id: accepted.id, newExecutionId: accepted.newExecutionId });
+  await h.engine.settled(); expect(h.engine.continuationAcceptance()).toMatchObject({ state: "blocked", id: accepted.id, newExecutionId: accepted.newExecutionId }); expect(h.engine.record.restartReviewBarrier).toBeUndefined();
   expect(git(h.sandbox, retainedPath, "rev-parse", "HEAD").trim()).toBe(pinned); expect(h.claudeCalls()).toHaveLength(0);
   const fresh = await h.engine.checkCompletedPlan(); expect(fresh.result!.proposal!.id).not.toBe(check.result!.proposal!.id);
   expect((await h.engine.continuationCommand("accept", request(fresh.result!.proposal!.id, "fresh-choice-after-base-movement"))).ok).toBe(true);
@@ -50,6 +56,31 @@ it("refreshes a moved delivery base without setup or provider dispatch", async (
   expect(answer).toMatchObject({ ok: false, status: 409, code: "proposal_changed" });
   expect(h.engine.record.completedPlanCheck?.result?.proposal?.id).not.toBe(body.proposalId);
   expect(h.engine.record.continuation).toBeUndefined(); expect(h.engine.record.executionId).toBe(old); expect(h.claudeCalls()).toHaveLength(0);
+});
+
+it("prepares an accepted continuation only at Resume Kiln once Kiln stopped waiting for an instruction, across a restart with --resume (Kiln Run It Again AC-HOLD-03)", async () => {
+  const f = await fixture(); const finished = h.engine.record.executionId!;
+  const check = await h.engine.checkCompletedPlan();
+  // Kiln stops short between the acceptance and its preparation.
+  const preparing = vi.spyOn(h.engine as unknown as { prepareContinuation(): Promise<void> }, "prepareContinuation").mockResolvedValue();
+  // Continue also ends a review an earlier Stop waiting left, such as before a merge the person then made on GitHub.
+  h.engine.record.restartReviewBarrier = { releasedReceiptId: "released", releaseOperationId: "release", state: "ready" };
+  expect(await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "accepted-then-held"))).toMatchObject({ ok: true }); await h.engine.settled();
+  expect(h.engine.record.restartReviewBarrier).toBeUndefined();
+  await stopWaitingFor(h.engine, h.stateDirectory);
+  preparing.mockRestore();
+  const waits = () => {
+    expect(h.engine.record.executionId).toBe(finished); expect(h.engine.continuationAcceptance()).toMatchObject({ state: "preparing" }); expect(h.claudeCalls()).toHaveLength(0);
+    const page = buildSnapshot(h.engine);
+    expect(page).toMatchObject({ feature: { state: "complete" }, restartReview: { activityKey: "9", action: "start" } });
+    expect(runWords(page)).toEqual({ kind: "interrupted", label: "Interrupted" });
+  };
+  await h.engine.continue(); waits();
+  h.engine.close(); h.engine = f.make(); expect(await h.engine.prepare()).toEqual({ ok: true });
+  await h.engine.decide({ resume: true }); await h.engine.continue(); waits();
+  expect(await instruct(h.engine, "continue")).toMatchObject({ state: "completed" });
+  await waitFor(() => h.engine.record.executionId !== finished && h.claudeCalls().length === 1, 30_000);
+  expect(h.engine.record.restartReviewBarrier).toBeUndefined();
 });
 
 it("replays accepted work after restart, keeps current inspection scoped and refuses public internal actions", async () => {
@@ -80,6 +111,7 @@ it("keeps a requested pause across fresh-execution restart and resumes only the 
   const check = await h.engine.checkCompletedPlan();
   expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "pause-continued-work"))).ok).toBe(true);
   await reviewContinuationSpending(h.engine, false);
+  await waitForActivation(h.engine);
   await waitFor(() => existsSync(marker)); expect(h.engine.pause()).toEqual({ ok: true }); writeFileSync(release, "finish phase nine\n");
   await h.engine.settled(); expect(h.engine.record.phases["9"]?.doneAt).toBeDefined(); expect(h.engine.record.phases["10"]).toBeUndefined();
   h.engine.close(); h.engine = f.make(); await h.engine.prepare();
@@ -104,7 +136,12 @@ it.skipIf(process.platform === "win32").each(["intent", "acceptance", "workspace
   const controller = spawn(process.execPath, [fileURLToPath(new URL("../../test/stand-ins/continuation-controller.mjs", import.meta.url)), optionsPath], { env: h.env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = once(controller, "exit"); let diagnostic = ""; controller.stderr!.on("data", bytes => { diagnostic += String(bytes); });
   try {
-    await waitFor(() => { if (controller.exitCode !== null || controller.signalCode !== null) throw Error(diagnostic); return existsSync(marker); }, 30_000);
+    const reached = (file: string) => waitFor(() => {
+      if (controller.exitCode !== null || controller.signalCode !== null) throw Error(diagnostic);
+      return existsSync(file);
+    }, 30_000);
+    if (boundary === "provider") await reached(bodyPath); // The proposal check precedes acceptance and dispatch.
+    await reached(marker);
     const saved = readPrdRecord(h.stateDirectory)!; const allocated = saved.continuation?.acceptances.at(-1)?.newExecutionId;
     const body = JSON.parse(readFileSync(bodyPath, "utf8")) as ReturnType<typeof request>;
     controller.kill("SIGKILL"); await exited;

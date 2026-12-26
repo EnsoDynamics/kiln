@@ -162,6 +162,7 @@ Retain the preparation's required authorization kind (`phase_preparation` or `de
 ### Target grants before acceptance
 
 Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §The Plan Check on a Finished Run (`scopeDigest`'s repository and base vector also covers the branch's tip and merge base).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Rows and When They Can Change (of the settings, only the branch, the bases and the folders bind an offer and its early merges).
 
 When a fully read proposal's planned preparation needs an uncovered delivery-base target, expose the existing explicit human target-grant action under AC-CONTINUE-09. Discovery allocates no execution, workspace or provider activity. On the first accepted grant, the same engine/journal owner reserves a fresh execution UUID and retains `PendingContinuationAuthority` privately, without replacing the completed execution. The action records permission only; it never accepts the work, starts setup or resumes a session.
 
@@ -176,6 +177,8 @@ Continue revalidates the refreshed proposal and adopts that pending authority's 
 Replaces in part: `docs/changes/kiln-development-deployments/kiln-development-deployments-technical-design.md`, §Execution grants and §Small local command/API surface (the existing explicit grant action also binds a pending continuation before acceptance; active-execution grant scope, disclosure and no-resume behavior remain).
 
 ### Preparation execution
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start (with In parallel chosen, the phase that owns a preparation runs alone, in the PRD's worktree; a later phase whose notes open `First step: merge Phase <id>` runs alone too, with no preparation run by Kiln).
 
 On Continue, start a fresh conversation for the owning phase in a retained `preparation` stage, with a preparation-only task and pinned binding. The turn performs the integration, resolves conflicts within its authority, commits the prepared work, submits source references and returns without beginning dependent implementation. Submission never launches verification or another turn while the provider is running. After the turn settles, require its existing workspace/provenance and tracked-process cleanup checks, then independently verify the bound source's integration into its destination. Never retry an uncertain merge before reconciling Git. Missing source, authority, safe workspace or integration proof holds preparation with the concrete blocker.
 
@@ -213,6 +216,7 @@ Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-u
 
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Interfaces (`continuation-accept` is public as `continue-with-phases`; the grant action stays browser-only).
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Continue and the Push Session (accepting an offer read from the main checkout pushes first, then accepts the matching refreshed offer itself).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Rows and When They Can Change (of the settings, only the branch, the bases and the folders bind an offer and its early merges).
 
 A successful completed-feature check retains a `ContinuationProposal` and an opaque content-derived `proposalId`. Bind the ID to the completed execution, baseline ID, candidate document bytes, ordered eligible leaves, repository/base revisions, prerequisite source revisions and evidence, preparation bindings, and applicable authority/settings revisions. Exclude check timestamps and display-only observation times so an identical recheck preserves identity.
 

@@ -1,39 +1,39 @@
 <script lang="ts">
   // One account in the Accounts card (Kiln Accounts and Usage AC-ACCT-02 to 05, AC-NEXT-01 to 03,
-  // AC-READ-01, AC-READ-02, AC-PAY-01; mockups 1 to 4 and 10 A to D). An entry not used by this
-  // run is one line until Show usage, unless its billing card carries the separate-charges
-  // warning, which keeps it in full. Details stay closed until pressed. Everything drawn is the
+  // AC-READ-01, AC-READ-02, AC-PAY-01). `form` is what the card shows of it (Kiln Follow Your Run UI
+  // AC-ACCOUNTS-01): in full, its limits on one line, or, for an account no choice names, one line
+  // until Show usage. The separate-charges warning keeps any entry in full. Details stay closed until pressed. Everything drawn is the
   // server's: the tag, the limits' names and marks, the threshold, and the next and handed-over facts.
-  // `plain` is Model defaults' form (AC-DEFAULTS-01; mockups 5 to 8): every entry in full, with no
-  // run tag, billing line, Details or billing warning, and the marks the page worked out itself.
+  // `plain` is Model defaults' form (AC-DEFAULTS-01; mockups 5 to 8): every entry in full, with
+  // its place among the choices in place of a run tag, and no billing line, Details or billing warning, and the marks the page worked out itself.
   // Cursor CLI's entry carries its Always-approve tag in both forms (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08).
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { creditWords } from "../../../src/agents/usage-figures.js";
   import { billingHeading } from "../../../src/billing/cards.js";
-  import { billingApproval } from "../lib/api.js";
-  import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
-  import { usedByWords } from "../lib/models.js";
+  import { ACCOUNT_OF, closenessWords, failedLine, fallsLine, handedOverLine, headlineLine, identityLine, limitsLine, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
   import { clockTime } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { fallsBackWords } from "../../../src/models/thresholds.js";
   import AlwaysApproveTag from "./AlwaysApproveTag.svelte";
   import CodeText from "./CodeText.svelte";
+  import SeparateCharges from "./SeparateCharges.svelte";
   import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
 
   // `opened` is Show usage's state and `details` Details': the page's own, closed to begin with (AC-ACCT-04, AC-ACCT-05).
-  let { entry, now, connected, closeToLimit, launched, plain = false, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; closeToLimit: string; launched: boolean; plain?: boolean; opened?: boolean; details?: boolean } = $props();
-  const { config } = viewContext();
+  let { entry, now, connected, launched, form = "full", resumes = true, plain = false, role, approvalOnRunCard = false, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; launched: boolean; form?: "full" | "line" | "other"; /** The PRD waits out a usage limit rather than stopping. */ resumes?: boolean; plain?: boolean; /** Its place among the choices, on Model defaults. */ role?: string; approvalOnRunCard?: boolean; opened?: boolean; details?: boolean } = $props();
   const nowDate = $derived(new Date(now));
   const billing = $derived(entry.billing);
   const separate = $derived(plain ? undefined : billing?.separate);
-  let pressing = $state(false);
-  let reason = $state<string | undefined>();
-  const oneLine = $derived(!plain && entry.tag === "not_used" && !separate && !opened);
-  const openedFromLine = $derived(!plain && entry.tag === "not_used" && !separate && opened);
+  const oneLine = $derived(form === "other" && !separate && !opened);
+  const openedFromLine = $derived(form === "other" && !separate && opened);
+  const short = $derived(form === "line" && !separate);
+  const closeness = $derived(plain ? undefined : closenessWords(entry));
+  const falls = $derived(plain ? entry.threshold !== undefined ? fallsBackWords(entry.threshold) : undefined : fallsLine(entry, resumes));
+  let switching = $state(false);
   const who = $derived(identityLine(entry));
   const notes = $derived([
     ...(entry.failed ? [failedLine(entry.failed, nowDate)] : []),
     ...(entry.handedOver ? [handedOverLine(entry.handedOver, nowDate)] : []),
-    ...(nextLine(entry, closeToLimit) ? [nextLine(entry, closeToLimit)!] : []),
+    ...(entry.phasesHandedOver ?? []).map(one => handedOverLine(one, nowDate)),
   ]);
   const history = $derived(launched ? billing?.lastLaunch : undefined);
   // Antigravity CLI links Google's own page for how the account pays: the plan's, or the Gemini API's for a key.
@@ -42,23 +42,32 @@
     : billing?.settingsUrl ?? (entry.agentId === "claude_code" && billing?.reading?.route === "subscription" ? "https://claude.ai/settings/usage" : undefined));
   const settingsName = $derived(entry.agentId === "antigravity" ? antigravityApi ? "Gemini API billing" : "Google AI plan settings" : entry.agentId === "codex" ? "ChatGPT usage settings" : entry.agentId === "cursor" ? "Cursor usage settings" : billing?.reading?.route === "subscription" ? "Claude usage settings" : `${billing?.title ?? entry.agent} billing settings`);
   const meterLabel = (limit: AccountLimit) => `${limit.label} used${limit.past && entry.threshold !== undefined ? `, past its ${entry.threshold}% threshold` : ""}`;
-
-  async function accept() {
-    if (!separate || !connected || pressing || entry.reading) return;
-    pressing = true;
-    try {
-      const answer = await billingApproval(config, "approval", { executionId: separate.executionId, readingId: separate.readingId, kind: "paid", approved: true });
-      reason = answer.ok ? undefined : answer.reason;
-    } finally { pressing = false; }
-  }
 </script>
 
+{#snippet nearing()}
+  {#if closeness || entry.switchAccount}
+    <div class="closeness" class:boxed={!!closeness} data-closeness={entry.closeness?.state}>
+      {#if closeness}<span class="points">{closeness.headline}</span>{#if closeness.detail}<p>{closeness.detail}</p>{/if}{/if}
+      <button type="button" class="button small" aria-expanded={switching} data-switch-account onclick={() => (switching = !switching)}>Use another {ACCOUNT_OF[entry.agentId]} account</button>
+      {#if switching}<p>Run this in another terminal. New work uses whichever account is signed in.</p><SwitchAccountCommand agentId={entry.agentId} />{/if}
+    </div>
+  {/if}
+{/snippet}
+
 <div class="acct" class:plain data-account={entry.id} data-tag={plain ? undefined : entry.tag}>
-  <div class="acct-head"><span class="aname-row"><span class="aname">{entry.agent}</span>{#if entry.agentId === "cursor"}<AlwaysApproveTag />{/if}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{/if}</div>
+  <div class="acct-head"><span class="aname-row"><span class="aname">{entry.agent}</span>{#if entry.agentId === "cursor"}<AlwaysApproveTag />{/if}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{:else if role}<span class="tag" class:dash={role === "Not used"} data-role>{role}</span>{/if}</div>
   {#if entry.noAccount}
     <div class="bill" data-no-account={entry.noAccount.reason}><span class="headline"><CodeText text={noAccountLine(entry.noAccount)} /></span>{#if entry.reading}<span class="quiet" role="status">Reading…</span>{/if}</div>
   {:else if oneLine}
     <div class="bill"><span class="headline">{headlineLine(entry, nowDate)}</span><button type="button" class="linkbtn" aria-expanded="false" onclick={() => (opened = true)}>Show usage</button></div>
+    {@render nearing()}
+  {:else if short}
+    <span class="headline" data-limits-line>{limitsLine(entry)}</span>
+    {#if entry.problem}<p class="note problem" data-problem><CodeText text={entry.problem} /></p>{/if}
+    {#if billing?.unusable}<p class="note" data-unusable><CodeText text={billing.unusable.reason} /></p>{/if}
+    {#if entry.failed}<p class="note">{failedLine(entry.failed, nowDate)}</p>{/if}
+    {@render nearing()}
+    {#each notes.slice(entry.failed ? 1 : 0) as note (note)}<p class="note">{note}</p>{/each}
   {:else}
     {#if openedFromLine}
       <div class="bill"><span class="headline">{who || entry.agent}</span><button type="button" class="linkbtn" aria-expanded="true" onclick={() => (opened = false)}>Hide usage</button></div>
@@ -68,19 +77,7 @@
       {#if entry.problem}<p class="note problem" data-problem><CodeText text={entry.problem} /></p>{/if}
       {#if !plain && billing?.unusable}<p class="note" data-unusable><CodeText text={billing.unusable.reason} /></p>{/if}
       {#if !plain && (billing?.checking || billing?.pending)}<p class="quiet" role="status">Checking how {entry.agent} is billed…</p>{/if}
-      {#if separate}
-        <div class="warn" data-separate-charges>
-          <span class="w">Charged separately from a subscription</span>
-          <p>{separate.terms}</p>
-          {#if separate.usedBy.length}<p>Used by: {usedByWords(separate.usedBy)}. They wait for this choice.</p>{/if}
-          <p>{separate.instructions}{#if billing?.settingsUrl}{" "}<a href={billing.settingsUrl} target="_blank" rel="noreferrer">Open {billing.title} billing settings ↗</a>{/if}</p>
-          <label><input type="checkbox" checked={!!separate.accepted} disabled={!!separate.accepted || !connected || pressing || !!entry.reading || !separate.canAccept}
-            onclick={(event) => { event.preventDefault(); void accept(); }} />
-            <span class:accepted={!!separate.accepted}>{separate.accepted ? "Accepted for this run." : "Allow separate charges for this run"}</span>
-          </label>
-          {#if reason}<p role="status" class="error">{reason}</p>{/if}
-        </div>
-      {/if}
+      {#if separate && !approvalOnRunCard}<SeparateCharges {billing} {connected} reading={!!entry.reading} />{/if}
       {#if entry.usage === "separate"}{#if plain}<p class="note" data-no-limits>Charged separately from a subscription, so there is no usage limit to read.</p>{:else}<span class="quiet" data-no-limits>No usage limits: charged separately from a subscription.</span>{/if}{/if}
       {#if entry.limits.length}
         <div class="limits">
@@ -98,14 +95,9 @@
         <span class="quiet">Usage unknown</span>
       {/if}
       {#if entry.usageProblem}<p class="quiet" data-usage-problem><CodeText text={entry.usageProblem} /></p>{/if}
-      {#if entry.threshold !== undefined}<span class="key"><span class="keytick" aria-hidden="true"></span>Falls back at {entry.threshold}%</span>{/if}
+      {#if falls}<span class="key" data-falls>{#if entry.threshold !== undefined}<span class="keytick" aria-hidden="true"></span>{/if}{falls}</span>{/if}
+      {@render nearing()}
       {#each notes as note (note)}<p class="note">{note}</p>{/each}
-      {#if entry.switchAccount && !plain}
-        <div class="switch">
-          <p>To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in.</p>
-          <SwitchAccountCommand agentId={entry.agentId} />
-        </div>
-      {/if}
       {#if !plain}<div class="bill"><span>{entry.billingLine ?? ""}</span><button type="button" class="linkbtn" aria-expanded={details} onclick={() => (details = !details)}>{details ? "Hide details" : "Details"}</button></div>{/if}
       {#if details && !plain}
         <div class="facts" data-details>
@@ -151,7 +143,7 @@
   .limits { display: flex; flex-direction: column; gap: 12px; }
   .limit { display: flex; flex-direction: column; gap: 6px; }
   .lhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .llabel { font-size: 13.5px; color: var(--text); }
+  .llabel { font-size: 13.5px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
   .lreset { font-size: 12.5px; color: var(--dim); margin-left: 3px; }
   .lpct { font-size: 13.5px; font-weight: 600; white-space: nowrap; color: var(--text); }
   .lpct.near { color: var(--amber); }
@@ -163,22 +155,16 @@
   .key { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
   .keytick { display: inline-block; width: 2px; height: 12px; border-radius: 1px; background: var(--text); }
   .note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--amber); }
-  .bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; font-size: 12.5px; color: var(--dim); }
-  .headline { font-size: 13px; color: var(--dim); }
+  .bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .headline { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   .linkbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .linkbtn:hover { color: var(--text); }
   .facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); }
   .fact { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
   .fact .v { font-size: 12.5px; color: var(--muted); }
   .facts a { font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; }
-  .warn { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--amber-border); }
-  .warn .w { color: var(--amber); font-weight: 600; font-size: 13.5px; }
-  .warn p { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  .warn a { color: inherit; text-underline-offset: 3px; }
-  .warn label { display: flex; align-items: center; gap: 9px; min-height: 36px; font-size: 13.5px; color: var(--text); cursor: pointer; }
-  .warn input { width: 18px; height: 18px; margin: 0; accent-color: var(--red); flex: 0 0 auto; }
-  .accepted { color: var(--green); font-weight: 600; }
-  .error { color: var(--amber); }
-  .switch { display: flex; flex-direction: column; gap: 8px; }
-  .switch p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
+  .closeness { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .closeness.boxed { padding: 12px 14px; border: 1px solid var(--amber-border); border-radius: 12px; }
+  .points { font-size: 13.5px; font-weight: 600; color: var(--amber); }
+  .closeness p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
 </style>

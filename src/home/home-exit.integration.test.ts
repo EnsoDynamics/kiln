@@ -249,7 +249,7 @@ it("refuses a stale token, observes a plan read while waiting for a working run,
   const before = (await s.list()).exit.token;
   await returns.start();
   // Setting up the worktree is a step of its own, which would end the wait: act once phase 1 runs.
-  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Implementing phase 1"), 30_000);
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Running phase 1"), 30_000);
   const working = await s.list();
   expect(working.exit.state).toBe("open");
   // The list the page showed is no longer the list: refused with the current one, nothing stopped (AC-EXIT-06).
@@ -315,11 +315,11 @@ it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, 
   const returns = await s.open("Customer returns");
   await returns.start();
   // The step's start time reaches the home once the session's run is recorded.
-  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Implementing phase 1" && !!stop.doing.since), 30_000);
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Running phase 1" && !!stop.doing.since), 30_000);
   // Where it was interrupted is the run's own status line, as the home list shows it.
   const stop = (await s.list()).exit.stops.find(stop => stop.title === "Customer returns")!;
   const doing = stop.doing!.text;
-  expect(doing).toBe("Implementing phase 1");
+  expect(doing).toBe("Running phase 1");
   // How long it has been at it: since the step started, no later than now (AC-EXIT-02).
   expect(Date.parse(stop.doing!.since!)).toBeLessThanOrEqual(Date.now());
   expect(Date.now() - Date.parse(stop.doing!.since!)).toBeLessThan(120_000);
@@ -331,7 +331,7 @@ it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, 
     await page.waitFor(`document.querySelector("[data-exit-kiln]")`, 20_000);
     await page.evaluate(`document.querySelector("[data-exit-kiln]").click()`);
     await page.waitFor(`location.href === ${JSON.stringify(`${s.homeOrigin}/home/exit`)} && document.querySelectorAll("[data-stop]").length === 1`, 20_000);
-    expect(await page.evaluate<string>(`document.querySelector("[data-stop]").innerText`)).toMatch(/^Customer returns\s+Implementing phase 1 · .+ on this step$/);
+    expect(await page.evaluate<string>(`document.querySelector("[data-stop]").innerText`)).toMatch(/^Customer returns\s+Running phase 1 · .+ on this step$/);
     // The page's own choices reach the home: Exit after the current step makes it wait, and Keep Kiln open cancels that (AC-EXIT-04, AC-EXIT-05).
     await page.click(`[data-mode="after_current_step"]`);
     await waitFor(async () => (await s.list()).exit.state === "waiting", 10_000);
@@ -350,7 +350,7 @@ it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, 
     await page.waitFor(`document.body.innerText.includes("The home screen has exited.")`, 20_000);
     expect(await page.evaluate<string>(`document.querySelector("header").innerText`)).toContain("Home screen exited");
     expect(await page.evaluate<boolean>(`Boolean(document.querySelector("[data-exit-kiln]") || document.querySelector("[data-testid=counts]"))`)).toBe(false);
-    expect(await page.evaluate<string>("document.body.innerText")).toContain("Interrupted while implementing phase 1. It picks up there next time.");
+    expect(await page.evaluate<string>("document.body.innerText")).toContain("Interrupted while running phase 1. It picks up there next time.");
     await page.close();
     heard = told;
   } finally { await chrome.close(); }
@@ -369,7 +369,7 @@ it("a home killed while it waits lifts the hold, and the run carries on (AC-EXIT
   const returns = await s.open("Customer returns");
   await returns.start();
   // Setting up the worktree is a step of its own, which would end the wait: act once phase 1 runs.
-  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Implementing phase 1"), 30_000);
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Running phase 1"), 30_000);
   expect(await s.post("/api/home/exit", { mode: "after_current_step", stops: (await s.list()).exit.token })).toMatchObject({ status: 200 });
   await waitFor(async () => (await returns.snapshot()).home?.exiting === true, 10_000);
   s.home.child.kill("SIGKILL");
@@ -400,9 +400,11 @@ it("keeps a run it started and a run started with kiln run working while the per
     await page.waitFor(`${button} && !${button}.disabled`, 20_000);
     await page.click(`li[data-item=${JSON.stringify(returns.id)}] button[data-open]`);
     await page.waitFor(`location.href.startsWith(${JSON.stringify(returns.address)})`, 20_000);
-    // Another of the run's pages, its phase page, leads back to the home too.
+    // A session's page leads back to the run, and the run's page to the home (Kiln Follow Your Run UI AC-BACK-01).
     await page.navigate(`location.href = ${JSON.stringify(`${returns.address}/phase/1`)}`);
-    await page.waitFor(`location.pathname.endsWith("/phase/1") && document.body.innerText.includes("Phase 1")`, 20_000);
+    await page.waitFor(`location.pathname.endsWith("/phase/1") && !!document.querySelector('main[data-page=session]')`, 20_000);
+    expect(await page.evaluate(`document.querySelector("[data-all-work]")`)).toBeNull();
+    await page.click("[data-back]");
     await page.waitFor(`document.querySelector("[data-all-work]")?.href === ${JSON.stringify(homeAddress)}`, 10_000);
     // The run's page counts what the home lists: both runs working, nothing needing the person (AC-NAV-03).
     await page.waitFor(`document.querySelector('[data-testid="counts"]')?.textContent === "2 working"`, 10_000);
@@ -416,7 +418,8 @@ it("keeps a run it started and a run started with kiln run working while the per
   expect((await s.list()).exit.state).toBe("open");
   for (const run of [returns, own]) {
     const snapshot = await run.snapshot();
-    expect(snapshot.pause).toEqual({ pending: false, active: false });
+    // `words` is what Pause would offer.
+    expect(snapshot.pause).toEqual({ pending: false, active: false, words: expect.anything() });
     expect(snapshot.home?.exiting).toBeUndefined();
     expect(snapshot.home?.held).toBeUndefined();
     expect(snapshot.feature.state).toBe("implementing");
@@ -513,7 +516,7 @@ it("from the command line: lists the exits a working home offers, waits after th
   // kiln home list gives each line's state as the page shows it (AC-CLI-02).
   const heldListed = (await s.cli(["home", "list"])).json<CliAnswer<{ idle: { title: string; state: unknown; group: string }[]; working_now: { title: string; state: { kind: string; words: string }; controls: { name: string; available: boolean; reason: string | null }[] }[] }>>().data;
   expect(heldListed.idle.find(line => line.title === "Customer returns")).toMatchObject({ group: "idle", state: { kind: "held", words: "Step finished · ends when the home screen exits" } });
-  expect(heldListed.working_now.find(line => line.title === "Order export")!.state).toMatchObject({ kind: "working", words: "Implementing phase 1" });
+  expect(heldListed.working_now.find(line => line.title === "Order export")!.state).toMatchObject({ kind: "working", words: "Running phase 1" });
   // A working line's Set aside isn't available, and says why (AC-CLI-02).
   expect(heldListed.working_now.find(line => line.title === "Order export")!.controls[0]).toEqual({ name: "set-aside", available: false, reason: "A line that is working can't be set aside.", invocation: expect.any(Array) });
   expect((await s.list()).workingNow.map(item => item.title).sort()).toEqual(["Order export", "Stock alerts"]);
@@ -540,7 +543,7 @@ it("from the command line: lists the exits a working home offers, waits after th
   await waitFor(() => !alive(returns.pid) && !alive(orders.pid), 30_000);
   const notice = JSON.parse(/event: exited\ndata: (.+)\n/.exec(told())![1]!) as ExitNotice;
   expect(notice.interrupted!.map(run => run.title).sort()).toEqual(["Customer returns", "Order export"]);
-  expect(notice.keepsRunning).toEqual([{ title: "Stock alerts", doing: "Implementing phase 1" }]);
+  expect(notice.keepsRunning).toEqual([{ title: "Stock alerts", doing: "Running phase 1" }]);
   expect(own.child.exitCode).toBeNull();
   // With the home screen gone, its exit commands stop nothing, the run in its own terminal included, and say so (AC-CLI-02).
   for (const args of [["home", "exit", "--now"], ["home", "exit", "--after-current-step"]]) {
@@ -580,9 +583,9 @@ it("a run started with kiln run, listed by a working home: its own exit page's c
   const stock = await s.ownRun(STOCK);
   await waitFor(() => s.calls() >= 1, 30_000);
   // While it works, its snapshot says what it is doing and since when, as its exit page lists it (AC-EXIT-08).
-  await waitFor(async () => (await stock.snapshot()).exit?.doing?.text === "Implementing phase 1", 20_000);
+  await waitFor(async () => (await stock.snapshot()).exit?.doing?.text === "Running phase 1", 20_000);
   const doing = (await stock.snapshot()).exit!.doing!;
-  expect(doing.text).toBe("Implementing phase 1");
+  expect(doing.text).toBe("Running phase 1");
   expect(Date.parse(doing.since!)).toBeLessThanOrEqual(Date.now());
   await waitFor(async () => (await s.list()).workingNow.some(item => item.title === "Stock alerts"), 30_000);
   const stockState = prdStateDirectory(stateRoot(s.env), s.repo, "acme-shop", STOCK);
@@ -599,13 +602,13 @@ it("a run started with kiln run, listed by a working home: its own exit page's c
     // Its header's Exit Kiln opens its own exit page: the run with its step and time, both choices, and the home's quiet line.
     await page.waitFor(`document.querySelector("[data-all-work]")`, 20_000);
     await openExitPage();
-    expect(await page.evaluate<string>(`document.querySelector("[data-stop]").innerText`)).toMatch(/^Stock alerts\s+Implementing phase 1 · .+ on this step$/);
+    expect(await page.evaluate<string>(`document.querySelector("[data-stop]").innerText`)).toMatch(/^Stock alerts\s+Running phase 1 · .+ on this step$/);
     expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-mode]")].map(button => button.dataset.mode)`)).toEqual(["after_current_step", "now"]);
     expect(await page.evaluate<string>(`document.querySelector("[data-keeps]").innerText`)).toBe("Not affected. The acme-shop home screen keeps running, with the runs it started.");
     // Exit after the current step reaches the run: it waits, and its page says so.
     await page.evaluate(`document.querySelector('[data-mode="after_current_step"]').click()`);
     await waitFor(async () => (await stock.snapshot()).exit?.waiting === true, 15_000);
-    await page.waitFor(`${text}.includes("Stock alerts exits after its current step: Implementing phase 1.")`, 15_000);
+    await page.waitFor(`${text}.includes("Stock alerts exits after its current step: Running phase 1.")`, 15_000);
     // Keep Kiln open on the run's page, in the banner that says so, cancels the wait, and the run keeps working.
     await page.waitFor(`!!document.querySelector("[data-exit-banner] [data-keep-open]") && !document.querySelector("[data-exit-banner] [data-keep-open]").disabled`, 15_000);
     await page.evaluate(`document.querySelector("[data-exit-banner] [data-keep-open]").click()`);
@@ -631,7 +634,7 @@ it("a run started with kiln run, listed by a working home: its own exit page's c
     await page.evaluate(`document.querySelector('[data-mode="now"]').click()`);
     await page.waitFor(`${text}.includes("Stock alerts has exited.")`, 20_000);
     const shown = await page.evaluate<string>(text);
-    expect(shown).toContain("Interrupted while implementing phase 1. It picks up there next time.");
+    expect(shown).toContain("Interrupted while running phase 1. It picks up there next time.");
     expect(shown).toContain("kiln run docs/prds/stock-alerts");
     expect(shown).not.toMatch(/Kiln has exited|Nothing is running/);
     expect(await page.evaluate<string>(`document.querySelector("header").innerText`)).toContain("Stock alerts exited");

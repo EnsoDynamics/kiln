@@ -13,17 +13,13 @@ import type { HomeExit, HomeList } from "../../../src/home/home.js";
 import type { HomeItem } from "../../../src/home/scan.js";
 import { completeSnapshot, needsYouMessageSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import ExitWaitingBanner from "../components/ExitWaitingBanner.svelte";
-import StateHeader from "../components/StateHeader.svelte";
 import TopBar from "../components/TopBar.svelte";
 import { exitedLabel, exitHome, keepHomeOpen, runExitHref } from "../lib/exit.js";
 import { routeOf } from "../lib/router.svelte.js";
-import Complete from "./Complete.svelte";
 import Exited from "./Exited.svelte";
 import Home from "./Home.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import Paused from "./Paused.svelte";
 import RunExit from "./RunExit.svelte";
-import Waiting from "./Waiting.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => strip(markup).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,?])/g, "$1").trim();
@@ -87,10 +83,10 @@ describe("Exit Kiln is in the header of every page, and no page has another (AC-
     const wait = withExit(waitingSnapshot());
     wait.waiting = { ...wait.waiting!, phaseId: "merge" };
     const pages = [
-      render(Complete, { props: { snapshot: withExit(completeSnapshot()), connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config } }).body,
-      render(Complete, { props: { snapshot: merged, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config } }).body,
-      render(NeedsYou, { props: { snapshot: stop, now: RUNNING_NOW } }).body,
-      render(Waiting, { props: { snapshot: wait, now: USAGE_LIMIT_NOW } }).body,
+      renderPage({ snapshot: withExit(completeSnapshot()), connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config }).body,
+      renderPage({ snapshot: merged, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config }).body,
+      renderPage({ snapshot: stop, now: RUNNING_NOW }).body,
+      renderPage({ snapshot: wait, now: USAGE_LIMIT_NOW }).body,
     ];
     for (const page of pages) expect(strip(page)).not.toMatch(/>\s*Exit Kiln\s*</);
   });
@@ -205,6 +201,11 @@ describe("a run's own exit page (AC-EXIT-08)", () => {
     expect(text(banner)).toBe("Customer returns exits after its current step: Implementing phase 2b. Keep Kiln open");
     expect(buttons(banner)).toEqual(["Keep Kiln open"]);
     expect(buttons(runExit(snapshot))).toEqual(["Exit now", "Keep Kiln open"]);
+    // A page that has lost its Kiln names no step as under way (Kiln Run It Again AC-LIVE-01).
+    const lost = "Last known: Customer returns was waiting to exit.";
+    expect(text(render(ExitWaitingBanner, { props: { snapshot, config, connected: false } }).body)).toBe(`${lost} Keep Kiln open`);
+    const exitPage = text(render(RunExit, { props: { snapshot, config, connected: false, now: RUNNING_NOW } }).body);
+    expect(exitPage).toContain(lost); expect(exitPage).not.toContain("exits after its current step");
     // Nothing waits: no banner.
     expect(text(render(ExitWaitingBanner, { props: { snapshot: withExit(runningSnapshot()), config, connected: true } }).body)).toBe("");
   });
@@ -217,37 +218,40 @@ describe("a run its waiting home screen started (AC-EXIT-05, technical design \"
     snapshot.home = { ...started, exiting: true };
     snapshot.exit = { ...snapshot.exit!, working: true };
     expect(text(render(ExitWaitingBanner, { props: { snapshot, config, connected: true } }).body)).toContain("The home screen exits after this step.");
+    expect(text(render(ExitWaitingBanner, { props: { snapshot, config, connected: false } }).body)).toContain("Last known: the home screen was waiting to exit.");
     // A run with no step under way has no step to finish: it says the home is exiting and this run starts nothing.
     snapshot.exit = { ...snapshot.exit!, working: false };
     const idle = text(render(ExitWaitingBanner, { props: { snapshot, config, connected: true } }).body);
     expect(idle).toContain("The home screen is exiting. This run starts nothing more; Keep Kiln open there carries on.");
     expect(idle).not.toContain("after this step");
+    for (const home of [snapshot.home, { ...snapshot.home, held: true as const }]) expect(text(render(ExitWaitingBanner, { props: { snapshot: { ...snapshot, home }, config, connected: false } }).body)).toContain("Last known: the home screen was waiting to exit.");
   });
 
   it("once it holds, its header says Home screen exiting in place of the step it would start next", () => {
     const snapshot = withExit(runningSnapshot(), { available: false, reason: "Exit the home screen instead." });
     snapshot.home = { ...started, exiting: true, held: true };
-    const header = text(render(StateHeader, { props: { snapshot, connected: true, now: RUNNING_NOW } }).body);
+    snapshot.exit = { ...snapshot.exit!, heldForHome: true };
+    const header = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body);
     expect(header).toContain("Home screen exiting");
     expect(header).toContain("The home screen is exiting after the current step; Keep Kiln open there carries on");
-    expect(text(render(StateHeader, { props: { snapshot: runningSnapshot(), connected: true, now: RUNNING_NOW } }).body)).not.toContain("Home screen exiting");
+    expect(text(renderPage({ snapshot: runningSnapshot(), connected: true, now: RUNNING_NOW }).body)).not.toContain("Home screen exiting");
   });
 });
 
 describe("a held run's pages (technical design \"Exit after the current step\", Controls)", () => {
   const HOLDS = "The home screen is exiting after the current step; Keep Kiln open there carries on.";
   const disabledButton = (markup: string, label: RegExp) => [...strip(markup).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].filter(match => label.test(match[2]!.replace(/<[^>]+>/g, "").trim())).map(match => /\sdisabled(=|\s|$)/.test(match[1]!));
-  it("disables Resume at a Needs you stop and Start on the Paused page while the hold is in place, as a press is refused", () => {
+  it("disables Resume at a Needs you stop and Resume on the Paused page while the hold is in place, as a press is refused", () => {
     const stopped = needsYouMessageSnapshot();
-    expect(disabledButton(render(NeedsYou, { props: { snapshot: stopped, now: RUNNING_NOW } }).body, /^(Send and resume|Resume)$/)).toContain(false);
+    expect(disabledButton(renderPage({ snapshot: stopped, now: RUNNING_NOW }).body, /^(Send and resume|Resume)$/)).toContain(false);
     stopped.exit = { ...stopped.exit!, holds: HOLDS };
-    const resume = disabledButton(render(NeedsYou, { props: { snapshot: stopped, now: RUNNING_NOW } }).body, /^(Send and resume|Resume)$/);
+    const resume = disabledButton(renderPage({ snapshot: stopped, now: RUNNING_NOW }).body, /^(Send and resume|Resume)$/);
     expect(resume.length).toBeGreaterThan(0);
     expect(resume.every(Boolean)).toBe(true);
     const paused = pausedSnapshot();
-    expect(disabledButton(render(Paused, { props: { snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body, /Start|Continue/)).toContain(false);
+    expect(disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /^Resume$/)).toContain(false);
     paused.exit = { ...paused.exit!, holds: HOLDS };
-    const start = disabledButton(render(Paused, { props: { snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body, /Start|Continue/);
+    const start = disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /^Resume$/);
     expect(start.length).toBeGreaterThan(0);
     expect(start.every(Boolean)).toBe(true);
   });
@@ -305,5 +309,12 @@ describe("after an exit (AC-EXIT-07)", () => {
     // A notice from an older Kiln names nothing: the page's own name for the run is used.
     expect(exitedLabel({ what: "run" }, "Customer returns")).toBe("Customer returns exited");
     expect(exitedLabel({}, "Customer returns")).toBe("Customer returns exited");
+  });
+
+  it("freezes stopLine without running duration on the home screen's exit page when disconnected (AC-LIVE-01)", () => {
+    const html = strip(render(Home, { props: { config: { token: "t", base: "/home" }, initial: homeList(), path: "/home/exit", connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW } }).body);
+    const words = text(html);
+    expect(words).toContain("Customer returns Last known: Implementing phase 3");
+    expect(words).not.toContain("on this step");
   });
 });

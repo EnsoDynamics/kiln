@@ -14,7 +14,7 @@ import { loopCountLine, positionText } from "../audit/audit-names.js";
 export type { AuditLoopsView };
 
 /** Every `kiln settings` flag that changes a setting; any one makes the command a changing one. */
-export const SETTING_FLAGS = ["keep-awake", "resume-after-usage-limit", "wait-at-early-review", "delivery-audit-loops", "test-audit-loops", "deliverable-review", "test-hardening", "refactor-pass"];
+export const SETTING_FLAGS = ["phases-run", "at-most", "keep-awake", "resume-after-usage-limit", "wait-at-early-review", "delivery-audit-loops", "test-audit-loops", "deliverable-review", "test-hardening", "refactor-pass", "save-as-defaults", "back-to-defaults"];
 
 /** The optional step flags of `kiln settings`, each on or off (Kiln Optional Implementation Steps AC-BOT-01). */
 export const STEP_FLAGS = { "deliverable-review": "deliverable_review", "test-hardening": "test_hardening", "refactor-pass": "refactor_pass" } as const;
@@ -41,13 +41,16 @@ export function loopSettingInputs(flags: Record<string, string | true | string[]
   return inputs;
 }
 
+/** Said once the pull request's session has started, when a change to either limit is refused (Kiln Follow Your Run UI AC-SETTINGS-01). */
+export const LIMITS_SET = "The limits are set for this run, because the pull request’s session has started. Once Kiln offers new phases, a change is for the run those start.";
+
 /** The position line, when the run is in its closing audits, then the loop counts; nothing marks a last loop. */
 export function auditLoopsText(view: AuditLoopsView | null | undefined): string | undefined {
   if (!view) return undefined;
   const lines: string[] = [];
   if (view.position) lines.push(positionText(view.position));
   lines.push(loopCountLine(view));
-  if (view.frozen) lines.push("The limits are held for the rest of this run: a change to either limit applies to a continuation of it.");
+  if (view.frozen) lines.push(LIMITS_SET);
   return lines.join("\n");
 }
 
@@ -58,10 +61,10 @@ const STEP_TITLES: Record<string, string> = { deliverable_review: "Deliverable r
  * `kiln settings`' line for the optional steps (Kiln Optional Implementation Steps AC-BOT-01).
  *
  *   stepsSettingLine({ deliverable_review: true, test_hardening: false, refactor_pass: true })
- *   // "Each implementation phase runs: Deliverable review on · Test hardening off · Refactor pass on"
+ *   // "Extra steps in each phase: Deliverable review on · Test hardening off · Refactor pass on"
  */
 export function stepsSettingLine(on: Record<string, boolean>): string {
-  return `Each implementation phase runs: ${Object.keys(STEP_TITLES).map(step => `${STEP_TITLES[step]} ${on[step] === false ? "off" : "on"}`).join(" · ")}`;
+  return `Extra steps in each phase: ${Object.keys(STEP_TITLES).map(step => `${STEP_TITLES[step]} ${on[step] === false ? "off" : "on"}`).join(" · ")}`;
 }
 
 /**

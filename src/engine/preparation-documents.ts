@@ -1,38 +1,16 @@
 /** Versioned ordinary-prose extraction. These instructions are evidence, never executable shell. */
-import MarkdownIt from "markdown-it";
+import { preparationNotes, preparationOpening, proseSpans, type SourceSpan } from "../plan/preparation-prose.js";
 import { markdownLines } from "../plan/markdown-sections.js";
 import { posix } from "node:path";
 import { dependencyIds, type PlannedPhase } from "../plan/phase-plan.js";
 import type { PlanSource } from "./plan-reconciliation.js";
 
-export interface SourceSpan { file: string; line: number; endLine: number; text: string }
 export interface PreparationCheckDefinition { command: string; argv: string[]; directory: string; timeoutSeconds: number; span: SourceSpan }
 export interface PreparationInstruction {
   extractorVersion: 1; phaseId: string; prerequisites: string[]; repository: string;
   sourceRef: string; revision: string; destination: "assigned_feature" | string;
   spans: SourceSpan[]; checks: PreparationCheckDefinition[];
 }
-export interface ProseSpan extends SourceSpan { section: string; links: string[] }
-const markdown = new MarkdownIt();
-const id = String.raw`\d+(?:[a-z]+\d+)*[a-z]*`;
-
-/** Shares MarkdownIt's token structure with the scope normalizer; quotes/fences cannot grant work. */
-export function proseSpans(file: string, content: string): ProseSpan[] {
-  const tokens = markdown.parse(content, {}); let section = ""; let quoted = 0;
-  const result: ProseSpan[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!;
-    if (token.type === "blockquote_open") quoted++;
-    if (token.type === "blockquote_close") quoted--;
-    if (quoted || token.type !== "inline") continue;
-    const text = (token.children ?? []).map(child => child.type === "code_inline" ? `\`${child.content}\`` : ["softbreak", "hardbreak"].includes(child.type) ? " " : child.type === "text" ? child.content : "").join("").replace(/\s+/g, " ").trim();
-    if (tokens[i - 1]?.type === "heading_open") { if (["h1", "h2"].includes(tokens[i - 1]!.tag)) section = text; continue; }
-    const line = (token.map?.[0] ?? 0) + 1;
-    result.push({ file, line, endLine: token.map?.[1] ?? line, text, section, links: (token.children ?? []).flatMap(child => child.type === "link_open" && child.attrGet("href") ? [String(child.attrGet("href"))] : []) });
-  }
-  return result;
-}
-
 /** Tokenize quoted argv only. No shell, assignments, substitution, or inline evaluation. */
 export function checkArgv(command: string): string[] {
   if (/[\n\r\0;&|<>`$]/.test(command)) throw new Error("Shell operators, substitutions and redirection are unsupported.");
@@ -53,17 +31,16 @@ export function checkArgv(command: string): string[] {
 export function extractPreparation(source: PlanSource, directory: string, phase: PlannedPhase, repositories: string[]): { instructions: PreparationInstruction[]; problems: string[] } {
   const file = posix.join(directory, phase.fileName);
   const paragraphs = proseSpans(file, source.documents[file]!);
-  const notes = paragraphs.filter(span => span.section === "Phase-specific notes");
+  const notes = preparationNotes(paragraphs);
   const instructions: PreparationInstruction[] = []; const problems: string[] = [];
   let current: PreparationInstruction | undefined;
   const fail = (span: SourceSpan, reason: string) => problems.push(`${span.file}:${span.line}–${span.endLine}: ${reason} Reconcile the phase/plan prose and commit the coherent documents, then check again.`);
   for (const span of notes) {
     if (/^First step:/i.test(span.text)) {
       current = undefined;
-      const opening = new RegExp(`^First step: merge (Phase ${id}(?: and Phase ${id})*)(?: and the whole-PRD test audit)?[.:]?\\s+`, "i").exec(span.text);
-      if (!opening) { fail(span, "Unsupported preparation opening. Use: First step: merge Phase 8. Merge the local branch `source` at `revision` into this phase's branch before building."); continue; }
-      const prerequisites = [...opening[1]!.matchAll(new RegExp(`Phase (${id})`, "gi"))].map(match => match[1]!);
-      const statement = span.text.slice(opening[0].length);
+      const opening = preparationOpening(span.text);
+      if (!opening?.statement) { fail(span, "Unsupported preparation opening. Use: First step: merge Phase 8. Merge the local branch `source` at `revision` into this phase's branch before building."); continue; }
+      const { prerequisites, statement } = opening;
       const merge = /^(?:In repository `([^`]+)`, merge|Merge)(?: the local)? branch `([^`]+)` at `([a-f0-9]{7,64})`(?: \(its last commit is not on `origin`; the branch is shared across worktrees\))? into (this phase's branch|branch `([^`]+)`) before building\.$/.exec(statement);
       if (!merge) { fail(span, "Unsupported preparation operands. Use: Merge the local branch `source` at `revision` into this phase's branch before building."); continue; }
       const repository = merge[1] ?? (repositories.length === 1 ? repositories[0] : undefined);

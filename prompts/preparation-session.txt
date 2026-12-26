@@ -10,4 +10,6 @@ On recovery, reconcile any earlier command with an uncertain outcome before repe
 
 Use the pinned Kiln executable {{cli}} to run `preparation status`, then `preparation submit <JSON-file>`. The submission is {"executionId":"{{executionId}}","phaseId":"{{phaseId}}","bindingId":"<binding id>","references":[{"kind":"git_revision","repository":"<assigned repository>","commit":"<pinned source revision>"}]}. Submit once per binding after its tests pass. Return after submitting. Kiln checks Git integration and reads the results from this conversation. Its later implementation turn authorizes dependent implementation.
 
+{{sessionQuestion}}
+
 {{recovery}}

@@ -32,7 +32,7 @@ describe("startPause", () => {
   });
 
   it("pauses on settings the page didn't show: another start, branch, catch-up tick or set of repositories, or no preview Kiln still holds", () => {
-    const outOfDate = { headline: "This page was out of date", detail: "The settings above changed after this page loaded. The page shows them as they are now.", caution: "Look them over, then start.", changed: ["settings"] };
+    const outOfDate = { headline: "This page was out of date", detail: "The settings changed after this page loaded. The page shows them as they are now.", caution: "Look them over, then start.", changed: ["settings"] };
     expect(startPause(undefined, preview())).toMatchObject(outOfDate);
     expect(startPause(preview({ from: "new" }), preview())).toMatchObject(outOfDate);
     expect(startPause(preview({ branch: "feature/other" }), preview())).toMatchObject(outOfDate);

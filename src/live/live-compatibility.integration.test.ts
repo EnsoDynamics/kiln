@@ -10,7 +10,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { canonicalLiveTarget, type LiveTarget } from "./target.js";
@@ -22,14 +22,18 @@ import { git } from "../test-support/git-repositories.js";
 import { isProcessLive } from "../platform/process-start-time.js";
 import { readPrdRecord } from "../state/records.js";
 import { statusCompatibility } from "../engine/compatibility-notices.js";
+import * as ownership from "./ownership.js";
+import { soleHold } from "../test-support/holds.js";
+import { failingLaunches, recordsOf } from "../test-support/launch-failures.js";
+import type { EngineOptions } from "../engine/engine.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
 const darwin = it.skipIf(process.platform !== "darwin");
 
 /** The scenario is built once the sandbox exists, since its pauses name files in it. */
-async function start(version: string, sessions: () => ScenarioSession[], env: Record<string, string> = {}) {
-  h = await createHarness({ sessions: [] });
+async function start(version: string, sessions: () => ScenarioSession[], env: Record<string, string> = {}, engineOptions: Partial<EngineOptions> = {}) {
+  h = await createHarness({ sessions: [], engineOptions });
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: sessions() }));
   Object.assign(h.env, { KILN_STANDIN_VERSION: version, ...env });
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
@@ -45,7 +49,7 @@ const idle = () => waitFor(() => !h!.engine.commands.busy);
 const submit = (action: "message" | "take-over", id: string, target: LiveTarget, text?: string) => h!.engine.commands.submit({ command_id: id, execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action, inputs: { target, ...(text === undefined ? {} : { text }) } });
 /** A refused instruction's code and reason: the control's own unavailable reason. */
 const refusal = (answer: { ok: boolean; errors: { code: string; message: string }[] }) => (answer.ok ? undefined : { code: answer.errors[0]!.code, message: answer.errors[0]!.message });
-const hookCalls = () => readFileSync(`${h!.scenarioPath}.hooks.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { event: string; status: number; stdout: string; input: Record<string, unknown> });
+const hookCalls = () => readFileSync(`${h!.scenarioPath}.hooks.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { event: string; inProcess: boolean; status: number; stdout: string; input: Record<string, unknown> });
 
 darwin("Message Claude: a receipt field in another form turns messaging off with a notice while the phase completes; that version starts without it, another clears it", async () => {
   const MESSAGE = "Message Claude unavailable with Claude Code 2.1.320: user_message_uuids was not a list of message IDs";
@@ -93,7 +97,7 @@ darwin("Message Claude: a message awaiting its receipt when the contract becomes
   await waitFor(() => !!h!.engine.latestSession("1")!.runs.at(-1)!.endedAt);
   const receipt = h!.engine.commands.lookup("m1").operation as Receipt;
   expect(receipt.message).toMatchObject({ delivery: "uncertain" });
-  expect(h!.engine.record.liveControl?.takeover.kind).toBe("delivery_recovery");
+  expect(soleHold(h!.engine.record)!.kind).toBe("delivery_recovery");
   expect(h!.engine.record.compatibility).toEqual([expect.objectContaining({ feature: "live_messages", detail: "user_message_uuids was not a list of message IDs" })]);
   expect(run("1")).toMatchObject({ exitCode: 0 }); expect(run("1").signal).toBeUndefined();
 });
@@ -107,7 +111,10 @@ for (const mutation of ["no-tool-use-id", "no-post-tool-use-id"] as const) {
     expect(h!.engine.record.phases["1"]!.doneAt).toEqual(expect.any(String));
     const first = h!.engine.latestSession("1")!.runs.at(-1)!;
     expect(existsSync(file("first.txt"))).toBe(true);
-    expect(hookCalls().filter(call => call.event === "PreToolUse").every(call => call.status === 0), JSON.stringify(hookCalls())).toBe(true);
+    const calls = hookCalls();
+    expect(calls.some(call => call.event === "PreToolUse")).toBe(true);
+    expect(calls.every(call => call.inProcess === false)).toBe(true);
+    expect(calls.filter(call => call.event === "PreToolUse").every(call => call.status === 0), JSON.stringify(calls)).toBe(true);
     expect(first.live).toMatchObject({ messageContract: "unproven", hookContract: "unrecognised" });
     expect(readGate(first.live!.gateDirectory).contract).toMatchObject({ state: "unrecognised", detail });
     // Any operation the hook admitted was settled by its tool result in the stream.
@@ -148,15 +155,15 @@ for (const mutation of ["no-tool-use-id", "no-post-tool-use-id"] as const) {
     h!.engine.onChange(() => {
       const reason = h!.engine.liveView()?.reason; if (reason) reasons.push(reason);
       const view = h!.engine.liveView()?.pauseNow; if (view?.phase === "pausing" && view.obstacle) obstacles.push({ view, row: pausingRow(view) });
-      if (h!.engine.record.liveControl?.takeover.state === "released") releasedBeforeExit.push(!h!.engine.latestSession("1")!.runs.at(-1)!.endedAt);
+      if (soleHold(h!.engine.record)?.state === "released") releasedBeforeExit.push(!h!.engine.latestSession("1")!.runs.at(-1)!.endedAt);
     });
     await idle();
     const accepted = submit("take-over", "hold", h!.engine.liveTarget()!);
     expect(accepted.ok, JSON.stringify(accepted)).toBe(true);
     await h!.engine.commands.settled();
-    expect(h!.engine.record.liveControl?.takeover.state).toBe("pending");
+    expect(soleHold(h!.engine.record)!.state).toBe("pending");
     writeFileSync(file("one-release"), "");
-    await waitFor(async () => { await h!.engine.reconcileTakeover(); return h!.engine.record.liveControl?.takeover.state === "released"; });
+    await waitFor(async () => { await h!.engine.reconcileTakeover(); return soleHold(h!.engine.record)?.state === "released"; });
     expect(existsSync(file("second.txt"))).toBe(false);
     if (inFlight) expect(existsSync(file("first.txt"))).toBe(true);
     const ended = run("1");
@@ -205,15 +212,39 @@ darwin("Live launch arguments: a Claude Code that rejects --replay-user-messages
   writeFileSync(file("three-release"), ""); await h!.engine.settled();
 });
 
-darwin("Live launch arguments: an exit before the first event that names no live argument stays the launch failure it is, with no relaunch and no notice", async () => {
+darwin("Pause & take over keeps the end Kiln saw its attempt come to, though it was saved while Kiln looked at the attempt's process (Kiln Run It Again AC-LIVE-02)", async () => {
+  await start("2.1.320", () => [{ actions: [...paused("one"), { result: "Stopped." }] }]);
+  await waitFor(() => existsSync(file("one-ready"))); await idle();
+  expect(submit("take-over", "hold", h!.engine.liveTarget()!).ok).toBe(true);
+  await h!.engine.commands.settled();
+  // A look that begins while the attempt runs, and answers once Kiln has saved how it ended.
+  let looked = false;
+  const look = vi.spyOn(ownership, "requireExited").mockImplementationOnce(async () => {
+    expect(run("1").endedAt).toBeUndefined(); looked = true;
+    writeFileSync(file("one-release"), "");
+    await waitFor(() => run("1").endedAt !== undefined && !h!.engine.current?.processRunning);
+  });
+  try {
+    await waitFor(async () => { await h!.engine.reconcileTakeover(); return soleHold(h!.engine.record)?.state === "released"; });
+  } finally { look.mockRestore(); }
+  expect(looked).toBe(true);
+  expect(run("1").exitCode).toBe(0);
+});
+
+darwin("Live launch arguments: an exit before the first event that names no live argument stays the launch failure it is, never launched without its live arguments and with no notice", async () => {
   // The stand-in rejects --model, which every launch passes: the error names an argument, but not a live one.
-  await start("2.1.320", () => [landing("src/one.txt")], { KILN_STANDIN_REJECT_ARGUMENT: "--model" });
+  // Each launch ends before its prompt is sent, so Kiln makes it three times, the same each time (Kiln Run It Again AC-RETRY-01).
+  await start("2.1.320", () => [landing("src/one.txt")], { KILN_STANDIN_REJECT_ARGUMENT: "--model" }, { launchControls: failingLaunches(["after_exit", "after_exit", "after_exit"]).controls });
   await h!.engine.settled();
-  expect(readFileSync(`${h!.scenarioPath}.rejected.jsonl`, "utf8").trim().split("\n")).toHaveLength(1);
-  const only = h!.engine.latestSession("1")!.runs;
-  expect(only).toHaveLength(1);
-  expect(only[0]).toMatchObject({ exitCode: 1, live: { messageContract: "unproven", hookContract: "unproven", literalInput: true } });
-  expect(only[0]!.live!.rejectedLaunch).toBeUndefined();
+  const launched = readFileSync(`${h!.scenarioPath}.rejected.jsonl`, "utf8").trim().split("\n").map(line => (JSON.parse(line) as { args: string[] }).args);
+  expect(launched).toHaveLength(3);
+  for (const args of launched) expect(args).toEqual(expect.arrayContaining(["--replay-user-messages", "--settings"]));
+  const runs = recordsOf(h!.engine, "1").flatMap(session => session.runs);
+  expect(runs).toHaveLength(3);
+  for (const one of runs) {
+    expect(one).toMatchObject({ exitCode: 1, live: { messageContract: "unproven", hookContract: "unproven", literalInput: true } });
+    expect(one.live!.rejectedLaunch).toBeUndefined();
+  }
   expect(h!.engine.record.compatibility).toBeUndefined();
   expect(h!.engine.record.phases["1"]!.doneAt).toBeUndefined();
   expect(h!.engine.record.phases["1"]!.stop).toBeDefined();

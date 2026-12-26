@@ -10,6 +10,7 @@ import { deliveryFixture } from "../test-support/development-delivery-fixture.js
 import { git } from "../test-support/git-repositories.js";
 import { evaluateRepositories } from "./development-delivery.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
+import { runFacts } from "./run-facts.js";
 import { buildSnapshot } from "./snapshot.js";
 
 let fixture: Awaited<ReturnType<typeof deliveryFixture>> | undefined;
@@ -113,6 +114,21 @@ it("leaves the run complete through a merge stop and the merge's close on an ear
   expect(engine.record.developmentDelivery!.currentComplete).toBe(true);
   expect(engine.currentlyComplete).toBe(true);
   expect(await engine.decide()).toMatchObject({ kind: "complete" });
+  // Once a phase opens again the finished run is working again, which its cards read (Kiln Follow Your Run UI AC-NOW-02).
+  expect(buildSnapshot(engine).feature.workingAgain).toBeUndefined();
+  engine.record.developmentDelivery!.currentComplete = false;
+  const again = buildSnapshot(engine);
+  expect(again.feature.workingAgain).toBe(true);
+  // Its rows for the pull request to come are open again, and Merge automatically turned on now is for that one.
+  expect(engine.settingMoments).toMatchObject({ buildOver: false, pullRequestOpen: false, mergeStarted: false });
+  engine.record.autoMergeNextRun = true;
+  // The close's own check for new phases ends first.
+  await vi.waitFor(() => expect(engine.checking).toBeFalsy(), 10_000);
+  expect(await engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
+  expect(engine.record.autoMergeNextRun).toBeUndefined();
+  // What it did after the run was first finished counts into its part's time.
+  engine.record.completedAt = engine.record.startedAt!;
+  expect(runFacts(engine, again, { includeTiming: true }).sectionMs!.phases).toBeGreaterThan(0);
 });
 
 it("never counts the finished Merge row or a pushed Push the plan row among the phases done on an early-merge run (AC-MERGE-05)", async () => {
