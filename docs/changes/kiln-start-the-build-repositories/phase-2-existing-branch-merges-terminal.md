@@ -15,3 +15,7 @@ Nothing later; this is the last planned phase.
 
 ## Phase dependencies
 1 (the repository check with its rows and needs, the start card's line and links, the base branches saved at the final review, and the setup **Start the build** runs)
+
+## Carried forward from stakeholder feedback, 2026-12-26
+- AC-SAME-01: before a start from finished documents, the question where a repository is gives the same clone command, and the card's sentence says the repository can be cloned.
+- AC-CLI-01: `kiln status` gives that command and the folder it makes. Technical design: "Command Line".

@@ -1,6 +1,6 @@
 # PRD: Kiln Start the Build Repositories
 
-**Source:** The product owner's requests of 2026-12-20 and 2026-12-22, and the design the owner approved on 2026-12-22.
+**Source:** The product owner's requests of 2026-12-20 and 2026-12-22, the design the owner approved on 2026-12-22, and the owner's feedback of 2026-12-26 on cloning (AC-HOLD-03).
 
 **Changes:** what the final review offers and what Start the build does for a PRD across several repositories, and what ends a permission to merge ([Kiln Follow Your Run UI](../kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md), [Kiln Multi-Repo Delivery](../kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md), [Kiln Find Repositories Anywhere](../kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md), [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md), [Kiln Development Deployments](../kiln-development-deployments/kiln-development-deployments-prd.md), [Kiln Run Restart](../kiln-run-restart/kiln-run-restart-prd.md), [Kiln Bot Control](../../prds/kiln-bot-control/kiln-bot-control-prd.md)). Each criterion names the earlier ones it is known to change.
 
@@ -77,7 +77,7 @@ A problem with any repository shows at the final review, while the person is the
 
   | What Kiln finds | The card says to | The row offers |
   |---|---|---|
-  | No checkout of a repository named by its address | Tell Kiln where it is | The question where it is, and how to clone it (AC-HOLD-03) |
+  | No checkout of a repository named by its address | Tell Kiln where it is, or clone it | The question where it is, and the command that clones it (AC-HOLD-03) |
   | More than one checkout | Choose which one Kiln uses | The checkouts found, and another folder |
   | Origin can't be reached, even with no base branch filled in | See what git said, and check again | What git said |
   | Origin can be reached, but a base branch that can still be chosen isn't on it, or there is none to fill in | Choose a base branch | The branches on origin |
@@ -86,7 +86,7 @@ A problem with any repository shows at the final review, while the person is the
 
 - [ ] **AC-HOLD-02 — The questions and answers are the ones people already know.** Wherever a start from finished documents already asks or explains one of these, the final review uses its words, accepts and checks the same answers, and remembers an answer on this computer in the same way (mockups 2.2 and 2.3).
   - Replaces in part: AC-ASK-07 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (after a start from source material, Kiln also asks where a repository is at the final review and while its feedback is worked in; the rest remains).
-- [ ] **AC-HOLD-03 — A repository that isn't on this computer can be cloned.** The question where a repository is also says that, if it isn't cloned yet, the person can clone it next to the PRD's repository and check again, there or on the start card. Kiln then finds it without an answer (mockup 2.2).
+- [ ] **AC-HOLD-03 — A repository named by its address that isn't on this computer comes with the command that clones it.** Kiln can't work on a repository until there is a copy of it on this computer. So under the question where it is, the row says what to do if there is none yet, and gives the whole command, with nothing to fill in and a copy icon. The command clones the repository from GitHub into a new folder beside the PRD's repository, and the row names that folder. The person runs it in a terminal and presses **Check again**, there or on the start card, and Kiln finds the clone without an answer (mockups 2.2 and 5.2). A question opened with **Change** gives no command, since that repository is already here.
 - [ ] **AC-HOLD-04 — Kiln checks before it says the build can start.** It checks every repository when the final review opens or comes back, after each answer or choice, on **Check again**, and once more when **Start the build** is pressed. While the first check runs, the card says so and the button waits (mockup 1.4). When the check at the press finds a need, the run stays at the final review, says what is needed, and sets nothing up.
 
 ### Explain a Branch Name Already in Use, and Leave It Alone
@@ -135,7 +135,7 @@ Feedback at the final review can change which repositories the plan names. The l
 
 A start from finished documents already has the list. It gets the rest, so both starts read the same.
 
-- [ ] **AC-SAME-01 — A start from finished documents says and offers the same.** For a PRD in several repositories, its start card says where they stand (AC-CARD-01), links each need to its repository's row, and says when an origin can't be reached (AC-HOLD-01). The question where a repository is offers the way to clone it (AC-HOLD-03). Changing a base branch ends a permission to merge (AC-MERGE-02, AC-MERGE-03). Only the feature branch's name and the workspace folder differ: a problem with either is answered at its own field by choosing another, as today, and the card's line doesn't count it (mockups 5.1 and 5.2).
+- [ ] **AC-SAME-01 — A start from finished documents says and offers the same.** For a PRD in several repositories, its start card says where they stand (AC-CARD-01), links each need to its repository's row, and says when an origin can't be reached (AC-HOLD-01). The question where a repository is gives the command that clones it (AC-HOLD-03). Changing a base branch ends a permission to merge (AC-MERGE-02, AC-MERGE-03). Only the feature branch's name and the workspace folder differ: a problem with either is answered at its own field by choosing another, as today, and the card's line doesn't count it (mockups 5.1 and 5.2).
 
 ### Do the Same From a Terminal
 
@@ -156,7 +156,7 @@ The mockups start from the design the owner approved on 2026-12-22, redrawn on t
 
 - The start card's **Repositories** part: its line and its link.
 - In the start card's **To settle first** box, the link from each need to its repository's row, and **Check again** when Kiln can't find a repository.
-- In the Settings tab's list, the way to clone in the question where a repository is, and when the base branch was set in a row where it is fixed.
+- In the Settings tab's list, what stands under the question where a repository is for one that isn't on this computer: the command that clones it, with its copy icon, the folder it makes and **Check again**. Also there, when the base branch was set in a row where it is fixed.
 - Under **Final pull request** and under **Allow early merges**, the line that says which change turned the setting off.
 - In the list, at the final review only, the explanation of a branch name already in use, with its command, copy icon and **Check again**.
 
@@ -171,7 +171,7 @@ The mockups depart from the approved design in these places:
 
 - The list stands inside the **Branch** section, and each row names all the phases that change the repository. The approved design drew a section of its own, with only the first phase. The owner's design was made before that page was built, and the page has one list, not two.
 - What a repository needs is said in the card's existing box, **To settle first**, above the button. The approved design had one line under the button, which couldn't hold two needs.
-- The question where a repository is keeps its present words, with where Kiln searched and that it remembers the answer.
+- The question where a repository is keeps its present words, with where Kiln searched and that it remembers the answer. Under it stands the whole clone command. The approved design only said to clone the repository, which the owner found unclear on 2026-12-26.
 
 They also draw states the approved design left out: the first check (1.4), two repositories that need something at once (2.3), a branch name in use on origin too (3.2), a setup that stopped partway (4.1), a base branch changed after agreeing to merges (4.2), feedback that couldn't go on to the build (4.3), and a start from finished documents (5.1 and 5.2). A base branch that is no longer on origin isn't drawn: its row says so where 2.3 says why origin can't be reached, with the branches to choose from. Two lines aren't drawn either: the one under **Allow early merges** once it has gone off, and the one that says the name in use is the branch of another PRD Kiln has started. Nor is a run on an existing branch. Its card differs only in AC-CARD-01's words and, when that branch has changed since the last check the person waited for, in the pause with **Start anyway**. Its **Branch** section adds only what AC-SETUP-04 says about that branch. The pause and those additions look as they do before a start from finished documents.
 
@@ -180,7 +180,7 @@ They also draw states the approved design left out: the first check (1.4), two r
 - A different feature branch name in each repository. One name is used everywhere, as today.
 - Changing a base branch once the build has started.
 - Repositories a session asks for during the build, or that a split phase or a phase an audit adds names later. They are added as they are today, from `develop` or origin's default branch.
-- Cloning a repository for the person.
+- Running the clone for the person. Kiln gives the whole command instead (AC-HOLD-03). A clone can take long, ask for a sign-in or stop halfway, and the person's own terminal shows all three. On 2026-12-26 the product owner accepted either, as long as the page is very clear about what to do, and left the choice to the project team.
 - Builds already started when this is released. They go on adding each repository before its phase.
 - Going on with new phases after a delivery, and the page for a missing workspace folder. Both stay as they are.
 - Any change to an Enso Method skill.

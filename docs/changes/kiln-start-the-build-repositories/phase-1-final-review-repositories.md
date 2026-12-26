@@ -16,6 +16,9 @@ All in Phase 2: reading and setting up a branch that already exists, with the of
 ## Phase dependencies
 None.
 
+## Carried forward from stakeholder feedback, 2026-12-26
+- AC-HOLD-03 and AC-HOLD-01: a repository that isn't on this computer comes with the whole command that clones it, the folder it makes and **Check again**, not only advice to clone it, and the card's sentence says it can be cloned. Technical design: "What the Person Can Change", **Cloning**.
+
 ## Phase-specific notes
 - Until Phase 2, a run on an existing branch gets the list, the card's line and the needs about a repository's checkout, origin and base branch. **Start the build** leaves its other repositories to be added before their phase, as today.
 - Phase 2 adds its fields to the record schema this phase takes, since nothing is released between the two.
