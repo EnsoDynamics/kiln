@@ -407,6 +407,8 @@ darwin("after a restart the run pause still stands, and a Folder missing Start f
   expect(h.engine.record.liveControl?.run).toMatchObject({ instructionId: "run-5", held: ["1", "2"] });
   expect(["1", "2", "3"].map(id => holdOn(h.engine.record, id)?.instructionId)).toEqual(["run-5", "run-5", "own-3"]);
   expect(buildSnapshot(h.engine).pause.run).toMatchObject({ phase: "paused" });
+  // A Kiln still reading its agent's models refuses Start for that first.
+  await waitFor(() => !h.engine.readers.claude_code.state.pending);
   expect(await h.engine.start()).toMatchObject({ ok: false, reason: "The run is paused. Resume a paused phase to carry on." });
   expect(h.engine.latestSession("1")!.runs).toHaveLength(1);
 
