@@ -12,6 +12,17 @@ section to the new version.
 
 ## [Unreleased]
 
+### Highlights
+
+- Antigravity CLI accounts on Linux and other setups that store the sign-in token in a file now read
+  their plan instead of staying at **Plan unknown**.
+
+### Fixed
+
+- Reading an Antigravity CLI account's plan now works on Linux and other setups where `agy` keeps
+  its sign-in token in a file instead of a system keyring, so the account no longer stays at
+  **Plan unknown**.
+
 ## [1.8.0] - 2026-12-26
 
 ### Highlights
