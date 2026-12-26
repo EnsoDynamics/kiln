@@ -74,7 +74,7 @@ describe("the phase in the PRD's worktree", () => {
     const held = headerLine(buildSnapshot(h.engine))!;
     expect(held.label).toBe("Interrupted"); expect(held.subject).toContain("Phase 1");
     h.engine.liftExitHold("home");
-    await waitFor(() => headerLine(buildSnapshot(h.engine))?.label === "Implementing phase 1");
+    await waitFor(() => headerLine(buildSnapshot(h.engine))?.label === "Running phase 1");
     await done("1");
   });
 

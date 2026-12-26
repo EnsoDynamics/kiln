@@ -310,7 +310,7 @@ describe("kiln run on a feature underway", () => {
     await h.engine.settled();
     expect(h.engine.record.completedAt, JSON.stringify(buildSnapshot(h.engine).needsYou)).toBeDefined();
     const calls = h.claudeCalls().length;
-    const held = await holdInstruction(h.engine, h.stateDirectory, { action: "settings", inputs: { keep_awake: h.engine.record.settings.keepAwake } });
+    const held = await holdInstruction(h.engine, h.stateDirectory, { action: "settings", inputs: { keep_awake: h.engine.record.settings.keepAwake }, fixed: true });
     h.engine.close();
     const kiln = async (...args: string[]) => {
       let stdout = "";

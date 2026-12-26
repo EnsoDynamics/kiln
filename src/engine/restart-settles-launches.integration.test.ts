@@ -258,7 +258,8 @@ it("goes back to the billing hold a person's Resume was made from until that ses
   // An ordinary start to the page, and still held in the saved record.
   expect(h.engine.record.billing!.hold).toBeUndefined();
   await startedAgain(await killedOutright(h), true);
-  expect(h.engine.record.billing!.hold).toEqual(hold);
+  // The same hold; Kiln has checked it again since it started.
+  expect(h.engine.record.billing!.hold).toMatchObject({ ...hold, run: expect.anything() });
   expect(view().needsYou).toMatchObject({ phaseId: "1" });
   expect(h.engine.commands.lookup(resume).operation).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
   expectNothingUnderWay();
@@ -271,7 +272,8 @@ it("goes back to the billing hold a person's Resume was made from until that ses
 });
 
 describe("killed during a launch, before the agent had anything", () => {
-  it("resumes an adopted launch only after the unsent process ends", async () => {
+  // A record without the handoff proves nothing was sent only through its live attempt, which Kiln makes on macOS alone.
+  it.skipIf(process.platform !== "darwin")("resumes an adopted launch only after the unsent process ends", async () => {
     const other = otherProcess(); const started = await processStartTime(other.pid!);
     // Older records lack the handoff and start time. The probe can identify the test's own process.
     await harness([], [landingSession("src/one.txt"), asking], { controls: slowAt(1), engineOptions: {
@@ -313,6 +315,7 @@ describe("killed during a launch, before the agent had anything", () => {
     expect(view().feature.state).toBe("paused");
     expectNothingUnderWay();
     h.engine["options"].launchControls = launches.controls;
+    await h.engine.refreshAgents();
     expect(await h.engine.start()).toEqual({ ok: true });
     await phaseOneDone();
     expect(recordsOf(h.engine, key())).toHaveLength(3);
@@ -625,7 +628,8 @@ describe("a launch an earlier Kiln left", () => {
     expect(h.claudeCalls()[1]!.prompt).toContain("refused its request.");
   });
 
-  it("stops the step, saying why, when what it was to send has changed since", async () => {
+  // Its live attempt, which Kiln makes on macOS alone, is what proves nothing was sent.
+  it.skipIf(process.platform !== "darwin")("stops the step, saying why, when what it was to send has changed since", async () => {
     await harness(["fails"], [landingSession("src/one.txt"), ...rest], { engineOptions: { launchBackoffMs: LONG_WAIT } });
     await start(); await waitingAfter(1);
     await startedAgain(await leftByEarlierKiln(h, "1", session => { session.runs[0]!.control!.promptDigest = "0".repeat(64); }));
@@ -653,7 +657,8 @@ async function toAudit(outcomes: IdentityOutcome[], auditSessions: ScenarioSessi
   return auditKey(h.engine.record.completionAudits!.activities[0]!);
 }
 
-it("opens an earlier Kiln's stuck audit, twice, with nothing working and every instruction settled, and Resume Kiln runs the audit", async () => {
+// Its live attempt, which Kiln makes on macOS alone, is what proves nothing was sent.
+it.skipIf(process.platform !== "darwin")("opens an earlier Kiln's stuck audit, twice, with nothing working and every instruction settled, and Resume Kiln runs the audit", async () => {
   const audit = { actions: [{ auditReport: {} }, { result: "Audit ended." }, { exit: 0 }] };
   const key = await toAudit(["fails"], [audit, audit], { launchBackoffMs: LONG_WAIT });
   await waitingAfter(1, () => key);

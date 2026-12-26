@@ -320,7 +320,7 @@ describe("the first card after a resume that couldn't spawn (AC-CASE-04, Kiln Ru
     expect(h.engine.stoppedPhase()).toBe("1");
     const stop = buildSnapshot(h.engine).needsYou!;
     expect(stop.launchFailure).toMatchObject({ sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", launches: 1 });
-    expect(stop.conversationMessage).toEqual({ finalMessage: "Blocked: the import work isn't on develop.", endedAt: session.runs[0]!.endedAt });
+    expect(stop.conversationMessage).toMatchObject({ finalMessage: "Blocked: the import work isn't on develop.", endedAt: session.runs[0]!.endedAt, sessionId: session.sessionId });
     expect(stop.finalMessage).toBe("Blocked: the import work isn't on develop.");
     expect(stop.lastLines).toBeUndefined();
     expect(stop.spawnError).toEqual({ code: "EACCES", message: "spawn claude EACCES" });

@@ -1507,7 +1507,8 @@ export class Engine {
     // The preflight has the run's lane, so nothing of the work it comes before is running there.
     if (key === this.workBehind) return "interrupted";
     // Its card says a billing decision holds its launch (`launchHeldByBilling`); nothing runs for it meanwhile.
-    if (this.launchHeldByBilling(key) || this.laneHolding(key)?.launchHeldByBilling) return "interrupted";
+    const { current } = this.laneOf(key);
+    if ((this.launchHeldByBilling(key) || this.laneHolding(key)?.launchHeldByBilling) && !(current?.phaseKey === key && current.processRunning)) return "interrupted";
     return this.underWay(key) ? "working" : "interrupted";
   }
 

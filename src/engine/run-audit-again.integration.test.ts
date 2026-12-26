@@ -576,7 +576,9 @@ it("describes the session by the run that ended last, whichever agent ran it and
   vi.spyOn(h.engine.billing, "refresh").mockImplementation(async (...args) => { const reading = await refresh(...args); rmSync(kept, { force: true }); return reading; });
   expect(await h.engine.resume({})).toMatchObject({ ok: true }); await h.engine.settled();
   expect(recordsOf(h.engine, key)[0]!.runs).toHaveLength(1);
-  expect(stop()).toMatchObject({ kind: "not_resumable", stoppedAt: first!.endedAt, endedOnItsOwn: true, finalMessage: first!.result!.text, audit: { mainCard: "run_again" } });
+  expect(stop()).toMatchObject({ kind: "not_resumable", stoppedAt: first!.endedAt, endedOnItsOwn: true, audit: { mainCard: "run_again" } });
+  // The usage limit's line is Claude Code's, not something the agent said.
+  expect(stop().finalMessage).toBeUndefined(); expect(JSON.stringify(stop().lastLines)).toContain("Reading the plan.");
   expect(stop().stoppedAtIsLastOutput).toBeUndefined();
 
   // Its later run was interrupted, and the conversation had gone by the time Kiln came back to it.

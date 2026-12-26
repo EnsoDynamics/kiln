@@ -94,7 +94,7 @@ async function heldAtBoundary(): Promise<Receipt> {
   const held = await holdInstruction(h.engine, h.stateDirectory);
   // Its session works on, and the run says both.
   expect(view()).toMatchObject({ feature: { state: "needs_you", underlyingState: "implementing" }, heldInstruction: { receiptId: held.id }, current: { phaseId: "1" } });
-  expect(runLine(h.engine, view())).toMatchObject({ working: false, going_on: { text: "Implementing phase 1", since: recordsOf(h.engine, "1")[0]!.runs[0]!.startedAt } });
+  expect(runLine(h.engine, view())).toMatchObject({ working: false, going_on: { text: "Running phase 1", since: recordsOf(h.engine, "1")[0]!.runs[0]!.startedAt } });
   gate.open("one");
   return held;
 }
@@ -216,7 +216,7 @@ describe("a held instruction", () => {
     const { pid } = recordsOf(h.engine, "1")[0]!.runs[0]!; expect(processRunning(pid!)).toBe(true);
     expect(await press("/api/exit", { body: { mode: "now" } })).toMatchObject({ status: 200, body: { ok: true, outcome: "exited" } });
     await waitFor(() => ended.length > 0); await Promise.all(ended);
-    expect(told).toMatchObject([{ via: "browser", interrupted: [{ doing: "Implementing phase 1" }] }]);
+    expect(told).toMatchObject([{ via: "browser", interrupted: [{ doing: "Running phase 1" }] }]);
     expect(processRunning(pid!)).toBe(false);
     expect(readSessionRecord(h.stateDirectory, "1", recordsOf(h.engine, "1")[0]!.sessionId)!.runs).toMatchObject([{ interruptedBy: "sigint", endedAt: expect.any(String) }]);
     expect(readReceipts(h.stateDirectory).find(one => one.id === held.id)).toMatchObject({ state: "indeterminate" });
@@ -592,7 +592,7 @@ async function heldAtBoundaryExit(): Promise<Receipt> {
   let exited = false; h.engine.onExited(() => { exited = true; });
   expect(view().exit).toMatchObject({ working: true });
   // A home screen that started this run lists its step as what an exit would interrupt, though the run itself waits for the person.
-  const doing = { text: "Implementing phase 1", since: recordsOf(h.engine, "1")[0]!.runs[0]!.startedAt };
+  const doing = { text: "Running phase 1", since: recordsOf(h.engine, "1")[0]!.runs[0]!.startedAt };
   const item = await homeLine();
   expect(item).toMatchObject({ group: "needsYou", goingOn: { words: doing.text, since: doing.since } });
   expect(homeExit([item], "open")).toMatchObject({ stops: [{ id: item.id, doing }], keepsRunning: [] });

@@ -241,7 +241,7 @@ describe("a stop on Antigravity CLI", () => {
     const stopped = buildSnapshot(engine);
     expect(stopped.needsYou!.finalMessage).toBe("Which mapping should I use?");
     expect(stopped.needsYou!.launchFailure?.error).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
-    expect(stopped.work!.find(one => one.key === "1")).toMatchObject({ said: { by: "Antigravity", text: "Which mapping should I use?" }, stop: { notes: [ANTIGRAVITY_NOT_SIGNED_IN] } });
+    expect(stopped.work!.find(one => one.key === "1")).toMatchObject({ said: { by: "Antigravity", text: "Which mapping should I use?" }, stop: { heading: "Kiln couldn’t start phase 1", error: ANTIGRAVITY_NOT_SIGNED_IN, resume: true } });
 
     // Signed in again, the same conversation resumes.
     agy.setFacts(made.facts());

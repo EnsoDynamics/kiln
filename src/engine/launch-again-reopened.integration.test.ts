@@ -308,9 +308,9 @@ describe("the wait before the next launch", () => {
     expect(view.activities!.find(one => one.id === "1")!.state).toBe("implementing");
     // The step is being started, and the page, the home's line and kiln status each say it is working (AC-LIVE-01).
     expect(h.engine.workingSessions).toBe(1);
-    expect(runLine(h.engine, view)).toMatchObject({ working: true, doing: { text: "Implementing phase 1" } });
+    expect(runLine(h.engine, view)).toMatchObject({ working: true, doing: { text: "Running phase 1" } });
     const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine);
-    expect(saidWorking(h)).toEqual(expect.arrayContaining(["row 1", "kiln status 1", "current 1", "line Implementing phase 1"]));
+    expect(saidWorking(h)).toEqual(expect.arrayContaining(["row 1", "kiln status 1", "current 1", "line Running phase 1"]));
     // Nothing its card or any other place says tells of a launch that failed (AC-RETRY-02).
     for (const told of ["earlierLaunches", "unconfirmed"]) expect(view.current).not.toHaveProperty(told);
     for (const told of [IDENTITY_FAILURE, "launchFailure", "earlierLaunches", "launchTry", "launch_try", "ended before", "tried again"]) expect(JSON.stringify([view, status]), told).not.toContain(told);

@@ -93,7 +93,7 @@ async function toWork(): Promise<void> {
 
 it("shows Checking session everywhere while it can't tell, with the step still held, and goes on once it can", async () => {
   await toWork();
-  expect(await onPage()).toEqual({ openedOnce: true, label: "Implementing phase 1", checking: null, spinning: true });
+  expect(await onPage()).toEqual({ openedOnce: true, label: "Running phase 1", checking: null, spinning: true });
   expect(await homeLine(h)).toMatchObject({ group: "workingNow", moving: true, state: { kind: "working" } });
   expect(await statusJson()).toMatchObject({ working_sessions: 1, unconfirmed_sessions: [], line: { working: true } });
 
@@ -123,7 +123,7 @@ it("shows Checking session everywhere while it can't tell, with the step still h
 
   unreadable = undefined;
   await page.waitFor(`!document.querySelector("[data-session-unconfirmed]")`);
-  expect(await onPage()).toMatchObject({ openedOnce: true, label: "Implementing phase 1", spinning: true });
+  expect(await onPage()).toMatchObject({ openedOnce: true, label: "Running phase 1", spinning: true });
   expect(h.engine.workingSessions).toBe(1);
   // The exit asked for above gives the audit's button a reason of its own.
   expect(reasons().slice(0, 3)).toEqual([expect.stringMatching(/^A session is still running\./), expect.stringContaining("is running, not at Needs you"), "A session for this PRD is running."]);
@@ -166,9 +166,9 @@ it("counts, names and times only the phases it can confirm beside one it can't, 
   await open();
   unreadable = lastRun("1").pid!;
   await page.waitFor(`document.querySelector("[data-session-unconfirmed]")`);
-  expect(await onPage()).toMatchObject({ openedOnce: true, label: "Implementing phase 2", spinning: true });
+  expect(await onPage()).toMatchObject({ openedOnce: true, label: "Running phase 2", spinning: true });
   expect(await page.evaluate(`document.querySelectorAll("[data-session-unconfirmed]").length`)).toBe(1);
-  expect(await homeLine(h)).toMatchObject({ group: "workingNow", state: { words: expect.stringContaining("Implementing phase 2") } });
+  expect(await homeLine(h)).toMatchObject({ group: "workingNow", state: { words: expect.stringContaining("Running phase 2") } });
   const answer = await statusJson();
   expect(answer).toMatchObject({ working_sessions: 1, unconfirmed_sessions: [{ activity_key: "1", reason: REASON }], line: { working: true } });
   expect(answer.line).not.toHaveProperty("unconfirmed");
