@@ -2,7 +2,7 @@
 
 **Plan it together. Then walk away.**
 
-Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex, Cursor CLI or Antigravity CLI session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
+Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another or up to three at once, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex, Cursor CLI or Antigravity CLI session. Git confirms a phase landed before any phase that depends on it starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
 
 You come back when it's done, or when a phase genuinely needs you.
 

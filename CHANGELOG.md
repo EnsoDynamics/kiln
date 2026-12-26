@@ -12,20 +12,21 @@ section to the new version.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-26
+
 ### Highlights
 
-- A run has one page from start to finish, with a bar for how far the PRD has got and one card for
-  each piece of work.
-- One start page offers every model and setting before anything runs, through to the merge.
-- A PRD can build its phases two or three at a time, and Kiln says what that saves and costs.
-- Settings and models can be saved as your defaults from any PRD.
-- A pull request that waits or merges shows what GitHub itself says of it.
-- When a session ends before the agent has its instructions, which can happen on a busy computer,
-  Kiln starts it again by itself instead of stopping the run.
-- A step shows as working only while its session is running, and when Kiln can't tell whether an
-  instruction finished, the page names it and lets you stop waiting for it.
+- Kiln has a new interface: one page follows a run from its requirements to its merge, with a bar
+  for how far the PRD has got and a card for each piece of work.
+- A PRD can build its phases in parallel, two or three at once, and Kiln shows how much time that
+  saves and how many more tokens it uses before you choose.
+- One start page offers every model and setting before anything runs, and any PRD's choices can be
+  saved as your defaults.
+- When a session ends before the agent has its instructions, Kiln starts it again by itself, and a
+  step shows as working only while its session is running.
 - When an audit stops and its conversation can't be reopened, one button has Kiln run it again, on
   another agent or model if you like.
+- A pull request that waits or merges shows what GitHub itself says of it.
 
 ### Added
 
@@ -153,17 +154,12 @@ section to the new version.
   no longer stops before its audits with "Path escapes assigned repository or is not a regular
   file". Kiln records the link itself and never follows it. A run already stopped there carries on
   with **Check again** once it is on this version.
-- Starting two phases together no longer stops one because Git is still creating the
-  other phase's worktree.
-- Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
-  while checking where the new phase belongs.
 - **Update Kiln** waits until the page can tell you which builds will keep running.
 - The terminal and `kiln status` name a requirements stage by its number, such as "stage 2", and no
   longer by the key Kiln saves it under.
 - A pause set for the end of a phase takes hold there even when the next step can't start: a phase
   whose repository Kiln can't add, a plan or GitHub it can't read, an audit it can't get ready, or
   an item for you before the final pull request.
-- **Pause** can be chosen while one phase still runs beside a stop of the whole run.
 - Claude Code's own notice that a usage limit is reached, or that its API failed, no longer takes the
   place of what Claude last said.
 - A pause that is set takes hold even when a pull request that is already open would complete the
@@ -207,8 +203,6 @@ section to the new version.
 - A home screen page whose Kiln has stopped answering says so within 15 seconds, instead of showing
   its runs as working with their times going up. A page that has lost its Kiln no longer names a
   step, a pause or an exit as still under way.
-- With **In parallel** chosen and one phase in progress, `kiln status` no longer says that phase is
-  being implemented after Kiln has stopped.
 - When Kiln can't save an instruction you give it, such as on a full disk, the run's page and
   `kiln status` now say that Kiln has to be started again, once the step it is on ends. The page used
   to go on showing that step as working.
@@ -276,7 +270,6 @@ section to the new version.
   while it is running for the PRD, and the command says when it has to be.
 - A finished run that is working again lets you change the models of what is still to run, and the
   Accounts card shows the account the next work uses.
-- Two phases that start at the same moment on one account both start. One of them sometimes never did.
 - A question from the session that prepares a phase's prerequisites is shown on its card.
 - When Kiln itself found the problem, the stop's terminal command always starts a session that is told
   of it, where some reopened a conversation that knew nothing of it.
