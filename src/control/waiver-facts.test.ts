@@ -143,11 +143,12 @@ describe("status waiver facts", () => {
   });
 });
 
-const offer: MarkCompleteOffer = {
-  offered: true, label: "Mark Phase 3 complete", heading: "Phase 3 is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "3f2b8c1e-5a4d-4e6f-9a7b-1c2d3e4f5a6b",
+const offer: Extract<MarkCompleteOffer, { offered: true }> = {
+  offered: true, label: "Mark phase 3 done anyway", activity: "Phase 3", heading: "Mark phase 3 done with 1 check waived?", confirm: "Yes, mark it done", continueInOrder: false, checkRunId: "3f2b8c1e-5a4d-4e6f-9a7b-1c2d3e4f5a6b",
   items: [{ check: "Required development delivery verified", ...requirement }], failingChecks: 1,
   nextActivity: { kind: "phase", key: "4", title: "Reporting views" }, resultingLabel: "Complete · 1 check waived",
-  sentence: ["Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to the next step. Phase 3 will show as “Complete · 1 check waived”."], noReport: false,
+  goingOn: { kind: "phase", name: "phase 3", checks: [{ name: "Required development delivery verified", found: ["/deployed_sha does not match its declared target/artifact."] }], next: "Kiln then starts phase 4.", resume: false },
+  sentence: ["Kiln passes over one check: Required development delivery verified.", "Kiln then starts phase 4."], noReport: false,
 };
 
 describe("the command line's Mark complete preview", () => {
@@ -156,31 +157,31 @@ describe("the command line's Mark complete preview", () => {
     expect(preview).toMatchObject({ offered: true, check_run_id: offer.checkRunId, resulting_label: "Complete · 1 check waived", items: [{ check: "Required development delivery verified", kind: "development_requirement", subject: requirement.subject, text: requirement.text }],
       next_argv: ["kiln", "waive-and-advance", "/work/shop/docs/prds/orders", "--confirm", "--without-sending-reply", "--only-if-status-matches", "exec:token-2", "--command-id", "<new-command-id>"] });
     expect((preview.items as Record<string, unknown>[])[0]).not.toHaveProperty("against");
-    // The page's unusable button wording stays out of kiln status (waivers AC-WAIVE-02, AC-WAIVE-05).
-    expect(markCompletePreview({ offered: false, reason: "No check has run since Phase 3 stopped.", awaitingRecheck: { label: "Mark Phase 3 complete", heading: "Phase 3 is done, and Kiln’s check is wrong?" } }, "/p", "t")).toEqual({ offered: false, reason: "No check has run since Phase 3 stopped." });
+    expect(markCompletePreview({ offered: false, reason: "No check has run since Phase 3 stopped." }, "/p", "t")).toEqual({ offered: false, reason: "No check has run since Phase 3 stopped." });
     expect(markCompletePreview(offer, "/p", null).next_argv).toBeNull();
   });
 
-  it("prints what Mark complete would waive and do next, as the mockup's bot state shows", () => {
+  it("prints the page's question and what each check found (Kiln Follow Your Run UI AC-WAIVE-02)", () => {
     const preview = markCompletePreview(offer, "/p", "7f3c9a1e");
     expect(previewLines(preview, "2026-11-02T00:14:05.000Z")).toEqual([
       "Checked again 2026-11-01 19:14 EST: 1 check failing.",
-      "Marking it complete would waive:",
+      "Mark phase 3 done with 1 check waived?",
+      "  Kiln passes over one check: Required development delivery verified.",
+      "  Kiln then starts phase 4.",
+      "What each check found:",
       "  Required development delivery verified",
-      "    phase3-dev-fixes-4 / dev-health-reports-merge",
       "    /deployed_sha does not match its declared target/artifact.",
-      "Phase 3 would then show as Complete · 1 check waived, and Kiln would start Phase 4 · Reporting views.",
-      "To mark it complete, run again with --confirm --only-if-status-matches 7f3c9a1e --command-id <a new id>.",
+      "To mark it done, run again with --confirm --only-if-status-matches 7f3c9a1e --command-id <a new id>.",
     ]);
   });
 
-  it.each([
-    ["pull_request_session", "Kiln would then start the pull request session, with each item under For you as still open and marked Waived."],
-    ["complete", "Kiln would then complete the run, with each item under For you as still open and marked Waived."],
-  ] as const)("ends Continue anyway's preview at the hold stop with what it leads to, %s (Kiln Deliver When Audit Loops Run Out AC-ITEM-01)", (hold, last) => {
-    const lines = previewLines(markCompletePreview({ ...offer, label: "Continue anyway", continueInOrder: true, hold, nextActivity: null, sentence: ["Continue anyway. Kiln records each item above as waived, never as settled."] }, "/p", "7f3c9a1e"), "2026-11-02T00:14:05.000Z");
-    expect(lines).toContain(last);
-    expect(lines.join("\n")).not.toContain("a warning on each step");
+  it("prints the question after a recheck that couldn't finish, on its failed receipt too (Kiln Follow Your Run UI AC-WAIVE-01)", () => {
+    const unread = "Couldn’t read the pull request: GitHub didn’t answer";
+    const unfinished: MarkCompleteOffer = { ...offer, goingOn: { ...offer.goingOn, unfinished: unread } };
+    const preview = markCompletePreview(unfinished, "/p", "7f3c9a1e");
+    expect(preview).toMatchObject({ unfinished_reason: unread });
+    const lines = receiptLines({ operation: { id: "op_9", action: "check-again", state: "failed", outcome: "check_unavailable", reason: `${unread}.`, updated_at: "2026-11-02T00:14:05.000Z" }, mark_complete: preview })!;
+    expect(lines.slice(0, 3)).toEqual([`Operation op_9 failed: the check could not finish. ${unread}.`, "Checked again 2026-11-01 19:14 EST: Kiln couldn’t finish checking.", "Mark phase 3 done with 1 check waived?"]);
   });
 
   it("leads a recheck receipt with the preview, and a waiver receipt with its outcome and source", () => {
@@ -204,6 +205,7 @@ describe("the command line's Mark complete preview", () => {
   it("words refusals as the mockup does", () => {
     const refused = (reason: string) => receiptLines({ operation: { id: "op", action: "waive-and-advance", state: "refused", outcome: "mark_complete_not_offered", reason, updated_at: "" } })![0];
     expect(refused("No check has run since Phase 3 stopped.")).toBe("Refused: no check has run since Phase 3 stopped. Run without --confirm to check again first.");
+    expect(refused("No check you asked for has run since Phase 3 stopped. Run without --confirm to check again first.")).toBe("Refused: no check you asked for has run since Phase 3 stopped. Run without --confirm to check again first.");
     expect(refused("Phase 3 is running, not at Needs you. There is nothing to mark complete.")).toBe("Refused: Phase 3 is running, not at Needs you. There is nothing to mark complete.");
   });
 });

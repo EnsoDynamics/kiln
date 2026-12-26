@@ -58,6 +58,12 @@ export interface RequirementsStage {
   messageIds?: string[];
   /** The entry skill's path the stage's session was launched with, which its fresh-session prompt at Needs you names again. */
   skillPath?: string;
+  /** As its latest check found it, for a session that ends at a review: the review page Kiln has to make before the review can wait or be passed. */
+  reviewPage?: "missing" | "out_of_date";
+  /** A session, other than a review's, whose report doesn't say where the work stands, so another session finds out first. */
+  noStanding?: true;
+  /** A stage the person settled by hand, with Resume or Check again, whose session left no finished report: it is done, and its row says so. */
+  settledByHand?: true;
 }
 export interface RequirementsState {
   phase: "stages" | "early_review" | "final_review" | "closed";
@@ -70,6 +76,8 @@ export interface RequirementsState {
   /** Why an automatic Start the build after final-review feedback could not start (AC-FINAL-03). */
   finalBuildRefusal?: string;
   refreshAsked?: true;
+  /** The review Kiln made before and makes again next, because what followed it left its pages out of date. */
+  reviewAgain?: "early" | "final";
   standing?: { milestones: Milestone[]; next: NextStage; at: string } | { unknown: true; at: string };
   designSpan: boolean;
   cursor: number;
@@ -86,6 +94,10 @@ export interface RequirementsState {
   cursorLost?: true;
   /** Where a PRD started by hand stands, from its file names, until the first report (AC-BEGIN-04). */
   standsAt?: string;
+  /** The start checks found its technical design among those files. */
+  designFound?: true;
+  /** The PRD was written before this run started, by hand or before a reset, so the first report says which stages were done before it. */
+  begunBefore?: true;
   /** The unmerged branch that held the PRD's documents when Kiln read it, preselected under Start from (AC-BEGIN-08). */
   holdingBranch?: string;
   feedback: FeedbackMessage[];
@@ -175,6 +187,21 @@ export function reviewDue(milestones: Milestone[], requirements: RequirementsSta
   if (milestones.some(m => m.name === "prd_refined") && !hasDesign && (!requirements.earlyReviewHeld || requirements.refreshAsked || requirements.stopAgain)) return "early";
   return undefined;
 }
+
+/**
+ * What an early review Kiln made is for when its feedback sent the PRD back to an earlier stage, so it is
+ * made once more after that (Kiln Follow Your Run UI AC-PLAN-04): `stop` when Kiln stops at it again,
+ * `refresh` when it is only refreshed. Undefined while the PRD stands at it, or when it doesn't come again.
+ */
+export function earlyReviewAgain(state: RequirementsState, hasDesign: boolean): "stop" | "refresh" | undefined {
+  if (!state.earlyReviewHeld || hasDesign || !state.standing) return undefined;
+  if (!("unknown" in state.standing) && state.standing.milestones.some(m => m.name === "prd_refined" || m.name === "requirements_finished")) return undefined;
+  return earlyReviewComing(state, hasDesign);
+}
+
+/** The same while Kiln is not at that review, until it has been made again: also while the session that makes it runs. */
+export const earlyReviewComing = (state: RequirementsState, hasDesign: boolean): "stop" | "refresh" | undefined =>
+  !state.earlyReviewHeld || hasDesign ? undefined : state.stopAgain ? "stop" : state.refreshAsked ? "refresh" : undefined;
 
 export function expectedStage(state: RequirementsState): NextStage | undefined {
   const standing = state.standing;

@@ -43,6 +43,11 @@ async function setup(live: (release: string) => { tools: Tool[]; [key: string]: 
   scenario(live(release));
   engine = await configureCursorOnly(h);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  // Before its conversation is open there is nothing to pause yet, and Kiln says that, not that Cursor can't be paused (Kiln Follow Your Run UI AC-PAUSE-01).
+  await waitFor(() => engine.sessionOpening);
+  // Read as after a phase that follows another, with no command of Kiln's still under way.
+  const { controls } = (engine as unknown as { controlsNow(...busy: false[]): { controls: { name: string; available: boolean; reason: string | null }[] } }).controlsNow(false, false, false);
+  expect(controls.find(control => control.name === "take-over")).toMatchObject({ available: false, reason: "Its session is still opening. Try again in a few seconds." });
   await waitFor(() => engine.liveView()?.input?.available === true && tools().length === 0 && Object.keys(gate().operations).length === 1);
   // The controller the browser, the bot route and the `kiln` commands all reach.
   const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token });

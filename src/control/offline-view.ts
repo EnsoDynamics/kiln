@@ -84,6 +84,6 @@ export function offlineView(view: Snapshot): Snapshot {
     ...(view.requirements ? { requirements: { ...view.requirements, rows: view.requirements.rows.map(interruptedStage) } } : {}),
     ...(view.afterDelivery ? { afterDelivery: { ...view.afterDelivery, ...(merge && underWay(merge.state) ? { merge: { ...merge, state: "interrupted" as const } } : {}), ...(planPush && underWay(planPush.state) ? { planPush: { ...planPush, state: "interrupted" as const } } : {}) } } : {}),
     ...(inProgress ? { inProgress } : {}),
-    ...(view.header ? { header: inProgress ? headerOver(view.header, inProgress, view) : headerAlone(view.header, phases ?? [], view) } : {}),
+    ...(view.parallelHeader ? { parallelHeader: inProgress ? headerOver(view.parallelHeader, inProgress, view) : headerAlone(view.parallelHeader, phases ?? [], view) } : {}),
   };
 }

@@ -49,7 +49,7 @@ const idle = () => waitFor(() => !h!.engine.commands.busy);
 const submit = (action: "message" | "take-over", id: string, target: LiveTarget, text?: string) => h!.engine.commands.submit({ command_id: id, execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action, inputs: { target, ...(text === undefined ? {} : { text }) } });
 /** A refused instruction's code and reason: the control's own unavailable reason. */
 const refusal = (answer: { ok: boolean; errors: { code: string; message: string }[] }) => (answer.ok ? undefined : { code: answer.errors[0]!.code, message: answer.errors[0]!.message });
-const hookCalls = () => readFileSync(`${h!.scenarioPath}.hooks.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { event: string; status: number; stdout: string; input: Record<string, unknown> });
+const hookCalls = () => readFileSync(`${h!.scenarioPath}.hooks.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { event: string; inProcess: boolean; status: number; stdout: string; input: Record<string, unknown> });
 
 darwin("Message Claude: a receipt field in another form turns messaging off with a notice while the phase completes; that version starts without it, another clears it", async () => {
   const MESSAGE = "Message Claude unavailable with Claude Code 2.1.320: user_message_uuids was not a list of message IDs";
@@ -111,7 +111,10 @@ for (const mutation of ["no-tool-use-id", "no-post-tool-use-id"] as const) {
     expect(h!.engine.record.phases["1"]!.doneAt).toEqual(expect.any(String));
     const first = h!.engine.latestSession("1")!.runs.at(-1)!;
     expect(existsSync(file("first.txt"))).toBe(true);
-    expect(hookCalls().filter(call => call.event === "PreToolUse").every(call => call.status === 0), JSON.stringify(hookCalls())).toBe(true);
+    const calls = hookCalls();
+    expect(calls.some(call => call.event === "PreToolUse")).toBe(true);
+    expect(calls.every(call => call.inProcess === false)).toBe(true);
+    expect(calls.filter(call => call.event === "PreToolUse").every(call => call.status === 0), JSON.stringify(calls)).toBe(true);
     expect(first.live).toMatchObject({ messageContract: "unproven", hookContract: "unrecognised" });
     expect(readGate(first.live!.gateDirectory).contract).toMatchObject({ state: "unrecognised", detail });
     // Any operation the hook admitted was settled by its tool result in the stream.

@@ -16,15 +16,17 @@ let count = 0;
  * Leaves an instruction as a Kiln that lost track of it part-way does: carried out, with neither
  * its result nor what it did saved, so nothing on disk can say whether it finished.
  *
+ * `fixed` takes a setting the run no longer lets change, whose answer is lost just the same.
+ *
  *   const held = await holdInstruction(h.engine, h.stateDirectory);  // the person's change of the Audits model
  */
-export async function holdInstruction(engine: Engine, stateDirectory: string, { action = "model", inputs = { audits: true, use_default: true }, origin = "command_line" }: { action?: string; inputs?: Record<string, unknown>; origin?: InstructionOrigin } = {}): Promise<Receipt> {
+export async function holdInstruction(engine: Engine, stateDirectory: string, { action = "model", inputs = { audits: true, use_default: true }, origin = "command_line", fixed = false }: { action?: string; inputs?: Record<string, unknown>; origin?: InstructionOrigin; fixed?: boolean } = {}): Promise<Receipt> {
   const command_id = `held-${++count}`;
   const answer = engine.commands.submit({ command_id, execution_id: engine.record.executionId!, status_token: engine.controlView().token, action, inputs }, "caller", false, origin);
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
   await engine.commands.settled(command_id);
   const receipt = engine.commands.all().find(one => one.command_id === command_id)!;
-  expect(receipt.state, JSON.stringify(receipt)).toBe("completed");
+  if (!(fixed && receipt.outcome === "setting_fixed")) expect(receipt.state, JSON.stringify(receipt)).toBe("completed");
   Object.assign(receipt, { state: "indeterminate", stage: "applying", outcome: null, reason: "Kiln lost track of it." });
   delete engine.record.controlApplied;
   writePrdRecord(stateDirectory, engine.record);
@@ -56,8 +58,8 @@ export function leftApplying(h: Harness, action: string, inputs: Record<string, 
   return h.reopenFromDisk().commands.all().find(one => one.command_id === command_id)!;
 }
 
-/** An instruction every run takes, a finished one too, and that leaves an accepted plan's settings as they were. */
-const unchanged = (engine: Engine) => ({ action: "settings", inputs: { keep_awake: engine.record.settings.keepAwake } });
+/** An instruction any run answers, a finished one too, and that leaves its settings as they were: once new phases are accepted, that they are fixed. */
+const unchanged = (engine: Engine) => ({ action: "settings", inputs: { keep_awake: engine.record.settings.keepAwake }, fixed: true });
 
 /** Has the run lose track of one instruction, then stops waiting for it as the page does (Kiln Run It Again AC-HOLD-03). */
 export async function stopWaitingFor(engine: Engine, stateDirectory: string): Promise<void> {

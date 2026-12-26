@@ -63,7 +63,7 @@ async function clashingRepositories(sessions: ScenarioSession[]): Promise<Harnes
 const factsOf = (checks: { facts: string[] }[] | undefined) => (checks ?? []).flatMap((check) => check.facts);
 
 describe("labels in the done check and the waiver wording (AC-FOLDER-02)", () => {
-  it("names each repository by its label in Committed and Pushed, and in the sentence above Mark complete", async () => {
+  it("names each repository by its label in Committed and Pushed, and in what the terminal says before going on", async () => {
     const h = await clashingRepositories([{ actions: [{ result: "I need a decision." }] }]);
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     let facts = factsOf(h.engine.record.phases["1"]!.stop!.checks);
@@ -79,9 +79,10 @@ describe("labels in the done check and the waiver wording (AC-FOLDER-02)", () =>
     expect(facts).toContain("acme-labs/admin: 1 file changed, not committed");
     const offer = buildSnapshot(h.engine).needsYou!.markComplete!;
     expect(offer.offered).toBe(true);
-    const sentence = offer.offered ? offer.sentence.join(" ") : "";
-    expect(sentence).toContain("acme-labs/admin has work that is not committed and pushed.");
-    expect(`${facts.join(" ")} ${sentence}`).not.toMatch(CLASH);
+    const { markCompletePreview, previewLines } = await import("../control/waiver-facts.js");
+    const printed = previewLines(markCompletePreview(offer, "/p", "token"), new Date().toISOString());
+    expect(printed).toContain("    acme-labs/admin: 1 file changed, not committed");
+    expect(`${facts.join(" ")} ${printed.join(" ")}`).not.toMatch(CLASH);
   });
 });
 
@@ -277,14 +278,9 @@ describe("labels in the last places (AC-FOLDER-02, Phase 7)", () => {
     expect(JSON.stringify(h.engine.record.completedPlanCheck)).not.toContain("\"label\"");
   });
 
-  it("names repository work by its label in the waive preview and the changed-results receipt", async () => {
+  it("names repository work by its label in the changed-results receipt", async () => {
     const h = await clashingRepositories([{ actions: [{ result: "I need a decision." }] }]);
     const { receiptLines } = await import("../control/waiver-facts.js");
-    const preview = { offered: true, label: "Mark Phase 1 complete", continue_in_order: false, failing_checks: 1, resulting_label: "complete", next_activity: null, next_argv: null, sentence: [],
-      items: [{ check: "Committed", kind: "repository_work", subject: "acme-labs+admin", text: "Uncommitted work remains." }, { check: "Committed", kind: "repository_work", subject: "admin", text: "Uncommitted work remains." }] };
-    const recheck = receiptLines({ operation: { id: "op_1", action: "waive-and-advance", state: "completed", outcome: "check_still_failing", reason: null, updated_at: new Date().toISOString() }, mark_complete: preview }, h.engine.record, true)!;
-    expect(recheck).toEqual(expect.arrayContaining(["    acme-labs/admin", "    acme/admin"]));
-    expect(recheck.join("\n")).not.toMatch(CLASH);
     const changed = receiptLines({ operation: { id: "op_2", action: "waive-and-advance", state: "completed", outcome: "check_results_changed", reason: null, updated_at: new Date().toISOString(), changes: [{ check: "Committed", subject: "acme-labs+admin", change: "newly_passing" }, { check: "Readiness", subject: "plan", change: "newly_failing", after: "The plan changed." }] } }, h.engine.record, true)!;
     expect(changed.slice(1, 3)).toEqual(["  Committed · acme-labs/admin: now passes", "  Readiness · plan: now fails — The plan changed."]);
     // Without the record, the answer's repository_details give the label.

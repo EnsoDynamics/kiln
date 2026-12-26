@@ -116,10 +116,15 @@ it.skipIf(process.platform !== "darwin").each(["verified-checkpoint", "implement
   const child = spawn(process.execPath, [fileURLToPath(new URL("../../test/stand-ins/preparation-controller.mjs", import.meta.url)), optionsPath], { env: h.env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = once(child, "exit"); let diagnostic = ""; child.stderr!.on("data", data => { diagnostic += String(data); });
   try {
-    await waitFor(() => { if (child.exitCode !== null || child.signalCode !== null) throw new Error(diagnostic); return existsSync(marker); }, 40_000).catch(error => {
+    const reached = (file: string) => waitFor(() => {
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(diagnostic);
+      return existsSync(file);
+    }, 40_000).catch(error => {
       const state = readPrdRecord(h.stateDirectory);
       throw new Error(`${error.message} at ${boundary}: ${state?.preparation?.reason ?? state?.billing?.hold?.reason ?? state?.preparation?.stage ?? "no preparation"}`);
     });
+    await reached(f.release); // All prerequisite bindings were submitted.
+    await reached(marker); // The controller stopped at the requested durable boundary.
     const saved = readPrdRecord(h.stateDirectory)!; const identity = saved.executionId; const conversation = saved.phases["9"]!.sessionIds[0];
     child.kill("SIGKILL"); await exited;
     h.engine = f.make(); await h.engine.prepare(); await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.busy && !h.engine.billing.pending);

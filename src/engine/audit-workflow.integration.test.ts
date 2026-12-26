@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as auditAdmission from "../audit/admission.js";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, expectScriptedCheckpoints, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { saidWorking } from "../test-support/working-marks.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
@@ -306,7 +306,9 @@ describe("automatic completion activities", () => {
     const after = current.engine.record.phases[key]!;
     // The finished recheck ran the audit's completion checks, so its rows read as them (checks at a stop AC-STOPCHECK-03).
     expect(after.stop!.rowsAreCompletionChecks).toBe(true);
-    expect({ ...after, stop: { ...after.stop!, rowsAreCompletionChecks: stop!.stop!.rowsAreCompletionChecks, checkedAt: stop!.stop!.checkedAt, checks: stop!.stop!.checks, run: stop!.stop!.run } }).toEqual(stop);
+    // A plan that doesn't read is the whole run's stop, whichever work met it (Kiln Follow Your Run UI AC-STOP-03).
+    expect(after.stop!.planRead).toBe(true);
+    expect({ ...after, stop: { ...after.stop!, planRead: undefined, rowsAreCompletionChecks: stop!.stop!.rowsAreCompletionChecks, checkedAt: stop!.stop!.checkedAt, checks: stop!.stop!.checks, run: stop!.stop!.run } }).toEqual(stop);
     expect(after.stop!.checks).toContainEqual(expect.objectContaining({ name: "Phase plan reads", passed: false, facts: [expect.stringContaining("Missing technical design")] }));
     expect(after.stop!.run).toMatchObject({ origin: "recheck", finished: true });
     expect(current.engine.record.completedAt).toBeUndefined();
@@ -460,7 +462,7 @@ describe("automatic completion activities", () => {
     try {
       const page = await chrome.open(server!.address);
       const section = `document.getElementById('for-you')`;
-      await page.waitFor(`document.body.innerText.includes('PR ready for review')`);
+      await page.waitFor(`/^Merge #\\d+$/.test(document.querySelector('[data-beside] .next')?.textContent)`);
       if (recordedHumanResult) {
         expect(await page.evaluate(section)).toBeNull();
         expect(await page.evaluate(`document.body.innerText`)).not.toContain(action);
@@ -498,6 +500,10 @@ describe("automatic completion activities", () => {
     expect(h.engine.record.completionAudits!.activities.map(a => a.kind)).toEqual(["delivery_audit", "test_audit"]);
     expect(h.engine.record.completionAudits!.activities.every(a => a.acceptedResult && h.engine.record.phases[auditKey(a)]?.doneAt)).toBe(true);
     expect(h.claudeCalls().map(c => /^Run (Delivery audit|Test audit)/.exec(c.prompt)?.[1] ?? "Final delivery")).toEqual(["Delivery audit", "Test audit", "Final delivery"]);
+    for (const audit of h.engine.record.completionAudits!.activities) {
+      // Load the skill, add, commit, push and submit the report.
+      expectScriptedCheckpoints(h, auditKey(audit), ["Skill", "Bash", "Bash", "Bash", "Bash"]);
+    }
     for (const key of [...h.engine.record.completionAudits!.activities.map(auditKey), "pr"]) {
       expect(h.engine.latestSession(key)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
     }
@@ -547,10 +553,28 @@ describe("automatic completion activities", () => {
     const firstRepair=landingSession(`${directory}/value.mjs`,files["value.mjs"]);
     firstRepair.actions.splice(1,0,{split:[{id:"2a",slug:"first",title:"First repair",closed:true,criteria:"AC-PROOF-01"},{id:"2b",slug:"second",title:"Second repair",criteria:"AC-PROOF-01"}]});
     const h = await fixture([auditSession({ gap: true }), auditSession({ gap: true }), auditSession(), auditSession()], [firstRepair,landingSession(`${directory}/value.mjs`, files["value.mjs"]), landingSession(`${directory}/value.mjs`, files["value.mjs"]), pullRequestSession()]);
+    const phasesListed = new Set<string>();
+    h.engine.onChange(() => { for (const row of buildSnapshot(h.engine).plan!.sections[1]!.rows) phasesListed.add(row.title); });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.record.completedAt, JSON.stringify(h.engine.record.phases)).toBeTruthy();
     expect(h.engine.record.completionAudits!.activities.map(a => [a.kind, a.round])).toEqual([["delivery_audit", 1], ["delivery_audit", 2], ["delivery_audit", 3], ["test_audit", 1]]);
     expect(buildSnapshot(h.engine).activities!.map(a => a.title)).toEqual(["Return value", "Delivery audit", "Repair value", "First repair", "Second repair", "Delivery audit", "Repair value", "Delivery audit", "Test audit", "Final pull request"]);
+    // Each phase an audit added stands under that audit, a split one as its sub-phases, and Phases stays complete (Kiln Follow Your Run UI AC-PLAN-04).
+    const { plan, journey } = buildSnapshot(h.engine);
+    expect(plan!.sections.map(part => part.rows.map(row => row.title))).toEqual([["Requirements"], ["Return value"],
+      ["Delivery audit, loop 1", "First repair", "Second repair", "Delivery audit, loop 2", "Repair value", "Delivery audit, loop 3", "Test audit, loop 1"], expect.any(Array)]);
+    expect(plan!.sections.map(part => part.done)).toEqual([true, true, true, false]);
+    // The bar's furthest position is saved with the run, and drawing never writes it (AC-JOURNEY-03).
+    expect(h.engine.record.journey!.furthest).toBeGreaterThanOrEqual(0.75);
+    expect(journey!.fill).toBeGreaterThanOrEqual(h.engine.record.journey!.furthest);
+    const saved = h.engine.record.journey!.furthest;
+    h.engine.noteJourney(0.97);
+    expect(buildSnapshot(h.engine).journey!.fill).toBe(0.97);
+    expect(h.engine.record.journey!.furthest).toBe(saved);
+    // Each part over says how long it ran, one built before Kiln only that: the one phase was closed before Start (AC-JOURNEY-02).
+    expect(journey!.parts.slice(0, 3)).toMatchObject([{ words: "Done before Kiln" }, { words: "Done before Kiln" }, { words: "Done", runningMs: expect.any(Number) }]);
+    expect(journey!.parts[1]!.runningMs).toBeUndefined();
+    expect(phasesListed).toEqual(new Set(["Return value"]));
     expect(readFileSync(join(h.engine.worktreePath, directory, "phase-1-value.md"), "utf8")).toBe(files["phase-1-value.md"]);
     expect(h.events.flatMap(e=>e.kind==="audit"&&e.event==="started"?[`${e.title} · ${e.line}`]:e.kind==="phase"&&e.event==="started"?[`Phase ${e.phaseId}`]:[])).toEqual(["Delivery audit · Loop 1 · max 4","Phase 2","Phase 2b","Delivery audit · Loop 2 · max 4","Phase 3","Delivery audit · Loop 3 · max 4","Test audit · Loop 1 · max 4"]);
   // Eight real process sessions plus Git/audit handoffs have a whole-workflow budget.
@@ -643,16 +667,23 @@ describe("automatic completion activities", () => {
     expect(buildSnapshot(h.engine).feature.phasesTotal).toBe(mode === "direct fix" ? 1 : 2);
   });
 
-  it("persists the pending continuation across a boundary pause and restart without a duplicate activity", { timeout: 120_000 }, async () => {
+  it("persists the pending continuation across a boundary pause and restart without a duplicate activity, named as test fixes throughout (Kiln Follow Your Run UI AC-JOURNEY-02, AC-JOURNEY-03)", { timeout: 120_000 }, async () => {
     const h = await fixture([auditSession(),auditSession({ continueTest:true }),auditSession()]); let requested=false;
     const off=h.engine.onChange(()=>{if(!requested&&h.engine.current?.session?.kind==="test_audit"){requested=true;h.engine.pause();}});
-    await h.engine.start({refinementConfirmed:true});await h.engine.settled();off();
+    // From the moment the test audit is over, the bar and the plan name the session that goes on with it, and its loop, before Kiln has made it too.
+    const said = new Set<string>();
+    const reading = (engine: typeof h.engine) => { const { journey, plan } = buildSnapshot(engine); const row = plan!.sections[2]!.rows.at(-1)!; return `${journey!.parts[2]!.words}: ${row.title}, ${row.line}`; };
+    const listen = (engine: typeof h.engine) => engine.onChange(() => { const [, test, fixes] = engine.record.completionAudits?.activities ?? []; if (test && engine.record.phases[auditKey(test)]?.doneAt && !(fixes && engine.record.phases[auditKey(fixes)]?.doneAt)) said.add(`${fixes ? "made" : "to come"} · ${reading(engine)}`); });
+    const quiet = listen(h.engine);
+    await h.engine.start({refinementConfirmed:true});await h.engine.settled();off();quiet();
     const pending=h.engine.record.completionAudits!.activities.at(-1)!;
     expect(pending).toMatchObject({kind:"test_audit",round:1,continuationIndex:2,sessionIds:[]});
     expect(h.engine.record.nextActivityKey).toBe(auditKey(pending));expect(h.claudeCalls()).toHaveLength(2);
     const port=Number(new URL(server!.address).port);await server!.close();const again=h.reopenFromDisk();await again.refreshAgents();
     server=await startLocalServer({engine:again,port,folderName:"proof",featureName:"Audit value",token:again.record.token});
-    expect((await again.decide()).kind).toBe("paused");await again.start();await again.settled();
+    const unheard = listen(again);
+    expect((await again.decide()).kind).toBe("paused");await again.start();await again.settled();unheard();
+    expect([...said]).toEqual(["to come", "made"].map(when => `${when} · Fixing tests: Fixing tests, From test audit loop 1 · session 1`));
     expect(again.record.completedAt,JSON.stringify(again.record.phases)).toBeTruthy();expect(again.record.completionAudits!.activities).toHaveLength(3);
     expect(again.record.completionAudits!.activities.at(-1)!.activityId).toBe(pending.activityId);
   });
@@ -667,13 +698,13 @@ describe("automatic completion activities", () => {
       const activity=h.engine.record.completionAudits!.activities.at(-1)!;const key=auditKey(activity);
       expect(activity).toMatchObject({round:1,continuationIndex:2});
       const page=await chrome.open(server!.address);await page.waitFor(`document.body.innerText.includes('From test audit loop 1 · session 1')`);
-      expect(await page.evaluate(`document.querySelector('li[data-phase="${key}"]').innerText`)).toMatch(/^FT\nFixing tests\nFrom test audit loop 1 · session 1/);
-      await page.evaluate(`document.querySelector('li[data-phase="${key}"] a').click()`);
-      await page.waitFor(`document.body.innerText.includes('From test audit loop 1 · session 1') && /Pause after fixing tests from test audit loop \\d, session \\d/.test(document.body.innerText)`);
+      expect(await page.evaluate(`document.querySelector('li[data-plan-row="${key}"]').innerText`)).toMatch(/^FT\nFixing tests\nFrom test audit loop 1 · session 1/);
+      await page.evaluate(`document.querySelector('li[data-plan-row="${key}"] a').click()`);
+      await page.waitFor(`document.body.innerText.includes('From test audit loop 1 · session 1') && document.querySelector('[data-pause-choice=after]')?.textContent.trim() === 'Pause after this audit'`);
       expect(await page.evaluate(`document.body.innerText`)).not.toContain("Phase audit-");
       writeFileSync(marker,"continue");await h.engine.settled();expect(h.engine.record.completedAt).toBeTruthy();
-      await page.evaluate(`location.href=${JSON.stringify(server!.address)}`);await page.waitFor(`document.body.innerText.includes('PR ready for review')`);
-      await page.evaluate(`document.querySelector('li[data-phase="${key}"] a').click()`);await page.waitFor(`document.body.innerText.includes('Outcome: nothing left')`);
+      await page.evaluate(`location.href=${JSON.stringify(server!.address)}`);await page.waitFor(`/^Merge #\\d+$/.test(document.querySelector('[data-beside] .next')?.textContent)`);
+      await page.evaluate(`document.querySelector('li[data-plan-row="${key}"] a').click()`);await page.waitFor(`document.body.innerText.includes('Outcome: nothing left')`);
       expect(page.problems).toEqual([]);
     } finally {writeFileSync(marker,"continue");await chrome.close();}
   });
@@ -740,13 +771,13 @@ describe("automatic completion activities", () => {
     try {
       await h.engine.start({ refinementConfirmed: true }); await waitFor(() => existsSync(marker));
       const page = await chrome.open(server!.address);
-      await page.waitFor(`/Pause after (delivery|test) audit loop \\d/.test(document.body.innerText)`);
+      await page.waitFor(`!!document.querySelector('[data-work-card=running] [data-pause]')`);
       const key = auditKey(h.engine.record.completionAudits!.activities[0]!);
-      expect(await page.evaluate(`document.querySelector('li[data-phase="${key}"]').innerText`)).toContain("Delivery audit");
-      await page.evaluate(`document.querySelector('li[data-phase="${key}"] a').click()`);
+      expect(await page.evaluate(`document.querySelector('li[data-plan-row="${key}"]').innerText`)).toContain("Delivery audit");
+      await page.evaluate(`document.querySelector('li[data-plan-row="${key}"] a').click()`);
       await page.waitFor(`document.body.innerText.includes('Loop 1 · max 4')`);
       expect(await page.evaluate(`document.body.innerText`)).not.toContain("Phase audit-");
-      await page.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Pause after (delivery|test) audit loop \\d/.test(b.textContent.trim())).click()`);
+      await page.click('[data-pause-choice=after]');
       await waitFor(() => !!h.engine.record.pause.requestedAt);
       writeFileSync(marker, "continue"); await h.engine.settled();
       expect(h.engine.record.pause.activeSince).toBeTruthy();
@@ -755,7 +786,7 @@ describe("automatic completion activities", () => {
       // The pull request is open, so the delivery waits to merge (Kiln After Delivery AC-WAIT-01).
       await page.waitFor(`document.body.innerText.includes('Test audit') && document.body.innerText.includes('New phases: Kiln can check for them once #218 has merged into develop.')`);
       expect(await page.evaluate(`document.querySelector('a[href="${h.engine.record.pullRequests![0]!.url}"]')?.href`)).toBe(h.engine.record.pullRequests![0]!.url);
-      await page.evaluate(`document.querySelector('li[data-phase="${key}"] a').click()`);
+      await page.evaluate(`document.querySelector('li[data-plan-row="${key}"] a').click()`);
       await page.waitFor(`document.body.innerText.includes('Outcome: nothing left')`);
       expect(await page.evaluate(`document.body.innerText`)).toContain("Fixture audit found nothing left.");
       expect(page.problems).toEqual([]);
@@ -843,7 +874,7 @@ describe("automatic completion activities", () => {
 
   it("resumes usage-limited audit work in its original activity and conversation with current task and user note", async () => {
     const h = await fixture([{ actions: [{ skill: "delivery-audit" }, { refuse: { rateLimitType: "five_hour" } }] }, auditSession()]);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     const original = h.engine.record.completionAudits!.activities[0]!; const key = auditKey(original);
     expect(h.engine.record.phases[key]!.stop?.limit).toBeTruthy();
@@ -874,10 +905,10 @@ describe("automatic completion activities", () => {
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(server!.address, { clock: Date.parse("2026-10-26T09:30:00Z"), timeZone: "America/New_York" });
-      await page.waitFor(`document.body.innerText.includes('This audit is waiting for the weekly usage limit to reset.')`);
+      await page.waitFor(`document.body.innerText.includes('Claude Code’s weekly usage limit is used up.')`);
       const words = await page.evaluate<string>("document.body.innerText");
-      expect(words).toContain("Resets Wed 8:00 AM, in 2d 2h");
-      expect(words).toContain("Kiln resumes this session by itself");
+      // Which limit, when it resets and that the audit then goes on by itself (Kiln Follow Your Run UI AC-STOP-04).
+      expect(words).toContain("It carries on by itself Wed 8:00 AM, in 2d 2h, when the limit resets.");
       expect(words).not.toContain("Check again");
       expect(words).not.toContain("Phase audit-");
       if (process.env.KILN_SCREENSHOTS) {

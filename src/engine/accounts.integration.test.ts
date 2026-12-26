@@ -148,6 +148,11 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     await applied(h);
     expect(order(h)).toEqual(["claude_code first_choice", "codex not_used", "cursor not_used", "antigravity not_used"]);
     expect(entry(h, "codex")).toMatchObject({ usage: "read", limits: [{ label: "5-hour", percent: 10 }, { label: "Weekly", percent: 10 }], headline: { label: "5-hour", percent: 10 } });
+    // The table names no other agent, so a choice made on the plan is what keeps its account in view (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+    expect(entry(h, "codex").shown).toBe("other");
+    h.engine.record.settings.modelChoices.phases["3"] = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" };
+    expect(entry(h, "codex").shown).toBe("named");
+    h.engine.record.settings.modelChoices.phases = {};
     // One model has no fallback, so no threshold is named (AC-NEXT-01).
     expect(accounts(h).entries.some(one => one.threshold !== undefined || one.limits.some(limit => limit.past))).toBe(false);
   });
@@ -204,7 +209,7 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     // Phase 1 is in Needs you on Codex, where it started (AC-NEXT-03): Codex is In use now and leads.
     expect(order(h)).toEqual(["codex in_use", "claude_code first_choice", "cursor not_used", "antigravity not_used"]);
-    expect(entry(h, "claude_code").handedOver).toMatchObject({ started: true, activity: "phase 1", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly" });
+    expect(entry(h, "claude_code").handedOver).toMatchObject({ activity: "phase 1", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly" });
 
     // Codex leaves the settings: Claude Code is the first choice and Cursor CLI, not installed, Fallback 1.
     writeRows(h, "threshold", { agentId: "claude_code", family: "opus", effort: "medium" }, [{ agentId: "cursor", model: "composer-2.5", parameters: {} }]);
@@ -228,42 +233,41 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     await claude.refreshAccount();
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
     await applied(h);
-    expect(entry(h, "claude_code").handedOver).toEqual({ started: true, activity: "phase 1", to: { agentId: "codex", agent: "Codex" } });
+    expect(entry(h, "claude_code").handedOver).toEqual({ activity: "phase 1", to: { agentId: "codex", agent: "Codex" } });
   });
 });
 
-describe("the lead entry says what happens next (AC-NEXT-02)", () => {
+describe("the accounts the next work would use say how close they are (Kiln Follow Your Run UI AC-ACCOUNTS-02)", () => {
   it("close: names where the next activity starts once this account is past its threshold; past: where it starts now, or that it stays", async () => {
     const claude = new SetClaude(weekly(84));
     const h = await fixture([landingSession("src/three.txt")], claude);
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
     await applied(h);
     const before = entry(h, "claude_code");
-    expect(before.next).toMatchObject({ state: "close", limit: "Weekly", to: { agentId: "codex", agent: "Codex" } });
-    expect(before.next).not.toHaveProperty("stays");
+    expect(before.closeness).toMatchObject({ state: "close", points: 11, mark: 95, limit: "Weekly", to: { agentId: "codex", agent: "Codex" } });
     expect(before.limits.find(limit => limit.label === "Weekly")).toMatchObject({ percent: 84, near: true });
     expect(before.limits.find(limit => limit.label === "Weekly")).not.toHaveProperty("past");
 
-    // Phase 1 runs on Claude Code and stops at Needs you, In use now; the next phase follows it.
+    // Phase 1 lands on Claude Code and phase 2b stops at Needs you, In use now; phase 3 follows it.
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => h.engine.startedSessionOf("1") !== undefined);
     await h.engine.settled();
-    expect(entry(h, "claude_code")).toMatchObject({ tag: "in_use", next: { state: "close", limit: "Weekly", activity: "the next phase", to: { agentId: "codex" } } });
+    expect(entry(h, "claude_code")).toMatchObject({ tag: "in_use", closeness: { state: "close", points: 11, limit: "Weekly", activity: "phase 3", to: { agentId: "codex" } } });
 
     // Past its threshold: the next phase starts on Codex now.
     await applied(h, claude, weekly(97));
-    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "the next phase", to: { agentId: "codex", agent: "Codex" } });
+    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 3", fallback: true, to: { agentId: "codex", agent: "Codex" } });
     expect(entry(h, "claude_code").limits.find(limit => limit.label === "Weekly")).toMatchObject({ past: true });
 
     // Codex past its own threshold too: the fallback is skipped, so the next phase stays on Claude Code.
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: codexUsage(98) });
     await applied(h);
-    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "the next phase", stays: true });
+    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 3", fallback: true, usedUp: ["Codex"] });
 
-    // Fallbacks never used: today's line about a close limit, with no threshold.
+    // Fallbacks never used: how far it is from its limit, with no mark and nowhere to go.
     writeModelDefaults(h.env, {}, { enabled: false, threshold: 95 });
     await applied(h);
-    expect(entry(h, "claude_code").next).toEqual({ state: "close_to_limit", limit: "Weekly" });
+    expect(entry(h, "claude_code").closeness).toEqual({ state: "close", points: 3, mark: 100, percent: 97, limit: "Weekly", activity: "phase 3", fallback: false });
     expect(entry(h, "claude_code").threshold).toBeUndefined();
   });
 
@@ -279,8 +283,9 @@ describe("the lead entry says what happens next (AC-NEXT-02)", () => {
     expect(h.engine.startedSessionOf("1")).toBeUndefined();
     // Claude Code now reads past its threshold with Codex well under its own: a new launch decision would start phase 1 on Codex.
     await applied(h, claude, weekly(97));
-    expect(h.engine.headsUp()).toBeUndefined();
-    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "phase 1", stays: true });
+    // Phase 1's row names no fallback; the next phase's does, since phase 1 never answered (AC-PLAN-02).
+    expect(h.engine.headsUp()).toMatchObject({ key: "2b", forecast: { choice: { agentId: "codex" } } });
+    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 1", fallback: true, settled: true });
   });
 
   it("past: says the next activity stays when its launch decision is held, whatever the route preview would pick; the running activity's agent In use now, leading (AC-ACCT-02)", async () => {
@@ -297,12 +302,12 @@ describe("the lead entry says what happens next (AC-NEXT-02)", () => {
     // with Codex well under its own: a new launch decision would start phase 1 on Codex, but the held one keeps it.
     await applied(h, claude, weekly(97));
     expect(h.engine.startedSessionOf("1")).toBeUndefined();
-    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "phase 1", stays: true });
+    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 1", fallback: true, settled: true });
     writeFileSync(release, "");
     await h.engine.settled();
   });
 
-  it("says only close or past, naming nothing next, when no activity follows the one in use", async () => {
+  it("says nothing when no work follows what is running", async () => {
     const claude = new SetClaude(weekly(40));
     const h = await fixture([landingSession("src/one.txt"), landingSession("src/two-b.txt"), landingSession("src/three.txt"), { actions: [{ result: "I need a decision." }] }], claude);
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
@@ -312,10 +317,13 @@ describe("the lead entry says what happens next (AC-NEXT-02)", () => {
     // Every phase landed; the pull request session, the run's last activity, is in Needs you.
     expect(entry(h, "claude_code")).toMatchObject({ tag: "in_use", subject: "the pull request" });
     await applied(h, claude, weekly(97));
-    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly" });
+    expect(accounts(h).entries.some(one => one.closeness)).toBe(false);
+    // Merge automatically puts the merge after it, which Kiln then starts by itself (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    h.engine.record.settings.autoMerge = true;
+    expect(entry(h, "claude_code").closeness).toMatchObject({ state: "past", activity: "the merge", to: { agentId: "codex" } });
   });
 
-  it("says only close or past, naming nothing next, when the next activity would start on another account anyway (NEXT-001), and nothing below 80%", async () => {
+  it("says nothing on an account in use that the next work would not start on, however close it is", async () => {
     const claude = new SetClaude(weekly(97));
     const h = await fixture([landingSession("src/three.txt")], claude, 85);
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
@@ -325,18 +333,15 @@ describe("the lead entry says what happens next (AC-NEXT-02)", () => {
     await h.engine.settled();
     // Phase 1 started on Codex at 85%. The next phase's first choice is Claude Code: once it reads under its threshold the next phase starts there whatever Codex reads.
     await applied(h, claude, weekly(40));
-    expect(entry(h, "codex")).toMatchObject({ tag: "in_use", next: { state: "close", limit: "5-hour" } });
-    expect(entry(h, "codex").next).not.toHaveProperty("to");
-    expect(entry(h, "codex").next).not.toHaveProperty("stays");
-    // Under 80%, no line.
-    codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: codexUsage(40) });
-    await applied(h);
-    expect(entry(h, "codex").next).toBeUndefined();
+    expect(entry(h, "codex")).toMatchObject({ tag: "in_use", shown: "in_use" });
+    expect(entry(h, "claude_code").shown).toBe("named");
+    expect(entry(h, "codex").limits.find(limit => limit.label === "5-hour")).toMatchObject({ percent: 85, near: true });
+    expect(accounts(h).entries.some(one => one.closeness)).toBe(false);
   });
 });
 
-describe("the first choice's entry says when an activity will start on a fallback (AC-NEXT-03, NEXT-002)", () => {
-  it("in the future tense before the activity starts, with the limit past its threshold and its reset", async () => {
+describe("the first choice's entry says when the next work will start on a fallback (Kiln Follow Your Run UI AC-ACCOUNTS-02)", () => {
+  it("before the activity starts, with the account it starts on saying how close it is too", async () => {
     const resetsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const claude = new SetClaude(signedIn([usageRow("session", 20), usageRow("weekly_all", 96, resetsAt)]));
     // Codex at 85%, close to its own threshold, so the lead entry has a line of its own.
@@ -348,14 +353,14 @@ describe("the first choice's entry says when an activity will start on a fallbac
     // The card leads with Codex, Fallback 1, where the activity will start; the first choice follows with the line.
     expect(view.entries.map(one => one.agentId)).toEqual(["codex", "claude_code", "cursor", "antigravity"]);
     expect(view.entries[0]).toMatchObject({ tag: "fallback", slot: 1 });
-    expect(view.entries[1]!.handedOver).toEqual({ started: false, activity: expect.any(String), to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt });
-    expect(view.entries[0]!.handedOver).toBeUndefined();
-    // The lead entry keeps its own line on what happens next (AC-NEXT-02); the first choice's carries none.
-    expect(view.entries[0]!.next).toMatchObject({ state: "close", limit: "5-hour", activity: "phase 1" });
-    expect(view.entries[1]).not.toHaveProperty("next");
+    expect(view.entries[1]!.closeness).toEqual({ state: "past", mark: 95, percent: 96, limit: "Weekly", activity: "phase 1", fallback: true, to: { agentId: "codex", agent: "Codex" } });
+    // Past its own mark too, phase 1 would go back to its first choice.
+    expect(view.entries[0]!.closeness).toMatchObject({ state: "close", points: 10, limit: "5-hour", activity: "phase 1", to: { agentId: "claude_code" } });
+    expect(view.entries.map(one => one.shown)).toEqual(["in_use", "named", "other", "other"]);
+    expect(view.entries.some(one => one.handedOver)).toBe(false);
   });
 
-  it("in the future tense while the run is paused between steps, naming the activity that will start on the fallback", async () => {
+  it("while the run is paused between steps, naming the activity that will start on the fallback", async () => {
     const resetsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const claude = new SetClaude(weekly(40));
     const { session, release } = heldLanding();
@@ -371,8 +376,8 @@ describe("the first choice's entry says when an activity will start on a fallbac
     await applied(h, claude, signedIn([usageRow("session", 20), usageRow("weekly_all", 96, resetsAt)]));
     const view = accounts(h);
     expect(view.entries.map(one => [one.agentId, one.tag, one.slot ?? null])).toEqual([["codex", "fallback", 1], ["claude_code", "first_choice", null], ["cursor", "not_used", null], ["antigravity", "not_used", null]]);
-    expect(view.entries[1]!.handedOver).toEqual({ started: false, activity: "phase 2b", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt });
-    expect(view.entries[0]!.handedOver).toBeUndefined();
+    expect(view.entries[1]!.closeness).toMatchObject({ state: "past", percent: 96, limit: "Weekly", activity: "phase 2b", to: { agentId: "codex", agent: "Codex" } });
+    expect(view.entries[0]!.closeness).toBeUndefined();
     // On the Paused page the lead entry says how to switch accounts; no other entry does (AC-ACCT-05).
     expect(buildSnapshot(h.engine).feature.state).toBe("paused");
     expect(view.entries[0]!.switchAccount).toBe(true);

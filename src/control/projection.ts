@@ -1,3 +1,4 @@
+import { cardAnswer, pausedAnswer, pullRequestAnswer, stopAnswer, terminalFields } from "./terminal-facts.js";
 import { allHolds } from "../live/holds.js";
 import { rowSkipsLine, stepsOn, type RowSkips } from "../state/optional-steps.js";
 /** Why a row's latest launch ran, or would have run, where it did, when its model already forecasts the next one (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
@@ -14,6 +15,7 @@ import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { agentsInPlay, everyThreshold, fallsBackWords, LEGACY_THRESHOLD_AGENTS, sharedThreshold, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
 import { phasesRunOf } from "../state/phases-run.js";
+import { recordedWorkName } from "../engine/run-facts.js";
 import { headerLine } from "../engine/run-words.js";
 import { planWaitLine, runsAloneWhy } from "../engine/parallel-view.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
@@ -26,7 +28,7 @@ import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/
 import type { ActivityChoice, ModelList } from "../models/resolver.js";
 import type { Effort } from "../state/records.js";
 import { activityKeyKind, RUN_KEY } from "../state/activity-keys.js";
-import { auditSentenceStart, recordedAuditName } from "../audit/audit-names.js";
+import { recordedAuditName } from "../audit/audit-names.js";
 import { AuditStore, hashBytes } from "../audit/storage.js";
 import { offlineView } from "./offline-view.js";
 import { pausingStatusText } from "../live/pause-now.js";
@@ -48,7 +50,8 @@ import type { Engine, HeldInstruction } from "../engine/engine.js";
 import { processConfirmed } from "../engine/lane.js";
 import type { TakeoverHold } from "../live/target.js";
 import type { HeldBy } from "./held-instruction.js";
-import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, antigravityCommand, antigravityResumeArguments, antigravityResumeCommand, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
+import { antigravityResumeArguments, newSessionCommand, reopenCommand } from "../engine/terminal-commands.js";
+import { buildSnapshot, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
@@ -94,7 +97,7 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
     continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt && run.interruptedBy !== "kiln_stopped", ...(run?.interruptedBy && run.interruptedBy !== "kiln_stopped" ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(selected.phase), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`, engine.placeOf(selected.phase).prdWorktree), skipSteps: engine.skipStepsOf(selected.phase), ...engine.parallelResume(selected.phase) } : {}) }),
-    fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : session.agentId === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
+    fresh_session_instructions: providerFresh ? { command: newSessionCommand(session.agentId ?? "claude_code", cwd, session.cursor?.launchSpec ?? ""), prompt: providerFresh } : null,
   };
 }
 /** Reuse the browser's presentation/eligibility without loading whole transcripts for status. */
@@ -391,8 +394,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const completedKey = record.activities?.findLast(a => record.phases[a.key]?.doneAt)?.key;
   // A pending request carried through a Folder missing base-branch start names its phase (missing worktree recovery, "The Folder Check").
   const pauseKey = record.pause.activeSince ? completedKey : record.pause.requestedFor ?? view?.liveControl?.target.activityKey ?? phase;
-  const pauseAudit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === pauseKey);
-  const pauseLabel = pauseAudit ? auditSentenceStart(recordedAuditName(record, pauseAudit)) : pauseKey && activityKeyKind(pauseKey) === "preflight" ? "Preflight" : pauseKey ? `Phase ${pauseKey}` : "Activity";
+  const pauseName = pauseKey ? recordedWorkName(record, pauseKey) : "activity";
+  const pauseLabel = pauseName.charAt(0).toUpperCase() + pauseName.slice(1);
   const takeover = view?.liveControl?.takeover;
   const pauseNow = view?.liveControl?.pauseNow;
   // Under Pause now: "Pausing — …" with its running commands or processes, or "Paused."; with no projection, only say a new session is starting when one actually is (Kiln Pause Now, "The Pause Now State"; Kiln Run It Again AC-LIVE-01).
@@ -422,7 +425,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     // The repeated command acknowledges a reply kept unsent for this stop, as Mark complete requires (AC-WAIVE-05).
     const unsentReply = !!control && engine.commands.unsent(control.target).length > 0;
     try { markComplete = markCompletePreview(engine.markCompleteOffer(), work.canonical, control?.token ?? null, unsentReply); }
-    catch { statusErrors.push(errorFact("state_unavailable", "Mark complete eligibility could not be read.")); markComplete = { offered: false, reason: "Mark complete eligibility could not be read." }; }
+    catch { statusErrors.push(errorFact("state_unavailable", "Whether this can go on without a fix could not be read.")); markComplete = { offered: false, reason: "Whether this can go on without a fix could not be read." }; }
   }
   // A billing hold that names the stopped activity carries its own check run and rows, as the engine reads them (waivers "Check Runs").
   const hold = record.billing?.hold;
@@ -441,10 +444,16 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const reportedChoice = reportedRow?.model?.choice;
   // A live run says what the home screen shows for it (Kiln Home Status and Navigation, "Interfaces").
   const line = engine && view ? runLine(engine, view) : undefined;
-  const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: view.requirements } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
+  // Each stop, pause, waiting review and waiting pull request says what a terminal can do about it (Kiln Follow Your Run UI AC-CLI-01).
+  const savedAt = reachable ? undefined : cache?.observed_at ?? work.observedAt;
+  const paused = stopDetail ? undefined : pausedAnswer(view, !!record.pause.activeSince);
+  // The work whose command that is, in words, as the text names it.
+  const heldWork = paused?.key === undefined ? {} : { terminal_work: activityKeyKind(paused.key) === "preflight" ? "the preflight" : recordedWorkName(record, paused.key) };
+  const waitingPull = pullRequestAnswer(view);
+  const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: requirementsFacts(view.requirements, savedAt) } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
-    controller: reachable ? "reachable" : "stopped", working_sessions: engine?.workingSessions ?? 0, unconfirmed_sessions: unconfirmedFacts(engine), facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : cache?.observed_at ?? work.observedAt, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
+    controller: reachable ? "reachable" : "stopped", working_sessions: engine?.workingSessions ?? 0, unconfirmed_sessions: unconfirmedFacts(engine), facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : savedAt!, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
     state, phases: { completed: view?.feature.phasesDone ?? leaves.filter(p => effectiveRecordedClosed(record, p)).length, total: view?.feature.phasesTotal ?? leaves.length },
     activity: activityFacts((underWayRow ?? savedActivity) as Record<string, unknown>),
     // The current activity's progress steps, a skipped one and one run though asked to skip included (Kiln Optional Implementation Steps AC-BOT-02).
@@ -471,8 +480,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     delivered: view?.delivered ? deliveredFacts(view.delivered, record) : null,
     continuation: record.completedAt && (view?.continuation?.check ?? record.completedPlanCheck) ? continuationFacts((view?.continuation?.check ?? record.completedPlanCheck)!, record.prdDirectory) : null,
     // What GitHub last showed of the delivery's pull requests, and whether it waits to merge (Kiln After Delivery AC-BOT-02).
-    after_delivery: afterDeliveryFacts(record, view?.afterDelivery),
-    pause: record.pause, usage_wait: view?.waiting ? { ...view.waiting, ...publicIdentity(view.waiting), limit: publicLimit(view.waiting.limit, !reachable) } : wait?.[1].wait ?? null, stop: stopDetail && { ...stopWaivers(stopDetail as Record<string, unknown>), locate: locateFacts(record, work.canonical, control) },
+    after_delivery: withTerminal(afterDeliveryFacts(record, view?.afterDelivery), waitingPull, savedAt),
+    pause: withTerminal({ ...record.pause, ...heldWork }, paused, savedAt), usage_wait: view?.waiting ? { ...view.waiting, ...publicIdentity(view.waiting), limit: publicLimit(view.waiting.limit, !reachable) } : wait?.[1].wait ?? null, stop: stopDetail && { ...stopWaivers(stopDetail as Record<string, unknown>), ...terminalFields(stopAnswer(view, stop ? stop.phaseId : savedStop?.[0]), savedAt), locate: locateFacts(record, work.canonical, control) },
     // Each activity's tier and model, as the snapshot gives them (Kiln Phase Model Tiers, "Command line").
     progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null, skips: skipsFacts(shown?.skips) }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
@@ -481,7 +490,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
     // Phases side by side (Kiln Parallel Phases AC-CLI-01): the choice, the header's state, each phase in progress with its own controls and token, what each unstarted phase waits for, and the whole run's stops.
-    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline, errors: statusErrors, waived, active: occupied }),
+    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline, errors: statusErrors, waived, active: occupied, savedAt }),
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
   }, [...statusErrors, ...last.errors]);
@@ -498,11 +507,11 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
  *
  *   parallelFacts(record, view, engine, path).phases_run  // { choice: "in_parallel", at_most: 2 }
  */
-export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string, saved?: { work: SavedWork; history: History; deadline: number; errors: ControlError[]; waived: (key: string) => Record<string, unknown>; active: string | undefined }): Record<string, unknown> {
+export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string, saved?: { work: SavedWork; history: History; deadline: number; errors: ControlError[]; waived: (key: string) => Record<string, unknown>; active: string | undefined; savedAt: string | undefined }): Record<string, unknown> {
   const choice = phasesRunOf(record.settings.phasesRun);
   const phases_run = choice.choice === "in_parallel" ? { choice: "in_parallel", at_most: choice.atMost } : { choice: "one_at_a_time", at_most: null };
   const line = view ? headerLine(view) : undefined;
-  const header = line ? { state: view!.header?.state?.kind ?? null, phases: view!.header?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
+  const header = line ? { state: view!.parallelHeader?.state?.kind ?? null, phases: view!.parallelHeader?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
   const billingStop = view?.runStops?.find(stop => stop.kind === "billing");
   const phases_in_progress = (view?.inProgress ?? []).map(entry => {
     let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = unavailableControls(false);
@@ -528,7 +537,9 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
     const requested = entry.current?.requested ?? stop?.requested ?? entry.waiting?.requested;
     const model = requested?.model ?? entry.current?.model ?? stop?.model ?? entry.waiting?.model ?? choice?.model ?? null;
     const effort = requested?.effort ?? entry.current?.effort ?? stop?.effort ?? entry.waiting?.effort ?? choice?.effort ?? null;
-    const title = view!.phases.find(row => row.id === entry.phaseId)?.title ?? null;
+    // An audit or the pull request a preflight runs ahead of is listed here too.
+    const kind = activityKeyKind(entry.key);
+    const title = view!.phases.find(row => row.id === entry.phaseId)?.title ?? (kind === "phase" ? null : recordedWorkName(record, entry.key));
     // Each phase's report is today's for one phase (AC-CLI-01): its activity, live control, pause status, unsent replies, stop with its checks, recovery, Mark complete and locate facts.
     const last = saved ? latestActivity(saved.work, saved.history, { current: entry.current } as Snapshot, undefined, saved.deadline, entry.key) : { activity: lastSeen(entry), errors: [] };
     saved?.errors.push(...last.errors.filter(error => !saved.errors.some(known => known.message === error.message)));
@@ -550,7 +561,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
       mark_complete: markComplete, locate: locateFacts(record, canonical, own, { key: entry.key, id: entry.phaseId }) } : null;
     return {
       phase_id: entry.phaseId, key: entry.key, state: entry.headerState === "unconfirmed" ? "unconfirmed" : entry.state, header_state: entry.headerState, ...(entry.current?.unconfirmed ? { unconfirmed: entry.current.unconfirmed } : {}), title,
-      activity: { phase_id: entry.phaseId, kind: "implementation", title, agent: session?.agentId ?? latest?.agentId ?? choice?.agentId ?? null, model, effort, session_id: sessionId ?? null,
+      activity: { phase_id: entry.phaseId, kind: kind === "phase" ? "implementation" : record.completionAudits?.activities.find(one => `audit-${one.activityId}` === entry.key)?.kind ?? kind, title, agent: session?.agentId ?? latest?.agentId ?? choice?.agentId ?? null, model, effort, session_id: sessionId ?? null,
         started_at: entry.current?.startedAt ?? stop?.sessionStartedAt ?? entry.waiting?.sessionStartedAt ?? latest?.runs[0]?.startedAt ?? null, last_activity: lastActivityFacts(last, !!engine),
         tier: row?.tier ?? null, ...(saved?.waived(entry.key) ?? {}) },
       ...sessionModels(latest, choice),
@@ -558,18 +569,34 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
       live_control: liveControlFacts(entry.liveControl, !!engine),
       pause_status, unsent_replies,
       stop: stopFacts,
+      // What a terminal can do about this phase, stopped or paused, or when it will be able to.
+      ...terminalFields(cardAnswer(view, entry.key), engine ? undefined : saved?.savedAt ?? ""),
       usage_wait: waiting ? { ...waiting, ...publicIdentity(waiting), limit: publicLimit(waiting.limit, !engine), session_id: waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
       // Its launch waits on the run's billing approval, and the phase that approval is pending on, as its card says (AC-CLI-01, AC-STOP-01).
       // A waiting phase whose resume the approval holds says so in its usage wait instead, as its card does.
-      launch_held_by: entry.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { reason: "billing", pending_on: billingStop?.phaseId ?? null } : null,
+      launch_held_by: entry.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { reason: "billing", pending_on: billingStop?.phaseId ?? null, ...(billingStop?.accountCheckFailed ? { account_unread: true } : {}) } : null,
       bringing_in: entry.bringingIn ?? [],
       workspace: entry.workspace,
       status_token: token, controls,
     };
   });
   const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
-  const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, phase_id: stop.phaseId ?? null, agent: stop.billingAgentId ?? null, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
-  return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
+  // A stop recorded with nothing in progress is reported as `needs_you`, as it always was; the page alone lists it here.
+  const run_stops = (view?.inProgress ? view.runStops ?? [] : []).map(stop => ({ reason: stop.kind, title: stop.title, phase_id: stop.phaseId ?? null, agent: stop.billingAgentId ?? null, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null, ...terminalFields(stop.terminal, engine ? undefined : saved?.savedAt ?? "") }));
+  // A preflight beside the phases is none of them, and it can stand stopped, interrupted or waiting while they do: it says what a terminal can do about it itself (Kiln Follow Your Run UI AC-CLI-01).
+  const beside = view?.preflightBeside;
+  const preflight_in_progress = beside ? { key: beside.key, header_state: beside.headerState, ...terminalFields(cardAnswer(view, beside.key), engine ? undefined : saved?.savedAt ?? "") } : null;
+  return { phases_run, header, phases_in_progress, preflight_in_progress, phases_waiting, run_stops };
+}
+/** The status object of a pause or a waiting delivery, with what a terminal can do about it while there is something to say. */
+function withTerminal<T extends object | null>(facts: T, waits: { answer: Parameters<typeof terminalFields>[0] } | undefined, savedAt: string | undefined): T {
+  return facts && waits ? { ...facts, ...terminalFields(waits.answer, savedAt) } : facts;
+}
+/** The requirements side, whose review says what a terminal can do in the fields every stop has. */
+function requirementsFacts(requirements: NonNullable<Snapshot["requirements"]>, savedAt: string | undefined): Record<string, unknown> {
+  if (!requirements.review) return { ...requirements };
+  const { terminal, ...review } = requirements.review;
+  return { ...requirements, review: { ...review, ...terminalFields(terminal, savedAt) } };
 }
 /** Whether a command's contract takes --phase, so a phase's control names it only where it is accepted. */
 function takesPhase(name: string): boolean {
@@ -786,7 +813,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
       phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and check the account's billing card before starting a terminal session." : "No saved session.", active_under_kiln: false,
       provider_history: { state: "unavailable", observed_at: null, reason: "No saved session." },
       resume_command: null, resume_argv: null, environment: {}, continuation_prompt: null,
-      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : offline === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
+      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? newSessionCommand(offline, cwd, choice?.launchSpec ?? "") : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
     } }, history.errors);
   }
   const session = selected.record; const cwd = session.workingDirectory ?? work.record.settings.worktreePath;
@@ -839,7 +866,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const freshChoice = choiceMoved ? engine?.standingChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env, session)) : undefined;
   if (movedTo && instructions.fresh_session_instructions) {
     // The fresh session runs on the activity's current choice, so its command names that agent.
-    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : movedTo === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd) };
+    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: newSessionCommand(movedTo, cwd, freshChoice?.launchSpec ?? "") };
   }
   if (available && movedTo) {
     available = false;
@@ -866,7 +893,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     takeover: heldSession ? hold : null, terminal_readiness: requiresRelease ? { ready: available, observed_at: heldSession ? hold.observedAt : view?.liveControl?.observedAt ?? null, reason } : null,
     working_directory: cwd, resumable: available, reason, active_under_kiln: owned,
     provider_history: { state: historyAvailable ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
-    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : session.agentId === "antigravity" ? antigravityResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
+    resume_command: available ? currentStop?.resumeCommand ?? reopenCommand(cwd, session) : null,
     resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
   } finally { history.dispose(); }
 }

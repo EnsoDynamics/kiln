@@ -12,8 +12,9 @@ import { shownPercent } from "../agents/antigravity-models.js";
 import type { Thresholds } from "../models/thresholds.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { AccountReading, AccountReadingLimit } from "./account-readings.js";
-import type { AccountEntry, AccountLimit, AccountTag, AccountsView } from "./accounts-view.js";
+import type { AccountEntry, AccountLimit, AccountTag, AccountsView, Closeness } from "./accounts-view.js";
 import type { Engine } from "./engine.js";
+import type { ModelsTableView } from "./models-tab.js";
 
 /** A limit as the decision recorded it: the reader's own label. */
 export interface RecordedLimit { agentId: AgentId; label: string }
@@ -54,6 +55,8 @@ export interface AccountsContext {
    * on is In use, those lead, and the subject is the next activity, which tags the rest.
    */
   several?: true;
+  /** While a preflight works beside phases: every agent it and they are on, each In use. */
+  besideOn?: AgentId[];
   /** With `rule`: the figure the next activity would meet on each agent, beside the phases on it that it needn't wait for (AC-THRESH-02). */
   nextMeets?: Thresholds;
   /** With `several`: each phase in progress that started on a fallback because a limit was at or above the figure it met. */
@@ -78,8 +81,6 @@ export interface AccountsContext {
     continuing?: { agentId: AgentId; place: number };
     /** Its started session began on a fallback because a limit was at or above a threshold; `met`, with `rule`, the figure it met. */
     started?: { to: AgentId; limit: RecordedLimit; firstModel: string; met?: number };
-    /** The heads-up names the subject, which hasn't started and isn't in use (NEXT-002). */
-    headsUp?: { to: AgentId; limit: RecordedLimit; firstModel: string };
   };
   /** The first activity that hasn't started, from the subject on; absent when none follows. */
   next?: {
@@ -87,16 +88,30 @@ export interface AccountsContext {
     name: string;
     /** Kiln can't tell whether it started, so the heads-up names nothing. */
     unknown?: true;
-    /** A held launch decision's or a recovering attempt's pick, which no preview replaces. */
+    /** A held launch decision's or a recovering attempt's pick, which no preview replaces: the choices and the preview say where new work goes after it. */
     pick?: RoutePick;
     /** The route preview for it, with one agent's usage adjusted when given. */
     preview?: (adjust?: UsageAdjust) => RoutePick;
+    /** Its choices in order, each marked when the launch would pass its account over for usage, or can't use it for another reason. */
+    choices?: (RoutePick & { usedUp?: true; unusable?: true })[];
   };
+  /** The agents the PRD's choices name: what the Models tab's table shows, each choice made on the plan, and the model saved for a skill a stage still to run uses. */
+  named: AgentId[];
+  /** The agent the last work ran on, when nothing is in progress or next. */
+  last?: AgentId;
 }
 
 /** The run's `accounts`, as the snapshot carries it. `currentKey`: the activity in Needs you, else waiting, else implementing. */
-export function accountsView(engine: Engine, currentKey: string | undefined, paused: boolean, cards: BillingCard[]): AccountsView {
-  return buildAccounts(engine.accountsContext(currentKey, paused), cards);
+export function accountsView(engine: Engine, currentKey: string | undefined, paused: boolean, cards: BillingCard[], models = engine.modelsTab.view()): AccountsView {
+  const context = engine.accountsContext(currentKey, paused);
+  return buildAccounts({ ...context, named: [...new Set([...tableAgents(models.table), ...context.named])] }, cards);
+}
+
+/** The agents the Models tab's table shows: under One for everything the one model's, and those of the rows that are over, which stay in view. */
+export function tableAgents(table: ModelsTableView | undefined): AgentId[] {
+  if (!table) return [];
+  const rows = Object.values(table.rows).filter(row => table.mode === "recommended" || !row.canChange);
+  return [...new Set([...(table.mode === "one_model" ? [table.oneModel] : []), ...rows.flatMap(row => [row.first, ...row.fallbacks])].map(side => side.agentId))];
 }
 
 const TAG_ORDER: Record<AccountTag, number> = { in_use: 0, first_choice: 1, fallback: 2, used_later: 3, not_used: 4 };
@@ -138,24 +153,26 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
     groups.push({ agentId, entries: [entry, ...followers], limits });
   }
   const lead = groups.find(group => group.agentId === leadAgent);
-  if (lead) {
-    const entry = lead.entries[0]!;
-    const next = context.subject ? nextOf(context, entry, lead.limits) : undefined;
-    if (next) entry.next = next;
-    if (context.paused) entry.switchAccount = true;
+  if (lead && context.paused) lead.entries[0]!.switchAccount = true;
+  const named = new Set([...context.named, ...(subject?.positions ?? []).map(position => position.agentId)]);
+  const inUse = (agentId: AgentId) => context.besideOn?.includes(agentId) || (context.several ? !!phasesOn[agentId] : agentId === (subject?.agentId ?? context.last));
+  for (const group of groups) for (const entry of group.entries) {
+    entry.shown = inUse(group.agentId) ? "in_use" : named.has(group.agentId) ? "named" : "other";
+    const falls = fallsTo(context, group.agentId);
+    if (falls) entry.falls = falls;
   }
-  for (const handed of [subject?.started && { ...subject.started, started: true }, subject?.headsUp && { ...subject.headsUp, started: false }]) {
-    if (!handed || !subject) continue;
-    // The heads-up's line is on the first choice's entry; a started session's on the entry of the limit's agent.
-    const agentId = handed.started ? handed.limit.agentId : subject.positions.find(position => position.slot === 0)?.agentId;
+  for (const { agentId, closeness } of closenessOf(context, groups)) {
     const group = groups.find(one => one.agentId === agentId);
-    if (!group) continue;
-    group.entries[0]!.handedOver = handedOver(group, handed, subject.name, context);
+    if (group) group.entries[0]!.closeness = closeness;
+  }
+  if (subject?.started) {
+    const group = groups.find(one => one.agentId === subject.started!.limit.agentId);
+    if (group) group.entries[0]!.handedOver = handedOver(group, subject.started, subject.name, context);
   }
   for (const handed of context.handovers ?? []) {
     const group = groups.find(one => one.agentId === handed.limit.agentId);
     if (!group) continue;
-    (group.entries[0]!.phasesHandedOver ??= []).push(handedOver(group, { ...handed, started: true }, handed.name, context));
+    (group.entries[0]!.phasesHandedOver ??= []).push(handedOver(group, handed, handed.name, context));
   }
   const rank = (group: (typeof groups)[number]): number[] => {
     const head = group.entries[0]!;
@@ -171,9 +188,9 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
 }
 
 /** A handed-over line's facts; with In parallel chosen a started session names the limit and the figure it met (Kiln Parallel Phases AC-THRESH-02). */
-function handedOver(group: { agentId: AgentId; limits: ShownLimit[] }, handed: { started: boolean; to: AgentId; limit: RecordedLimit; firstModel: string; met?: number }, activity: string, context: AccountsContext): NonNullable<AccountEntry["handedOver"]> {
-  const base = { started: handed.started, activity, to: { agentId: handed.to, agent: AGENT_NAMES[handed.to] } };
-  if (handed.started && handed.met !== undefined) {
+function handedOver(group: { agentId: AgentId; limits: ShownLimit[] }, handed: { to: AgentId; limit: RecordedLimit; firstModel: string; met?: number }, activity: string, context: AccountsContext): NonNullable<AccountEntry["handedOver"]> {
+  const base = { activity, to: { agentId: handed.to, agent: AGENT_NAMES[handed.to] } };
+  if (handed.met !== undefined) {
     const row = group.limits.find(limit => limit.reading.label === handed.limit.label);
     return { ...base, limit: row?.shown.label ?? handed.limit.label, met: handed.met };
   }
@@ -186,6 +203,13 @@ function handedOver(group: { agentId: AgentId; limits: ShownLimit[] }, handed: {
  * and any agent holding that place gives it up.
  */
 function placesOf(context: AccountsContext): Map<AgentId, Place> {
+  const places = placesForSubject(context);
+  // A preflight beside phases and each of those phases is work in progress, so each one's account is In use.
+  for (const agentId of context.besideOn ?? []) places.set(agentId, { tag: "in_use" });
+  return places;
+}
+
+function placesForSubject(context: AccountsContext): Map<AgentId, Place> {
   const places = new Map<AgentId, Place>();
   const subject = context.subject;
   if (!subject) {
@@ -240,7 +264,7 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
   // A failed attempt has its own line; any other reason the limits read Unknown is told here.
   const usageProblem = reading && !reading.failed && limits.some(limit => limit.shown.state === "unknown") ? reading.usageProblem : undefined;
   const entry: AccountEntry = {
-    id: card?.id ?? `${agentId}:`, agentId, agent: AGENT_NAMES[agentId], tag: place.tag, ...(place.slot ? { slot: place.slot } : {}),
+    id: card?.id ?? `${agentId}:`, agentId, agent: AGENT_NAMES[agentId], tag: place.tag, shown: "other", ...(place.slot ? { slot: place.slot } : {}),
     ...(context.subject ? { subject: context.subject.name } : {}),
     ...(identity ? { identity } : {}), ...(plan ? { plan } : {}),
     ...(problem ? { problem } : {}),
@@ -264,7 +288,7 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
 /** A billing card of an agent beyond the account's own: no limits, billed separately or unknown. */
 function cardEntry(card: BillingCard, place: Place): AccountEntry {
   return {
-    id: card.id, agentId: card.agentId, agent: card.agent, tag: place.tag, ...(place.slot ? { slot: place.slot } : {}),
+    id: card.id, agentId: card.agentId, agent: card.agent, tag: place.tag, shown: "other", ...(place.slot ? { slot: place.slot } : {}),
     ...(card.identity ? { identity: card.identity } : {}), ...(card.plan ? { plan: card.plan } : {}),
     usage: card.billed === "separate" ? "separate" : "unknown", limits: [], billingLine: separateLine(card), billing: card,
   };
@@ -390,41 +414,62 @@ function countedTop(limits: ShownLimit[], model: string, models: ModelEntry[] | 
   return counted.find(limit => limit.shown === top);
 }
 
+/** The agent new work goes to from this one, by the order of the choices it stands in. */
+function fallsTo(context: AccountsContext, agentId: AgentId): AccountEntry["falls"] {
+  const order = [context.next?.choices ?? [], context.subject?.positions ?? []].map(one => one.map(choice => choice.agentId)).find(one => one.includes(agentId));
+  if (!order) return undefined;
+  if (context.policy === "never") return "nowhere";
+  if (context.policy === "everything" && order[0] === agentId && order.length > 1) return "skipped";
+  const to = order.slice(order.lastIndexOf(agentId) + 1).find(one => one !== agentId);
+  return to ? { agentId: to, agent: AGENT_NAMES[to] } : "nowhere";
+}
+
+/** How far below its mark an account reads when its line first shows, where that comes before 80%. */
+const WITHIN = 5;
+
 /**
- * The lead entry's line on what happens next (AC-NEXT-02; technical design, "What happens next"
- * and "The limit the line reads").
+ * The lines about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02; technical design,
+ * "Accounts"): one on the first account it passes over for usage, and one on the account it would
+ * start on once that nears its mark. None with no work next, or while Kiln can't tell what is.
+ *
+ *   closenessOf(context, groups)  // [{ agentId: "claude_code", closeness: { state: "past", mark: 90, percent: 92, limit: "Weekly", beside: 2, activity: "phase 6", to: { agent: "Codex", … }, usedUp: [], … } }]
  */
-function nextOf(context: AccountsContext, entry: AccountEntry, limits: ShownLimit[]): AccountEntry["next"] {
-  const subject = context.subject!;
-  const models = context.models[entry.agentId];
-  if (context.thresholds === undefined) {
-    // Never, Always or one model: today's line about a close limit.
-    const top = countedTop(limits, subject.model, models);
-    return top && top.shown.percent! >= NEAR ? { state: "close_to_limit", limit: top.shown.label } : undefined;
-  }
-  const threshold = context.thresholds[entry.agentId];
-  // With In parallel chosen, where the next activity starts is judged at the figure it would meet there (Kiln Parallel Phases AC-THRESH-02).
-  const meets = context.nextMeets?.[entry.agentId] ?? threshold;
+function closenessOf(context: AccountsContext, groups: { agentId: AgentId; limits: ShownLimit[] }[]): { agentId: AgentId; closeness: Closeness }[] {
   const next = context.next;
-  // NEXT-001: the line names what happens next only when the next activity would start on this account were it below its threshold.
-  let starts: RoutePick | undefined;
-  if (next && !next.unknown) {
-    const pick = next.pick ?? next.preview?.({ agentId: entry.agentId, threshold: meets });
-    if (pick?.agentId === entry.agentId) starts = pick;
+  const start = next && !next.unknown ? next.pick ?? next.preview?.() : undefined;
+  if (!next || !start) return [];
+  const limitsOf = (agentId: AgentId) => groups.find(group => group.agentId === agentId)?.limits ?? [];
+  const facts = (pick: RoutePick) => {
+    const mark = context.thresholds ? context.nextMeets?.[pick.agentId] ?? context.thresholds[pick.agentId] : 100;
+    const own = context.rule?.own[pick.agentId];
+    const beside = own !== undefined && mark < own ? Math.round((own - mark) / 5) + 1 : undefined;
+    const top = countedTop(limitsOf(pick.agentId), pick.model, context.models[pick.agentId]);
+    return { top, base: { mark, activity: next.name, fallback: context.thresholds !== undefined, ...(top ? { limit: top.shown.label, percent: top.shown.percent! } : {}), ...(beside ? { beside } : {}) } };
+  };
+  const agent = (pick: RoutePick) => ({ agentId: pick.agentId, agent: AGENT_NAMES[pick.agentId] });
+  const choices = next.choices ?? [];
+  const at = choices.findIndex(choice => choice.agentId === start.agentId && choice.model === start.model);
+  // The choice after this one that could still take work. With fallbacks always used, a refusal at the limit sends the work there.
+  const after = choices.slice(at + 1).find(choice => choice.agentId !== start.agentId && !choice.unusable && !choice.usedUp);
+  const others = choices.some(choice => choice.agentId !== start.agentId && !choice.unusable && !choice.usedUp);
+  const settled = next.pick && others ? { settled: true as const } : {};
+  // Back on a used-up choice, every other was looked at first. A choice settled earlier passed over only those before it.
+  const passed = (next.pick ? choices.slice(0, Math.max(at, 0)) : at === -1 || choices[at]!.usedUp ? choices : choices.slice(0, at)).filter(choice => choice.usedUp);
+  const first = passed[0];
+  const lines: { agentId: AgentId; closeness: Closeness }[] = [];
+  if (first) {
+    const usedUp = [...new Set(passed.map(choice => choice.agentId))].filter(agentId => agentId !== first.agentId && agentId !== start.agentId).map(agentId => AGENT_NAMES[agentId]);
+    lines.push({ agentId: first.agentId, closeness: { state: "past", ...facts(first).base, ...(start.agentId === first.agentId ? {} : { to: agent(start) }), ...(usedUp.length ? { usedUp } : {}) } });
+    if (first.agentId === start.agentId) return lines;
   }
-  const top = countedTop(limits, starts ? starts.model : subject.model, models);
-  // The 80% floor is the close row's alone: a threshold below 80 makes a limit past before it is near.
-  if (!top || top.shown.percent! < Math.min(NEAR, threshold, meets)) return undefined;
-  const state = top.shown.percent! >= threshold ? "past" : "close";
-  const line = { state, limit: top.shown.label } as const;
-  if (!starts || !next) return line;
-  const metPast = top.shown.percent! >= meets;
-  const figure = meets === threshold ? {} : { meets, ...(metPast ? { metPast: true as const } : {}) };
-  // Where the next activity starts is already chosen, so no figure it would meet is named.
-  if (next.pick) return { ...line, activity: next.name, stays: true };
-  // Below the figure: where it starts once this limit is past it. At or above: where it starts now.
-  const then = metPast ? next.preview!() : next.preview!({ agentId: entry.agentId, threshold: meets, past: { label: top.reading.label, kind: top.reading.kind } });
-  return then.agentId === entry.agentId ? { ...line, activity: next.name, stays: true, ...(metPast ? {} : figure) } : { ...line, activity: next.name, to: { agentId: then.agentId, agent: AGENT_NAMES[then.agentId] }, ...figure };
+  const { top, base } = facts(start);
+  if (!top) return lines;
+  const percent = top.shown.percent!;
+  const always = context.policy === "everything" && after ? { to: agent(after) } : {};
+  if (percent >= base.mark) return [...lines, { agentId: start.agentId, closeness: { state: "past", ...base, ...settled, ...always } }];
+  if (percent < Math.min(NEAR, base.mark - WITHIN)) return lines;
+  const then = context.thresholds && next.preview ? next.preview({ agentId: start.agentId, threshold: base.mark, past: { label: top.reading.label, kind: top.reading.kind } }) : start;
+  return [...lines, { agentId: start.agentId, closeness: { state: "close", points: base.mark - percent, ...base, ...settled, ...always, ...(then.agentId === start.agentId ? {} : { to: agent(then) }) } }];
 }
 
 /**

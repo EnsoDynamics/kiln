@@ -6,18 +6,16 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { handBackSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
 import OutputRow from "../components/OutputRow.svelte";
-import TerminalOutputRow from "../components/TerminalOutputRow.svelte";
 import { detailRows } from "../lib/progress.js";
 import { outputTail } from "../lib/session-view.js";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 const NOW = new Date(RUNNING_NOW);
 const HEADING = "Refused by Antigravity CLI in this session";
 const REFUSED = [
@@ -33,12 +31,12 @@ function refused(snapshot: Snapshot, change: Partial<NonNullable<Snapshot["needs
 it("says why Kiln ended the session beside what the agent last said, on a phase's page and on any other step's", () => {
   const failure = "Antigravity CLI exited before answering.";
   const ended = (snapshot: Snapshot) => { Object.assign(snapshot.needsYou!, { agentId: "antigravity", agent: "Antigravity CLI", finalMessage: "Which table?", failure }); return snapshot; };
-  const phase = text(strip(render(PhaseHandoff, { props: { snapshot: ended(handBackSnapshot()), now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body));
-  for (const page of [phase, text(needsYou(ended(needsYouMessageSnapshot())))]) { expect(page).toContain("Which table?"); expect(page.split(failure)).toHaveLength(2); }
+  const stage = needsYouMessageSnapshot(); stage.needsYou!.phaseId = "pr"; stage.feature.currentPhaseId = "pr";
+  for (const page of [text(needsYou(ended(stage))), text(needsYou(ended(needsYouMessageSnapshot())))]) { expect(page).toContain("Which table?"); expect(page.split(failure)).toHaveLength(2); }
 });
 
 describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)", () => {
-  it("lists each refused action, in order, in its own block between the checks and the session's facts", () => {
+  it("lists each refused action, in order, in its own block after how the session ended and before the ways on", () => {
     const page = needsYou(refused(needsYouCrashedSnapshot()));
     const block = page.match(/<div class="refused[^"]*" data-refused-actions[^>]*>([\s\S]*?)<\/div>/)?.[1];
     expect(block).toBeDefined();
@@ -47,25 +45,14 @@ describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)
     // The block names the action, never the tool Antigravity CLI used for it.
     expect(block).not.toContain("run_command");
     const words = text(page);
-    expect(words).toContain("last skill seen");
-    expect(words.indexOf("Pushed")).toBeLessThan(words.indexOf(HEADING));
-    expect(words.indexOf(HEADING)).toBeLessThan(words.indexOf("last skill seen"));
+    expect(words.indexOf("Pushed Not yet")).toBeLessThan(words.indexOf(HEADING));
+    expect(words.indexOf(HEADING)).toBeLessThan(words.indexOf("Or finish it in a terminal"));
   });
 
   it("shows them on a stop whose session ended with a message, and on one that couldn't start again", () => {
     expect(text(needsYou(refused(needsYouMessageSnapshot())))).toContain(`${HEADING} git push origin prd/customer-returns`);
     const restart = refused(needsYouMessageSnapshot(), { case: "could_not_start", startAgain: { available: true }, resumeOffered: false });
     expect(text(needsYou(restart))).toContain(`${HEADING} git push origin prd/customer-returns`);
-  });
-
-  it("shows them on a phase's hand-back page, where a phase's done-check, not-resumable and billing stops go", () => {
-    const handBack = (snapshot: Snapshot) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body);
-    const page = handBack(refused(handBackSnapshot()));
-    expect(page).toMatch(/<div class="refused[^"]*" data-refused-actions/);
-    const words = text(page);
-    expect(words).toContain(`${HEADING} git push origin prd/customer-returns gh pr create --fill`);
-    expect(words.indexOf("Last message from")).toBeLessThan(words.indexOf(HEADING));
-    expect(handBack(handBackSnapshot())).not.toContain("Refused by");
   });
 
   it("shows no block when nothing was refused", () => {
@@ -90,13 +77,10 @@ describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)
 describe("the agent's name on what a session wrote (AC-RUN-05)", () => {
   const line = { at: "2026-10-17T13:05:00Z", source: "antigravity" as const, text: "Pushed the branch." };
 
-  it("labels its lines Antigravity CLI on the page and in the terminal-style output", () => {
+  it("labels its lines Antigravity CLI", () => {
     const row = strip(render(OutputRow, { props: { line, now: NOW } }).body);
     expect(row).toMatch(/<span class="source red[^"]*"[^>]*>Antigravity CLI<\/span>/);
     expect(text(row)).toContain("Antigravity CLI Pushed the branch.");
-    // The terminal-style row names the writer for a screen reader, and beside a line still being written.
-    expect(strip(render(TerminalOutputRow, { props: { line, now: NOW } }).body)).toContain('aria-label="Antigravity CLI entry"');
-    expect(text(strip(render(TerminalOutputRow, { props: { line, now: NOW, live: true } }).body))).toContain("(Antigravity CLI writing)");
   });
 
   it("keeps its last message ahead of a stop's tail of tool output, as any agent's", () => {

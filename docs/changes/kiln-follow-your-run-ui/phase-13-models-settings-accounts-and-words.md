@@ -1,0 +1,59 @@
+# Phase 13: Models, settings, defaults and accounts follow the next work, and the pages hold on a phone
+
+**Closed:** 2026-12-24
+
+**Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below.
+**Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
+**Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "Layout and Phone Width", "What Today's Pages Hold", "Rows and When They Can Change", "Letting Kiln Merge", "What Is Saved and Who Follows It", "The Tab and Its Editor", "Rows That Are Over", "The Plan", "Accounts"
+**Model tier:** standard
+
+## Summary
+What the Models tab, the Settings tab, the plan's rows and the Accounts card say matches the work Kiln will start next, and a change drawn as possible is accepted. Every text fits a phone or opens in full, and the words that stayed name what is on the pages now.
+
+## Acceptance criteria covered
+AC-MODELS-01 (completes it; owned by phase 2), AC-MODELS-04 (completes it; owned by phase 2), AC-SETTINGS-01 (completes it; owned by phase 2), AC-SETTINGS-04 (completes it; owned by phase 2), AC-DEFAULTS-01 (completes it; owned by phase 2), AC-DEFAULTS-02 (completes it; owned by phase 2), AC-DEFAULTS-03 (completes it; owned by phase 2), AC-PLAN-02 (completes it; owned by phase 2), AC-PARALLEL-01 (completes it; owned by phase 2), AC-ACCOUNTS-01 (completes it; owned by phase 3), AC-ACCOUNTS-02 (completes it; owned by phase 3), AC-SAME-03 (completes it; owned by phase 1), AC-KEEP-01 (completes it; owned by phase 6), AC-GUIDE-01 (completes it; owned by phase 6)
+
+## What the audit found missing
+
+- **AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-PARALLEL-01 and AC-PLAN-02, a stop for a step before the PRD:** the tabs, both defaults buttons, the phases-at-once button and **Change** are drawn as usable, and every press is refused, because `controlsNow` in `src/engine/engine.ts` turns off every action but `reset` there. The design has the tabs follow their own rules. `requirements.integration.test.ts` asserts today's refusal.
+- **AC-SETTINGS-01** (`src/engine/setting-moments.ts`, `src/engine/setting-rows.ts`):
+  - A PRD begun by hand whose technical design is written: the early review's row offers a choice, or says Kiln waits there after this stage, though Kiln never stops there. `requirementsStanding` doesn't read `hasRequirementsDesign`, as the plan and the start card do.
+  - After an automatic merge stopped before its agent ran, the pull request's row says "The merge is starting" (`mergeHeld` knows only `held` and `refused`). `mergesByItself` in `src/engine/run-state.ts` already tells it apart.
+  - The Branch row has no line saying what it does when the run starts from finished documents, on a new branch, in one repository, and there is none for the open workspace folder with several (`BranchSettings.svelte`). The replaced page's words are in `FolderSetupPanel.svelte`; this also completes AC-KEEP-01's "What a setting does".
+- **AC-SETTINGS-04:** the questions before **Merge automatically** and **Allow early merges** leave out repositories the plan names that aren't set up yet, because `namedNotSetUp` is kept only in memory and read only at the final review itself (`mergeBranches`, `readNamedNotSetUp` and `rerunStartChecks` in `src/engine/engine.ts`): after a restart while the final review's feedback is worked in, after feedback that changes the plan, and once the phases are planned but the review isn't ready.
+- **AC-DEFAULTS-01 and AC-DEFAULTS-02:** when neither Claude Code nor Codex is there, picking the one model for everything saves no mode, so the tab turns back to **By kind of work**, and saving as the defaults leaves the mode out (`pickOne` in `ModelsTable.svelte`; `saveAsDefaults` in `src/models/model-defaults-edit.ts`). And while the pull request's or the merge's session is being launched, **Save as my defaults** doesn't keep the rows being closed, as a change and going back do (`holdLaunchingRows`, called in `src/server/local-server.ts`).
+- **AC-DEFAULTS-03:** opening Kiln again ends a PRD's own settings when defaults saved elsewhere came to match them: the `Engine` constructor calls `settingsTab.followAgain()` on every load. It is there for a save cut off between its two writes, which the load has to tell apart from a change made elsewhere. `settings-tab.integration.test.ts` imitates the cut-off by writing the defaults file.
+- **AC-MODELS-01:** once new phases are accepted, the Models tab shows the finished run's saved choices and not the ones the new run will use (`fixedRows`, `offerReasons` and `recordedFixedRows` in `src/engine/models-tab.ts`).
+- **AC-MODELS-04** (`src/engine/models-tab.ts`):
+  - On the Folder missing page, after the pull request's session ran, **From the base branch** leaves Demanding, Standard, Mechanical and Audits as **Done** though that start runs them again. `ModelsTab.over` opens only Preflight there.
+  - Refining the design by hand reads **Done** and not **Done before Kiln** in a run that goes on after an earlier one, because `designBefore` reads only the current record; `earlierRuns` in `src/engine/engine.ts` knows. `recordedFixedRows` has the reverse for the terminal: stages an earlier Kiln run did are called done before Kiln.
+- **AC-PLAN-02:**
+  - After an audit adds phases, the delivery audit that follows them has no row, so neither the plan nor the bar shows it (`expectedAuditKinds` and `auditStepAfterSettled` in `src/engine/engine.ts`). This also completes AC-PLAN-01, AC-PLAN-04 and AC-JOURNEY-02 for that state.
+  - While such an audit is itself the current work, stopped or being checked, the next phase's fallback goes to a later row: `launchOrder` keeps phases that come before the current work only when that work is a phase.
+  - While the final review is made or refreshed, or its feedback is worked in, the build's first rows show no fallback, and with the build chosen to follow, no account says it is near its limit, which also completes AC-ACCOUNTS-02 (`rowsAhead` and `accountsContext` in `src/engine/engine.ts`; `placeForecast` in `src/engine/snapshot.ts`; `plannedPhases` in `src/engine/run-facts.ts`).
+  - `headsUps` stops at a phase that has a place but whose agent hasn't answered, so no later row shows its fallback.
+  - The planned Preflight row is missing beside work that needs the person after a restart (`preflightPlanned` in `src/engine/snapshot.ts` needs the run to be paused).
+  - **Change** on a review that is made again is refused: `checkStageModelChange` finds the first, finished row for the stage's key, which `PlanRow.svelte` sends.
+  - A session that ended unclearly before its first answer shows the current choice with a **Change** that does nothing (`activityModel` and `modelChangeRefusal`).
+- **AC-ACCOUNTS-01:** a preflight beside phases isn't counted as using its account, and with one phase the phase's account isn't either (`accountsContext` in `src/engine/engine.ts`, `buildAccounts` in `src/engine/accounts.ts`). At a stop of the whole run with one phase in progress or none, the Final pull request row's account is shown as in use, because `RUN_KEY` is taken for work.
+- **AC-ACCOUNTS-02:** a phase that has a place but hasn't answered counts itself among the phases beside it, so its mark is 5 points low (`nextFigures`, `phasesBesideNext`). A merge that was opened but hasn't started is never the next work (`launchOrder`, `mergesNext`).
+- **AC-SAME-03, sideways scrolling at 390 pixels:** a repository, file, branch or test name, an email, or a long word in an agent's text pushes the page wider than the phone where its element has no `overflow-wrap`. Found by searching the components of the four pages for elements that show such text and neither have nor inherit `overflow-wrap`, and by measuring them in a browser. Done when no site the search returns fails. A test word has to have no hyphen, because names with hyphens wrap by themselves, which is why the existing test passes. Failing sites:
+  - Measured: a finished audit's texts in `SessionBody.svelte` (515 pixels wide) and its `.repo-name`; the feedback items in `ReviewTab.svelte`; `.statements li`, `.left-out p` and `.items li` in `RequirementsFeedback.svelte`; both `code` elements in `CatchUpOffer.svelte`; `.marker` in `JourneyBar.svelte`; the listed names in `ResetFooter.svelte`; `.headline` in `AccountEntry.svelte`; the repository names in the delivery history of `Delivered.svelte`.
+  - To measure: the texts of `RestartCard.svelte`, `RunStops.svelte`, `CardsHeading.svelte`, `CarryOnCard.svelte`, `StartAgainCard.svelte` and `WaivedCompletion.svelte`, `.notice` in `PlanReading.svelte`, and `.fallback p` in `SessionBody.svelte`.
+- **AC-SAME-03, text cut with no way to open it:**
+  - `Shortened.svelte` measures once and not again when the page's own font has loaded, so a last message that no longer fits is cut and can't be pressed.
+  - On a stopped card that shows the last lines of output, a line over 240 characters is cut, and a command of several lines shows its first (`outputTail`, `shape` and `clip` in `view/src/lib/session-view.ts`). `ProgressCard.svelte` ignores the `hidden` it gets back.
+  - A message over 8,000 characters from an earlier conversation opens the wrong session. When a new session was launched but never began, `cardOf` in `src/engine/work-cards.ts` gives the earlier message line 1 and no session, and `SessionBody.svelte` opens the latest one.
+- **AC-KEEP-01, names of controls and places that are gone:**
+  - "Verify" and "Verify and advance" named a button this PRD removed. Found by searching the text a person reads in `src` and `view/src` for `\bVerify\b`: `LiveMessages.svelte` line 54, and eight messages in `src/engine/engine.ts` (lines 2538, 2546, 2585, 2716, 5652, 14656, 14748 and 14752). The documented "Verify before building" instruction in `preparation-documents.ts` and `CompletedPlanCheck.svelte` stays. Done when no site the search returns fails.
+  - The Folder missing page's list says "on the finished page" and "Merge with Claude Code" where the run page has **Merge with Claude** (`mergeAllowedLine` and `pushAllowedLine` in `src/engine/authority-statement.ts`, with the agent's name from `src/engine/folder-setup.ts`). `mergeNote` in `src/engine/merge-wording.ts` has the old name too, for `kiln status`. `folder-setup.integration.test.ts` and `sample-snapshots.ts` hold today's words.
+  - The same page's setup panel says "Needs you then shows how", a page that is now the work's card (`FolderSetupPanel.svelte` line 187).
+- **AC-KEEP-01, nothing left to do:** a run started by **Continue** never says that nothing is left for Kiln, or that the worktree stays, once everything is merged. `leftOver` in `src/engine/merge-card.ts` returns nothing for any accepted offer; only one that is still `preparing` or `blocked` leaves something to do.
+- **AC-GUIDE-01, words that describe the old pages:**
+  - `README.md` line 312: the threshold has a field for each installed agent. The page has one for each provider the table names.
+  - `README.md` line 325: the other choices' line gives the highest reading and its reset. It lists every limit with how much is used and no reset.
+  - `README.md` line 275: the tier's reason is on the opened row. Rows no longer open; the reason is behind the tier's own button.
+  - `docs/kiln-command-line-and-bot-control.md` line 195: "presses Start". The start page's button says **Start the requirements** or **Start the build**.
+
+## Phase dependencies
+2 (models, settings and defaults); 3 (the accounts); 6 (the guides); 8 (the plan's rows and the accounts); 9 (phone width and the kept words); 11 (the terminal's names for the same work); 12 (which rows of the plan are over)

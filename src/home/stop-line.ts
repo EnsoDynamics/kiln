@@ -21,7 +21,7 @@ export function elapsed(ms: number): string {
  * A run's line on an exit page and in the Ctrl+C question: what it is in the middle of and for how
  * long, or that Kiln can't read its state.
  *
- *   stopLine({ doing: { text: "Implementing phase 3", since } }, now)  // "Implementing phase 3 · 42 min on this step"
+ *   stopLine({ doing: { text: "Running phase 3", since } }, now)  // "Running phase 3 · 42 min on this step"
  */
 export function stopLine(stop: { doing?: { text: string; since?: string }; unreadable?: true }, now?: Date): string {
   if (stop.unreadable) return "Kiln can't read its state";

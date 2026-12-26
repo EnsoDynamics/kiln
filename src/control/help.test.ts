@@ -33,7 +33,7 @@ describe("top-level text help", () => {
     const names = (group: string) => wrapNames(commandContracts.filter(c => c.group === group && c.side_effect !== "group").map(c => c.path.join(" "))).join("\n");
     expect(text).toContain(`Use the home screen from a terminal\n${names("home")}\nAnswer a stopped phase\n${names("answer")}\nMessage, pause or take over\n${names("live")}\nChoose models\n${names("models")}\nLook closer\n${names("inspect")}\nStart over\n${names("reset")}\n`);
     // Choose models lists each command by its full name (Kiln Phase Model Tiers, "Command line").
-    expect(names("models")).toBe("  model, model-defaults, model-defaults set, model-defaults remember,\n  model-defaults forget, model-defaults restore, model-defaults fallback,\n  model-defaults mode, model-defaults one-model, model-defaults use-defaults");
+    expect(names("models")).toBe("  model, model-defaults, model-defaults set, model-defaults remember,\n  model-defaults forget, model-defaults restore, model-defaults fallback,\n  model-defaults mode, model-defaults one-model,\n  model-defaults save-as-defaults, model-defaults use-defaults");
     // Reset is the only command of the last group (run restart "Command line").
     expect(names("reset")).toBe("  reset");
     for (const c of commandContracts.filter(c => c.group !== "kiln-sessions")) expect(text, c.path.join(" ")).toMatch(new RegExp(`(?<![\\w-])${c.path.join(" ")}(?![\\w-])`));
@@ -66,7 +66,7 @@ describe("the command contracts", () => {
       message: "live", "take-over": "live", "request-pause": "live", "cancel-pause": "live", continue: "live", "start-build": "live", feedback: "live",
       logs: "inspect", handoff: "inspect", account: "inspect", settings: "inspect", "command-status": "inspect",
       reset: "reset",
-      model: "models", "model-defaults": "models", "model-defaults set": "models", "model-defaults remember": "models", "model-defaults forget": "models", "model-defaults restore": "models", "model-defaults fallback": "models", "model-defaults mode": "models", "model-defaults one-model": "models", "model-defaults use-defaults": "models",
+      model: "models", "model-defaults": "models", "model-defaults set": "models", "model-defaults remember": "models", "model-defaults forget": "models", "model-defaults restore": "models", "model-defaults fallback": "models", "model-defaults mode": "models", "model-defaults one-model": "models", "model-defaults save-as-defaults": "models", "model-defaults use-defaults": "models",
     };
     for (const c of commandContracts) {
       const name = c.path.join(" ");
@@ -81,7 +81,7 @@ describe("the command contracts", () => {
   it("warn in kiln reset --help that it can't be undone, what Kiln forgets and that nothing runs until Start", () => {
     const text = commandHelp(["reset"], false);
     const warning = text.slice(0, text.indexOf("--"));
-    for (const part of ["This can't be undone.", "which phase it was on and each phase's result", "its sessions and their output", "stops, completion waivers and audit results", "its settings for this PRD", "its record of earlier deliveries", "nothing runs until someone opens the browser view with kiln run <PRD-path> and presses Start on Documents found"]) expect(warning).toContain(part);
+    for (const part of ["This can't be undone.", "which phase it was on and each phase's result", "its sessions and their output", "stops, completion waivers and audit results", "its settings for this PRD", "its record of earlier deliveries", "nothing runs until someone opens the browser view with kiln run <PRD-path> and presses Start on the start page"]) expect(warning).toContain(part);
     expect(Object.keys(commandContracts.find(c => c.path.join(" ") === "reset")!.flags).sort()).toEqual(["command-id", "help", "json", "only-if-status-matches"]);
   });
 

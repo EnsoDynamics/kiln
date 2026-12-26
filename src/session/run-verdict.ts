@@ -4,6 +4,7 @@
 // detected. Both facts belong to the one run, never to the session as a whole.
 
 import type { SessionRecord, SessionRun } from "../state/records.js";
+import { UNREAD_QUESTION } from "./session-question.js";
 import type { StreamEvent } from "./session-output.js";
 
 /** One line of `events.jsonl`: the event exactly as received, stamped with its arrival. */
@@ -22,6 +23,9 @@ export interface SavedEvent {
 export function isModelResponse(event: StreamEvent): boolean {
   return event.type === "assistant" && event.message?.model !== "<synthetic>";
 }
+
+/** Claude Code's own notice that a usage limit is used up. Kiln's own words say that, so it is never shown as something the agent said. */
+export const isLimitNotice = (event: StreamEvent): boolean => event.type === "assistant" && !isModelResponse(event) && event.error === "rate_limit";
 
 /**
  * The sleep that cut a run off, if one did: a sleep recorded on the run, with no model response
@@ -44,14 +48,20 @@ export function sleepInterruption(sleeps: SessionRecord["sleeps"], runIndex: num
 const KILN_WORDED = new Set(["cursor_stop", "antigravity_stop"]);
 
 /**
- * The agent's own last message in a run, or the error its provider answered with: never Kiln's
- * sentence for why the run ended, which its output has (Kiln Run It Again AC-PAGE-01, AC-AGAIN-01).
+ * The agent's own last message in a run: never Kiln's sentence for why the run ended, which its output
+ * has, nor Claude Code's own text for a used-up limit or an API error (a run it gave up on ends with
+ * that text as a result that is both a success and an error), nor Antigravity CLI's error for its turn
+ * (Kiln Run It Again AC-PAGE-01 and AC-AGAIN-01, Kiln Follow Your Run UI AC-NOW-01).
  *
  *   agentMessage({ result: { subtype: "response", isError: false, text: "Which table?" } })                      // "Which table?"
  *   agentMessage({ result: { subtype: "cursor_stop", isError: true, text: "Cursor exited before reporting…" } })  // undefined
  */
-export function agentMessage(run: Pick<SessionRun, "result"> | undefined): string | undefined {
+export function agentMessage(run: Pick<SessionRun, "result" | "limitRefusal" | "codex" | "cursor" | "antigravity"> | undefined): string | undefined {
   const { result } = run ?? {};
-  const text = result && KILN_WORDED.has(result.subtype) ? result.agentText : result?.text;
-  return text?.trim() ? text : undefined;
+  if (!run || !result) return undefined;
+  if (KILN_WORDED.has(result.subtype)) return result.agentText?.trim() ? result.agentText : undefined;
+  if (!result.text?.trim()) return undefined;
+  if ((run.limitRefusal || result.subtype === "success") && result.isError && !run.codex && !run.cursor && !run.antigravity) return undefined;
+  if (run.antigravity && (result.isError && result.text === run.antigravity.turnError || result.text === UNREAD_QUESTION)) return undefined;
+  return result.text;
 }

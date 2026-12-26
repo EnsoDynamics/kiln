@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { CodexOutputReader } from "./codex-output.js";
 import { stepStates } from "./session-output.js";
 import type { SessionRecord } from "../state/records.js";
-import { codexResumeCommand } from "../engine/snapshot.js";
+import { codexResumeCommand } from "../engine/terminal-commands.js";
 import { resolve } from "node:path";
 
 const at = "2026-10-23T18:00:00Z";
@@ -116,4 +116,24 @@ it("starts a merge back at the first landing command after the commit, only for 
   expect(run(true, "git rebase origin/feature/x", "git commit -m one")).toEqual(["Commit"]);
   expect(run(true, "git commit -m one", "git rebase origin/feature/x")).toEqual(["Commit", "Push"]);
   expect(run(false, "git commit -m one", "git rebase origin/feature/x")).toEqual(["Commit"]);
+});
+
+// Catches an action other than a command shown a second time, as raw JSON, when it finishes (Kiln Follow Your Run UI AC-SESSION-01).
+it("shows a file change or a tool call once, and what came of it as its result", () => {
+  const reader = new CodexOutputReader(session(), 0);
+  const read = (stage: "started" | "completed", item: object) => reader.read({ method: `item/${stage}`, params: { threadId: "parent", turnId: "t", item } }, at).lines.map(line => [line.source, line.text]);
+  const change = { id: "f1", type: "fileChange", changes: [{ path: "src/a.ts", diff: "+const a = 1;" }] };
+  expect(read("started", { ...change, status: "inProgress" })).toEqual([["tool", expect.stringContaining("fileChange")]]);
+  expect(read("completed", { ...change, status: "completed" })).toEqual([["out", "+const a = 1;"]]);
+  const call = { id: "m1", type: "mcpToolCall", server: "docs", tool: "search" };
+  expect(read("started", { ...call, status: "inProgress" })).toHaveLength(1);
+  expect(read("completed", { ...call, status: "completed", result: { content: [{ type: "text", text: "Two pages found." }] } })).toEqual([["out", "Two pages found."]]);
+  // Refused, and never seen to start: named once, then why.
+  expect(read("completed", { ...call, id: "m2", status: "failed", error: { message: "No such tool" } })).toEqual([["tool", expect.stringContaining("mcpToolCall")], ["stderr", "No such tool"]]);
+  // What only the completion carries: a search's words, a structured answer, what a child agent said.
+  const search = { id: "w1", type: "webSearch" };
+  expect(read("started", { ...search, query: "" })).toHaveLength(1);
+  expect(read("completed", { ...search, query: "refund rules" })).toEqual([["out", "refund rules"]]);
+  expect(read("completed", { ...call, id: "m3", status: "completed", result: { content: [], structuredContent: { pages: 2 } } })).toContainEqual(["out", '{"pages":2}']);
+  expect(read("completed", { id: "c1", type: "collabAgentToolCall", tool: "wait", status: "completed", agentsStates: { child: { status: "completed", message: "No findings." } } })).toContainEqual(["out", "No findings."]);
 });

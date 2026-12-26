@@ -5,22 +5,13 @@
 
 import { activityKeyKind } from "../../../src/state/activity-keys.js";
 import type { CheckCounts, Snapshot, WaiverView } from "../../../src/engine/snapshot.js";
-import { checkCounts, checksWord, countsText, type CheckItem, type ItemChange, type WaiverRef, type WaiverSource } from "../../../src/engine/waivers.js";
+import { checksWord, countsText, HOLD_CHECK, UNFINISHED_CHECK, type CheckItem, type ItemChange, type WaiverRef, type WaiverSource } from "../../../src/engine/waivers.js";
 import type { CheckResult } from "../../../src/state/records.js";
 import { checkpointAgainst, type DeliveryCheckpoint } from "../../../src/state/development-delivery.js";
 
 export { checksWord };
 /** "3 passed · 1 waived", with failing checks counted when there are any. */
 export const countsLine: (counts: CheckCounts) => string = countsText;
-export const countsOf: (checks: readonly CheckResult[]) => CheckCounts = checkCounts;
-
-/**
- * A check count where the hand-back page shows one: "3 of 4 passed" with nothing waived,
- * otherwise "3 passed · 1 waived" (AC-WAIVE-10).
- */
-export function passedOf(counts: CheckCounts): string {
-  return counts.waived ? countsLine(counts) : `${counts.passed} of ${counts.passed + counts.failed} passed`;
-}
 
 export type Verdict = "passed" | "waived" | "failed";
 export function verdict(check: CheckResult): Verdict {
@@ -35,11 +26,6 @@ export function sourceText(source: WaiverSource): string {
 /** "11/1/2026, 7:16 PM". */
 export function shortDateTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
-/** "7:16:20 PM". */
-export function secondsTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 }
 
 /** A development requirement's subject reads "checkpoint / requirement"; any other item, its failure text. */
@@ -89,16 +75,19 @@ export function factLines(check: CheckResult, changes: readonly ItemChange[] = [
 }
 
 /**
- * The note after a refused Mark complete (AC-WAIVE-04):
- * "The results changed since your last check. Nothing was marked complete. A new item, marked New above, is failing under Pushed. Review it, then choose again."
+ * What a press to go on that found something else says, above the question drawn again (AC-WAIVE-04):
+ * "Nothing was passed over. A new item, marked New above, is failing under Pushed. Review it, then choose again."
+ * A check that couldn't finish has no row, and items for the person are listed apart, so neither is marked.
  */
 export function changedNote(changes: readonly ItemChange[]): string {
+  if (changes.some(one => one.check === UNFINISHED_CHECK)) return "Nothing was passed over. This time Kiln couldn’t finish checking. Read why, then choose again.";
+  if (changes.every(one => one.check === HOLD_CHECK)) return "Nothing was passed over. The items waiting for you have changed. Review them, then choose again.";
   const under = (kind: ItemChange["change"]) => [...new Set(changes.filter(one => one.change === kind).map(one => one.check))];
   const list = (names: string[]) => names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const added = changes.filter(one => one.change === "newly_failing").length;
   const changed = changes.filter(one => one.change === "text_changed").length;
   const passing = changes.filter(one => one.change === "newly_passing").length;
-  const parts = ["Nothing was marked complete."];
+  const parts = ["Nothing was passed over."];
   if (added) parts.push(added === 1 ? `A new item, marked New above, is failing under ${list(under("newly_failing"))}.` : `${added} new items, marked New above, are failing under ${list(under("newly_failing"))}.`);
   if (changed) parts.push(changed === 1 ? `An item under ${list(under("text_changed"))}, marked Changed above, now fails differently.` : `${changed} items under ${list(under("text_changed"))}, marked Changed above, now fail differently.`);
   if (passing) parts.push(passing === 1 ? `An item under ${list(under("newly_passing"))} now passes.` : `${passing} items under ${list(under("newly_passing"))} now pass.`);

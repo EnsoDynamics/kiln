@@ -28,17 +28,25 @@ How far the links reach stopped a run too. Kiln used to follow the links inside 
 
 A broken link in the requirements is the agent's to deal with, during the phase, like any other detail in the documents.
 
-- [ ] **AC-LINK-01 — A broken link never stops Kiln.** When a local Markdown link in one of the PRD's own documents cannot be followed, Kiln carries on as if the link were not there: at setup, when it starts the first phase, after a handback, on restart and on Check again. A link cannot be followed when its target is not in the repository, is outside the repository, is reached through a symbolic link, or is not a file, or when the link itself can't be read as a path. A run already stopped on such a link continues on its next Check again. Kiln no longer stops for linked documents; required documents stay as AC-LINK-02 says.
+- [ ] **AC-LINK-01 — A broken link never stops Kiln.** When a local Markdown link in one of the PRD's own documents cannot be followed, Kiln carries on as if the link were not there: at setup, when it starts the first phase, after a handback, on restart and on Check again. A link cannot be followed when its target is not in the repository, is outside the repository, is reached through a symbolic link, or is not a file, or when the link itself can't be read as a path. A `Superseded by:` or `Replaces:` pointer whose line names the repository its document is in counts as such a link when the document isn't in the PRD's own repository (AC-LINK-02). A run already stopped on such a link continues on its next Check again. Kiln no longer stops for linked documents; required documents stay as AC-LINK-02 says.
 - [ ] **AC-LINK-02 — The documents Kiln runs on still stop it.** Kiln stops, as it does today, for each case in the table. Nothing else about following links stops it.
 
   | Case | Why it still stops |
   |---|---|
   | The PRD, the technical design or the phase documents are missing, there are two PRDs, or the technical design or assumptions are there under both names | Kiln reads these to know what to build |
   | The phase plan does not read: a phase number Kiln can't read, a `## Split into` row with no file, a phase file no parent lists | Kiln can't choose the next phase |
-  | A `Superseded by:` or `Replaces:` pointer in one of the PRD's own documents names a file that is not there | The pointer says which requirement is in force |
+  | A `Superseded by:` or `Replaces:` pointer in one of the PRD's own documents names a file that is not there, and its line names no repository for it | The pointer says which requirement is in force, and the path is most likely mistyped |
   | One of the PRD's own documents is a symbolic link | Kiln reads only real files in the repository |
   | A document exists but can't be read, such as for its permissions | The computer has a problem the agent would also hit |
   | A document changes while Kiln reads it | Kiln reads again, as today |
+
+  The stop for a pointer names the missing file and the document whose line points at it, and says how to name another repository.
+
+  A PRD can change behavior that another repository's PRD defined. Its pointer line then names that repository in backticks, in any of these forms, and Kiln starts whether or not it can find the document:
+
+  - ``Replaces: AC-RETENTION-02 in the `billing-service` repository's `docs/event-history.md` ``
+  - ``Replaces: AC-RETENTION-02 in `docs/event-history.md` in the `billing-service` repository``
+  - ``Replaces: `billing-service` repository, `docs/event-history.md`, §Retention``
 
   The PRD's own documents are the PRD, technical design, assumptions and phase documents in its directory. A link or pointer inside a document Kiln reached by a link is not followed (AC-LINK-06), so it can't stop Kiln.
 
@@ -54,6 +62,7 @@ The agent needs to know about a broken link, because it may need that document. 
 
 - [ ] **AC-LINK-03 — Each phase session is told which links Kiln could not follow.** While a link in one of the PRD's own documents cannot be followed, the prompt for each phase session names it: the document that has it, the link as written, and why Kiln could not follow it. The prompt says Kiln did not read that document, and asks the agent to find it if the phase needs it and to say in its final message when the phase needs a document it can't find. A phase session whose documents have no such link gets no such text.
 - [ ] **AC-LINK-04 — Documents found lists the links Kiln did not follow.** When the plan has a link Kiln cannot follow, the Documents found screen lists it under **What Kiln found** as **Linked documents**, with a neutral mark rather than a passed or failed one, after the phase plan: the line "N not followed. Kiln starts anyway and tells the agent.", then each link's target as Kiln resolved it and the document that links to it. It is not one of the passed checks, and Start stays available. With no such link, the item does not appear.
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the links stand in the Settings tab's Branch section; the rest remains)
 - [ ] **AC-LINK-05 — Nothing else changes on screen.** No stop, waiver, warning marker, phase-row label or count of waived checks appears for a link Kiln could not follow, during the run or after it.
 
 ## Mockup

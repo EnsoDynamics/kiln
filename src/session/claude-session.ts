@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { sessionDirectory, sessionStorageKey, readSessionRecord, writeSessionRecord, type AccountIdentity, type SessionRecord, type SessionRun } from "../state/records.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
+import { AgentActivity } from "./agent-activity.js";
 import { isPartialDelta, SessionOutputReader, type OutputLine, type PartialText, type StreamEvent } from "./session-output.js";
 import { isModelResponse, sleepInterruption, type SavedEvent } from "./run-verdict.js";
 import { usageLimitRefusal } from "./usage-limit.js";
@@ -23,6 +24,7 @@ import { requiredBackgroundWorkPrompt } from "./prompts.js";
 import { endOwnedLaunch, LAUNCH_CONTROLS, LAUNCH_STOPPED_FIRST, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { priorTranscript, reconcileClaudeHandoff, reopenRefusal } from "./claude-handoff.js";
 import { claudeConfigFolder } from "./transcripts.js";
+import { toolQuestion } from "./session-question.js";
 
 /**
  * The flags every session gets (technical design, "Starting a phase's session"), plus an
@@ -229,8 +231,9 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
 
   const savedLines = readJsonLines<OutputLine>(files.output);
-  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}), ...(options.mergesBack ? { mergesBack: true } : {}) });
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}), ...(options.mergesBack ? { mergesBack: true } : {}), folder: options.cwd });
   reader.restoreCommits(savedLines);
+  reader.activity = new AgentActivity(savedLines);
   reader.steps = [...record.steps];
   reader.lastSkill = record.lastSkill;
   options.onReader?.(reader);
@@ -260,6 +263,8 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   let parentQuota = false;
   let zeroUsageResult = false;
   let otherWorkPossible = false;
+  /** What the session asked through its question tool, while no tool call and no message from the person has come after it: nobody answers it, so a session that then ends has ended on it. */
+  let asked: unknown;
   let args = options.args;
   let code: number | null;
   let signal: NodeJS.Signals | null;
@@ -390,6 +395,11 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
       void maybeDrain();
     }
     if (isModelResponse(event)) modelResponses.push(at);
+    if (sameSession && event.parent_tool_use_id === null) {
+      const calls = event.type === "assistant" && Array.isArray(content) ? content.filter(block => block?.type === "tool_use") : [];
+      if (calls.length) asked = calls.at(-1)!.name === "AskUserQuestion" ? calls.at(-1)!.input : undefined;
+      else if (event.type === "user" && (typeof content === "string" || Array.isArray(content) && content.some(block => block?.type === "text"))) asked = undefined;
+    }
     if (event.type === "rate_limit_event" || event.type === "assistant") limitEvents.push({ at, event });
 
     const stepsBefore = reader.steps.length;
@@ -417,6 +427,8 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
       run.result = { subtype: String(event.subtype ?? ""), isError: run.result?.isError === true || event.is_error === true };
       if (typeof event.result === "string") run.result.text = event.result;
       if (typeof event.terminal_reason === "string") run.result.terminalReason = event.terminal_reason;
+      const question = asked === undefined ? undefined : toolQuestion(asked);
+      if (question) run.question = question; else delete run.question;
       changed = true;
     }
     if (changed) saveRecord();

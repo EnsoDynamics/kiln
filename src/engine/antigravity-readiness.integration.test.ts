@@ -70,6 +70,6 @@ it("keeps a saved family the account no longer offers in view, and holds Start u
   const why = "Antigravity CLI doesn't offer Gemini Carbon on this account.";
   // The saved choice still shows on its row, marked as one that can't run.
   expect(buildSnapshot(engine).settings.models.audits).toMatchObject({ choice: { agent: "Antigravity CLI", modelName: "Gemini Carbon", effort: "high" }, choices: [{ slot: 0, choice: { modelName: "Gemini Carbon" }, standing: "skipped", why }] });
-  expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: false, status: 409, reason: `The audits run on Antigravity CLI · Gemini Carbon · high from Model defaults (Audits row): ${why} Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.` });
+  expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: false, status: 409, reason: `The audits run on Antigravity CLI · Gemini Carbon · high from Model defaults (Audits row): ${why} Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan.` });
   expect(engine.record.startedAt).toBeUndefined();
 });

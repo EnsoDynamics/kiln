@@ -6,7 +6,8 @@
 import type { RepositoryEntry } from "../state/records.js";
 import type { GitContext } from "./git-reads.js";
 import type { FoundRepository } from "./repositories.js";
-import { resolveNames, type Located, type NamedRepository, type Question, type Reached } from "./repository-finding.js";
+import { questionSentence, resolveNames, type Located, type NamedRepository, type Question, type Reached } from "./repository-finding.js";
+import type { PendingRepository } from "./preflight.js";
 import { readinessProblem } from "./stop-questions.js";
 import { extractPreparation } from "./preparation-documents.js";
 import { isAncestorOf } from "../plan/phase-ids.js";
@@ -66,7 +67,7 @@ export function planNames(phases: { fileName: string; repositories: string[] }[]
  * Resolves the plan's names and gives each repository not yet set up its name, the PRD's
  * repository and the entries already written counted first.
  */
-export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<{ named: NamedRepositoryRow[]; problems: string[]; entries: string[]; byName: Map<string, PlanReach> }> {
+export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<{ named: NamedRepositoryRow[]; problems: string[]; entries: string[]; byName: Map<string, PlanReach>; /** The names, as written, whose repository Kiln can't use, each with a line in `problems`. */ unusable: string[] }> {
   const names = planNames(input.phases, input.prd.name);
   const resolution = await resolveNames({
     git: input.git,
@@ -85,7 +86,9 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     { shortName: input.prd.name, addressPath: input.prd.github, prd: true },
     ...weighed.map((repository) => ({ shortName: repository.shortName, addressPath: repository.addressPath })),
   ]);
-  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map() };
+  // Where no name could be given, whatever isn't the PRD's or an entry can't be used.
+  const unusable = names.filter(({ name }) => { const kind = resolution.byName.get(name)?.kind; return kind === "problem" || !given.ok && kind === "repository"; }).map(({ name }) => name);
+  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map(), unusable };
   const rows = resolution.repositories.map((repository): NamedRepositoryRow => {
     // One left out is not named here: it is named when it is set up, before the phase that names it.
     const index = weighed.indexOf(repository);
@@ -111,7 +114,50 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     byName.set(writtenName, { kind: "repository", row });
     if (!named.includes(row)) named.push(row);
   }
-  return { named, problems: resolution.problems, entries: resolution.entries, byName };
+  return { named, problems: resolution.problems, entries: resolution.entries, byName, unusable };
+}
+
+/**
+ * The repositories the leaves still to build name that aren't set up, each once, with the first
+ * such leaf that names it, itself or through a split record above it: the leaf Kiln adds it before
+ * (multi-repo AC-ADD-04), or the one that stops on a name Kiln can't reach. `leaves` are the
+ * leaves still to build, in plan order; `resolution` is {@link resolvePlanRepositories}' reading
+ * of the same plan.
+ *
+ *   pendingRepositories(leaves, plan.phases, "shop", entries, resolution)
+ *   // [{ name: "returns-api", addressPath: "acme/returns-api", checkout: "/code/acme/returns-api", phase: "1" }]
+ */
+export function pendingRepositories(
+  leaves: { id: string }[],
+  phases: { id: string; repositories: string[] }[],
+  prdName: string,
+  entries: RepositoryEntry[],
+  resolution: { byName: Map<string, PlanReach>; problems: string[] },
+): PendingRepository[] {
+  const pending: PendingRepository[] = [];
+  const seen = new Set<string>();
+  const add = (key: string, one: PendingRepository) => { if (!seen.has(key)) { seen.add(key); pending.push(one); } };
+  for (const leaf of leaves) {
+    const naming = phases.filter((phase) => phase.id === leaf.id || isAncestorOf(phase.id, leaf.id));
+    for (const written of naming.flatMap((phase) => phase.repositories)) {
+      if (written === prdName) continue;
+      const unreached = (problem: string) => add(`written ${written.toLowerCase()}`, { name: written, phase: leaf.id, problem });
+      const reached = resolution.byName.get(written);
+      // No reading of any name: the names couldn't be given, and the resolution says why.
+      if (reached === undefined) { if (resolution.problems.length) unreached(resolution.problems.join(" ")); continue; }
+      if (reached.kind === "prd") continue;
+      if (reached.kind === "problem") { unreached(reached.problem); continue; }
+      if (reached.kind === "entry") {
+        const entry = entries.find((one) => one.name === reached.name);
+        if (entry && entry.setupCompletedAt === undefined) add(`name ${entry.name}`, { name: entry.name, phase: leaf.id, addressPath: entry.github, checkout: expandHome(entry.mainCheckoutPath) });
+        continue;
+      }
+      const { row } = reached;
+      if (row.found) add(`name ${row.name}`, { name: row.name, phase: leaf.id, addressPath: row.found.github, checkout: expandHome(row.found.mainCheckoutPath) });
+      else unreached(questionSentence(row.question!));
+    }
+  }
+  return pending;
 }
 
 /** What one name as written on the plan reached, with Kiln's name for a repository not set up. */

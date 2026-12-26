@@ -12,8 +12,6 @@ let server: LocalServer | undefined;
 let chrome: HeadlessChrome | undefined;
 afterEach(async () => { await chrome?.close(); await server?.close(); await h?.cleanup(); chrome = undefined; server = undefined; h = undefined; });
 
-/** Sets a select to a value as a person picking it would. */
-const pick = (page: BrowserPage, scope: string, index: number, value: string) => page.evaluate(`(() => { const select = document.querySelectorAll(${JSON.stringify(`${scope} select`)})[${index}]; select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
 /** Presses the first button with this text inside the scope. */
 const press = (page: BrowserPage, scope: string, label: string) => page.evaluate(`(() => { const button = [...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled); button.click(); return true; })()`);
 const hasButton = (scope: string, label: string) => `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].some(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled)`;
@@ -33,22 +31,26 @@ it("changes this PRD's Audits choice, not a phase's, from a planned Delivery aud
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
 
-  const audit = `li[data-phase="planned-delivery-audit"]`;
+  const audit = `li[data-plan-row="planned-delivery-audit"]`;
   await page.waitFor(hasButton(audit, "Change"));
   // Before the change it will run on Model defaults' Audits first choice, Claude Code · Opus · high.
-  expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(audit)}).innerText`)).toContain("Claude Code · Opus 5.5 · high");
+  expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(audit)}).innerText`)).toMatch(/Opus 5\.5 · high\s+Claude Code\s+Change/);
   await press(page, audit, "Change");
-  await page.waitFor(`document.querySelectorAll(${JSON.stringify(`${audit} select`)}).length === 2`);
-  await pick(page, audit, 0, "sonnet");
-  await pick(page, audit, 1, "low");
+  await page.waitFor(`document.querySelector('${audit} [data-model-editor]') !== null`);
+  // Each pick is saved as it is made; Done only closes the editor.
+  const audits = () => { const choice = h!.engine.record.settings.modelChoices.audits; return choice === "default" ? undefined : choice; };
+  await page.click(`${audit} [data-model-editor] [data-value="sonnet"]`);
+  await waitFor(() => audits()?.model === "sonnet");
+  await page.waitFor(`document.querySelector('${audit} [data-model-editor] [data-value="low"]:not(:disabled)') !== null`);
+  await page.click(`${audit} [data-model-editor] [data-value="low"]`);
+  await waitFor(() => audits()?.effort === "low");
   await press(page, audit, "Done");
-  await waitFor(() => h!.engine.record.settings.modelChoices.audits !== undefined);
   // The row's Change sent target `audits`: the PRD's Audits choice changed, and no phase's.
   expect(h.engine.record.settings.modelChoices.audits).toEqual({ agentId: "claude_code", model: "sonnet", effort: "low" });
   expect(h.engine.record.settings.modelChoices.phases).toEqual({});
   expect(h.engine.commands.all().at(-1)?.instruction).toMatchObject({ action: "model", inputs: { agent_id: "claude_code", model: "sonnet", effort: "low" } });
   expect(h.engine.commands.all().at(-1)?.instruction.inputs).not.toHaveProperty("phase");
   // The Test audit row, which shares the Audits choice, shows it too.
-  await page.waitFor(`document.querySelector('li[data-phase="planned-test-audit"]').innerText.includes("Sonnet 5.5")`);
-  expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(audit)}).innerText`)).toMatch(/Claude Code · Sonnet 5\.5 · low\s*Changed by you · Use the default/);
+  await page.waitFor(`document.querySelector('li[data-plan-row="planned-test-audit"]').innerText.includes("Sonnet 5.5 · low")`);
+  expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(audit)}).innerText`)).toMatch(/Sonnet 5\.5 · low\s+Claude Code\s+Changed by you/);
 }, 60_000);

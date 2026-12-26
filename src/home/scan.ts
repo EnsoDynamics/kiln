@@ -12,6 +12,7 @@ import { basename, join, posix, resolve } from "node:path";
 import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { featureNameFor } from "../prd-location.js";
+import { prdTitle, sourceTitle } from "../requirements/source-title.js";
 import { readPhasePlan, leavesOf, cancelledLeavesOf, structureOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { recordedName } from "../engine/plan-repositories.js";
 import { prdDeliveries } from "../engine/prd-deliveries.js";
@@ -21,7 +22,7 @@ import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
 import { findLanding, type Landing, type SavedReceipt } from "./landing.js";
 import { auditsSettled, runAudits, TURNED_OFF, wholeBuildAudits, type AuditCurrentness, type AuditSteps } from "./audits.js";
 import { handRunStanding, handRunStandingRead, repositoriesElsewhere } from "./hand-run-standing.js";
-import { blobsAt, cached, contains as commitContains, filesAt, isCached, showAt, text } from "../requirements/commit-reads.js";
+import { blobsAt, cached, contains as commitContains, filesAt, isCached, prdFoldersAt, readFolderTrees, showAt, sourceFoldersNamedAt, text } from "../requirements/commit-reads.js";
 import { heldAgainst, lineCopy, sharedBranchOf, tipsOf as tipsIn } from "../requirements/line-copy.js";
 import { ignoredFiles, savedTimes, uncommittedFiles } from "./source-files.js";
 import { auditCurrentness } from "../audit/admission.js";
@@ -38,6 +39,7 @@ import { sessionCommand } from "./session-command.js";
 import { activityKeyKind, isAfterDeliveryKey } from "../state/activity-keys.js";
 import { DELIVERY_TITLE, MERGE_TITLE, PLAN_PUSH_TITLE, PR_TITLE, phaseName } from "../engine/run-words.js";
 import { PREFLIGHT_TITLE } from "../engine/preflight.js";
+import { recordedStageNumber, unnamedStage } from "../engine/run-facts.js";
 import { deliveryEnabled } from "../engine/development-delivery.js";
 import { recordedAuditName } from "../audit/audit-names.js";
 import { limitSentence } from "../session/usage-limit.js";
@@ -261,6 +263,13 @@ function activityName(record: PrdRecord, key: string): string {
   return named ? `Phase ${key}` : phaseName(key).charAt(0).toUpperCase() + phaseName(key).slice(1);
 }
 
+/** The activity a pause holds, in a sentence as the run's header names it: a numbered stage by its number, and nothing for feedback or a review made again (Kiln Follow Your Run UI AC-JOURNEY-04). */
+function heldName(record: PrdRecord, key: string): string | undefined {
+  if (unnamedStage(record, key)) return undefined;
+  const number = recordedStageNumber(record, key);
+  return number ? `stage ${number}` : activityName(record, key).replace(/^Phase /, "phase ");
+}
+
 /** A run's header in one line of words, as its page's state row and line read: "Waiting for usage · Phases 3 and 4 · up to 2 at once · nothing else can start yet". */
 const headerWords = (header: { label: string; subject?: string; additions: readonly string[] }) => [header.label, ...header.subject ? [header.subject] : [], ...header.additions].join(" · ");
 /** A Pause now hold, read as the run's own header reads it: a takeover hold of any kind except delivery recovery (technical design, "Placing"). */
@@ -290,8 +299,8 @@ export const homeLineId = (checkout: string, path: string): string => `${encodeU
  * may interrupt it (Kiln Run It Again AC-LIVE-01). `goingOn`: the run waits for the person while a step of it goes on, which an
  * exit interrupts too (Kiln Run It Again AC-HOLD-02). A run that doesn't answer can't be read.
  *
- *   runActivity(record, { state: "working", feature: "implementing", line: { working: true, doing: { text: "Implementing phase 3" }, … } })
- *   // { ownLine: true, state: "working", doing: { kind: "working", words: "Implementing phase 3" } }
+ *   runActivity(record, { state: "working", feature: "implementing", line: { working: true, doing: { text: "Running phase 3" }, … } })
+ *   // { ownLine: true, state: "working", doing: { kind: "working", words: "Running phase 3" } }
  */
 export function runActivity(record: PrdRecord | undefined, probe: RunProbe | undefined): { ownLine: boolean; state: "working" | "unconfirmed" | "unreadable" | "neither"; doing?: NonNullable<HomeItem["state"]>; goingOn?: NonNullable<HomeItem["goingOn"]> } {
   const ownLine = !!record && (!!record.prdDirectory || record.startedAt !== undefined);
@@ -405,10 +414,11 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
   // The names written on any branch: a PRD or initiative folder of the material's name hides it (AC-HOME-13, first row).
   const tips = [...new Set([...refs.local.values(), ...refs.remote.values()].map(ref => ref.tip))];
+  await readFolderTrees(git, cwd, tips);
   // Each folder, with the first tip it was found on: with no shared branch known, that is the copy a PRD is read from.
   const written = new Map<string, string>();
   for (const tip of tips) {
-    const listed = await cached(`dirs\0${cwd}\0${tip}`, async () => ((await text(git, cwd, ["ls-tree", "-d", "--name-only", tip, "--", "docs/prds/", "docs/changes/", "docs/initiatives/"])) ?? "").split("\n").filter(Boolean));
+    const listed = await prdFoldersAt(git, cwd, tip);
     for (const path of listed) if (!written.has(path)) written.set(path, tip);
   }
   const writtenName = (folder: string) => written.has(`docs/prds/${folder}`) || written.has(`docs/changes/${folder}`) || written.has(`docs/initiatives/${folder}`);
@@ -487,8 +497,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (mentioned) return mentioned;
     mentioned = new Set();
     for (const tip of tips) {
-      const names = await cached(`mentions\0${cwd}\0${tip}`, async () => ((await text(git, cwd, ["grep", "-I", "-h", "-o", "-E", "-e", "source-material/[^]/[:space:]`'\"()<>|*]+", tip, "--", "docs/"])) ?? "").split("\n").filter(Boolean).map(match => match.slice("source-material/".length).replace(/[.,;:!?]+$/, "")));
-      for (const one of names) mentioned.add(one);
+      for (const one of await sourceFoldersNamedAt(git, cwd, tip)) mentioned.add(one);
     }
     return mentioned;
   };
@@ -628,7 +637,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         continue;
       }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sourceName: local, sentence: "",
+      await addSource("ready", item(path, { title: sourceTitle(markdown) ?? words, where: `${path}/`, kind, sourceName: local, sentence: "",
         why: readySourceWhy({ kind, where: `${path}/`, folder, shared }) }));
       continue;
     }
@@ -782,7 +791,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   // With no shared branch known, every PRD folder on any branch is listed, read from the first branch found holding it that another run didn't start: a PRD drafted on a run's branch is that run's line (AC-GROUP-01).
   const firstFree = new Map<string, string>();
   if (!shared) for (const ref of [...refs.local.values(), ...refs.remote.values()]) {
-    for (const path of await cached(`dirs\0${cwd}\0${ref.tip}`, async () => ((await text(git, cwd, ["ls-tree", "-d", "--name-only", ref.tip, "--", "docs/prds/", "docs/changes/", "docs/initiatives/"])) ?? "").split("\n").filter(Boolean))) {
+    for (const path of await prdFoldersAt(git, cwd, ref.tip)) {
       if (!/^docs\/(?:prds|changes)\/[^/]+$/.test(path) || firstFree.has(path) || runBranches.some(other => other.branch === ref.name && other.work !== ownWork(path))) continue;
       firstFree.set(path, ref.tip);
     }
@@ -820,7 +829,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (!names.includes(`${folder}-prd.md`) && !running) continue;
     const read = (fileName: string) => fromWorktree ? (existsSync(join(worktree!, directory, fileName)) ? readFileSync(join(worktree!, directory, fileName), "utf8") : "") : commit ? showAt(git, cwd, commit, `${directory}/${fileName}`) : "";
     const prd = await read(`${folder}-prd.md`);
-    const title = titleOf(prd, /^PRD:\s*/i) ?? featureNameFor(folder);
+    // A run from source material goes by its PRD's title once the PRD is written, whatever name its record still holds.
+    const written = running?.origin && running.origin.kind !== "prd" ? prdTitle(prd) : undefined;
+    const title = written ?? running?.featureName ?? prdTitle(prd) ?? featureNameFor(folder);
     const summary = summaryOf(prd);
     const phaseNames = names.filter(isPhaseFileName);
     let leaves: PlannedPhase[] = [];
@@ -937,13 +948,14 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       } else if (row === "needs_you") {
         state = { kind: row, words: "Needs you" };
         const stop = begun ? recordedStop(begun) : undefined;
+        const unprepared = !stop && !!probe?.line?.preparation_stopped;
         const which = stop ? activityName(begun!, stop.key) : "The run";
         // During the build every stop gives the count: a phase, the preflight, an audit, the pull request, the merge or a billing hold (AC-TRACK-03).
         const count = building && !builtWhole ? `, with ${builtCount}` : "";
         const where = building && stop && activityKeyKind(stop.key) === "phase" ? `Build stopped in phase ${stop.key}${count}.` : stop?.ownStep ? `${which} is committed${count}.` : `${which} stopped${count}.`;
         // While phases run side by side the line names the phases stopped, or the stop of the whole run, as the run's header does (Kiln Parallel Phases AC-PAGE-03).
         const header = probe?.line?.header;
-        needsWords = homeNeedsLine(`${where}${stopWords(stop)}`, header);
+        needsWords = unprepared ? "Preparing the new phases stopped. Open it and retry the preparation." : homeNeedsLine(`${where}${stopWords(stop)}`, header);
       } else state = { kind: row, words: "Ready to merge" };
     } else if (group !== "finished" && placed.state) state = placed.state;
 
@@ -1021,7 +1033,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
     const finished = group === "finished" ? { build: builtWhole ? "whole" as const : "phased" as const, phases: leaves.length, ...(cancelled ? { cancelled } : {}), sharedBranch: base!,
       ...(await landingSettled({ tip: commit!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
-    const item: HomeItem = { id: homeLineId(cwd, path), repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
+    const item: HomeItem = { id: homeLineId(cwd, path), repository: name, checkout: cwd, title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
       ...(state ? { state } : {}), ...(lineBranch ? { branch: lineBranch } : {}), ...(evidenceBranch && !begun ? { startBranch: evidenceBranch.name } : holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.goingOn ? { goingOn: placed.goingOn } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),
@@ -1430,11 +1442,12 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const working = activity.state === "working";
     const unconfirmed = activity.state === "unconfirmed";
     const hold = pauseNowHold(record);
-    const paused = live ? live.line ? live.line.paused : feature === "paused" : !!hold?.releasedAt;
+    // Work a restart left part-way waits for Resume Kiln, a merge's or a push's after delivery too, where the run itself is over.
+    const paused = live ? live.line ? live.line.paused || live.line.words?.kind === "interrupted" : feature === "paused" : !!hold?.releasedAt;
     // A stop saved by a run that isn't running, from before its branch was merged into the shared branch, is settled by that merge; a plan push comes after the merge, so its stop still counts (AC-GROUP-01).
     const saved = !live && !!record && !hold ? recordedStop(record) : undefined;
     const settled = !!saved && input.mergedFromRunBranch && activityKeyKind(saved.key) !== "plan_push";
-    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" : !!saved && !settled);
+    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" || !!live.line?.preparation_stopped : !!saved && !settled);
     const reviewReady = live ? feature === "early_review" || feature === "final_review" : !!running && (running.requirements?.phase === "early_review" || running.requirements?.phase === "final_review");
     let folderMissing = live ? feature === "folder_missing" : false;
     if (!live && !unreadable && running?.setupCompletedAt !== undefined) {
@@ -1447,12 +1460,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const workedSince = !!asideAt && !!input.work && latestActivity(input.work) > asideAt;
     if (workedSince) scan.workedSinceAside.push({ checkout: cwd, path: input.path });
     const place: PlaceFacts = { unreadable, everyPhaseBuilt: input.everyPhaseBuilt, merged: !input.noShared && input.merged, working, unconfirmed, stoppedAtNeedsYou, reviewReady, onlyMergeLeft, folderMissing, roundPartWay: input.roundPartWay, setAside: !!asideAt && !workedSince };
+    const held = !hold?.releasedAt ? undefined : record ? heldName(record, hold.target.activityKey) : "the activity";
     let state: HomeItem["state"];
     if (unreadable) state = { kind: "unreadable", words: "Kiln can't read its state", ...(probe?.address ? { address: probe.address } : {}) };
     else if (activity.doing) state = activity.doing;
     else if (paused && live?.line?.header) state = { kind: "paused", words: headerWords(live.line.header) };
-    else if (paused && live?.line?.pausing) state = { kind: "paused", words: live.line.pausing };
-    else if (paused) state = { kind: "paused", words: hold?.releasedAt ? `Paused in ${record ? activityName(record, hold.target.activityKey).replace(/^Phase /, "phase ") : "the activity"}` : "Paused" };
+    else if (paused && live?.line?.words) state = { kind: "paused", words: live.line.words.label };
+    else if (paused) state = { kind: "paused", words: held ? `Paused in ${held}` : "Paused" };
     else if (live && feature === "not_started") state = { kind: "not_started", words: "Open, not started" };
     // A run that finished its current step and holds until the waiting home exits (technical design, "What a line says", A held line).
     else if (live?.line?.held) state = { kind: "held", words: "Step finished · ends when the home screen exits" };

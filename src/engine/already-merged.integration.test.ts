@@ -10,6 +10,7 @@ import { readPrdRecord } from "../state/records.js";
 import { formatDecisionLine } from "../underway-output.js";
 import { terminalColors } from "../terminal-output.js";
 import { buildSnapshot } from "./snapshot.js";
+import type { DeliveryCheckpoint, DevelopmentLedger } from "../state/development-delivery.js";
 import { runPullRequestChecks, type PullRequestCheckInput } from "./checks.js";
 
 let sandbox: Sandbox | undefined;
@@ -159,5 +160,15 @@ describe("completion after independently merged work", () => {
     expect(buildSnapshot(engine).mergedBranches?.[0]).toMatchObject({ repository: "acme-shop", base: "develop" });
     expect(readPrdRecord(h.stateDirectory)?.mergedBranches).toEqual(engine.record.mergedBranches);
     if (route !== "restart") expect(h.events.some(event => event.kind === "pull_request" && event.event === "completed")).toBe(true);
+    // The header names a branch that got work by early merges alone, which no finished branch or pull request records (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const into = () => buildSnapshot(engine).header!.beside?.value;
+    expect(into()).toBe("Into develop");
+    delete engine.record.mergedBranches;
+    const early = { target: { repository: "github.com/acme/acme-shop", baseBranch: "release" }, merge: {} } as DeliveryCheckpoint;
+    engine.record.developmentDelivery = { assessments: [], checkpoints: [early] } as unknown as DevelopmentLedger;
+    expect(into()).toBe("Into release");
+    // One planned and never merged names nothing.
+    delete early.merge;
+    expect(into()).not.toContain("release");
   });
 });

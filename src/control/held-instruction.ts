@@ -57,6 +57,7 @@ export function instructionWords({ action, inputs, phase }: Pick<Instruction, "a
     case "waive-and-advance": return { label: `Mark complete${step}`, whether: "the step was marked complete" };
     case "reply": return { label: `Send a reply${step}`, whether: "the reply was sent" };
     case "resume": return { label: `Resume${step}`, whether: session };
+    case "resume-all": return { label: "Resume every paused phase", whether: "the phases went on" };
     case "carry-on": return { label: `Carry on in a new session${step}`, whether: session };
     case "start-again": return { label: `Start again${step}`, whether: session };
     case "run-audit-again": return { label: `Run the ${auditIn(target)} again`, whether: session };

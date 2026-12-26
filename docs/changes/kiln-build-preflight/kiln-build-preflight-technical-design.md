@@ -87,6 +87,8 @@ The session uses the run's agent, model and effort, and the same session folder 
 
 The prompt is a new externalized template, `prompts/preflight-session.txt`. It says to run the installed `build-preflight` skill on the governing PRD (Claude Code invokes the skill; Codex reads the pinned source in full, as the audit prompt has it), to follow the skill exactly, and to end with the skill's report as the final message, its fixed first line first with nothing before it. It lists the assigned worktrees and feature branch and authorizes no change there: the skill changes no file, and the session is to change, stage, commit and push nothing, and to leave any uncommitted changes in the worktrees exactly as they are, never stashing, resetting or cleaning them; the preflight can run ahead of an interrupted phase whose work is uncommitted. Those limits bind the session Kiln runs. The prompt says that a person who later reopens the conversation in a terminal may direct any change there, as the skill provides, so a conversation about an item is never refused on Kiln's account. It gives no pinned CLI and no report path. Every resume of a preflight session by Kiln (a sleep interruption, the end of a usage-limit wait) carries a new kind-specific tail, `prompts/resume-carry-on-preflight.txt`, in the place the phase, audit and pull-request tails take today: carry on with the preflight only and end with the skill's report as the final message, its fixed first line first. Without it a resumed session gets the phase tail and may end on a message Kiln reads as no report. The resumed run's final message is read the same way. Kiln never resumes a preflight session with a person's words (The Preflight Stop).
 
+The prompt also lists the repositories the plan names that are not set up when the session launches. A run that began at a requirements stage, or a plan that gained a repository after Start, has such repositories until the phase that names each one starts (multi-repo AC-ADD-04). Without the list, a session reads phases that change repositories its assignment lacks and reports adding them as an item, though Kiln adds each one itself. At each fresh preflight session's launch Kiln reads the plan, reaches its names as the additions before a phase reach them (find repositories anywhere, "Names"), changing nothing, and saves those the phases still to build name on the activity as `pending`, so every prompt built for that session is the same, `kiln status`'s included. For a repository Kiln found, the prompt gives its name, its address path, its own checkout and the first phase that names it, and says that Kiln creates the feature branch there, from `develop` on its origin or else from origin's default branch, and adds its worktree to the workspace before that phase, as part of the build, and that the phase stops at Needs you only if Kiln can't do so then, as when the branch already exists there or origin can't be reached. For a name Kiln could not reach, it gives what Kiln found and the phase that will stop on it at Needs you. The two blocks are templates of their own, `prompts/preflight-pending-repositories.txt` and `prompts/preflight-unreachable-repositories.txt`, each left out when it has no line. Kiln still decides nothing about what is checked: the prompt states what the build will do, and the skill sorts it.
+
 The prompt carries neither the branch catch-up sentences nor the adopted-worktree note, and the preflight marks no catch-up as told. The test of whether a conversation has begun, which decides the adopted-worktree note, ignores preflight keys, so the first session after the preflight still gets both.
 
 Commits a person makes in a preflight's terminal conversation are theirs to push and are not tracked as a range of their own. Ahead of an interrupted phase they follow that phase's start commit and show among that phase's commits; ahead of a fresh phase they come before its start commit. Both are display only.
@@ -116,6 +118,8 @@ Otherwise, wherever Kiln would run an activity's done check on a preflight key (
 "Goes on" always means the same thing: the loop continues into its ordinary next-activity choice, which gives the activity the preflight came before.
 
 ## The Preflight Stop (AC-PREFLIGHT-03)
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Card, §Going On Without a Fix and §A New Session's Instructions (a card on the run page, the names of its two buttons, a question before going on, and a new session when its conversation is gone).
 
 An `items` outcome records a stop of a new kind, `preflight`, carrying one failing check, **Preflight**, whose items are the extracted items in the session's order (kind `other`, keyed by item text). The check is marked as the stop's reason, so the page shows no completion checks and the existing "nothing to check yet" rules apply.
 
@@ -200,6 +204,7 @@ Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-u
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §When an Activity Starts (the preflight runs on the Audits choice, not the run's agent, model and effort; skill presence before Start is read for the preflight's own agent; `preflight.planned` gains `model`, and the planned Preflight row shows the Audits choice).
 
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Screens (a marked phase's Needs you page gains the question below the card for how its session ended, with the planned-as-needing-you card still first)
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Plan (one Preflight row, first in Phases, however often it runs).
 
 Build arrangement and wording from the approved mockup; the numbers are its states.
 
@@ -225,6 +230,7 @@ PreflightActivity:
   activityId, sequence, createdAt, trigger
   before?: <activity key>                    — set at allocation when the mark is consumed ahead of an interrupted or waiting session
   skill?: { name, path, digest }             — replaced at each fresh session's launch; absent when it could not be resolved
+  pending?: PendingRepository[]              — the repositories the phases still to build name that are not set up; replaced at each fresh session's launch, absent when there are none
   result?: {                                 — only what a session's run produced; absent when Kiln marked the preflight complete before any report was read; clearing and finality: The Preflight Stop
     outcome: ready | items | no_report
     at: ISO-8601
@@ -233,6 +239,11 @@ PreflightActivity:
     items?: string[]
     reason?: string                          — for no_report when its last attempt launched no session
   }
+
+PendingRepository:
+  name, phase                                — Kiln's name for it, or the name as the plan writes it; the first phase still to build that names it
+  addressPath, checkout                      — when Kiln found it: `<owner>/<name>` and its own checkout
+  problem                                    — when Kiln could not reach it: what Kiln found
 
 ExecutionActivity.kind: … | preflight
 StopKind:               … | preflight

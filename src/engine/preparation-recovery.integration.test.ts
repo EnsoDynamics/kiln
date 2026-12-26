@@ -4,6 +4,7 @@ import { afterEach, expect } from "vitest";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrdRecord } from "../state/records.js";
+import { buildSnapshot } from "./snapshot.js";
 import { preparationDigest } from "./preparation-state.js";
 import { git } from "../test-support/git-repositories.js";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
@@ -12,7 +13,10 @@ import { cleanUpPreparation, fixture, h, nativeIt, restartCommand } from "../tes
 afterEach(cleanUpPreparation);
 
 nativeIt("retains the verified checkpoint across pause/restart and admits implementation once", async () => {
-  const f = await fixture(); await f.accept(); expect(h.engine.pause()).toMatchObject({ ok: true }); await f.submit();
+  const f = await fixture(); await f.accept(); expect(h.engine.pause()).toMatchObject({ ok: true });
+  // The page says where that pause holds, before the phase's own work (Kiln Follow Your Run UI AC-PAUSE-02).
+  expect(buildSnapshot(h.engine).pause.words!.pending).toBe("Kiln pauses when phase 9 has prepared what it needs. It starts its own work once you resume.");
+  await f.submit();
   expect(h.engine.record.preparation!.stage).toBe("verification"); expect(h.engine.record.preparation!.verifiedCheckpoint).toBeDefined();
   expect(h.engine.record.pause.activeSince).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);
   // A previously verified checkpoint also bound the environment of the old test runner.
@@ -56,6 +60,28 @@ nativeIt("starts the preparation phase again with its own task (run restart AC-C
   expect(calls).toHaveLength(2);
   expect(calls[1]!.prompt).toBe(calls[0]!.prompt); expect(calls[1]!.prompt).toContain("preparation only");
   expect(h.engine.record.preparation).toMatchObject({ stage: "preparation" });
+}, 120_000);
+
+nativeIt("says which usage limit ended the preparation, when it resets and how to use another account (Kiln Follow Your Run UI AC-STOP-04)", async () => {
+  const f = await fixture(), resetsAt = Math.floor(Date.now() / 1000) + 3_600;
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Preparing." }, { refuse: { rateLimitType: "five_hour", resetsAt } }, { exit: 1 }] }] }));
+  await f.accept(); await h.engine.settled();
+  expect(h.engine.stoppedPhase()).toBe("9"); expect(h.engine.record.preparation).toMatchObject({ stage: "preparation" });
+  expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", limit: { resetsAt: new Date(resetsAt * 1000).toISOString() }, terminal: { also: { command: "claude auth login" } } });
+}, 120_000);
+
+nativeIt("shows what the preparation asked, also when Kiln was closed before it read the end of it (Kiln Follow Your Run UI AC-STOP-01)", async () => {
+  const f = await fixture(), asked = "Which branch holds the merged catalog work?";
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ result: `Nothing is prepared yet.\n\n\`\`\`kiln-question\n${asked}\n\`\`\`` }, { exit: 0 }] }] }));
+  await f.accept(); await h.engine.settled();
+  expect(h.engine.record.phases["9"]!.stop!.checks).toMatchObject([{ name: "Prerequisite preparation", passed: false }]);
+  expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", stop: { question: asked } });
+  // Its session ended and nothing was judged yet when Kiln was closed.
+  delete h.engine.record.phases["9"]!.stop; writePrdRecord(h.stateDirectory, h.engine.record);
+  h.engine.close(); h.engine = f.make(); await h.engine.prepare(); await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
+  await h.engine.decide(); await h.engine.start(); await h.engine.settled();
+  expect(buildSnapshot(h.engine).work![0]).toMatchObject({ state: "needs_you", stop: { question: asked } });
+  expect(h.claudeCalls()).toHaveLength(1);
 }, 120_000);
 
 nativeIt("carries on the preparation phase with its own task and the carry-on facts (run restart AC-CARRY-05)", async () => {

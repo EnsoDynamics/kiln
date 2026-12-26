@@ -37,14 +37,17 @@ describe("the Folder missing page, against its mockup (AC-LOOK-01)", () => {
       const blocked = which === "unknown";
       for (const [region, [mockup, view]] of Object.entries(REGIONS) as [keyof typeof REGIONS, readonly [string, string]][]) {
         if (blocked && ["starts", "willRun", "before"].includes(region)) continue;
-        const expected = flat(await drawn.evaluate<string>(MOCKUP_READS[region] ?? read(mockup)));
+        const drawnWords = flat(await drawn.evaluate<string>(MOCKUP_READS[region] ?? read(mockup)));
+        // Kiln Follow Your Run UI AC-KEEP-01: this page's models save as they are chosen, so its lead says so.
+        // The merge and the new phases are pressed for on the run page now, under the agent's short name (Kiln Follow Your Run UI AC-KEEP-01).
+        const expected = region === "setupLead" ? drawnWords.replace("nothing changes until", "the models save as you choose them; nothing else changes until") : drawnWords.replaceAll("on the finished page", "on the run page").replace("merge with claude code", "merge with claude");
         expect(expected.length, `${which}: ${region} is drawn`).toBeGreaterThan(0);
         expect(flat(await page.evaluate<string>(read(view))), `${which}: ${region}`).toBe(expected);
       }
       if (blocked) expect(flat(await page.evaluate<string>(read(".setup")))).toBe(flat(await drawn.evaluate<string>(read("#setup"))));
       else {
-        // The mockup's Agent, Model and Effort give way to the Models card and its two labelled settings (Kiln Phase Model Tiers AC-KEEP-01; Kiln Accounts and Usage AC-MODELS-01).
-        expect(await page.evaluate<string>(LABELS.view), `${which}: settings labels`).toBe((await drawn.evaluate<string>(LABELS.mockup)).replace("Agent|Model|Effort", "Models|Using|Fallbacks"));
+        // The mockup's Agent, Model and Effort give way to the Models tab's own table (Kiln Phase Model Tiers AC-KEEP-01; Kiln Follow Your Run UI AC-KEEP-01).
+        expect(await page.evaluate<string>(LABELS.view), `${which}: settings labels`).toBe((await drawn.evaluate<string>(LABELS.mockup)).replace("Agent|Model|Effort", "Models"));
         const help = (await page.evaluate<string>(HELP.view)).split("|");
         // Model and effort are no longer set here, so the help lines name keep-awake alone and drop the fixed agent (AC-KEEP-01).
         const kept = (await drawn.evaluate<string>(HELP.mockup)).split("|").filter(line => !line.includes("@") && !line.includes("Agent fixed for this PRD") && !line.includes("effort setting")).map(line => line.replace("model, effort and keep-awake can be changed later", "keep-awake can be changed later"));
@@ -56,7 +59,7 @@ describe("the Folder missing page, against its mockup (AC-LOOK-01)", () => {
         expect(await page.evaluate<string[]>(`[...document.querySelector(".setup").children].filter(e => e.matches(".label, .what, .deliver, .before")).map(e => (e.querySelector("h3, .eyebrow") ?? e).innerText.trim())`), `${which}: panel parts`).toEqual(await drawn.evaluate<string[]>(`[...document.querySelector("#setup").children].filter(e => e.matches(".kp-field-label, .kp-run")).map(e => (e.querySelector("h3, .kp-eyebrow") ?? e).innerText.trim())`));
         expect(flat(await page.evaluate<string>(read(".setup dl.fixed"))), `${which}: fixed rows`).toBe(flat(await drawn.evaluate<string>(read("#setup .kp-fixed"))));
         const switches = { mockup: `[...document.querySelectorAll("#setup .kp-check")].map(e => e.innerText).join("|")`, view: `[...document.querySelectorAll(".setup label.check")].map(e => e.innerText).join("|")` };
-        expect(flat(await page.evaluate<string>(switches.view)), `${which}: switches`).toBe(flat(await drawn.evaluate<string>(switches.mockup)));
+        expect(flat(await page.evaluate<string>(switches.view)), `${which}: switches`).toBe(flat(await drawn.evaluate<string>(switches.mockup)).replace("needs you then shows how", "its card then shows how"));
       }
       // The footer's second half, and the Check again button.
       expect(flat(await page.evaluate<string>(read(".footer")))).toBe(flat(await drawn.evaluate<string>(read(".kp-footer"))));

@@ -205,7 +205,7 @@ export function withUnknownNextStep(why: LineWhy, before: NextStep, after: NextS
 function runClause(state: NonNullable<HomeItem["state"]>): string {
   if (state.kind === "unreadable") return "is running, but Kiln can't read its state";
   if (state.kind === "unconfirmed") return "is open, and Kiln is checking whether its session is still running";
-  if (state.kind === "not_started") return "is open, and Start hasn't been pressed";
+  if (state.kind === "not_started") return "is open and hasn't been started";
   if (state.kind === "held") return "finished its step, and ends when the home screen exits";
   return `is ${state.words.charAt(0).toLowerCase()}${state.words.slice(1)}`;
 }

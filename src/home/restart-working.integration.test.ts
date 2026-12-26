@@ -61,7 +61,7 @@ darwin("places a Kiln restarted on a Pause now whose process has ended under Idl
   const scan = async () => (await scanRepository({ git: { git: "git", env: harness.env }, repository: { name: "acme-shop", path: harness.repository }, works: [work()], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } })).items[0]!;
   expect(soleHold(again.record)!.releasedAt).toBeUndefined();
   const probed = await probeRun(work());
-  expect(probed).toMatchObject({ feature: "needs_you", line: { working: false, held: false, paused: true, pausing: "Pausing phase 1" } });
+  expect(probed).toMatchObject({ feature: "needs_you", line: { working: false, held: false, paused: true, words: { kind: "pausing", label: "Pausing phase 1" } } });
   expect(probed.line).not.toHaveProperty("doing");
   expect(await scan()).toMatchObject({ group: "idle", state: { kind: "paused", words: "Pausing phase 1" } });
 

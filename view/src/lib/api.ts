@@ -16,6 +16,8 @@ export interface PageConfig {
   phases?: Record<string, string>;
   /** The phase whose card or page was last acted on; the shown phase when none. */
   focus?: string;
+  /** The number of the last snapshot or answer the tokens came from: Kiln counts both up as it writes them. */
+  statusOrder?: number;
   /** The view's path, `/<PRD folder name>`. */
   base: string;
 }
@@ -25,8 +27,10 @@ export function pageConfig(document: Document): PageConfig {
   return { token: meta("kiln-token"), base: meta("kiln-base") };
 }
 
+export type SettingsRowsView = import("../../../src/engine/snapshot.js").Snapshot["settingsRows"];
 export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; reason: string; uncertain?: boolean; fieldErrors?: Record<string, string>;
   /** The refusal's code, when it has one. */ code?: string;
+  /** The Settings tab as it is now, on a press made from an older one. */ settingsRows?: SettingsRowsView;
   /** A paused Start: what changed and when it is safe to go on (run restart AC-FROM-06). */ paused?: StartPause;
   /** The request never reached Kiln. */ unreachable?: true };
 
@@ -43,6 +47,18 @@ export function focusPhase(config: PageConfig, key: string | undefined): void {
   config.focus = key;
   const token = config.phases?.[key];
   if (token !== undefined) config.phase = { key, token };
+}
+/**
+ * Takes the status token an answer carries, so a second press can follow it before the next snapshot.
+ * An answer can arrive after a snapshot Kiln wrote later. Its token is then an old one, which Kiln would refuse as stale.
+ */
+function takeStatusToken(config: PageConfig, response: Response, token: unknown, phase?: string): void {
+  const order = Number(response.headers.get("X-Kiln-Order"));
+  if (typeof token !== "string" || order < (config.statusOrder ?? 0)) return;
+  config.statusOrder = order;
+  if (phase === undefined) { config.controlToken = token; return; }
+  if (config.phase?.key === phase) config.phase.token = token;
+  if (config.phases && phase in config.phases) config.phases[phase] = token;
 }
 const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string; phase?: string }>>();
 const actionQueues = new WeakMap<PageConfig, Map<string, Promise<void>>>();
@@ -87,26 +103,27 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
     // An instruction whose saved receipt says it failed is settled, whatever the status: pressing again is a new one.
     const settled = answer.retryWithNewCommand === true || (answer.operation as { state?: string } | undefined)?.state === "failed";
     const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && !settled);
-    if ((response.ok || settled) && typeof answer.controlToken === "string") {
-      if (instruction?.phase === undefined) config.controlToken = answer.controlToken;
-      else {
-        if (config.phase?.key === instruction.phase) config.phase.token = answer.controlToken;
-        if (config.phases && instruction.phase in config.phases) config.phases[instruction.phase] = answer.controlToken;
-      }
-    }
+    if (response.ok || settled) takeStatusToken(config, response, answer.controlToken, instruction?.phase);
     if (!uncertain) instructions.delete(key);
-    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
+    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}), ...(answer.settingsRows ? { settingsRows: answer.settingsRows as SettingsRowsView } : {}) };
   } catch (error) {
     return { ok: false, uncertain: true, unreachable: true, reason: `${(error as Error).message}${instruction ? ` Instruction ${instruction.id} may have been accepted; repeating this action will inspect or replay the same instruction.` : ""}` };
   }
 }
 
-/** `steps` names only the optional steps being changed, true for on (Kiln Optional Implementation Steps, "HTTP"). */
-export const changeSettings = (config: PageConfig, change: Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean }; earlyMerges?: boolean }) => send(config, "POST", "/api/settings", change);
+/**
+ * A change to a PRD's settings. `steps` names only the optional steps being changed, true for on (Kiln
+ * Optional Implementation Steps, "HTTP"); `auditLoops` only the limit being changed; `earlyMergeTargets`
+ * exactly the repositories and base branches the question named (Kiln Follow Your Run UI AC-SETTINGS-04).
+ */
+export type SettingsPageChange = Partial<Omit<Settings, "phasesRun" | "auditLoops">> & { phasesRun?: PhasesRunChange; auditLoops?: { deliveryLimit?: number; testLimit?: number }; start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean }; earlyMerges?: boolean; earlyMergeTargets?: { repository: string; baseBranch: string }[] };
+export const changeSettings = (config: PageConfig, change: SettingsPageChange) => send(config, "POST", "/api/settings", change);
 /** Start submits the preview the page showed; `start_changed` with `paused` when the chosen branch may be in use (run restart "Start", AC-FROM-06). */
 /** The answer to where a repository is, before Start (find repositories anywhere "HTTP"). */
 export const locateRepository = (config: PageConfig, repository: string, folder: string) => send(config, "POST", "/api/repository-location", { repository, folder });
 export const changeRepositoryLocation = (config: PageConfig, repository: string) => send(config, "POST", "/api/repository-location/change", { repository });
+/** Check again on the start card: everything that can hold the start is read afresh. */
+export const checkStart = (config: PageConfig) => send(config, "POST", "/api/start/check");
 export const start = (config: PageConfig, refinementConfirmed: boolean, previewId?: string) => send(config, "POST", "/api/start", { ...(refinementConfirmed ? { refinementConfirmed: true } : {}), ...(previewId ? { previewId } : {}) });
 export const pause = (config: PageConfig) => send(config, "POST", "/api/pause");
 export const keepGoing = (config: PageConfig) => send(config, "DELETE", "/api/pause");
@@ -136,6 +153,9 @@ export const changeModel = (config: PageConfig, target: { phase: string } | { st
 export const readPlanAgain = (config: PageConfig) => send(config, "POST", "/api/requirements-plan/read");
 type ModelDefaultsView = import("../../../src/models/model-defaults-edit.js").ModelDefaultsView;
 type SaveTarget = import("../../../src/models/settings-change.js").SaveTarget;
+type ModelsTableView = import("../../../src/engine/models-tab.js").ModelsTableView;
+type ModelsTabView = import("../../../src/engine/models-tab.js").ModelsTabView;
+type RowStarts = import("../../../src/models/model-defaults-edit.js").RowStarts;
 /**
  * One view of Model defaults, or why it can't be shown (Kiln Accounts and Usage, "Interfaces",
  * HTTP). A save's answer says where it went (`saved`) and may carry a `notice`. A refusal keeps
@@ -146,8 +166,8 @@ type SaveTarget = import("../../../src/models/settings-change.js").SaveTarget;
  *   // { ok: true, view: { view: "this_prd", follows: true, … }, saved: { target: "this_prd", followsAgain: true } }
  */
 export type ModelDefaultsAnswer =
-  | { ok: true; view: ModelDefaultsView; notice?: string; saved?: { target: SaveTarget; followsAgain?: true } }
-  | { ok: false; status: number; reason: string; code?: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean; revision?: string };
+  | { ok: true; view: ModelDefaultsView; table: ModelsTableView; starts: RowStarts; /** The PRD's Models tab after a save. */ modelsTab?: ModelsTabView; notice?: string; saved?: { target: SaveTarget; followsAgain?: true } }
+  | { ok: false; status: number; reason: string; code?: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean; revision?: string; /** The tab as it is now, on a press made from an older one. */ modelsTab?: ModelsTabView };
 
 async function modelDefaultsRequest(config: PageConfig, path: string, body?: unknown): Promise<ModelDefaultsAnswer> {
   try {
@@ -155,18 +175,33 @@ async function modelDefaultsRequest(config: PageConfig, path: string, body?: unk
     const answer = await response.json() as Record<string, unknown>;
     if (response.ok) {
       const saved = answer.saved as { target: SaveTarget; followsAgain?: true } | undefined;
-      return { ok: true, view: answer as never, ...(typeof answer.notice === "string" ? { notice: answer.notice } : {}), ...(saved ? { saved } : {}) };
+      return { ok: true, view: answer as never, table: answer.table as ModelsTableView, starts: answer.starts as RowStarts, ...(answer.modelsTab ? { modelsTab: answer.modelsTab as ModelsTabView } : {}), ...(typeof answer.notice === "string" ? { notice: answer.notice } : {}), ...(saved ? { saved } : {}) };
     }
     const source = answer.source === "defaults" || answer.source === "prd" ? answer.source : undefined;
-    return { ok: false, status: response.status, reason: String(answer.reason ?? response.statusText), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(source ? { source } : {}), ...(typeof answer.revision === "string" ? { revision: answer.revision } : {}), canRestore: answer.canRestore === true, unreadable: response.status === 409 && source !== undefined };
+    return { ok: false, status: response.status, reason: String(answer.reason ?? response.statusText), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(source ? { source } : {}), ...(typeof answer.revision === "string" ? { revision: answer.revision } : {}), ...(answer.modelsTab ? { modelsTab: answer.modelsTab as ModelsTabView } : {}), canRestore: answer.canRestore === true, unreadable: response.status === 409 && source !== undefined };
   } catch (error) { return { ok: false, status: 0, reason: (error as Error).message, canRestore: false, unreadable: false }; }
 }
 /** One view of Model defaults as the files say now: the settings in force, or with `view` Model defaults (`every_prd`) or this PRD's settings in force (`this_prd`) (AC-VIEW-01, AC-VIEW-05). */
 export const modelDefaults = (config: PageConfig, view?: SaveTarget) => modelDefaultsRequest(config, view ? `/api/model-defaults?view=${view}` : "/api/model-defaults");
 /** Saves one change for every PRD on this computer or for this PRD only, at once (AC-VIEW-02). The page sends no revision: it keeps no draft. */
 export const saveModelDefaults = (config: PageConfig, target: SaveTarget, changes: import("../../../src/models/settings-change.js").SettingsChange) => modelDefaultsRequest(config, "/api/model-defaults", { save: { target, changes } });
-/** Use my defaults here: removes this PRD's own settings, so it follows Model defaults again (AC-SAVE-05). */
-export const useModelDefaults = (config: PageConfig) => modelDefaultsRequest(config, "/api/model-defaults", { useDefaults: true });
+/** Forgets the model saved for a stage's skill on every PRD, as unticking Use this for {skill} on every PRD does (AC-KEEP-01). */
+export async function forgetSkillChoice(config: PageConfig, skill: string): Promise<CommandAnswer> {
+  const answer = await modelDefaultsRequest(config, "/api/model-defaults", { forget: { skill } });
+  return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
+}
+/** Go back to my defaults on the Models tab, for the tab the page showed: the PRD follows Model defaults again (Kiln Follow Your Run UI AC-DEFAULTS-02). */
+export const useModelDefaults = (config: PageConfig, revision?: string) => modelDefaultsRequest(config, "/api/model-defaults", { useDefaults: true, ...(revision === undefined ? {} : { revision }) });
+/** Save as my defaults on the Models tab, for the tab the page showed. */
+export const saveModelsAsDefaults = (config: PageConfig, revision: string) => modelDefaultsRequest(config, "/api/model-defaults", { saveAsDefaults: true, revision });
+/**
+ * The Settings tab's two default buttons, for the tab the page showed, and Kiln's own settings in
+ * place of a saved file that can't be read (Kiln Follow Your Run UI AC-DEFAULTS-01, AC-DEFAULTS-02).
+ * An answer carries `settingsRows`, the tab as it then stands.
+ *
+ *   await settingsDefaults(config, { action: "save", revision: snapshot.settingsRows.revision })
+ */
+export const settingsDefaults = (config: PageConfig, press: { action: "save" | "go_back"; revision: string } | { action: "replace_unreadable" }) => send(config, "POST", "/api/settings-defaults", press);
 /** Resume at Needs you, with the person's note when they wrote one (usage-limit recovery AC-RESUME-02, 03). */
 export const resume = (config: PageConfig, note: string, bringUpToDate = false) => send(config, "POST", "/api/resume", { ...(note.trim() === "" ? {} : { note }), bringUpToDate });
 /** Resume now, during a wait; it takes no note (usage-limit recovery AC-LIMIT-02). */
@@ -179,6 +214,27 @@ export async function outputPage(config: PageConfig, sessionId: string, before?:
   const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/output?${query}`, { headers: { "X-Kiln-Token": config.token } });
   if (!response.ok) throw new Error(`Couldn't load the session's output: ${response.status} ${response.statusText}`);
   return (await response.json()) as { lines: OutputLine[]; total: number };
+}
+
+/** The steps and commits of work that isn't running, which no snapshot carries. */
+export async function workRecord(config: PageConfig, key: string, executionId?: string): Promise<NonNullable<Awaited<ReturnType<import("../../../src/engine/engine.js").Engine["workRecord"]>>>> {
+  const response = await fetch(`/api/work/${encodeURIComponent(key)}/record${executionId ? `?${new URLSearchParams({ executionId })}` : ""}`, { headers: { "X-Kiln-Token": config.token } });
+  if (!response.ok) throw new Error(`Couldn't load this work's commits: ${response.status} ${response.statusText}`);
+  return await response.json() as Awaited<ReturnType<typeof workRecord>>;
+}
+
+/** Every message a person sent to one session, newest first, with what became of it. */
+export async function liveMessages(config: PageConfig, sessionId: string): Promise<import("../../../src/control/commands.js").Receipt[]> {
+  const receipts: import("../../../src/control/commands.js").Receipt[] = [];
+  let before: string | undefined;
+  do {
+    const response = await fetch(`/api/live/messages?${new URLSearchParams({ sessionId, ...(before ? { before } : {}) })}`, { headers: { "X-Kiln-Token": config.token }, signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error(`Couldn't load the messages to this session: ${response.status} ${response.statusText}`);
+    const page = await response.json() as { receipts: typeof receipts; before?: string };
+    receipts.push(...page.receipts);
+    before = page.before;
+  } while (before);
+  return receipts;
 }
 
 /** Human confirmation is separate from Resume and applies only to this execution. */
@@ -237,6 +293,16 @@ export const pauseRun = (config: PageConfig, targets: import("../../../src/live/
 export const cancelPauseRun = (config: PageConfig, runInstructionId: string, targets: import("../../../src/live/target.js").LiveTarget[]): Promise<CommandAnswer> =>
   sendLiveInstruction(config, "/api/live/cancel-pause-run", JSON.stringify(["cancel-pause-run", runInstructionId]), { runInstructionId, targets });
 
+/**
+ * Resume them all (Kiln Follow Your Run UI AC-PAUSE-03): every phase the run's one pause stopped goes
+ * on, each as its own Resume would without a note.
+ *
+ *   await resumeAll(config, snapshot.pause.resumeAll!.pauseInstructionId)
+ *   // { ok: true, receipt }, or { ok: false, reason } with none left to resume
+ */
+export const resumeAll = (config: PageConfig, pauseInstructionId: string): Promise<CommandAnswer> =>
+  sendLiveInstruction(config, "/api/live/resume-all", JSON.stringify(["resume-all", pauseInstructionId]), { pauseInstructionId });
+
 const handBackIds = new Map<string, string>();
 async function sendHandBack(config: PageConfig, target: PhaseRecoveryTarget, action: "resume" | "verify" | "advance", note?: string, bringUpToDate = false): Promise<CommandAnswer> {
   const key = JSON.stringify([target, action, note]);
@@ -260,7 +326,7 @@ export async function checkForNewPhases(config: PageConfig, press: boolean): Pro
   const response = await fetch("/api/continuation/check", { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": config.token }, body: press ? JSON.stringify({ press: true }) : "{}" });
   const answer = await response.json() as { check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string; controlToken?: string };
   // The answer is shown before the next snapshot arrives, so it brings the status token that goes with it.
-  if (typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+  takeStatusToken(config, response, answer.controlToken);
   return answer;
 }
 
@@ -268,7 +334,7 @@ export async function checkForNewPhases(config: PageConfig, press: boolean): Pro
 export async function chooseStartFrom(config: PageConfig, choice: import("../../../src/engine/finished-start-from.js").StartFromChoice): Promise<{ check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string }> {
   const response = await fetch("/api/continuation/start-from", { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": config.token }, body: JSON.stringify(choice) });
   const answer = await response.json() as { check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string; controlToken?: string };
-  if (typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+  takeStatusToken(config, response, answer.controlToken);
   return answer;
 }
 

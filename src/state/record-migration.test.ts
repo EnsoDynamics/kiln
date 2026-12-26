@@ -92,7 +92,7 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(36);
+    expect(SCHEMA_VERSION).toBe(37);
   });
 
   it("keeps a schema 34 active run one at a time, with its phase facts intact (AC-MODE-05)", () => {
@@ -100,7 +100,7 @@ describe("migrating a schema 1 record", () => {
     record.schemaVersion = 34;
     record.phases["1"] = { sessionIds: ["existing-session"], repositories: {}, finishedByPerson: false };
     const before = structuredClone(record.phases);
-    expect(migrateRecord(record)).toMatchObject({ schemaVersion: 36, phases: before });
+    expect(migrateRecord(record)).toMatchObject({ schemaVersion: SCHEMA_VERSION, phases: before });
     expect(record.settings).not.toHaveProperty("phasesRun");
   });
 
@@ -108,7 +108,7 @@ describe("migrating a schema 1 record", () => {
     const saved = migrateRecord(schemaOne({}));
     saved.schemaVersion = 34;
     const migrated = migrateRecord(saved);
-    expect(migrated).toMatchObject({ schemaVersion: 36, phases: {} });
+    expect(migrated).toMatchObject({ schemaVersion: SCHEMA_VERSION, phases: {} });
     expect(migrated).not.toHaveProperty("startedAt");
     expect(migrated.settings).not.toHaveProperty("phasesRun");
     expect(phasesRunOf(migrated.settings.phasesRun)).toEqual({ choice: "one_at_a_time" });
@@ -437,5 +437,57 @@ describe("schema 26: names that work everywhere (find repositories anywhere \"Da
     expect(migrated.schemaVersion).toBe(SCHEMA_VERSION);
     expect(migrated.repositories).toEqual(before);
     expect(migrated.repositories.some((entry) => entry.shortName !== undefined)).toBe(false);
+  });
+});
+
+describe("schema 36: the person's defaults (Kiln Follow Your Run UI \"Data Models\")", () => {
+  const from35 = (settings: Partial<PrdRecord["settings"]>, more: Partial<PrdRecord> = {}) => {
+    const record = migrateRecord(schemaOne({}));
+    Object.assign(record.settings, settings);
+    return migrateRecord({ ...record, ...more, schemaVersion: 35 } as PrdRecord);
+  };
+
+  it("counts each setting that differs from what Kiln ships as changed on that PRD, which keeps its settings until it starts", () => {
+    const own = from35({ resumeAfterUsageLimit: false, phasesRun: { max: 3 } });
+    expect(own).toMatchObject({ schemaVersion: SCHEMA_VERSION, ownSettings: true, settingsChangedHere: ["phases_at_once", "resume_after_usage_limit"], settings: { resumeAfterUsageLimit: false, phasesRun: { max: 3 } } });
+    const started = from35({ resumeAfterUsageLimit: false }, { startedAt: "2026-11-20T10:00:00.000Z" });
+    expect(started.settingsChangedHere).toEqual(["resume_after_usage_limit"]);
+    expect(started).not.toHaveProperty("ownSettings");
+  });
+
+  it("leaves a PRD on what Kiln ships following the defaults, one with only an audit skipped included", () => {
+    for (const settings of [{}, { auditLoops: { deliveryLimit: 0, testLimit: 4 } }, { autoMerge: true }]) {
+      const record = from35(settings);
+      expect(record).not.toHaveProperty("ownSettings");
+      expect(record).not.toHaveProperty("settingsChangedHere");
+    }
+  });
+
+  it("refuses a mark or a list it can't read", () => {
+    const record = migrateRecord(schemaOne({}));
+    expect(() => migrateRecord({ ...record, settingsChangedHere: ["pull_request"] } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
+    expect(() => migrateRecord({ ...record, ownSettings: "yes" } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
+    expect(() => migrateRecord({ ...record, savingSettingsOver: 3 } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
+    expect(() => migrateRecord({ ...record, modelRowsOver: { rows: { standard: {} } } } as unknown as PrdRecord)).toThrow("Malformed choices");
+  });
+});
+
+describe("a name saved with its document's label (Kiln Requirements Stages design, \"The title before the draft\")", () => {
+  const saved = (kind: string) => {
+    const record = migrateRecord(schemaOne({}));
+    record.origin = { kind, path: "source-material/order-changes", title: "Order Changes: Business Intent", files: [], commit: "c", committedAt: "2026-12-21T10:00:00Z" } as unknown as NonNullable<PrdRecord["origin"]>;
+    record.featureName = "Order Changes: Business Intent";
+    return migrateRecord(record);
+  };
+  it.each(["brief", "intake"])("is read as the name alone for a run from source material (%s)", (kind) => {
+    expect(saved(kind)).toMatchObject({ featureName: "Order Changes", origin: { title: "Order Changes" } });
+  });
+  it("leaves a name taken from the PRD whole, whatever its title ends in", () => {
+    const record = saved("brief");
+    record.featureName = "Board Report: Brief";
+    expect(migrateRecord(record).featureName).toBe("Board Report: Brief");
+  });
+  it("is left as it is for a run from a PRD, whose heading is its own title", () => {
+    expect(saved("prd")).toMatchObject({ featureName: "Order Changes: Business Intent", origin: { title: "Order Changes: Business Intent" } });
   });
 });

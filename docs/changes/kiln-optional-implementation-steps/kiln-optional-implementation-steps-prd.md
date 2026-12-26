@@ -44,6 +44,7 @@ The person sees what a phase does, in order, and can turn off the three steps th
   - Replaces in part: AC-BEGIN-07 and AC-FINAL-02 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a requirements run's screen before Start and its final review gain this section and the Audit loops settings; the rest remains)
   - Replaces in part: AC-CHOICE-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (the Audit loops settings also show on a requirements run's screen before Start and its final review; the rest remains)
   - Superseded in part by: AC-PROG-01 in `docs/changes/kiln-phase-progress-steps/kiln-phase-progress-steps-prd.md` (the fourth step is named Test & commit; the section and its rules remain).
+  - Superseded in part by: AC-SETTINGS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the optional steps are one row, without the steps that always run; the rest remains)
 
 - [ ] **AC-STEPS-02 — Every step is on until the person turns it off for this PRD.** All three checkboxes are ticked for a PRD until the person unticks one, including a PRD whose run began before this change. The choice belongs to one PRD: Kiln has no setting that turns a step off for every PRD, and none for a single phase. It is kept with the PRD's other settings, so it survives a pause, Kiln exiting and an upgrade, carries into a continuation as the audit loop limits do (STEPS-003), and goes back to all three ticked when the run is reset.
 
@@ -61,6 +62,7 @@ The person sees what a phase does, in order, and can turn off the three steps th
 
 - [ ] **AC-STEPS-05 — The checkboxes can change while Kiln runs.** The person can change any of the three at any time a run's pages show the PRD's settings. A change applies to each implementation phase Kiln starts afterwards, and the phase under way keeps the steps it started with (AC-PASS-03). While a phase is under way, a line under the steps says so and names that phase.
   - Replaces in part: AC-VIEW-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the three optional steps can also change between phases; the rest remains)
+  - Superseded in part by: AC-SETTINGS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (none of these can be changed once the build is over; the rest remains)
 
 ### Pass the Person's Choice to Every Phase
 
@@ -107,6 +109,7 @@ The loop limits already say how much auditing a run gets. Zero is now an answer:
 
 - [ ] **AC-ZERO-01 — Each limit accepts 0.** **Max delivery audit loops** and **Max test audit loops** each take a whole number of 0 or more, wherever they are set: Documents found, a requirements run's screen before Start and its final review, the PRD's settings on a run's pages and `kiln settings`. The default stays 4. During a run a limit follows the rules it has today, so it can be set to 0 only while no run of that audit has started, and raising it from 0 before the pull request session starts brings that audit back.
   - Replaces in part: AC-CHOICE-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (each limit is a whole number of 0 or more; the rest remains)
+  - Superseded in part by: AC-DEFAULTS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a PRD starts with the person's saved value, and with the value the criterion gives until there is one; the rest remains)
 
 - [ ] **AC-ZERO-02 — An audit whose limit is 0 never runs.** While a limit is 0, Kiln runs no audit of that kind in the run and goes on as it would after that audit passed. Each limit stands alone, as the table says. A delivery audit that would check work a test audit added does not run either.
 

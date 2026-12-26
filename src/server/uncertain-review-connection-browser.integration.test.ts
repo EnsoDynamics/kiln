@@ -38,13 +38,13 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("retains exact uncert
     expect(disconnected).toContain("reconnect before acting or opening the conversation in your terminal");
     // The overview deliberately replaces recovery with dated reconnect guidance;
     // unavailable actions may be absent rather than rendered as disabled buttons.
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b=>/reviewed this message|Resume Phase 1|Verify Phase 1|Copy resume/.test(b.textContent)&&!b.disabled)`)).toBe(false);
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b=>(/reviewed this message/.test(b.textContent)||b.matches('[data-resume],[data-check-again]'))&&!b.disabled)`)).toBe(false);
     expect(receipt().message?.reviewedAt).toBeUndefined(); expect(h.engine.record.liveControl).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);
     server = await serve(); await page.waitFor(`document.body.innerText.includes('Connected to Kiln')`, 20000);
     await page.waitFor(`!${review}.disabled`);
-    expect(await page.evaluate(`document.querySelector('.messages pre').textContent`)).toBe(text);
+    expect(await page.evaluate(`document.querySelector('.messages [data-sent-text]').textContent`)).toBe(text);
     expect(receipt().message).toMatchObject({ text, delivery: "uncertain" }); expect(receipt().message?.reviewedAt).toBeUndefined();
-    expect(await page.evaluate(`${button("Have Kiln resume Phase 1")}.disabled`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('[data-resume]').disabled`)).toBe(true);
     expect(h.engine.record.liveControl).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);
   } finally { await page?.close(); await server?.close(); await h.cleanup(); }
 });

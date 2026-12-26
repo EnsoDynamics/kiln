@@ -13,17 +13,13 @@ import type { HomeExit, HomeList } from "../../../src/home/home.js";
 import type { HomeItem } from "../../../src/home/scan.js";
 import { completeSnapshot, needsYouMessageSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import ExitWaitingBanner from "../components/ExitWaitingBanner.svelte";
-import StateHeader from "../components/StateHeader.svelte";
 import TopBar from "../components/TopBar.svelte";
 import { exitedLabel, exitHome, keepHomeOpen, runExitHref } from "../lib/exit.js";
 import { routeOf } from "../lib/router.svelte.js";
-import Complete from "./Complete.svelte";
 import Exited from "./Exited.svelte";
 import Home from "./Home.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import Paused from "./Paused.svelte";
 import RunExit from "./RunExit.svelte";
-import Waiting from "./Waiting.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => strip(markup).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,?])/g, "$1").trim();
@@ -87,10 +83,10 @@ describe("Exit Kiln is in the header of every page, and no page has another (AC-
     const wait = withExit(waitingSnapshot());
     wait.waiting = { ...wait.waiting!, phaseId: "merge" };
     const pages = [
-      render(Complete, { props: { snapshot: withExit(completeSnapshot()), connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config } }).body,
-      render(Complete, { props: { snapshot: merged, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config } }).body,
-      render(NeedsYou, { props: { snapshot: stop, now: RUNNING_NOW } }).body,
-      render(Waiting, { props: { snapshot: wait, now: USAGE_LIMIT_NOW } }).body,
+      renderPage({ snapshot: withExit(completeSnapshot()), connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config }).body,
+      renderPage({ snapshot: merged, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config }).body,
+      renderPage({ snapshot: stop, now: RUNNING_NOW }).body,
+      renderPage({ snapshot: wait, now: USAGE_LIMIT_NOW }).body,
     ];
     for (const page of pages) expect(strip(page)).not.toMatch(/>\s*Exit Kiln\s*</);
   });
@@ -234,27 +230,28 @@ describe("a run its waiting home screen started (AC-EXIT-05, technical design \"
   it("once it holds, its header says Home screen exiting in place of the step it would start next", () => {
     const snapshot = withExit(runningSnapshot(), { available: false, reason: "Exit the home screen instead." });
     snapshot.home = { ...started, exiting: true, held: true };
-    const header = text(render(StateHeader, { props: { snapshot, connected: true, now: RUNNING_NOW } }).body);
+    snapshot.exit = { ...snapshot.exit!, heldForHome: true };
+    const header = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body);
     expect(header).toContain("Home screen exiting");
     expect(header).toContain("The home screen is exiting after the current step; Keep Kiln open there carries on");
-    expect(text(render(StateHeader, { props: { snapshot: runningSnapshot(), connected: true, now: RUNNING_NOW } }).body)).not.toContain("Home screen exiting");
+    expect(text(renderPage({ snapshot: runningSnapshot(), connected: true, now: RUNNING_NOW }).body)).not.toContain("Home screen exiting");
   });
 });
 
 describe("a held run's pages (technical design \"Exit after the current step\", Controls)", () => {
   const HOLDS = "The home screen is exiting after the current step; Keep Kiln open there carries on.";
   const disabledButton = (markup: string, label: RegExp) => [...strip(markup).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].filter(match => label.test(match[2]!.replace(/<[^>]+>/g, "").trim())).map(match => /\sdisabled(=|\s|$)/.test(match[1]!));
-  it("disables Resume at a Needs you stop and Start on the Paused page while the hold is in place, as a press is refused", () => {
+  it("disables Resume at a Needs you stop and Resume on the Paused page while the hold is in place, as a press is refused", () => {
     const stopped = needsYouMessageSnapshot();
-    expect(disabledButton(render(NeedsYou, { props: { snapshot: stopped, now: RUNNING_NOW } }).body, /^(Send and resume|Resume)$/)).toContain(false);
+    expect(disabledButton(renderPage({ snapshot: stopped, now: RUNNING_NOW }).body, /^(Send and resume|Resume)$/)).toContain(false);
     stopped.exit = { ...stopped.exit!, holds: HOLDS };
-    const resume = disabledButton(render(NeedsYou, { props: { snapshot: stopped, now: RUNNING_NOW } }).body, /^(Send and resume|Resume)$/);
+    const resume = disabledButton(renderPage({ snapshot: stopped, now: RUNNING_NOW }).body, /^(Send and resume|Resume)$/);
     expect(resume.length).toBeGreaterThan(0);
     expect(resume.every(Boolean)).toBe(true);
     const paused = pausedSnapshot();
-    expect(disabledButton(render(Paused, { props: { snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body, /Start|Continue/)).toContain(false);
+    expect(disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /^Resume$/)).toContain(false);
     paused.exit = { ...paused.exit!, holds: HOLDS };
-    const start = disabledButton(render(Paused, { props: { snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body, /Start|Continue/);
+    const start = disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /^Resume$/);
     expect(start.length).toBeGreaterThan(0);
     expect(start.every(Boolean)).toBe(true);
   });

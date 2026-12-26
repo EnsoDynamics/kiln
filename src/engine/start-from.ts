@@ -17,7 +17,7 @@ import type { RepositoryEntry, RepositoryKind } from "../state/records.js";
 import { readGitPlan } from "./completed-plan-sources.js";
 import { checkFolder } from "./folder-check.js";
 import { ensureObjects, gitError, listWorktrees, originBranches, runGit, shortSha, type GitContext, type OriginBranches, type WorktreeEntry } from "./git-reads.js";
-import { comparable, defaultBaseBranch, displayPath, expandHome, halfMadeMessage, joinNames, realPathOfNearestAncestor, SETUP_TIMEOUT_MS } from "./worktree-setup.js";
+import { comparable, defaultBaseBranch, displayPath, expandHome, halfMadeMessage, joinNames, realPathOfNearestAncestor, SETUP_TIMEOUT_MS, sourceCopyProblem, type SourceMaterial } from "./worktree-setup.js";
 
 /** One of the PRD's repositories as the branch list and preview see it. */
 export interface StartRepository {
@@ -116,7 +116,7 @@ export type Classification =
 /** The first row of AC-FROM-03's table that fits the branch in one repository. */
 export async function classifyBranch(git: GitContext, repository: StartRepository, refs: RepositoryRefs, branch: string, others: OtherPrdBranch[], multi: boolean, predicates = new Map<string, Promise<Awaited<ReturnType<typeof checkFolder>>>>()): Promise<Classification> {
   const say = (reason: string): Classification => ({ kind: "unavailable", reason: multi ? `In ${repository.label ?? repository.name}: ${reason}` : reason });
-  if (branch === repository.baseBranch) return say("That's the base branch. Choose A new feature branch to start from it.");
+  if (branch === repository.baseBranch) return say("That's the base branch. Choose A new branch to start from it.");
   const main = comparable(realPathOfNearestAncestor(expandHome(repository.mainCheckoutPath)));
   const other = others.find(one => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
   if (other?.phaseId !== undefined) return say(`That is Kiln's branch for Phase ${other.phaseId} of ${other.featureName}. Choose another branch.`);
@@ -131,7 +131,7 @@ export async function classifyBranch(git: GitContext, repository: StartRepositor
   const entries = worktrees.filter(entry => entry.branch === branch);
   if (worktrees[0]?.branch === branch) return say(`That branch is checked out in your own checkout, ${displayPath(worktrees[0].path)}. Switch that checkout to another branch to start from it.`);
   const half = entries.find(entry => entry.locked === "initializing");
-  if (half) return say(halfMadeMessage({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, worktreePath: half.path } as RepositoryEntry, "then reload."));
+  if (half) return say(halfMadeMessage({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, worktreePath: half.path } as RepositoryEntry, "then press Check again."));
   const judged: { entry: WorktreeEntry; check: Awaited<ReturnType<typeof checkFolder>> }[] = [];
   for (const entry of entries) {
     let predicate = predicates.get(entry.path);
@@ -229,10 +229,14 @@ export interface StartPreview {
   workspaceFolder?: string;
   /** The message under Feature branch while Start is unavailable. */
   fieldError?: string;
+  /** Every problem with the branch, that message first (Kiln Follow Your Run UI AC-START-07). */
+  fieldErrors?: string[];
   /** Repositories the start commit's plan names that Documents found asks about (find repositories anywhere AC-ASK-01). */
   asking?: NamedRepositoryRow[];
   /** Every repository the start commit's plan names, found or asked about, with how each was found. */
   named?: NamedRepositoryRow[];
+  /** The names, as written there, of repositories whose checkout Kiln can't use. */
+  unusable?: string[];
   /** The audits run by hand that cover the work at the start commit, whatever the loop limits (Kiln Pick Up Work Built by Hand AC-HAND-01). */
   handRun?: CountedByHand[];
   previewId: string;
@@ -248,7 +252,7 @@ export interface PreviewInput {
   /** Today's repositories, the PRD's first. */
   repositories: StartRepository[];
   /** Reaches the start commit's plan's names as the start checks do (find repositories anywhere "Names"). */
-  resolve: (phases: PhasePlan["phases"]) => Promise<{ named: NamedRepositoryRow[]; problems: string[] }>;
+  resolve: (phases: PhasePlan["phases"]) => Promise<{ named: NamedRepositoryRow[]; problems: string[]; unusable?: string[] }>;
   /** The base a repository found from the start commit's plan uses. */
   baseOf: (name: string) => string;
   /** The label of a repository the start commit's plan names, given Kiln's name for it (AC-FOLDER-02). */
@@ -257,6 +261,10 @@ export interface PreviewInput {
   refs?: Map<string, RepositoryRefs>;
   /** A PRD whose requirements are unfinished: the start commit needs only its PRD file, and no phase plan is read (AC-BEGIN-04). */
   requirements?: boolean;
+  /** The run starts from source material, whether or not Kiln could read it. */
+  sourceMaterial?: boolean;
+  /** A start from source material: the start commit needs an identical copy of it, and no PRD written from it (Kiln Follow Your Run UI AC-START-03). */
+  material?: SourceMaterial;
 }
 
 const count = async (git: GitContext, cwd: string, range: string): Promise<number | undefined> => {
@@ -271,7 +279,7 @@ export async function commitsNotOnOrigin(git: GitContext, cwd: string, local: st
 }
 
 /** Why a branch can't be started from while its worktree holds uncommitted files of the PRD's (AC-FROM-03 row 6). */
-export const uncommittedPrdProblem = (worktree: string, files: string[]): string => `${displayPath(worktree)} has uncommitted changes in the PRD's directory: ${joinNames(files)}. Commit or discard them in that worktree first.`;
+export const uncommittedPrdProblem = (worktree: string, files: string[], folder = "the PRD's directory"): string => `${displayPath(worktree)} has uncommitted changes in ${folder}: ${joinNames(files)}. Commit or discard them in that worktree first.`;
 /** Files in a worktree with uncommitted or untracked changes. */
 export async function uncommittedFiles(git: GitContext, worktree: string): Promise<string[] | undefined> {
   // A read never takes the index lock, so it can't make a catch-up's fast-forward fail (run restart AC-CURRENT-01).
@@ -294,7 +302,7 @@ export async function openPullRequest(gh: string, env: NodeJS.ProcessEnv, cwd: s
 }
 
 /** One repository's reads for the selected name (§The preview). */
-async function readRepository(input: PreviewInput, repository: StartRepository, refs: RepositoryRefs, classified: Classification): Promise<{ repository: PreviewRepository; problem?: string }> {
+async function readRepository(input: PreviewInput, repository: StartRepository, refs: RepositoryRefs, classified: Classification): Promise<{ repository: PreviewRepository; problem?: string; unread?: true }> {
   const { git, branch } = input;
   const main = repository.mainCheckoutPath;
   const baseTip = refs.origin?.branches.get(repository.baseBranch);
@@ -309,7 +317,7 @@ async function readRepository(input: PreviewInput, repository: StartRepository, 
   if (origin) out.originTip = origin;
   for (const sha of [baseTip, tip]) {
     const failed = await ensureObjects(git, main, sha, SETUP_TIMEOUT_MS);
-    if (failed) return { repository: out, problem: `Couldn’t reach origin: ${gitError(failed)}` };
+    if (failed) return { repository: out, problem: `Couldn’t reach origin: ${gitError(failed)}`, unread: true };
   }
   const mergeBase = await runGit(git, main, ["merge-base", tip, baseTip]);
   if (mergeBase.exitCode === 1) return { repository: out, problem: `${branch} shares no history with ${repository.baseBranch}, so Kiln can't start from it.` };
@@ -327,7 +335,8 @@ async function readRepository(input: PreviewInput, repository: StartRepository, 
   if (classified.kind === "worktree") {
     const files = await uncommittedFiles(git, classified.path);
     if (files === undefined) return { repository: out, problem: `Kiln couldn't read ${displayPath(classified.path)}'s uncommitted files.` };
-    const prdFiles = repository.kind === "prd" ? files.filter(file => file === input.prdDirectoryFromRoot || file.startsWith(`${input.prdDirectoryFromRoot}/`)) : [];
+    const folder = input.material?.folder ?? input.prdDirectoryFromRoot;
+    const prdFiles = repository.kind === "prd" ? files.filter(file => file === folder || file.startsWith(`${folder}/`)) : [];
     out.worktree = { path: classified.path, adopted: true, uncommittedFiles: files.length, ...(prdFiles.length ? { prdFiles } : {}) };
     clean = files.length === 0;
   }
@@ -363,32 +372,44 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     if (classified.kind === "unavailable") problems.push({ repository: repository.label ?? repository.name, message: classified.reason });
     return classified;
   };
-  for (const repository of input.repositories) await classify(repository);
+  // One that only the checkout's plan names holds nothing here: the start commit's plan says which are used.
+  const fixed = input.repositories.filter(repository => repository.kind !== "named" || repository.setUp);
+  for (const repository of fixed) await classify(repository);
   const read = new Map<string, PreviewRepository>();
   const readOne = async (repository: StartRepository) => {
     const classified = classifications.get(repository.name)!;
     // An unavailable branch the repository has still reads PR into on its row (AC-FROM-05).
-    if (classified.kind === "unavailable") { const one = refs.get(repository.name); read.set(repository.name, { ...repository, hasBranch: !!one && branch !== repository.baseBranch && (one.local.has(branch) || !!one.origin?.branches.has(branch)), qualifies: false }); return; }
+    if (classified.kind === "unavailable") { const one = refs.get(repository.name); read.set(repository.name, { ...repository, hasBranch: !!one && branch !== repository.baseBranch && (one.local.has(branch) || !!one.origin?.branches.has(branch)), qualifies: false }); return false; }
     const outcome = await readRepository(input, repository, refs.get(repository.name)!, classified);
     read.set(repository.name, outcome.repository);
     if (outcome.problem) problems.push({ repository: repository.label ?? repository.name, message: outcome.problem });
+    return !outcome.unread;
   };
-  await readOne(prd);
+  // Every problem is listed, so the documents are read beside the others wherever the PRD repository's commits are here.
+  const commitsRead = await readOne(prd);
   const prdRead = read.get(prd.name)!;
   // The start commit (§The starting point): the branch's tip, or the base's tip while the offer is ticked and the repository qualifies.
   let planSource: StartPreview["planSource"];
   let documents: StartPreview["documents"];
   let plan: PhasePlan | undefined;
-  if (prdRead.baseTip && (!prdRead.hasBranch || prdRead.tip)) {
+  if (commitsRead && prdRead.baseTip && (!prdRead.hasBranch || prdRead.tip)) {
     planSource = !prdRead.hasBranch ? { kind: "base", branch: prd.baseBranch, sha: prdRead.baseTip }
       : input.bringUpToDate && prdRead.qualifies ? { kind: "base_after_catch_up", branch: prd.baseBranch, sha: prdRead.baseTip }
       : { kind: "branch", branch, sha: prdRead.tip! };
-    if (problems.length === 0 && input.requirements) {
+    if (input.material) {
+      const written = input.material.writtenAs.length ? await runGit(git, prd.mainCheckoutPath, ["--literal-pathspecs", "ls-tree", "-d", "--name-only", planSource.sha, "--", ...input.material.writtenAs]) : undefined;
+      const message = written && written.exitCode !== 0 ? `Kiln couldn't read ${planSource.branch}: ${gitError(written)}`
+        : written?.stdout.trim() ? `${planSource.branch} already has ${written.stdout.trim().split("\n")[0]}, written from this source material. Choose another branch.`
+        : await sourceCopyProblem(git, prd.mainCheckoutPath, input.material, planSource.sha, planSource.branch);
+      if (message) problems.push({ message });
+    } else if (input.sourceMaterial) {
+      // Material Kiln couldn't read is said by its own check.
+    } else if (input.requirements) {
       const directory = input.prdDirectoryFromRoot;
       const prdFile = `${directory}/${posix.basename(directory)}-prd.md`;
       const held = await runGit(git, prd.mainCheckoutPath, ["--literal-pathspecs", "ls-tree", planSource.sha, "--", prdFile]);
       if (held.exitCode !== 0 || !held.stdout.trim()) problems.push({ message: `${planSource.branch} at ${shortSha(planSource.sha)} doesn't have ${prdFile}.` });
-    } else if (problems.length === 0) {
+    } else {
       try {
         const gitRead = await readGitPlan(git, prd.mainCheckoutPath, input.prdDirectoryFromRoot, planSource.sha);
         documents = { names: directoryNames(gitRead.source.documents, input.prdDirectoryFromRoot), contents: gitRead.source.documents, unfollowed: gitRead.unfollowed.map(link => ({ from: link.from, target: link.target, reason: link.reason })) };
@@ -404,18 +425,20 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     }
   }
   // Which repositories (AC-FROM-05): those an earlier Start set up, the PRD's, and those the start commit's plan names.
-  const selection: StartRepository[] = [...input.repositories.filter(repository => repository.kind !== "named" || repository.setUp)];
+  const selection: StartRepository[] = [...fixed];
   const asking: NamedRepositoryRow[] = [];
   let named: NamedRepositoryRow[] = [];
+  let unusable: string[] = [];
   if (plan && plan.problems.length === 0) {
     const resolved = await input.resolve(plan.phases);
     named = resolved.named;
+    unusable = resolved.unusable ?? [];
     problems.push(...resolved.problems.map(message => ({ message })));
     for (const row of resolved.named) {
       const name = row.name;
       if (selection.some(repository => repository.name === name)) continue;
       const today = input.repositories.find(repository => repository.name === name);
-      if (today) { selection.push(today); continue; }
+      if (today) { selection.push(today); await classify(today); continue; }
       // A repository Kiln would ask about is asked about on its row, as the checkout's plan's are (find repositories anywhere "Asking Before Start").
       if (!row.found) { asking.push(row); continue; }
       // A repository only the start commit's plan names starts from v1's base rule unless the person chose one (AC-FROM-05).
@@ -425,7 +448,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
       selection.push(repository);
       await classify(repository);
     }
-  } else selection.push(...input.repositories.filter(repository => repository.kind === "named" && !repository.setUp));
+  } else for (const repository of input.repositories.filter(one => one.kind === "named" && !one.setUp)) { selection.push(repository); await classify(repository); }
   const multi = selection.length > 1;
   for (const repository of selection) if (!read.has(repository.name)) await readOne(repository);
   const repositories = selection.map(repository => read.get(repository.name)!);
@@ -438,7 +461,10 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     else problems.push({ message: `The branch's worktrees aren't in one workspace folder: ${joinNames(worktrees.map(repository => displayPath(repository.worktree!.path)))}. Each must be <folder>/<repository name> for one folder.` });
   }
   const prdFiles = prdRead.worktree?.prdFiles;
-  if (prdFiles?.length) problems.push({ message: uncommittedPrdProblem(prdRead.worktree!.path, prdFiles) });
+  if (prdFiles?.length) problems.push({ message: uncommittedPrdProblem(prdRead.worktree!.path, prdFiles, input.material?.folder) });
+  // While the start commit's plan can't be read, nothing says it uses a repository the checkout's plan names, so its problems wait.
+  const unsure = new Set(!plan || plan.problems.length ? input.requirements || input.sourceMaterial || input.material ? [] : selection.filter(one => one.kind === "named" && !one.setUp).map(one => one.label ?? one.name) : []);
+  const fieldErrors = [...new Set(problems.filter(one => !one.repository || !unsure.has(one.repository)).map(one => one.repository && multi ? `In ${one.repository}: ${one.message}` : one.message))];
   const qualifying = repositories.filter(repository => repository.qualifies);
   const catchUp: CatchUpOffer | undefined = qualifying.length ? { repositories: qualifying.map(repository => ({ name: repository.name, branch, base: repository.baseBranch, behind: repository.behind! })) } : undefined;
   const leaves = plan ? leavesOf(plan) : [];
@@ -448,7 +474,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     from: "existing", branch, bringUpToDate: input.bringUpToDate, repositories,
     ...(catchUp ? { catchUp } : {}), ...(planSource ? { planSource } : {}), ...(documents ? { documents } : {}), ...(plan ? { plan } : {}),
     closedCount, ...(closedCount > 0 && open ? { startAt: { id: open.id, title: open.title } } : {}),
-    ...(workspaceFolder ? { workspaceFolder } : {}), ...(asking.length ? { asking } : {}), ...(named.length ? { named } : {}), ...(problems.length ? { fieldError: problems[0]!.repository && multi ? `In ${problems[0]!.repository}: ${problems[0]!.message}` : problems[0]!.message } : {}),
+    ...(workspaceFolder ? { workspaceFolder } : {}), ...(asking.length ? { asking } : {}), ...(named.length ? { named } : {}), ...(unusable.length ? { unusable } : {}), ...(fieldErrors.length ? { fieldError: fieldErrors[0]!, fieldErrors } : {}),
   };
   return { ...preview, previewId: digestPreview(preview) };
 }
@@ -494,7 +520,7 @@ export interface StartPause { headline: string; detail: string; caution: string;
 export function startPause(shown: StartPreview | undefined, now: StartPreview, label: (name: string) => string = name => name): StartPause | undefined {
   const names = (preview: StartPreview) => preview.repositories.map(repository => repository.name).join("\n");
   if (!shown || shown.from !== now.from || shown.branch !== now.branch || shown.bringUpToDate !== now.bringUpToDate || names(shown) !== names(now)) {
-    return { headline: "This page was out of date", detail: "The settings above changed after this page loaded. The page shows them as they are now.", caution: "Look them over, then start.", changed: ["settings"] };
+    return { headline: "This page was out of date", detail: "The settings changed after this page loaded. The page shows them as they are now.", caution: "Look them over, then start.", changed: ["settings"] };
   }
   if (now.from !== "existing") return undefined;
   const multi = now.repositories.length > 1;

@@ -23,6 +23,19 @@ export interface PreflightResult {
   reason?: string;
 }
 
+/**
+ * A repository the phases still to build name that isn't set up when a preflight session launches
+ * (build preflight technical design, "The Preflight Session"): found, with its own checkout, or
+ * one Kiln couldn't reach, with what Kiln found. `phase` is the first phase still to build that
+ * names it, which Kiln adds it before (multi-repo AC-ADD-04) or which stops on it.
+ *
+ *   { name: "returns-api", addressPath: "acme/returns-api", checkout: "/code/acme/returns-api", phase: "1" }
+ *   { name: "acme/billing", phase: "3", problem: "Kiln couldn’t find a checkout of acme/billing." }
+ */
+export type PendingRepository =
+  | { name: string; phase: string; addressPath: string; checkout: string }
+  | { name: string; phase: string; problem: string };
+
 export interface PreflightActivity {
   activityId: string;
   sequence: number;
@@ -32,6 +45,8 @@ export interface PreflightActivity {
   before?: string;
   /** Replaced at each fresh session's launch; absent when it could not be resolved. */
   skill?: { name: string; path: string; digest: string };
+  /** Replaced at each fresh session's launch; absent when every repository the plan names is set up. */
+  pending?: PendingRepository[];
   /** Only what a session's run produced; absent when Kiln marked it complete before any report was read. */
   result?: PreflightResult;
 }
@@ -44,9 +59,7 @@ export interface PreflightState {
 export const PREFLIGHT_SKILL = "build-preflight";
 export const PREFLIGHT_CHECK = "Preflight";
 export const PREFLIGHT_TITLE = "Preflight";
-/** The preflight's full name, where a page has room for it: the running card's and its session page's heading. */
-export const PREFLIGHT_HEADING = "Preflight check";
-export const PREFLIGHT_STOP_REASON = "At a preflight stop, use Check Preflight again or Mark complete.";
+export const PREFLIGHT_STOP_REASON = "At a preflight stop, use Check again or Mark the preflight done anyway.";
 export const PREFLIGHT_FIRST_REASON = "The preflight comes first. Wait for its result, or settle its stop.";
 export const PREFLIGHT_PAUSE_REASON = "Pause after this activity isn't offered during the preflight.";
 export const PREFLIGHT_LIVE_REASON = "Live messages, Pause now and a pause after the activity are unavailable during the preflight. Wait for its result; if it reports items, reopen its session in a terminal from the preflight stop.";
@@ -63,6 +76,7 @@ export function assertPreflightState(state: unknown): asserts state is Preflight
   for (const activity of activities) {
     if (!activity || typeof activity.activityId !== "string" || !/^[a-zA-Z0-9-]+$/.test(activity.activityId) || !Number.isSafeInteger(activity.sequence) || !TRIGGERS.includes(activity.trigger) || !Number.isFinite(Date.parse(activity.createdAt))) bad();
     if (activity.before !== undefined && typeof activity.before !== "string") bad();
+    if (activity.pending !== undefined && !(Array.isArray(activity.pending) && activity.pending.every(one => one && typeof one.name === "string" && typeof one.phase === "string" && ("problem" in one ? typeof one.problem === "string" : typeof one.addressPath === "string" && typeof one.checkout === "string")))) bad();
     const result = activity.result;
     if (result !== undefined && (!OUTCOMES.includes(result.outcome) || !Number.isFinite(Date.parse(result.at)) || result.items !== undefined && !(Array.isArray(result.items) && result.items.every(item => typeof item === "string")))) bad();
   }

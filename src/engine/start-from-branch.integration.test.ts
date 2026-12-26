@@ -13,6 +13,7 @@ import { createBareOrigin, createGithubOrigin, createRepository, git } from "../
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
+import { startCard } from "./start-card.js";
 import { existingBranchPreview, readCatchUp, stoppedCatchUpOffer } from "./start-from.js";
 import { resolvePlanRepositories } from "./plan-repositories.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
@@ -90,6 +91,15 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
     await h.engine.refreshStartPreview();
     expect(h.engine.record.start).toBeUndefined();
     expect(h.engine.startChoice.from).toBe("existing");
+    // Early merges agreed to for one base branch go when the base becomes another, which nobody agreed to (Kiln Follow Your Run UI AC-SETTINGS-04).
+    git(h.sandbox, h.repository, "push", "-q", "origin", "develop:release");
+    expect(h.engine.mergeBranches().map(one => one.target?.baseBranch)).toEqual(["develop"]);
+    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
+    expect(h.engine.mergeBranches()).toMatchObject([{ covered: true }]);
+    expect(await h.engine.changeSettings({ baseBranch: "release" })).toEqual({ ok: true });
+    expect(h.engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "release" }, covered: false }]);
+    expect(h.engine.record.settings.developmentDeployments).toEqual({ enabled: false, targets: [] });
+    expect(await h.engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
     let snapshot = buildSnapshot(h.engine, documents);
     expect(snapshot.documents!.start).toMatchObject({
@@ -116,6 +126,7 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
     const entry = h.engine.record.repositories[0]!;
     expect(entry).toMatchObject({ runStartCommit: handTip, baseCommit: git(h.sandbox, h.repository, "merge-base", handTip, "develop").trim() });
     expect(h.engine.record.start).toEqual({ from: "existing", bringUpToDate: true });
+    expect(buildSnapshot(h.engine).settings.startedOn).toBe("existing");
     // Phases closed on the branch count as closed before the run: Kiln's first session is Phase 3's.
     const calls = h.claudeCalls();
     expect(calls[0]!.prompt).toContain("phase-3-returns-dashboard.md");
@@ -216,7 +227,7 @@ describe("which branches can be chosen (AC-FROM-03)", () => {
       return buildSnapshot(h.engine).settings.fieldErrors.featureBranch;
     };
     // The base branch.
-    expect(await reasonFor("develop")).toBe("That's the base branch. Choose A new feature branch to start from it.");
+    expect(await reasonFor("develop")).toBe("That's the base branch. Choose A new branch to start from it.");
     // Checked out in the person's own checkout.
     git(h.sandbox, h.repository, "switch", "-q", "-c", "mine");
     expect(await reasonFor("mine")).toMatch(/^That branch is checked out in your own checkout, .+\. Switch that checkout to another branch to start from it\.$/);
@@ -252,7 +263,7 @@ describe("which branches can be chosen (AC-FROM-03)", () => {
     const half = join(h.sandbox.root, "half-made");
     git(h.sandbox, h.repository, "worktree", "add", "-q", "-b", "half", half);
     git(h.sandbox, h.repository, "worktree", "lock", "--reason", "initializing", half);
-    expect(await reasonFor("half")).toMatch(/half-made was left half made\. Remove it with git -C .+ worktree remove -f -f .+half-made, then reload\.$/);
+    expect(await reasonFor("half")).toMatch(/half-made was left half made\. Remove it with git -C .+ worktree remove -f -f .+half-made, then press Check again\.$/);
     // A local copy behind origin's: Kiln's first push would be rejected.
     git(h.sandbox, h.repository, "branch", "behind");
     git(h.sandbox, h.repository, "push", "-q", "origin", "develop:refs/heads/behind");
@@ -299,6 +310,14 @@ describe("which branches can be chosen (AC-FROM-03)", () => {
     expect(h.engine.startPreview!.repositories[0]!.worktree).toMatchObject({ path: existing, adopted: true, uncommittedFiles: 2, prdFiles: [`${DIRECTORY}/draft.md`] });
     expect(snapshot.settings.fieldErrors.featureBranch).toMatch(/has uncommitted changes in the PRD's directory: docs\/prds\/customer-returns\/draft\.md\. Commit or discard them in that worktree first\.$/);
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, status: 409 });
+
+    // Everything wrong with the branch is said at once (Kiln Follow Your Run UI AC-START-07).
+    git(h.sandbox, existing, "rm", "-q", join(DIRECTORY, "phase-2b-store-credit.md"));
+    git(h.sandbox, existing, "commit", "-qm", "docs: drop phase 2b");
+    expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
+    const said = startCard(buildSnapshot(h.engine, checkoutDocuments(h)))!.holds.map(one => one.text).filter(text => text.startsWith("Feature branch: "));
+    expect(said).toEqual([expect.stringContaining("phase-2-refunds.md lists 2b, which has no file."), expect.stringContaining("draft.md")]);
+    git(h.sandbox, existing, "reset", "-q", "--hard", "HEAD~1");
 
     rmSync(join(existing, DIRECTORY, "draft.md"));
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
@@ -361,16 +380,20 @@ describe("a repository the start commit's plan names that Kiln can't place (find
     git(h.sandbox, h.repository, "push", "-q", "origin", BRANCH);
     git(h.sandbox, h.repository, "checkout", "-q", "develop");
     const context = { git: h.tools.git, env: h.env };
-    const preview = await existingBranchPreview({
+    const previewNaming = (names?: string[]) => existingBranchPreview({
       git: context, gh: h.tools.gh, env: h.env, prdDirectoryFromRoot: DIRECTORY, branch: BRANCH, bringUpToDate: false,
       repositories: [{ name: "acme-shop", kind: "prd", mainCheckoutPath: h.repository, github: "acme/acme-shop", baseBranch: "develop" }],
       // The engine's own resolution, its search kept to the sandbox.
-      resolve: (phases) => resolvePlanRepositories({ git: context, env: h.env, home: h.sandbox.root, prd: { name: "acme-shop", mainCheckoutPath: h.repository, github: "acme/acme-shop" }, entries: [], phases }),
+      resolve: (phases) => resolvePlanRepositories({ git: context, env: h.env, home: h.sandbox.root, prd: { name: "acme-shop", mainCheckoutPath: h.repository, github: "acme/acme-shop" }, entries: [], phases: names ? phases.map(phase => ({ ...phase, repositories: names })) : phases }),
       baseOf: () => "", others: [],
     });
+    const preview = await previewNaming();
     expect(preview.asking?.map((row) => [row.name, row.question?.kind, row.question?.repository])).toEqual([["storefront", "where", "acme-labs/storefront"]]);
     expect(preview.fieldError).toBeUndefined();
     expect(preview.repositories.map((one) => one.name)).toEqual(["acme-shop"]);
+    // One it can't use at all is given by name, for the questions that let Kiln merge (Kiln Follow Your Run UI AC-SETTINGS-04).
+    expect(preview.unusable).toBeUndefined();
+    expect((await previewNaming(["lending-api"])).unusable).toEqual(["lending-api"]);
   });
 });
 
@@ -385,16 +408,27 @@ describe("a repository that has an unavailable branch (AC-FROM-05, several repos
     writeFileSync(join(api, "ahead.txt"), "ahead\n"); git(h.sandbox, api, "add", "ahead.txt"); git(h.sandbox, api, "commit", "-q", "-m", "ahead");
     git(h.sandbox, api, "push", "-q", "origin", `develop:refs/heads/${BRANCH}`);
     git(h.sandbox, api, "reset", "-q", "--hard", "HEAD~1");
+    // acme-web has neither the branch nor its base on origin.
+    const web = createRepository(h.sandbox, "acme-web", createBareOrigin(h.sandbox, "acme-web"));
+    // The start commit's plan lists a phase that has no file.
+    git(h.sandbox, h.repository, "rm", "-q", join(DIRECTORY, "phase-2b-store-credit.md"));
+    git(h.sandbox, h.repository, "commit", "-qm", "docs: drop phase 2b");
+    git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
     const preview = await existingBranchPreview({
       git: { git: h.tools.git, env: h.env }, gh: h.tools.gh, env: h.env, prdDirectoryFromRoot: DIRECTORY, branch: BRANCH, bringUpToDate: false,
       repositories: [
         { name: "acme-shop", kind: "prd", mainCheckoutPath: h.repository, github: "acme/acme-shop", baseBranch: "develop" },
         { name: "acme-api", kind: "added", mainCheckoutPath: api, github: "acme/acme-api", baseBranch: "develop" },
+        { name: "acme-web", kind: "added", mainCheckoutPath: web, github: "acme/acme-web", baseBranch: "develop" },
+        // One only the checkout's plan names says nothing: no plan of this start uses it.
+        { name: "acme-old", kind: "named", mainCheckoutPath: web, github: "acme/acme-old", baseBranch: "develop" },
       ],
       resolve: async () => ({ named: [], problems: [] }), baseOf: () => "", others: [],
     });
     expect(preview.fieldError).toMatch(/^In acme-api: Its local copy is behind or diverged from origin's/);
-    expect(preview.repositories.map(one => ({ name: one.name, hasBranch: one.hasBranch }))).toEqual([{ name: "acme-shop", hasBranch: false }, { name: "acme-api", hasBranch: true }]);
+    expect(preview.repositories.map(one => ({ name: one.name, hasBranch: one.hasBranch }))).toEqual([{ name: "acme-shop", hasBranch: false }, { name: "acme-api", hasBranch: true }, { name: "acme-web", hasBranch: false }, { name: "acme-old", hasBranch: false }]);
+    // Each problem is said at once, whichever repository it is in (Kiln Follow Your Run UI AC-START-07).
+    expect(preview.fieldErrors).toEqual([preview.fieldError, expect.stringContaining("phase-2-refunds.md lists 2b, which has no file."), "In acme-web: develop isn’t on origin."]);
   });
 });
 
@@ -488,11 +522,23 @@ describe("a Start that fails, is retried, or is interrupted (run restart \"Start
     writeFileSync(hook, `#!/bin/sh\nwhile read old new ref; do [ "$ref" = "refs/heads/${BRANCH}" ] && { echo "refused by test" >&2; exit 1; }; done\nexit 0\n`);
     chmodSync(hook, 0o755);
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
+    // The bar gets further while Start sets the run up, as a page that is open then draws it.
+    let furthest = 0;
+    // The method's stages are known, so Start records them as done before Kiln, with the plan.
+    h.engine.finishedRequirementsPlan = { methodUpdatedAt: "2026-11-01T10:00:00Z", readAt: "2026-11-01T10:00:00Z", usedAt: "2026-11-01T10:00:00Z", stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: ["prd_written"] }], reviewSkill: "stakeholder-review-package" } as unknown as NonNullable<Engine["finishedRequirementsPlan"]>;
+    let recorded: unknown[] = [];
+    const drew = h.engine.onChange(() => { if (h.engine.record.startedAt) { const { plan, planReadAt, requirementsBefore } = h.engine.record; recorded = [plan, planReadAt, requirementsBefore]; buildSnapshot(h.engine); furthest = Math.max(furthest, h.engine.record.journey?.furthest ?? 0); } });
     const failed = await h.engine.start({ refinementConfirmed: true, previewId: h.engine.startPreview!.previewId });
     expect(failed).toMatchObject({ ok: false, status: 409, reason: expect.stringMatching(/^Couldn’t bring the branch up to date: /) });
     const record = h.engine.record;
     expect(record.startedAt).toBeUndefined();
     expect(record.branchCatchUps).toBeUndefined();
+    // The next page starts where the run is, not as far as the failed Start drew it (Kiln Follow Your Run UI AC-JOURNEY-03).
+    drew();
+    expect([furthest > 0, record.journey]).toEqual([true, undefined]);
+    // Nor does the plan the failed Start recorded stay: what the page shows is read from the documents again (AC-START-04).
+    expect(recorded).toEqual([expect.any(Array), expect.any(String), expect.any(Array)]);
+    expect([record.plan, record.planReadAt, record.requirementsBefore]).toEqual([undefined, undefined, undefined]);
     for (const entry of record.repositories) {
       expect(entry.runStartCommit).toBeUndefined(); expect(entry.baseCommit).toBeUndefined(); expect(entry.catchUp).toBeUndefined(); expect(entry.adoptedWorktree).toBeUndefined(); expect(entry.setupCompletedAt).toBeUndefined();
     }

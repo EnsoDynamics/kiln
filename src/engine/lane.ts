@@ -10,6 +10,9 @@ import type { WorkRead } from "./stopped-phase.js";
 import type { AuditLaunch, AuditWork, AuditWorkRead } from "./stopped-audit.js";
 import type { SessionRun } from "../state/records.js";
 
+/** Whose check a stop's recheck is: the person's own Check again, Kiln's, or a Resume's, which leaves the last asker standing. */
+export type CheckAsker = "person" | "kept" | "kiln";
+
 /**
  * What the engine holds for one activity in progress (Kiln Parallel Phases, "A lane"): its session,
  * the checks and launch under way for it, and what was last read of its work. A run has one lane
@@ -31,11 +34,17 @@ export class Lane {
   passAsked = false;
   /** True while Check again's check runs. */
   checking = false;
+  /** Whose check runs here (Kiln Follow Your Run UI AC-WAIVE-01); absent, Kiln's own. */
+  checkAsker: CheckAsker | undefined;
+  /** The run whose end is being judged, so a stop recorded from it keeps what the session asked (Kiln Follow Your Run UI AC-STOP-01). */
+  endedRun: { phaseKey: string; run: SessionRun } | undefined;
   driving: Promise<void> | undefined;
   /** The phase whose check is running, for the line a stop prints. */
   activeCheck: string | undefined;
   /** An interrupted session `kiln run` decided to resume, once its ● line is printed. */
   pendingResume: string | undefined;
+  /** Kiln is settling what comes next, before any of it starts, when its stop yields to a pause that is due (Kiln Follow Your Run UI AC-PAUSE-02). */
+  decidingNext = false;
   /** An automatic launch or resume that reached another phase's pending billing approval. */
   launchHeldByBilling = false;
   /** Being picked up after a restart: nothing new starts until it runs again, waits again, is stopped or is done. */
@@ -48,6 +57,8 @@ export class Lane {
   interruptedKey: string | undefined;
   /** The wait being watched in this run of Kiln: how many readings it has judged, and its reset timer. */
   waitWatch: { phaseKey: string; readings: number; resetTimer?: NodeJS.Timeout } | undefined;
+  /** The wait whose end is being checked and resumed, while `checking` holds. */
+  endingWait: string | undefined;
   /** The wait is over, but something holds its resume: the journal, or the run. The scheduler takes it up again. */
   resumeDue = false;
   /** The wait whose fallback choice is being worked out. */
@@ -117,6 +128,9 @@ export class Lane {
 
   /** Whether a phase's own controls wait on it: something is running, starting or being checked here. */
   get busy(): boolean { return this.checking || this.driving !== undefined; }
+
+  /** Whether a check runs here, or a press is starting a session: `checking` lasts from the press until the session runs or the result is recorded. */
+  get startsSession(): boolean { return this.checking || this.returningTakeover || this.controlDispatch !== undefined || this.requestedResume !== undefined || this.requestedLaunch !== undefined; }
 }
 
 /** Whether an activity's process was running the last time Kiln looked at it. */

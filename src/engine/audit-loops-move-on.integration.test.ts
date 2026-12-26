@@ -2,17 +2,17 @@
 // provider sessions writing version-2 reports and the packaged CLI submitting them. No paid model calls.
 // A loop is one run of an audit; every finding is built; a kind whose runs reach its limit gets no
 // further audit, and the run goes on instead of stopping to ask.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
+import { READINESS_CHECK } from "./waivers.js";
 import { buildSnapshot } from "./snapshot.js";
 import { auditKey, effectiveAudit } from "../audit/workflow.js";
 import { LOOP_STOP_LINE } from "../state/audit-loops.js";
 import { auditLoopsText } from "../control/loop-text.js";
-import { headerState } from "../../view/src/lib/progress.js";
 import type { Receipt } from "../control/commands.js";
 import type { LocalServer } from "../server/local-server.js";
 
@@ -46,6 +46,9 @@ const reached = (path: string) => waitFor(() => existsSync(path) && readFileSync
 const go = (path: string) => writeFileSync(path, "continue");
 const kinds = (current: Harness) => current.engine.record.completionAudits!.activities.map(a => a.continuationIndex > 1 ? "fix" : a.kind === "delivery_audit" ? "delivery" : "test");
 const loops = (current: Harness) => current.engine.record.auditLoops!.loops.map(loop => `${loop.kind} ${loop.number}`);
+/** The plan's audits section as the run's page shows it, the phases the audits added among them. */
+const planned = (current: Harness) => buildSnapshot(current.engine).plan!.sections[2]!.rows;
+const audits = (current: Harness) => planned(current).map(row => [row.title, row.state]);
 const stops = (current: Harness) => Object.entries(current.engine.record.phases).filter(([, facts]) => facts.stop).map(([key, facts]) => `${key}: ${facts.stop!.kind}`);
 const auditPrompts = (current: Harness) => current.claudeCalls().filter(call => /^Run (Delivery|Test) audit/.test(call.prompt)).map(call => call.prompt);
 let commands = 0;
@@ -130,20 +133,28 @@ describe("after a kind's last loop, no audit of that kind runs again (AC-LAST-03
     expect(loops(current)).toEqual(["delivery 1", "test 1", "delivery 2"]);
     // The delivery audit after the closed test kind forecasts the pull request.
     expect(auditPrompts(current).at(-1)).toContain("- passed: Kiln goes on to the pull request.");
-    // The pull request session has started: a later change is saved but runs nothing, and the floor is 0 (AC-CHOICE-02; Kiln Optional Implementation Steps AC-ZERO-01).
+    // The pull request session has run: the limits are done, so a later change is refused and changes nothing (Kiln Follow Your Run UI AC-SETTINGS-01).
     const frozen = structuredClone(current.engine.record.auditLoops!.atPullRequest);
     expect(frozen).toMatchObject({ deliveryLimit: 4, testLimit: 1 });
-    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 9 } })).toEqual({ ok: true });
+    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 9 } })).toMatchObject({ ok: false, status: 409, code: "setting_fixed", reason: "Max delivery audit loops can’t be changed now: Done." });
     await current.engine.settled();
     expect(kinds(current)).toEqual(["delivery", "test", "delivery"]);
     expect(current.engine.record.auditLoops!.atPullRequest).toEqual(frozen);
-    expect(buildSnapshot(current.engine).auditLoops).toMatchObject({ settings: { deliveryLimit: 1, testLimit: 9 }, delivery: { used: 2, limit: 4, floor: 0 }, test: { used: 1, limit: 1, closed: true, floor: 0 } });
+    expect(buildSnapshot(current.engine).auditLoops).toMatchObject({ settings: { deliveryLimit: 4, testLimit: 1 }, delivery: { used: 2, limit: 4, floor: 0 }, test: { used: 1, limit: 1, closed: true, floor: 0 } });
   });
 
-  it("a test audit's phases get no delivery audit once delivery is closed: the test audit runs again while one is left", { timeout: 240_000 }, async () => {
-    const current = await fixture([audit(), audit({ gap: true }), audit()], [landing(), pullRequestSession()]);
+  it("a test audit's phases get no delivery audit once delivery is closed: the test audit runs again while one is left, and has its row before (Kiln Follow Your Run UI AC-PLAN-01, AC-PLAN-02)", { timeout: 240_000 }, async () => {
+    const current = await fixture([]);
+    const path = marker(current, "test-audit-phase-building");
+    const held = landing(); held.actions.splice(1, 0, { waitForFile: path });
+    writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [held, pullRequestSession()], auditSessions: [audit(), audit({ gap: true }), audit()] }));
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 4 } })).ok).toBe(true);
-    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    await current.engine.start({ refinementConfirmed: true });
+    await waitFor(() => current.engine.record.phases["2"]?.sessionIds.length === 1 && buildSnapshot(current.engine).current?.phaseId === "2", 90_000);
+    // While the phase the test audit added is built, the next test audit is the one audit still planned.
+    expect(audits(current)).toEqual([["Delivery audit, loop 1", "done"], ["Test audit, loop 1", "done"], ["Repair value", "running"], ["Test audit, loop 2", "next"]]);
+    go(path); await current.engine.settled();
+    expect(audits(current)).toEqual([["Delivery audit, loop 1", "done"], ["Test audit, loop 1", "done"], ["Repair value", "done"], ["Test audit, loop 2", "done"]]);
     expect(stops(current)).toEqual([]);
     expect(current.engine.record.completedAt).toBeTruthy();
     expect(kinds(current)).toEqual(["delivery", "test", "test"]);
@@ -156,6 +167,9 @@ describe("after a kind's last loop, no audit of that kind runs again (AC-LAST-03
     writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions: [audit(), audit({ directFix: true }), audit(), audit({ beforeSubmitFile: path })] }));
     await current.engine.start({ refinementConfirmed: true });
     await reached(path);
+    // The Settings tab's lines count the audit under way, which can be the last (Kiln Follow Your Run UI AC-SETTINGS-01).
+    const shown = buildSnapshot(current.engine).auditLoops!;
+    expect([shown.test.underWay, shown.delivery.underWay]).toEqual([true, undefined]);
     // While test audit loop 2 runs, a test limit below the test runs already made is refused (AC-CHOICE-02).
     expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 4, testLimit: 1 } })).toMatchObject({ ok: false, status: 422, fieldErrors: { testLimit: "Enter 2 or more: this run has already made 2 test audit loops." } });
     expect(current.engine.record.settings.auditLoops).toEqual({ deliveryLimit: 4, testLimit: 4 });
@@ -166,10 +180,20 @@ describe("after a kind's last loop, no audit of that kind runs again (AC-LAST-03
     expect(loops(current)).toEqual(["delivery 1", "test 1", "delivery 2", "test 2"]);
   });
 
-  it("saved test work that changed implementation, with test closed and delivery open: a delivery audit, then a session of test fixes", { timeout: 240_000 }, async () => {
-    const current = await fixture([audit(), audit({ continueTest: true, directFix: true, findingText: "Batch one left." }), audit(), audit({ findingText: "Every criterion is adequate." })]);
+  it("saved test work that changed implementation, with test closed and delivery open: a delivery audit, then a session of test fixes, planned as that session (Kiln Follow Your Run UI AC-JOURNEY-02, AC-JOURNEY-03)", { timeout: 240_000 }, async () => {
+    const current = await fixture([]);
+    const path = marker(current, "delivery-before-test-fixes");
+    writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions: [audit(), audit({ continueTest: true, directFix: true, findingText: "Batch one left." }), audit({ beforeSubmitFile: path }), audit({ findingText: "Every criterion is adequate." })] }));
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 4, testLimit: 1 } })).ok).toBe(true);
-    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    await current.engine.start({ refinementConfirmed: true });
+    await reached(path);
+    // While that delivery audit runs, what follows it is named as the session it will be, with the loop it carries on, never as test audit loop 2.
+    const fixes = { circle: "FT", title: "Fixing tests", line: "From test audit loop 1 · session 1" };
+    expect(audits(current).slice(2)).toEqual([["Delivery audit, loop 2", "running"], ["Fixing tests", "next"]]);
+    expect(planned(current).at(-1)).toMatchObject(fixes);
+    go(path); await current.engine.settled();
+    expect(planned(current)).toHaveLength(4);
+    expect(planned(current).at(-1)).toMatchObject({ ...fixes, state: "done" });
     expect(stops(current)).toEqual([]);
     expect(current.engine.record.completedAt).toBeTruthy();
     expect(kinds(current)).toEqual(["delivery", "test", "delivery", "fix"]);
@@ -215,20 +239,43 @@ describe("a limit changed during a run (AC-CHOICE-02, AC-STOP-05)", () => {
     expect(kinds(current)).toEqual(["delivery", "delivery", "test"]);
   });
 
-  it("a raise after delivery's last loop runs a delivery audit when phases were built since, then the test audit while one is left", { timeout: 240_000 }, async () => {
+  it("a raise after delivery's last loop runs a delivery audit when phases were built since, then the test audit while one is left, each planned before it runs (Kiln Follow Your Run UI AC-PLAN-01, AC-PLAN-02)", { timeout: 240_000 }, async () => {
     const current = await fixture([], [landing(), pullRequestSession()]);
-    const path = marker(current, "first-test-audit");
-    writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [landing(), pullRequestSession()], auditSessions: [audit({ gap: true }), audit({ beforeSubmitFile: path }), audit(), audit()] }));
+    const path = marker(current, "first-test-audit"); const second = marker(current, "raised-delivery-audit");
+    writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [landing(), pullRequestSession()], auditSessions: [audit({ gap: true }), audit({ beforeSubmitFile: path }), audit({ beforeSubmitFile: second }), audit()] }));
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 4 } })).ok).toBe(true);
     await current.engine.start({ refinementConfirmed: true });
     await reached(path);
     expect(buildSnapshot(current.engine).auditLoops).toMatchObject({ delivery: { closed: true }, position: { audit: "test", loop: 1, limit: 4 } });
+    // No delivery audit passed, and none is left until the limit is raised; then the coming one has its row, with the model it will run on.
+    const ran = [["Delivery audit, loop 1", "done"], ["Repair value", "done"]];
+    expect(audits(current)).toEqual([...ran, ["Test audit, loop 1", "running"]]);
     expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 2, testLimit: 4 } })).toEqual({ ok: true });
-    go(path); await current.engine.settled();
+    expect(audits(current)).toEqual([...ran, ["Test audit, loop 1", "running"], ["Delivery audit, loop 2", "next"], ["Test audit, loop 2", "planned"]]);
+    expect(planned(current)[3]!.model).toMatchObject({ state: "will_run_on", choice: { agent: "Claude Code", modelName: "Opus 5.5" } });
+    go(path); await reached(second);
+    const during = audits(current);
+    go(second); await current.engine.settled();
     expect(stops(current)).toEqual([]);
     expect(current.engine.record.completedAt).toBeTruthy();
     expect(kinds(current)).toEqual(["delivery", "test", "delivery", "test"]);
     expect(loops(current)).toEqual(["delivery 1", "test 1", "delivery 2", "test 2"]);
+    // The last delivery audit left was running, and the test audit that then ran after it had its row.
+    expect(during).toEqual([...ran, ["Test audit, loop 1", "done"], ["Delivery audit, loop 2", "running"], ["Test audit, loop 2", "next"]]);
+  });
+
+  it("a delivery raise while test fixes run plans the delivery audit of a phase built since the last one passed (Kiln Follow Your Run UI AC-PLAN-01, AC-PLAN-02)", { timeout: 240_000 }, async () => {
+    const current = await fixture([]);
+    const path = marker(current, "fixing-tests");
+    writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [landing(), pullRequestSession()], auditSessions: [audit(), audit({ gap: true }), audit({ continueTest: true, findingText: "Batch one left." }), audit({ beforeSubmitFile: path }), audit(), audit()] }));
+    expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 4 } })).ok).toBe(true);
+    await current.engine.start({ refinementConfirmed: true });
+    await reached(path);
+    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 3, testLimit: 4 } })).toEqual({ ok: true });
+    const ahead = audits(current).slice(-3);
+    go(path); await current.engine.settled();
+    expect(ahead).toEqual([["Fixing tests", "running"], ["Delivery audit, loop 2", "next"], ["Test audit, loop 3", "planned"]]);
+    expect(kinds(current)).toEqual(["delivery", "test", "test", "fix", "delivery", "test"]);
   });
 
   it("a delivery raise after its last loop, with test closed, audits the test audit's phases once and goes on to the pull request", { timeout: 240_000 }, async () => {
@@ -299,11 +346,72 @@ describe("the run's page names a phase an audit added, with no loop (AC-STOP-05)
     const held = landing(); held.actions.splice(1, 0, { waitForFile: path });
     writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [held, pullRequestSession()], auditSessions: [audit({ gap: true }), audit(), audit()] }));
     await current.engine.start({ refinementConfirmed: true });
-    await waitFor(() => current.engine.record.phases["2"]?.sessionIds.length === 1 && buildSnapshot(current.engine).current?.phaseId === "2", 90_000);
+    await waitFor(() => current.engine.record.phases["2"]?.sessionIds.length === 1 && current.engine.startedSessionOf("2") !== undefined && buildSnapshot(current.engine).current?.phaseId === "2", 90_000);
     const snapshot = buildSnapshot(current.engine);
+    // The delivery audit that checks the added phase has its row before the test audit's (Kiln Follow Your Run UI AC-PLAN-02).
+    const ahead = snapshot.plan!.sections.flatMap(section => section.rows).map(row => row.title);
+    expect(ahead).toEqual(["Requirements", "Return value", "Delivery audit, loop 1", "Repair value", "Delivery audit, loop 2", "Test audit", "Final pull request"]);
+    const workAhead = () => (current.engine as unknown as { rowsAhead(): { row: string }[] }).rowsAhead().map(one => one.row);
+    const workBefore = workAhead();
+    expect(workBefore).toEqual(expect.arrayContaining(["the delivery audit", "the test audit"]));
+    // A stop met while the next audit was being chosen is recorded on the audit before it, whose account isn't the one in use (AC-ACCOUNTS-01).
+    const audited = auditKey(current.engine.record.completionAudits!.activities[0]!);
+    current.engine.record.phases[audited]!.stop = { kind: "selection", checkedAt: new Date().toISOString(), checks: [{ name: READINESS_CHECK, passed: false, facts: ["No agent can run it."] }] } as never;
+    const stop = current.engine.record.phases[audited]!.stop;
+    expect(current.engine.accountsContext(audited, false).subject?.name).toBe("phase 2");
+    delete current.engine.record.phases[audited]!.stop;
+    // While there is no audit before it, on the pull request.
+    const { activities } = current.engine.record.completionAudits!;
+    current.engine.record.completionAudits!.activities = []; current.engine.record.phases.pr = { sessionIds: [], stop } as never;
+    expect(current.engine.accountsContext("pr", false).subject?.name).toBe("phase 2");
+    current.engine.record.completionAudits!.activities = activities; delete current.engine.record.phases.pr;
+    // The next audit's account is judged for the skill of the audit it is (AC-ACCOUNTS-02).
+    const judged = vi.spyOn(current.engine as unknown as { fallbackReadyProblem(key: string, choice: unknown, account: unknown, endsWait: boolean, kind?: string): string | undefined }, "fallbackReadyProblem");
+    expect(current.engine.accountsContext("2", false).next?.name).toBe("the delivery audit");
+    const kinds = judged.mock.calls.filter(([key]) => key === "audit-planned").map(([, , , , kind]) => kind);
+    expect(kinds).toContain("delivery_audit");
+    expect(kinds).not.toContain(undefined);
+    judged.mockRestore();
+    // What the run says while its first finish is ahead: where it would start on a fallback, what is behind it, and the limits.
+    const inner = current.engine as unknown as { forecastDecision(key: string): unknown; releaseLimits(): boolean };
+    const says = () => {
+      const forecast = vi.spyOn(inner, "forecastDecision").mockImplementation(() => ({ choice: { agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol" }, fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95 } }));
+      const marks = vi.spyOn(current.engine, "fallbackThresholds", "get").mockReturnValue({ claude_code: 95, codex: 95, cursor: 95, antigravity: 95 });
+      const said = { headsUps: current.engine.headsUps().map(one => one.key), prDone: current.engine.isPhaseDone("pr"), preflight: current.engine.preflightAhead, audits: buildSnapshot(current.engine).settings.models.audits, refused: current.engine.rowReturnRefusal(["audits"]) };
+      forecast.mockRestore(); marks.mockRestore();
+      return said;
+    };
+    const saidBefore = says();
+    expect(saidBefore).toMatchObject({ headsUps: ["audit-planned"], prDone: false });
+    // A finished run that works again, as one whose completion a permission to merge early left open, plans the same audits.
+    const { record } = current.engine; const { completedAt, developmentAuthorization } = record;
+    Object.assign(record, { completedAt: new Date().toISOString(), developmentAuthorization: { revision: 1, enabled: true, grants: [] } });
+    const again = buildSnapshot(current.engine);
+    expect(again.feature.workingAgain).toBe(true);
+    // Its rows offer what they did before it was first finished, and each change they offer is taken (AC-PLAN-02).
+    const rows = (of: typeof again) => [...of.phases, ...of.activities ?? []].map(row => [row.id, row.model]);
+    expect(rows(again)).toEqual(rows(snapshot));
+    expect(again.activities!.filter(row => row.kind === "test_audit" && row.model?.change?.available)).not.toEqual([]);
+    for (const target of ["audits", "pull_request"] as const) expect(current.engine.checkModelChange(target, "default"), target).toMatchObject({ ok: true });
+    expect(current.engine.controlView().controls.find(one => one.name === "model")).toMatchObject({ available: true });
+    // What Kiln goes on to, which the accounts read, is what it was (AC-ACCOUNTS-02).
+    expect(workAhead()).toEqual(workBefore);
+    expect(says()).toEqual(saidBefore);
+    // The limits its first finish fixed open again until its next pull request session, which reads them afresh.
+    current.engine.record.auditLoops!.atPullRequest = { at: new Date().toISOString(), deliveryLimit: 4, testLimit: 4 };
+    expect(current.engine.loopFloor("delivery")).toBe(1);
+    expect(inner.releaseLimits()).toBe(true);
+    expect(current.engine.record.auditLoops!.atPullRequest).toBeUndefined();
+    expect([again.plan!.sections[2]!.rows.map(row => [row.title, row.state]), again.workHeading]).toEqual([snapshot.plan!.sections[2]!.rows.map(row => [row.title, row.state]), snapshot.workHeading]);
+    if (completedAt === undefined) delete record.completedAt;
+    if (developmentAuthorization) record.developmentAuthorization = developmentAuthorization; else delete record.developmentAuthorization;
+    // Stopped or checked, the first audit is still followed by the phase it added.
+    const [first] = current.engine.record.completionAudits!.activities;
+    const order = (current.engine as unknown as { launchOrder(rows: { key: string }[], current: string): string[] }).launchOrder([{ key: "2" }, { key: auditKey(first!) }, { key: "pr" }], auditKey(first!));
+    expect(order).toEqual([auditKey(first!), "2", "pr"]);
     expect(snapshot.auditLoops!.position).toBeUndefined();
-    expect(headerState(snapshot, true, new Date())).toMatchObject({ label: "Implementing phase 2" });
-    expect(JSON.stringify(headerState(snapshot, true, new Date()))).not.toMatch(/loop \d+ of/i);
+    expect(snapshot.header!.words).toBe("Running phase 2");
+    expect(JSON.stringify(snapshot.header)).not.toMatch(/loop \d+ of/i);
     expect(auditLoopsText(snapshot.auditLoops)).toBe("Audit loops: delivery 1 (max 4) · test 0 (max 4)");
     go(path); await current.engine.settled();
     expect(current.engine.record.completedAt).toBeTruthy();

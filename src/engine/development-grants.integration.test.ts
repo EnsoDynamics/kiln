@@ -9,6 +9,7 @@ import { SCHEMA_VERSION, readPrdRecord, writePrdRecord } from "../state/records.
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { documentsDigest, finishedWhileOff, owesDevelopmentEvidence } from "./development-delivery.js";
 import { buildSnapshot } from "./snapshot.js";
+import { workInstructions } from "./terminal-view.js";
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
 const target = { repository: "github.com/acme/acme-shop", baseBranch: "develop", environment: "test-development" };
@@ -50,11 +51,30 @@ describe("PRD-scoped early-merge choices", () => {
     named.push({ name: "returns-extra", mainCheckoutPath: checkout, github: "acme/returns-extra" });
     h.engine = h.reopen(); await h.engine.refreshAgents();
     expect(await h.engine.changeSettings({ bases: { "returns-extra": "develop" } })).toEqual({ ok: true });
+    // Agreed for a repository the plan then stops naming: the next check of the page drops it, so the start isn't refused over it (Kiln Follow Your Run UI AC-START-07).
+    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
+    const extra = named.pop()!;
+    expect(await h.engine.checkStartAgain()).toEqual({ ok: true });
+    expect(h.engine.record.settings.developmentDeployments).toEqual({ enabled: true, targets: [{ target: { repository: target.repository, baseBranch: "develop" } }] });
+    named.push(extra);
     const environments = [target, { ...target, environment: "second-development" }];
     const choices = { enabled: true, targets: environments.map(target => ({ target, confirmedTarget: target, confirmedNonProduction: true })) };
     expect(await h.engine.changeSettings({ developmentDeployments: choices })).toEqual({ ok: true });
+    // The question that lets Kiln merge names every repository and its branch, with what this older choice covers (Kiln Follow Your Run UI AC-SETTINGS-04).
+    const merges = (setUp: boolean) => [{ label: "acme-shop", target: { repository: target.repository, baseBranch: "develop" }, covered: true, setUp }, { label: "returns-extra", target: { repository: "github.com/acme/returns-extra", baseBranch: "develop" }, covered: false, setUp }];
+    expect(h.engine.mergeBranches()).toEqual(merges(false));
+    // While Kiln sets the run up the same branches are named as agreed, for the start card's line and the Settings tab (Kiln Follow Your Run UI AC-START-04).
+    const during: string[][] = [];
+    const off = h.engine.onChange(() => {
+      const { startedAt, setupCompletedAt } = h!.engine.record;
+      if (startedAt !== undefined && setupCompletedAt === undefined) during.push(buildSnapshot(h!.engine).settingsRows.mergeBranches.map(one => `${one.label} ${one.covered}`));
+    });
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    off();
+    expect(during.length).toBeGreaterThan(0);
+    expect(during).toEqual(during.map(() => ["acme-shop true", "returns-extra false"]));
     await h.engine.settled();
+    expect(h.engine.mergeBranches()).toEqual(merges(true));
     expect(h.engine.record.repositories.find(repo => repo.name === "returns-extra")?.setupCompletedAt).toBeDefined();
     expect(h.engine.record.settings.developmentDeployments).toEqual(choices);
     expect(h.engine.record.developmentAuthorization?.grants.map(grant => grant.target)).toEqual(environments);
@@ -198,6 +218,8 @@ it("updates the terminal handoff after a first grant without changing restricted
   expect(enabled.resumePrompt).toContain("phase-1-return-intake.md");
   expect(enabled.resumePrompt).toContain("activationRecovery");
   expect(enabled.resumePrompt).toContain("Never bypass protections");
+  // A new session in a terminal is told the same (Kiln Development Deployments AC-RECOVERY-01).
+  expect(workInstructions(h.engine, "1", h.engine.worktreePath, true)).toContain("replaces earlier blanket restrictions");
   expect(session.runs).toEqual(runs);
   const again = h.reopenFromDisk(); await again.refreshAgents();
   expect(buildSnapshot(again).needsYou?.resumePrompt).toBe(enabled.resumePrompt);
@@ -255,15 +277,20 @@ it("grants a branch without environment or attestation, survives restart, and re
 
 describe("Allow early merges in the run's settings (Kiln Development Deployments AC-PERMIT-04)", () => {
   const branch = { repository: target.repository, baseBranch: target.baseBranch };
-  it("refuses before Start and once every phase is done", async () => {
+  it("is chosen for the branches it names before Start, and refuses once every phase is done", async () => {
     h = await createHarness({ sessions: [{ actions: [] }] });
-    expect(await h.engine.changeSettings({ earlyMerges: true })).toMatchObject({ ok: false, status: 409, reason: expect.stringContaining("Documents found") });
+    // Before Start the choice names the branches the question showed; Start turns them into the run's permissions (Kiln Follow Your Run UI AC-SETTINGS-04).
+    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: [{ ...branch, baseBranch: "elsewhere" }] })).toMatchObject({ ok: false, status: 409 });
+    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: [branch] })).toEqual({ ok: true });
+    expect(buildSnapshot(h.engine).settingsRows.mergeBranches).toMatchObject([{ target: branch, covered: true, setUp: false }]);
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    expect(buildSnapshot(h.engine).settingsRows.mergeBranches).toMatchObject([{ covered: false }]);
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     // Auto merge when done changes after Start until the pull request opens (Kiln After Delivery AC-MERGE-10, MERGE-004).
     expect(await h.engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
     h.engine.record.completedAt = new Date().toISOString();
-    expect(await h.engine.changeSettings({ earlyMerges: true })).toMatchObject({ ok: false, status: 409, reason: expect.stringContaining("Every phase is done") });
-    expect(await h.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, reason: expect.stringContaining("The pull request is open, so Auto merge when done is fixed.") });
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toMatchObject({ ok: false, status: 409, code: "setting_fixed", reason: "Allow early merges can’t be changed now: Done." });
+    expect(await h.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, code: "setting_fixed", reason: expect.stringContaining("Final pull request can’t be changed now") });
     expect(h.engine.record.settings.autoMerge).toBe(true);
   });
   it("applies at once when no session works, covers every repository at its base, and switches back to restricted while nothing is recorded", async () => {
@@ -275,7 +302,8 @@ describe("Allow early merges in the run's settings (Kiln Development Deployments
     // Only the leaf already closed in the plan had finished, and it owes nothing (forward-only).
     expect(saved.finishedWhileOff).toEqual(["phase:2a"]);
     expect(saved.activationRecovery).toBeUndefined();
-    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: true, pending: false, covered: [{ repository: target.repository, baseBranch: target.baseBranch }] });
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toEqual({ on: true, pending: false });
+    expect(buildSnapshot(h.engine).settingsRows.mergeBranches).toMatchObject([{ target: { repository: target.repository, baseBranch: target.baseBranch }, covered: true, setUp: true }]);
     expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
     expect(readPrdRecord(h.stateDirectory)!.developmentAuthorization).toEqual({ revision: revision + 2, enabled: false, grants: [] });
     expect(h.engine.deliveryAuthority()).toBeUndefined();
@@ -307,7 +335,8 @@ describe("Allow early merges in the run's settings (Kiln Development Deployments
     // With an assessment recorded, Off withdraws every grant but keeps the accounting.
     expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
     expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: true, grants: [] });
-    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: false, covered: [] });
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toEqual({ on: false, pending: false });
+    expect(buildSnapshot(h.engine).settingsRows.mergeBranches).toMatchObject([{ covered: false }]);
   });
   it("Off during a first grant's recovery leaves no earlier owner owing evidence it can no longer record", async () => {
     h = await createHarness({ sessions: [landingSession(), { actions: [] }] });
@@ -338,7 +367,7 @@ describe("Allow early merges in the run's settings (Kiln Development Deployments
     await waitFor(() => existsSync(started));
     expect(await h.engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
     expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: false, grants: [], requested: { enabled: true, targets: [branch] } });
-    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: true, pending: true, covered: [] });
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toEqual({ on: true, pending: true });
     // A waiting request is saved, so a restart keeps it.
     expect(readPrdRecord(h.stateDirectory)!.developmentAuthorization?.requested).toMatchObject({ enabled: true, targets: [branch] });
     // Switched back before the session ends, nothing is pending and nothing changes.

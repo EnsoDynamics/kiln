@@ -27,6 +27,7 @@ The step's work is also not what its name says. Before the phase closes, the ses
   - Replaces in part: UI-010 item 11 in `docs/prds/kiln-v1/assumptions.md` (the Commit row's line)
   - Superseded in part by: AC-MERGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (for a parallel phase, the sixth step's name and when it starts; the rest remains).
 - [ ] **AC-PROG-02 — A long-running tool call shows on the current phase's card.** While the current phase's Claude Code session is running and one tool call it started has been running for a minute or more with no result yet, the card shows **"Running for &lt;time&gt;: &lt;tool call&gt;"** on its own line, below the line of what was seen in the session. The time counts up, in the form the card already uses for running time ("40 min", "1h 5m"). The tool call is shown the way its line in the live output shows it: `Bash npm run build && vitest run …`, cut to one line. When several are open, the one that has run longest is shown. The line goes away when the call returns, when the session stops or ends, and when the view loses Kiln. A call left without a result by a session that stopped is never shown as running after the session starts again.
+  - Superseded in part by: AC-NOW-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the last message and the running command, shown from when it starts, in place of the latest lines of output; the rest remains)
 
 ## Mockups
 

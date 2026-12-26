@@ -29,7 +29,7 @@ const usable = (page: BrowserPage) => page.evaluate<string[]>(`[...document.quer
 const pill = (page: BrowserPage) => page.evaluate<string>("[...document.querySelectorAll('.pill')].map(e => e.innerText.trim()).join('|')");
 
 describe.each([1200, 390])("the card at %ipx wide", width => {
-  it("stands above everything else, named, dated and placed, with what its one button does above it", async () => {
+  it("stands above the run's cards, named, dated and placed, with what its one button does above it", async () => {
     const { server, page, close } = await open(holding(needsYouMessageSnapshot()), { width });
     try {
       await page.waitFor("document.querySelector('[data-stop-waiting]')");
@@ -39,7 +39,7 @@ describe.each([1200, 390])("the card at %ipx wide", width => {
       expect(text).toContain("Given from the command line at 12:04 PM. Nothing is running for it now.");
       expect(text).toContain("it will take no other instruction that changes this run until this one is settled. Exit Kiln still works.");
       expect(text).toContain("If you stop waiting: Kiln records this instruction as not finished, reads the run again from its documents, git and processes, and shows you where the run stands, so you can see whether the Audits model changed. No session starts");
-      expect(await page.evaluate("(() => { const card = document.querySelector('[data-held-instruction]'); return { buttons: card.querySelectorAll('button').length, last: card.querySelector('.actions').previousElementSibling.innerText.startsWith('If you stop waiting'), first: card.compareDocumentPosition(document.querySelector('main')) === Node.DOCUMENT_POSITION_FOLLOWING, wide: document.documentElement.scrollWidth <= innerWidth }; })()")).toEqual({ buttons: 1, last: true, first: true, wide: true });
+      expect(await page.evaluate("(() => { const card = document.querySelector('[data-held-instruction]'); return { buttons: card.querySelectorAll('button').length, last: card.querySelector('.actions').previousElementSibling.innerText.startsWith('If you stop waiting'), first: !!(card.compareDocumentPosition(document.querySelector('[id^=work-], #run-stops')) & Node.DOCUMENT_POSITION_FOLLOWING), wide: document.documentElement.scrollWidth <= innerWidth }; })()")).toEqual({ buttons: 1, last: true, first: true, wide: true });
       // What the button does is in the card's ordinary type, not small print (UI-002).
       const [first, does] = await page.evaluate<string[]>("(() => { const size = e => getComputedStyle(e).fontSize; const card = document.querySelector('[data-held-instruction]'); return [size(card.querySelector('p')), size(card.querySelector('.actions').previousElementSibling)]; })()");
       expect(does).toBe(first);
@@ -71,15 +71,18 @@ it("says where each instruction came from, and why it can't stop waiting while a
   } finally { await close(); }
 });
 
+/** The run page's own words for where the run is, which name the held instruction instead while there is one. */
+const marker = /^(Now|Next|Needs you|Paused|Waiting for usage) · /;
+/** A section of the plan by its count, without the phase it says waits. */
+const section = (words: string) => words.replace(/( done)\nPhase .*$/s, "$1");
 /** What a person can press on each page that changes the run: none of it while an instruction is held. */
-const settings = ["Keep this computer awake", "Resume after a usage limit", "Allow early merges", "checkbox", "checkbox", "checkbox", "number", "number"];
 it.each<[string, () => Snapshot, string[], string?]>([
   ["a stopped phase", needsYouMessageSnapshot, ["Resume", "Check again"]],
-  ["a stopped phase with a hand-back", handBackSnapshot, ["Have Kiln resume Phase 2b", "Check Phase 2b again"]],
-  ["a working phase", runningSnapshot, [...settings, "Pause after phase 2b"]],
-  ["a pause", pausedSnapshot, [...settings, "Start phase 2b"]],
+  ["a stopped phase with a hand-back", handBackSnapshot, ["Resume", "Check again"]],
+  ["a working phase", runningSnapshot, ["Pause"]],
+  ["a pause", pausedSnapshot, ["Resume"]],
   ["a phase held by Pause now", pausedHoldSnapshot, ["Resume phase 2b"]],
-  ["a usage limit", waitingSnapshot, ["Resume now", "Keep this computer awake", "Resume after a usage limit"]],
+  ["a usage limit", waitingSnapshot, ["Resume now"]],
 ])("leaves nothing that changes the run usable under the card: %s", async (_name, sample, changes) => {
   const { server, page, close } = await open(sample());
   try {
@@ -88,9 +91,9 @@ it.each<[string, () => Snapshot, string[], string?]>([
     expect(without).toEqual(expect.arrayContaining(changes));
     server.send("snapshot", holding(sample()));
     await page.waitFor("document.querySelector('[data-stop-waiting]')");
-    const left = [...without];
+    const left = without.filter(one => !marker.test(one)).map(section);
     for (const one of changes) left.splice(left.indexOf(one), 1);
-    expect((await usable(page)).sort()).toEqual([...left, "Stop waiting and check the run"].sort());
+    expect((await usable(page)).filter(one => !marker.test(one)).map(section).sort()).toEqual([...left, "Stop waiting and check the run"].sort());
   } finally { await close(); }
 });
 
@@ -116,7 +119,7 @@ it("sends one stop-waiting, says why one was refused, and gives way to the run's
     expect(await page.evaluate("document.querySelector('[data-held-instruction]')")).toBeNull();
     expect(await page.evaluate<string>("document.querySelector('main').innerText")).toContain("The plan’s folder could not be listed.");
     const left = await usable(page);
-    for (const one of [...settings, "Start phase 2b"]) expect(left).not.toContain(one);
+    for (const one of ["Pause", "Resume", "Resume Kiln"]) expect(left).not.toContain(one);
     expect(left).toContain("Check again");
     await page.evaluate("[...document.querySelectorAll('[data-check-failed] button')].find(e => e.innerText.trim() === 'Check again').click()");
     await expect.poll(() => server.commands.filter(one => one.startsWith("POST /api/check-again")).length).toBe(1);
@@ -127,7 +130,7 @@ it("stays above the model choices, whose own run's rows can't be changed, and le
   const { page, close } = await open(holding({ ...runningSnapshot(), exit: { available: true, modes: ["after_current_step", "now"], working: true, command: "kiln run docs/prds/customer-returns" } }), { path: "/model-defaults" });
   try {
     await page.waitFor("document.querySelector('[data-stop-waiting]') && document.querySelector('main h1')");
-    expect(await usable(page)).toEqual(expect.arrayContaining(["Stop waiting and check the run", "Every PRD on this computer"]));
+    expect(await usable(page)).toEqual(expect.arrayContaining(["Stop waiting and check the run", "Back to Customer returns"]));
     await page.evaluate("document.querySelector('[data-exit-kiln]').click()");
     await page.waitFor("document.querySelector('[data-mode=\"after_current_step\"]')");
     expect(await page.evaluate("({ card: !!document.querySelector('[data-held-instruction]'), off: [...document.querySelectorAll('[data-mode]')].filter(e => e.disabled).length })")).toEqual({ card: false, off: 0 });
@@ -154,15 +157,17 @@ it("says why Kiln takes no instruction once it can't save the run, with nothing 
 const finishedWaiting = (activityKey: string, left: Partial<Snapshot>): Snapshot => ({ ...completeSnapshot(), restartReview: { activityKey, action: "start" }, ...left });
 const offered: NonNullable<Snapshot["afterDelivery"]> = { waiting: true, pullRequests: [], offer: { kind: "offered", available: true, note: "The merge session brings develop in and merges." } };
 it.each<[string, Snapshot, string]>([
-  ["a merge Auto merge when done would open", finishedWaiting("merge", { afterDelivery: offered }), "Auto merge when done is on, and Kiln starts nothing by itself until you press Resume Kiln."],
+  ["a merge Auto merge when done would open", finishedWaiting("merge", { afterDelivery: offered, settings: { ...completeSnapshot().settings, autoMerge: { on: true } } as Snapshot["settings"] }), "Kiln was stopped before the merge started PR Merge automatically is on, so Kiln starts the merge Resume Kiln"],
   ["accepted phases still to be prepared", finishedWaiting("5", { continuation: { acceptance: { id: "acceptance", state: "preparing" } } as NonNullable<Snapshot["continuation"]> }), "Kiln starts nothing by itself until you press Resume Kiln, which sets up the workspace for the accepted work and starts its first step."],
-  ["a pushed plan still to be read again", finishedWaiting("plan-push:1", { afterDelivery: { ...offered, planPush: { key: "plan-push:1", state: "interrupted", proposalId: "proposal", pushed: true } as NonNullable<Snapshot["afterDelivery"]>["planPush"] & object } }), "The plan is pushed. Resume Kiln checks for new phases again, and starts the build when the same phases are still ready."],
-])("reads Paused on a finished run and offers Resume Kiln for %s", async (_what, snapshot, words) => {
+  ["a pushed plan still to be read again", finishedWaiting("plan-push-1", { afterDelivery: { ...offered, planPush: { key: "plan-push-1", state: "interrupted", proposalId: "proposal", pushed: true } as NonNullable<Snapshot["afterDelivery"]>["planPush"] & object } }), "The plan is pushed. Kiln checks for new phases again, and starts the build when the same phases are still ready Resume Kiln"],
+])("reads Interrupted on a finished run and offers Resume Kiln for %s", async (_what, snapshot, words) => {
   const { server, page, close } = await open(snapshot);
   try {
     const resume = "[...document.querySelectorAll('main button')].filter(e => e.innerText.trim() === 'Resume Kiln')";
     await page.waitFor(`${resume}.length === 1 && !${resume}[0].disabled`);
-    expect(await pill(page)).toContain("Paused");
+    expect(await pill(page)).toMatch(/^Interrupted/);
+    // A merge Kiln starts by itself asks nothing of the person but Resume Kiln.
+    if (snapshot.settings.autoMerge?.on) expect(await pill(page)).not.toContain("Needs you");
     expect(await page.evaluate<string>("document.querySelector('main').innerText.replace(/\\s+/g, ' ')")).toContain(words);
     await page.evaluate(`${resume}[0].click()`);
     await expect.poll(() => server.commands.filter(one => one.startsWith("POST /api/start")).length).toBe(1);

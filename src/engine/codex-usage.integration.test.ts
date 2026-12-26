@@ -266,6 +266,7 @@ it("preserves independent allowance observations through waiting, failed refresh
   expect(undated.allowances).toEqual([]); expect(dispatches()).toHaveLength(1);
 });
 
+// The limit, its reset and the sign-in command are on the work's card, and the account's allowances on the Accounts card (Kiln Follow Your Run UI AC-STOP-04).
 it("shows Codex wait and unknown recovery, account allowances and native cleanup guidance in the real browser", async () => {
   const usage = { accountId: "proof-account", ordinaryUsageAllowed: false, rateLimits: {}, rateLimitsByLimitId: { codex: { limitName: "Ordinary allowance", primary: { usedPercent: 85, resetsAt: 1793000000 }, secondary: { usedPercent: 12 } } } };
   await setup({ usage });
@@ -275,11 +276,11 @@ it("shows Codex wait and unknown recovery, account allowances and native cleanup
     if (state === "unknown") await refresh({ ordinaryUsageAllowed: null });
     for (const width of [360, 1280]) {
       const page = await chrome.open(server.address, { width, timeZone: "America/New_York" });
-      await page.waitFor(`document.body.textContent.includes('No applicable reset')`);
+      await page.waitFor(`document.body.textContent.includes('${state === "waiting" ? "When it resets isn’t known." : "ordinary-usage permission is unavailable"}')`);
       const text = await page.evaluate<string>("document.body.textContent");
       for (const expected of ["Codex", "codex login", "Independently detached", "Resume"]) expect(text).toContain(expected);
-      if (state === "waiting") for (const expected of ["ordinary included usage is blocked", "Ordinary allowance [codex] · primary", "85% used", "reset unknown", "not usage solely from this PRD"]) expect(text).toContain(expected);
-      else { expect(text).toContain("ordinary-usage permission is unavailable"); expect(text).toContain("Stale usage last updated");
+      if (state === "waiting") for (const expected of ["A Codex usage limit is used up. It carries on by itself once Codex has usage left.", "Resume now", "Ordinary allowance [codex] · primary", "85%"]) expect(text).toContain(expected);
+      else { expect(text).not.toContain("Resume now");
         expect(buildSnapshot(h.engine).needsYou?.limit?.allowancesObservation).toMatchObject({ observedAt: usageAt, state: "stale" }); expect(text).not.toContain("Wait for the reset"); }
       expect(text).not.toContain("claude auth login");
       expect(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")).toBe(true); expect(page.problems).toEqual([]);

@@ -9,7 +9,7 @@ import { formatPhaseLine, formatStartedLine, planColumns, terminalColors, termin
 import { PHASES } from "../test-support/fixture-documents.js";
 import { heldReadingWait } from "./engine.js";
 import { judgedLeaf, nextLeaf } from "./plan-reading.js";
-import { resumeCommand } from "./snapshot.js";
+import { resumeCommand } from "./terminal-commands.js";
 import { baseBranchChoices, defaultSettings, displayPath } from "./worktree-setup.js";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
@@ -69,7 +69,12 @@ describe("the prompts", () => {
     const recorded = readFileSync(new URL("../../test/fixtures/proof-gate-2/launch-prompt.txt", import.meta.url), "utf8").trimEnd().split("\n\n");
     const added =
       "If you need a repository that isn't in this worktree's workspace, run `kiln add-repository <owner>/<repository>`, the path in the repository's remote address; Kiln adds a worktree of it on `feature/greeting-cli` and prints where. Work there, never in a repository's own checkout such as `/tmp/kiln-gate2/<folder name>`. Before you change a repository, read its own `CLAUDE.md` and `AGENTS.md`, if it has them, and follow them in that repository.";
-    expect(phaseSessionPrompt(values)).toBe([...recorded.slice(0, 2), added, ...recorded.slice(2)].join("\n\n"));
+    // Where a question goes is Kiln's own block now, in place of plain text (Kiln Follow Your Run UI AC-STOP-01).
+    const asked = "Nobody is watching this session and nobody can answer a question. If you need a decision you can't make, stop and put the question in your final message.";
+    const block = readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd();
+    expect(recorded).toContain(asked);
+    const expected = recorded.map(paragraph => paragraph === asked ? `Nobody is watching this session and nobody can answer a question while it runs. If you need a decision you can't make, stop.\n\n${block}` : paragraph);
+    expect(phaseSessionPrompt(values)).toBe([...expected.slice(0, 2), added, ...expected.slice(2)].join("\n\n"));
   });
 
   it("gives a multi-repository session the workspace, each worktree and its base, and every repository in its authorization", () => {
@@ -150,8 +155,9 @@ describe("the prompts", () => {
     for (const released of ["or when it ended normally but lists anything", "choose by whether that work depends on the person's answer", "A test audit that changed only tests leads to delivery"]) expect(prompt).not.toContain(released);
     expect(prompt).toContain("Account for every outstanding item exactly once, in needsYou with its id when it is still open or in settled; Kiln refuses a report that leaves one out.");
     expect(prompt).toContain("Items earlier audits left for a person (outstanding): None.");
+    expect(prompt).toContain("```kiln-question");
     const carried = auditSessionPrompt({ label: "Delivery audit", skillName: "delivery-audit", skillPath: "/s", executionId: "e", activityId: "a", round: 2, continuationIndex: 1, reportPath: "r.json", prdFile: "p.md", repositories: [], branch: "b", cli: "kiln", outstanding: "- item-1 (listed by Delivery audit round 1): Decide the names. Amend the PRD." });
-    expect(carried).toContain("Items earlier audits left for a person (outstanding):\n- item-1 (listed by Delivery audit round 1): Decide the names. Amend the PRD.\n\nPrior accepted work:");
+    expect(carried).toContain("Items earlier audits left for a person (outstanding):\n- item-1 (listed by Delivery audit round 1): Decide the names. Amend the PRD.\n");
     expect(prompt).toContain("Never write \"passed\" to finish");
     for (const method of ["red check", "test-audit.md", "Added by", "kiln-assessment", "audit snapshot", "independent assessment"]) expect(prompt).not.toContain(method);
     expect(prompt).toContain("No development merge or deployment is authorized.");
@@ -178,13 +184,15 @@ describe("the prompts", () => {
 
 describe("the resumed session's prompt", () => {
   const phaseDoc = "docs/prds/customer-returns/phase-2b-store-credit.md";
+  /** How to ask the person something, said again to a conversation that goes on (Kiln Follow Your Run UI AC-STOP-01). */
+  const question = readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd();
 
   it.each(["codex", "claude_code", undefined] as const)("names the recorded %s agent after a usage refusal without changing prompt order", agentId => {
     const agent = agentId === "codex" ? "Codex" : "Claude Code";
     const account = agentId === "codex" ? "Codex" : "Claude";
     for (const usageLimit of ["", "the weekly usage limit"]) {
       const prompt = resumePrompt({ ...(agentId ? { agentId } : {}), usageLimit, time: "2026-10-23T18:00:00Z", phaseDoc, note: "Keep my edits.", outside: "Repair the workspace first." });
-      expect(prompt.split("\n\nThis session runs unattended.")[0]).toBe(`The person running Kiln says:\n\nKeep my edits.\n\nRepair the workspace first.\n\nThis session stopped at \`2026-10-23T18:00:00Z\` because ${agent}'s usage limit${usageLimit ? ` (${usageLimit})` : ""} refused its request. Kiln has resumed it on the ${account} account signed in now. Carry on with \`${phaseDoc}\` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies.`);
+      expect(prompt.split("\n\nThis session runs unattended.")[0]).toBe(`The person running Kiln says:\n\nKeep my edits.\n\nRepair the workspace first.\n\nThis session stopped at \`2026-10-23T18:00:00Z\` because ${agent}'s usage limit${usageLimit ? ` (${usageLimit})` : ""} refused its request. Kiln has resumed it on the ${account} account signed in now. Carry on with \`${phaseDoc}\` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies.\n\n${question}`);
     }
     const pr = resumePrompt({ ...(agentId ? { agentId } : {}), usageLimit: "", time: "t", multiRepository: true });
     expect(pr).toContain(`because ${agent}'s usage limit refused`);
@@ -194,7 +202,7 @@ describe("the resumed session's prompt", () => {
   it("names when and why Kiln was interrupted, and sends the session back to its phase", () => {
     expect(resumePrompt({ cause: "sigint", time: "2026-10-17T15:02:11Z", phaseDoc })).toBe(
       "Kiln was interrupted at `2026-10-17T15:02:11Z` (Ctrl+C) while this session was working, and has resumed it. " +
-        "Carry on with `docs/prds/customer-returns/phase-2b-store-credit.md` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies.",
+        "Carry on with `docs/prds/customer-returns/phase-2b-store-credit.md` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies.\n\n" + question,
     );
     expect(resumePrompt({ cause: "sighup", time: "t", phaseDoc })).toContain("(the terminal closed)");
     expect(resumePrompt({ cause: "sigterm", time: "t", phaseDoc })).toContain("(Kiln was stopped)");
@@ -318,7 +326,7 @@ describe("the resume command", () => {
     ["/srv/it's here", "cd '/srv/it'\\''s here'"],
     [home, "cd ~"],
   ])("changes to %j quoted only where the shell needs it", (path, cd) => {
-    expect(resumeCommand(path, "7c1e9f2a", "darwin")).toBe(`${cd}\nclaude --resume 7c1e9f2a`);
+    expect(resumeCommand(path, "7c1e9f2a", "darwin")).toBe(`${cd} && claude --resume 7c1e9f2a`);
   });
 
   it("uses PowerShell's form on Windows", () => {

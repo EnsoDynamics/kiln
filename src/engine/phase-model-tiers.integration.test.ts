@@ -143,7 +143,7 @@ it("reads the billing of a choice a changed tier line brings in, with no Refresh
   const resolved = await resolvePrdPath(join(h.repository, DIRECTORY), h.repository, h.tools.git, h.env);
   if ("problem" in resolved) throw new Error(resolved.problem);
   (engine as unknown as { options: EngineOptions }).options.startChecks = async () => ({ report: await runStartChecks(resolved.location, h.tools, h.env), prdTree: undefined });
-  await engine.rerunStartChecks();
+  await engine.rerunStartChecks(true);
   await engine.refreshAgents();
   const onCursor = () => engine.spendingTargets().some(target => target.model === "composer-2.5[fast=false]");
   expect(onCursor()).toBe(false);
@@ -151,7 +151,7 @@ it("reads the billing of a choice a changed tier line brings in, with no Refresh
   const reading = () => engine.billing.routeView({ agentId: "cursor", model: "composer-2.5[fast=false]" }).next;
   expect(reading()).toBeUndefined();
   tier("standard", "mechanical");
-  expect(await engine.rerunStartChecks()).toBe(true);
+  expect(await engine.rerunStartChecks(true)).toBe(true);
   expect(onCursor()).toBe(true);
   await waitFor(() => !!reading() && !!card()?.unusable);
   // So what that account bills is on its card before Start, here that Kiln can't use it.
@@ -233,7 +233,7 @@ describe("the start line (AC-PICK-02, AC-PICK-04)", () => {
     await h.engine.settled();
   });
 
-  it("leaves an activity refused before any response not started, so it still follows its current choice", async () => {
+  it("leaves an activity refused before any response not started, and keeps showing the choice its conversation goes on with (Kiln Follow Your Run UI AC-PLAN-02)", async () => {
     const h = await fixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] }]);
     await h.engine.changeSettings({ resumeAfterUsageLimit: false });
     await h.engine.start({ refinementConfirmed: true });
@@ -243,7 +243,12 @@ describe("the start line (AC-PICK-02, AC-PICK-04)", () => {
     expect(h.engine.record.phases["1"]!.startedSessionId).toBeUndefined();
     writeModelDefaults(h.env, { demanding: { first: { agentId: "claude_code", family: "opus", effort: "low" } } });
     h.engine.modelChoicesChanged();
-    expect(choiceOf(row(h.engine, "1"))).toEqual(["will_run_on", "Claude Code", "Opus 5.5", "low"]);
+    // The stop offers only that conversation again, never a new one, so a newer default changes nothing here.
+    expect(choiceOf(row(h.engine, "1"))).toEqual(["will_run_on", "Claude Code", "Fable 5.1", "high"]);
+    expect(row(h.engine, "1").model!.change).toMatchObject({ available: false });
+    const offered = h.engine.controlView().controls.filter(control => control.available).map(control => control.name);
+    expect(offered).toContain("resume");
+    expect(offered).not.toContain("start-again");
   });
 
   it("runs a started activity's carry-on session on the concrete model it started on, skipping the newer defaults (AC-PICK-04)", async () => {

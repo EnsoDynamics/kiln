@@ -122,14 +122,24 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
     const failing = stop.checks!.filter(check => !check.passed);
     expect(failing.map(check => check.name)).toEqual(["Merged back"]);
     expect(failing[0]!.facts).toEqual([expect.stringMatching(/^returns-api: [0-9a-f]{7} isn't in feature\/customer-returns on origin$/)]);
-    await page.waitFor(`${text}.includes("Phase 2 has its own workspace")`);
-    const shown = await page.evaluate<string>(text);
-    expect(shown).toContain(`on the branch wt/${FOLDER}-phase-2`);
-    expect(shown).toContain("Marking it complete keeps that workspace and starts the phases that wait for it without its work.");
+    await page.waitFor(`${text}.includes("on the branch wt/${FOLDER}-phase-2")`);
+    // What marking it done would leave behind is said once that choice is offered (Kiln Follow Your Run UI AC-WAIVE-01).
+    expect(await page.evaluate<string>(text)).not.toContain("done anyway");
     if (process.env.KILN_SHOTS) writeFileSync(join(process.env.KILN_SHOTS, "needs-you.png"), await page.screenshot());
 
-    const target = stop.phaseRecovery!.target;
-    expect(await api("POST", "/api/resume", { target })).toMatchObject({ status: 200 });
+    // Checked again, still not merged back: the page offers it, saying where the work stays and what goes without it (AC-WAIVE-02, AC-KEEP-01).
+    expect(await api("POST", "/api/check-again", { target: stop.phaseRecovery!.target, intent: "verify" })).toMatchObject({ status: 200 });
+    await page.waitFor(`${text}.includes("Mark phase 2 done anyway")`);
+    expect(await page.evaluate<string>(text)).toContain("Marking it done keeps that workspace and starts the phases that wait for phase 2 with only the part of its work that is merged back.");
+    const checked = (await snapshot()).needsYou!;
+    expect(checked.markComplete).toMatchObject({ offered: true, sentence: [
+      "Kiln passes over one check: Merged back.", "Part of phase 2’s work is merged back into the feature branch.",
+      // Its Closed line landed, so only the commit that didn't is missing.
+      "The rest stays in phase 2’s own folder and will be missing from the final pull request (1 commit).",
+      "To finish it instead, resume phase 2.", "Kiln then runs the delivery audit.",
+    ] });
+
+    expect(await api("POST", "/api/resume", { target: checked.phaseRecovery!.target })).toMatchObject({ status: 200 });
     await waitFor(() => record().completedAt !== undefined, 60_000);
   } finally {
     await chrome.close();

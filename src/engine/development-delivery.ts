@@ -45,7 +45,7 @@ export function validateStartTargets(record: PrdRecord, repositories: { github: 
   for (const candidate of settings.targets) {
     const target = normalizeMergeTarget(candidate.target);
     if (target.environment !== undefined) need(candidate.confirmedNonProduction === true && candidate.confirmedTarget && authorizationTargetKey(normalizeMergeTarget(candidate.confirmedTarget)) === authorizationTargetKey(target), "Reselect the repository branch to replace this unconfirmed legacy target.", 422);
-    need(repositories.some(repo => target.repository === `github.com/${repo.github}`.toLowerCase() && repo.baseBranch === target.baseBranch), `Early merges are set to merge into ${target.baseBranch} in ${target.repository}, which is no longer one of this PRD’s repository branches. Untick it under Allow early merges.`, 422);
+    need(repositories.some(repo => target.repository === `github.com/${repo.github}`.toLowerCase() && repo.baseBranch === target.baseBranch), `Early merges are set to merge into ${target.baseBranch} in ${target.repository}, which is no longer one of this PRD’s repository branches. Turn Allow early merges off, then on again to cover the branches it has now.`, 422);
     need(!seen.has(authorizationTargetKey(target)), `Early merges list ${target.baseBranch} in ${target.repository} twice. Remove one under Allow early merges.`, 422); seen.add(authorizationTargetKey(target));
   }
 }
@@ -732,6 +732,23 @@ export function finishedBy(record: PrdRecord, leafId: string): [string, PhaseFac
   // The leaf's own finished session, once it has one, comes before the ancestor's that split it off.
   const own = finished(leafId); if (own) return [leafId, own];
   return Object.entries(record.phases).find(([key]) => finished(key) && isAncestorOf(key, leafId) && judgedPhase(plan, key)?.id === leafId);
+}
+
+/**
+ * A done-check stop on a phase a Kiln session finished, its check passing then, whose only failing item asks for a
+ * current assessment of the phase's own: the shared documents changed after the finish and no session is left to
+ * assess them again, so only Kiln's record is out of date. Not when a person or a waiver finished it, when it never
+ * had an assessment, or when it had a binding, which only a change to its own phase document ends; a material change to
+ * a closed phase's document stops Kiln as a plan problem before this check.
+ */
+export function bookkeepingStop(record: PrdRecord, phaseId: string, checks: CheckResult[]): { finishedBy: string } | undefined {
+  const finished = finishedBy(record, phaseId);
+  const delivery = record.developmentDelivery;
+  if (!finished || finished[1].finishedByPerson || finished[1].waiverId || delivery?.accepted?.some(one => one.phaseId === phaseId)) return undefined;
+  if (!delivery?.assessments.some(one => sameOwner(one, { owner: { kind: "phase", phaseId } }))) return undefined;
+  const failing = checks.filter(check => !check.passed);
+  const assessmentOnly = failing.length > 0 && failing.every(check => check.name === DELIVERY_CHECK && check.facts.length > 0 && check.facts.every(fact => fact === `Phase ${phaseId} needs a current development-delivery assessment.`));
+  return assessmentOnly ? { finishedBy: finished[0] } : undefined;
 }
 /**
  * Binds a finished leaf that has no binding to the documents at the commit its session finished on, when its assessment

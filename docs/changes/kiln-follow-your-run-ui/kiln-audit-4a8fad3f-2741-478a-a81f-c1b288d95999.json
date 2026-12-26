@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 2,
+  "executionId": "10ae3a7e-cca7-499f-aa1e-53908a670b67",
+  "activityId": "4a8fad3f-2741-478a-a81f-c1b288d95999",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "This session fixed all of batch 1: the 11 Weak criteria in it are now Adequate, and AC-SAME-02, whose red check had not been run, now fails when the shared bar is replaced. Every high-risk criterion is now Adequate. Every new or strengthened test was seen to fail with the behavior it proves broken, a fresh reviewer re-graded each criterion, and the full suite passed in 27 minutes. No implementation code changed. 19 Weak criteria are left, none high risk, planned as one batch.",
+  "completionPhases": [],
+  "needsYou": [],
+  "changedImplementation": false,
+  "raised": [
+    "AC-SAME-02",
+    "AC-START-03",
+    "AC-STOP-02",
+    "AC-SETTINGS-04",
+    "AC-DEFAULTS-04",
+    "AC-WAIVE-01",
+    "AC-SETTINGS-01",
+    "AC-STOP-03",
+    "AC-SESSION-03",
+    "AC-SAME-03",
+    "AC-KEEP-01",
+    "AC-JOURNEY-01"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-ACCOUNTS-02",
+        "AC-STOP-01",
+        "AC-START-04",
+        "AC-NOW-01",
+        "AC-PLAN-02",
+        "AC-START-02",
+        "AC-PLAN-01",
+        "AC-BACK-01",
+        "AC-ACCOUNTS-01",
+        "AC-MODELS-02",
+        "AC-MODELS-05",
+        "AC-MESSAGE-01",
+        "AC-SETTINGS-03",
+        "AC-PAUSE-03",
+        "AC-JOURNEY-02",
+        "AC-PLAN-03",
+        "AC-DEFAULTS-01",
+        "AC-STOP-05",
+        "AC-NOW-02"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "Go through one real run on the new pages before the release, since how quickly a page reads can't be tested by a script."
+  ]
+}

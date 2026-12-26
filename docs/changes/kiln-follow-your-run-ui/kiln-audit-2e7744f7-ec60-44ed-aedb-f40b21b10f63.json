@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "10ae3a7e-cca7-499f-aa1e-53908a670b67",
+  "activityId": "2e7744f7-ec60-44ed-aedb-f40b21b10f63",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The delivery audit read all 62 criteria again at a079f2c5, after phases 14 to 17. 18 are fully built and 44 still have a missing part, nearly all in narrow states. The widest: a pause asked for just before the last step is dropped, going on without a fix is still not offered at some stops or says the wrong thing about what follows, and a run finished a second time keeps the first finish's times and merge answers. Four phases at the end of the plan build what is missing: 18 (stops, commands and going on without a fix), 19 (cards, pauses, session pages and a second finish), 20 (the start card, the reviews, the bar, the plan and the header) and 21 (models, settings, defaults, accounts and the guides). Two criteria were amended to match decisions the technical design states. The gaps were found by reading the code, and some were also run. The fourth and last reading round still confirmed new gaps, so a few may remain for the next delivery audit.",
+  "completionPhases": ["18", "19", "20", "21"],
+  "needsYou": [],
+  "afterDeliveryActions": ["Go through one real run on the new pages before the release, since how quickly a page reads can't be tested by a script."]
+}

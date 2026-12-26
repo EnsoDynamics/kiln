@@ -17,10 +17,12 @@ import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { boundPort } from "../test-support/os-ports.js";
-import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, fixtureAgentPath, git } from "../test-support/git-repositories.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { stateRoot } from "../state/state-files.js";
 import { readPlanFile, updatePlanFile } from "./plan.js";
+import { formatDecisionLine, whereItStands } from "../underway-output.js";
+import { terminalColors } from "../terminal-output.js";
 
 let h: Harness;
 let server: LocalServer | undefined;
@@ -121,6 +123,23 @@ it("reads the plan once, shows every stage with its model before Start and while
   const model = (key: string) => view().rows.find(row => row.key === key)!.model!;
   expect(model("prd-writing-standards#1")).toMatchObject({ state: "will_run_on", from: "model_defaults", choice: { agent: "Claude Code", model: "fable", effort: "high" }, change: { available: true } });
   expect(model("autonomous-design-refinement#1")).toMatchObject({ choice: { model: "opus", effort: "high" } });
+  // Begun by hand, with its place not known yet, what is behind it is neither a row to change nor the work that comes next (Kiln Follow Your Run UI AC-PLAN-02, AC-ACCOUNTS-01).
+  const requirements = h.engine.record.requirements!;
+  const asFound = structuredClone({ requirements, before: h.engine.record.requirementsBefore });
+  h.engine.record.requirementsBefore = [{ key: "prd-writing-standards#1", title: "Write the PRD", skill: "prd-writing-standards" }];
+  requirements.standing = { unknown: true, at: new Date().toISOString() };
+  requirements.stages.push({ activityId: "by-hand", key: "autonomous-prd-refinement#1", task: "stage", ran: [], reaches: [], pushedSha: "1".repeat(40), startedAt: new Date().toISOString() });
+  h.engine.record.phases["req-by-hand"] = { doneAt: new Date().toISOString(), sessionIds: [], finishedByPerson: false, repositories: {} };
+  const nextUp = () => h.engine.unfinishedActivityKeys().map(one => one.row);
+  expect(nextUp()).toEqual(["Next stage", "Early stakeholder review", "Technical design", "Design review", "Refine the design", "Phase plan", "Final stakeholder review"]);
+  expect(view().rows.filter(row => row.state !== "done" && row.key !== "build").map(row => row.title)).toEqual(nextUp());
+  // Feedback still waiting is worked in first.
+  requirements.feedback.push({ id: "m-1", operationId: "op-m-1", text: "Count crates too.", at: new Date().toISOString(), state: "waiting" } as never);
+  expect(nextUp().slice(0, 2)).toEqual(["Working in your feedback", "Next stage"]);
+  expect(h.engine.accountsContext(undefined, false).next?.name).toBe("working in your feedback");
+  h.engine.record.requirements = asFound.requirements;
+  if (asFound.before) h.engine.record.requirementsBefore = asFound.before; else delete h.engine.record.requirementsBefore;
+  delete h.engine.record.phases["req-by-hand"];
   // AC-MODEL-01, AC-MODEL-03: change one stage for this PRD, and remember another for every PRD.
   const post = await serve();
   expect(await post("model", { target: { stage: "technical-design-writing-standards#1" }, choice: { agentId: "claude_code", model: "sonnet", effort: "high" } })).toMatchObject({ status: 200 });
@@ -128,6 +147,14 @@ it("reads the plan once, shows every stage with its model before Start and while
   expect(await post("model", { target: { stage: "review-technical-design#1" }, choice: { agentId: "claude_code", model: "sonnet", effort: "medium" }, remember: true })).toMatchObject({ status: 200 });
   expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8")).skills).toEqual({ "review-technical-design": { agentId: "claude_code", family: "sonnet", effort: "medium" } });
   expect(model("review-technical-design#1")).toMatchObject({ from: "saved", choice: { model: "sonnet", effort: "medium" }, useDefault: true });
+  // An agent only a skill's saved model names counts as named, so its account is shown (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+  const savedModels = readFileSync(modelDefaultsPath(h.env), "utf8");
+  expect(h.engine.accountsContext(undefined, false).named).not.toContain("codex");
+  writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ ...JSON.parse(savedModels), skills: { "review-technical-design": { agentId: "codex", family: "sol", effort: "high" } } }));
+  h.engine.modelChoicesChanged();
+  expect(h.engine.accountsContext(undefined, false).named).toContain("codex");
+  writeFileSync(modelDefaultsPath(h.env), savedModels);
+  h.engine.modelChoicesChanged();
   try {
     expect(buildSnapshot(second).requirements!.rows.find(row => row.key === "review-technical-design#1")!.model)
       .toMatchObject({ from: "saved", choice: { agent: "Claude Code", model: "sonnet", effort: "medium" } });
@@ -273,6 +300,31 @@ it("keeps the running draft on its original plan when the new method read finish
   expect(view().notice?.changes).toContain("New in the plan: Review and refine the design.");
 });
 
+it("keeps a pause on the page, and lets it be taken back, while Kiln reads a changed method's plan after a stage (Kiln Follow Your Run UI AC-PAUSE-02)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-plan-"));
+  const at = (name: string) => join(signals, name);
+  h = await createHarness({ folder, sourceBrief: "# Count boxes", planSessions: [planSession(TODAY), planSession(UPDATED, { touch: at("reading"), waitForFile: at("read") })],
+    sessions: [{ actions: [{ touch: at("drafting") }, { waitForFile: at("finish") }, { write: { path: prd, content: PRD } }, { commit: "draft" }, report(["prd-writing-standards"], "autonomous-prd-refinement", []), { exit: 0 }] }] });
+  hosted();
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read");
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await waitFor(() => existsSync(at("drafting")));
+  expect(h.engine.pause()).toEqual({ ok: true });
+  writeFileSync(methodSkill(), readFileSync(methodSkill(), "utf8") + "\nUpdated method.\n");
+  writeFileSync(at("finish"), "");
+  try {
+    await waitFor(() => existsSync(at("reading")));
+    const during = buildSnapshot(h.engine);
+    expect(during.requirements!.plan.status).toBe("reading");
+    expect(during.pause).toMatchObject({ pending: true, words: { pending: "Kiln pauses before anything new starts." } });
+    expect(h.engine.controlView().controls.find(one => one.name === "cancel-pause")).toMatchObject({ available: true });
+  } finally { writeFileSync(at("read"), ""); }
+  await h.engine.settled();
+  expect(h.engine.record.pause.activeSince).toBeDefined();
+  expect(h.claudeCalls()).toHaveLength(1);
+});
+
 it("shows when the installed method was updated without exposing its version (AC-PLAN-03)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession(TODAY), planSession(TODAY)], sessions: [] });
   await waitFor(() => view().plan.status === "read");
@@ -299,7 +351,7 @@ it("starts while the plan is read, says what holds, and when it can't be read sa
       { actions: [{ touch: join(signals, "refining") }, { waitForFile: join(signals, "go") }, { write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report(["autonomous-prd-refinement"], "technical-design-writing-standards", ["prd_refined"]), { exit: 0 }] },
     ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   await h.engine.refreshAgents();
   await waitFor(() => existsSync(join(signals, "reading")), 20_000);
   // AC-PLAN-04: reading, since when; AC-PLAN-05: Start works while it reads.
@@ -316,6 +368,8 @@ it("starts while the plan is read, says what holds, and when it can't be read sa
   writeFileSync(join(signals, "release"), "");
   await waitFor(() => existsSync(join(signals, "refining")), 20_000);
   expect(rows()[0]).toEqual({ key: "prd-writing-standards#1", title: "Write the PRD", state: "done" });
+  // Kiln started this PRD, so a plan read after its first report calls no stage done before Kiln (Kiln Follow Your Run UI AC-PLAN-01).
+  expect(h.engine.record.requirementsBefore).toBeUndefined();
   // AC-PLAN-01: the running stage that reaches the early stop carries its mark, and the review follows it.
   expect(rows().slice(1, 3)).toEqual([{ key: "autonomous-prd-refinement#1", title: "Refine the PRD", state: "running", stop: "early" }, { key: "kiln:early", title: "Early stakeholder review", state: "planned", addedByKiln: "early" }]);
   // While Kiln can't check a stage's process, its row says so (Kiln Run It Again AC-LIVE-01).
@@ -339,6 +393,19 @@ it("starts while the plan is read, says what holds, and when it can't be read sa
   expect(Object.keys(file.plans.claude_code!)).toHaveLength(2);
   expect(file.reading).toBeUndefined();
   h.engine.close();
+});
+
+it("keeps the model chosen for the Next stage before the start on the stage the plan then puts first (Kiln Follow Your Run UI AC-PLAN-02)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-plan-"));
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [], planSessions: [planSession(TODAY, { touch: join(signals, "reading"), waitForFile: join(signals, "release") })] });
+  await h.engine.refreshAgents();
+  await waitFor(() => existsSync(join(signals, "reading")), 20_000);
+  expect(await h.engine.changeStageModel("kiln:next", { agentId: "claude_code", model: "sonnet", effort: "high" }, false)).toEqual({ ok: true });
+  writeFileSync(join(signals, "release"), "");
+  await waitFor(() => view().rows.length > 2, 20_000);
+  expect(view().rows[0]).toMatchObject({ key: "prd-writing-standards#1", model: { from: "changed", choice: { model: "sonnet", effort: "high" } } });
+  expect(view().rows[1]!.model).toMatchObject({ from: "model_defaults" });
+  expect(h.engine.record.settings.modelChoices.stages).toEqual({ "prd-writing-standards#1": expect.objectContaining({ model: "sonnet" }) });
 });
 
 it("never waits at Start for a read of a method updated after the PRD showed its plan (AC-PLAN-05)", async () => {
@@ -377,6 +444,11 @@ it("with no plan, the Next stage row the latest report names shows and launches 
   writeFileSync(join(signals, "go"), "");
   await h.engine.settled();
   expect(h.engine.record.pause.activeSince).toBeDefined();
+  // The terminal names the stage as the header does, never by its key (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect(whereItStands(h.engine)).toBe("paused before Refine the PRD");
+  expect((h.engine as unknown as { describeStop(): { text: string } }).describeStop().text).toBe("Kiln stopped while paused before Refine the PRD.");
+  // So does the line kiln run opens with.
+  expect(formatDecisionLine(await h.engine.decide(), h.engine, terminalColors({}, {}))).toBe("● Paused before Refine the PRD. Press Resume in Kiln to go on.");
   const next = () => view().rows.find(row => row.state === "next")!;
   expect(next()).toMatchObject({ key: "autonomous-prd-refinement#1", skill: "autonomous-prd-refinement", model: { from: "model_defaults", choice: { model: "fable" }, change: { available: true } } });
   // While the design span is open the stage Kiln launches next runs on Refining the design, and its row says so.
@@ -401,7 +473,7 @@ it("names a planned stage whose saved choice can't be used by its title in Start
   h.engine.modelChoicesChanged();
   await waitFor(() => !!h.engine.modelsProblem);
   const refused = await h.engine.start();
-  expect(refused).toMatchObject({ ok: false, reason: expect.stringMatching(/^Phase plan runs on Claude Code · Opus[^:]* · ultra from a choice saved for every PRD for this stage's skill: .* Change it on its row in the requirements plan\.$/) });
+  expect(refused).toMatchObject({ ok: false, reason: expect.stringMatching(/^Phase plan runs on Claude Code · Opus[^:]* · ultra from a choice saved for every PRD for this stage's skill: .* Change it on its row in the plan\.$/) });
   await h.engine.settled();
   expect(h.engine.record.startedAt).toBeUndefined();
   expect(h.engine.record.requirements!.stages).toEqual([]);
@@ -495,7 +567,7 @@ it("runs a design stage the plan expects on Refining the design, and a stage the
       { actions: [{ write: { path: review, content: "<h1>Final</h1>" } }, { commit: "final review" }, { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "stakeholder-review-package", title: "Stakeholder review" }], finished: true }) + "\n```" }, { exit: 0 }] },
     ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   await h.engine.refreshAgents();
   await waitFor(() => view().plan.status === "read", 20_000);
   // AC-MODEL-01, AC-MODEL-03: a change for this PRD and choices saved for every PRD are what those stages launch on, the inserted row's included.
@@ -538,7 +610,7 @@ it("goes on to the stage the method names next when a report gives requirements_
       reviewSession("<h1>Final</h1>"),
     ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   await h.engine.refreshAgents();
   await waitFor(() => view().plan.status === "read", 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
@@ -587,7 +659,7 @@ it("reads the plan on the requirements row and switches model at the design span
     { actions: [{ result: "Need the phase plan." }, { exit: 0 }] },
   ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ schemaVersion: 2, rows: { requirements: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }));
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
@@ -610,7 +682,9 @@ it("reads the plan on the requirements row and switches model at the design span
 });
 
 async function cli(args: string[]) {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
+  // model-defaults runs outside the controller and discovers Claude on PATH.
+  const env = { ...h.env, PATH: fixtureAgentPath(h.env, join(h.sandbox.root, "bin")) };
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = ""; let stderr = ""; child.stdout.on("data", data => stdout += String(data)); child.stderr.on("data", data => stderr += String(data));
   const watchdog = setTimeout(() => child.kill("SIGKILL"), 30000);
   const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); }).finally(() => clearTimeout(watchdog));

@@ -4,9 +4,11 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PhaseFacts, RepositoryEntry } from "../state/records.js";
 import { createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import * as helpers from "../platform/helper-process.js";
+import { runGit } from "./git-reads.js";
 import { runParallelDoneCheck, type DoneCheckOutcome } from "./checks.js";
 import type { PlanRead } from "./plan-reading.js";
 import { addToWorkspace, bringCurrent, makeWorkspace, phaseWorkspaceNames, readWorkspaceState, removePrepared, removeWorkspace, restoreWorkspace, type WorkspaceContext } from "./phase-workspace.js";
@@ -63,6 +65,37 @@ const remove = async (facts: PhaseFacts, repositories: RepositoryEntry[]) => {
   if (!current.ok) throw new Error(current.problem.check.facts.join(" "));
   return removeWorkspace(context, { facts, repositories, origins: current.origins, save });
 };
+
+// Git reads its sibling worktree registrations during add. A list submitted between
+// two adds must see the first complete registration and none of the second.
+test("worktree commands in one checkout take turns when phases start together", async () => {
+  const checkout = createRepository(sandbox, "product");
+  const add = (id: string) => runGit(context.git, checkout, ["worktree", "add", "-b", `wt/${id}`, join(sandbox.root, id, "product")]);
+  const other = createRepository(sandbox, "other");
+  const list = ["worktree", "list", "--porcelain"];
+  const stop = new AbortController();
+  // Observe real process launches before yielding. Only the first add, an unrelated
+  // checkout's list and an ordinary read can start immediately.
+  const launches = vi.spyOn(helpers, "runHelper");
+  const calls = [
+    add("one"),
+    runGit({ ...context.git, signal: stop.signal }, checkout, list),
+    runGit(context.git, checkout, list),
+    add("two"),
+    runGit(context.git, other, list),
+    runGit(context.git, checkout, ["rev-parse", "HEAD"]),
+  ] as const;
+  const started = launches.mock.calls.map(([, args, options]) => [options.cwd, ...args.slice(0, 2)]);
+  launches.mockRestore();
+  stop.abort();
+  const [first, cancelled, between, second, independent, head] = await Promise.all(calls);
+  expect(started).toEqual([[checkout, "worktree", "add"], [other, "worktree", "list"], [checkout, "rev-parse", "HEAD"]]);
+  expect(cancelled.failure).toBe(helpers.STOPPING_FAILURE);
+  for (const result of [first, between, second, independent, head]) expect(result.exitCode, result.stderr).toBe(0);
+  expect(between.stdout).toContain("branch refs/heads/wt/one");
+  expect(between.stdout).not.toContain("branch refs/heads/wt/two");
+  expect(run(checkout, "worktree", "list", "--porcelain")).toContain("branch refs/heads/wt/two");
+});
 
 test("two phases land one after the other, each is done only once its work is on origin, and their workspaces go", async () => {
   const product = repository("product");

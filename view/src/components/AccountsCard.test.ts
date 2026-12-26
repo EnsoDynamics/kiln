@@ -8,13 +8,15 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import AccountsCard from "./AccountsCard.svelte";
 import AccountEntry from "./AccountEntry.svelte";
+import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
 import type { AccountEntry as Entry, AccountsView } from "../../../src/engine/accounts-view.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { billingHeading, type BillingCard } from "../../../src/billing/cards.js";
 import { accountsSample, API_CARD, documentsFoundSnapshot, pausedSnapshot, runningSnapshot, RUNNING_NOW, type AccountsState } from "../../../src/test-support/sample-snapshots.js";
-import { defaultsEntries, failedLine, handedOverLine, headlineLine, nextLine, pickerHeadline, resetDay, tagText, thresholdLine } from "../lib/accounts.js";
+import { defaultsEntries, failedLine, fallsLine, handedOverLine, headlineLine, closenessWords, pickerHeadline, resetDay, tagText, thresholdLine } from "../lib/accounts.js";
 import { antigravityAccountOf, attemptOutcome } from "../../../src/agents/metadata.js";
 import { accountReadingOf } from "../../../src/engine/account-readings.js";
+import { button } from "../test-support/page-parts.js";
 import { buildAccounts } from "../../../src/engine/accounts.js";
 
 /**
@@ -31,16 +33,17 @@ function antigravityEntry(gemini: number, other: number): Entry {
       limit("3p-5h", "antigravity_claude_gpt_5h", "5-hour · Claude and GPT", "claude_gpt", other), limit("3p-weekly", "antigravity_claude_gpt_weekly", "Weekly · Claude and GPT", "claude_gpt", other)] });
   const outcome = attemptOutcome("antigravity", account);
   const reading = accountReadingOf("antigravity", { account, at: AT, outcome, lastGood: { at: AT, account } }, { needed: false, reading: false });
-  return buildAccounts({ readings: [reading], installed: ["antigravity"], needed: [], problems: {}, models: {}, policy: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 }, paused: false, refreshing: false }, [])
+  return buildAccounts({ readings: [reading], installed: ["antigravity"], needed: [], named: [], problems: {}, models: {}, policy: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 }, paused: false, refreshing: false }, [])
     .entries.find(one => one.agentId === "antigravity")!;
 }
 
-const html = (accounts: AccountsView, options: { snapshot?: Snapshot; connected?: boolean } = {}) => {
+/** The card with Show every limit pressed, so each entry is as the server gave it; `every: false` draws it closed, as it opens. */
+const html = (accounts: AccountsView, options: { snapshot?: Snapshot; connected?: boolean; every?: boolean } = {}) => {
   const snapshot = options.snapshot ?? runningSnapshot();
   snapshot.accounts = accounts;
-  return render(AccountsCard, { props: { snapshot, connected: options.connected ?? true, now: RUNNING_NOW } }).body.replace(/<!--[\s\S]*?-->/g, "");
+  return render(AccountsCard, { props: { snapshot, connected: options.connected ?? true, now: RUNNING_NOW, every: options.every ?? true } }).body.replace(/<!--[\s\S]*?-->/g, "");
 };
-const sample = (state: AccountsState, options?: { snapshot?: Snapshot; connected?: boolean }) => html(accountsSample(state), options);
+const sample = (state: AccountsState, options?: { snapshot?: Snapshot; connected?: boolean; every?: boolean }) => html(accountsSample(state), options);
 /** Markup without its tooltips, which stay hidden until pointed at, focused or pressed (Cursor CLI's Always-approve tag, AC-RUN-08). */
 const shown = (body: string) => body.replace(/<span [^>]*role="tooltip"[^>]*>(?:<span[^>]*>(?:[^<]|<span[^>]*>[^<]*<\/span>)*<\/span>)*<\/span>/g, "");
 const all = (body: string) => body.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
@@ -130,7 +133,7 @@ describe("a full entry (AC-ACCT-03, AC-READ-01)", () => {
   });
 
   it("shows Cursor CLI's monthly limit with its meter and reset, and its on-demand setting in the billing line", () => {
-    const body = html({ reading: false, entries: [{ ...accountsSample("near_limit").entries[2]!, tag: "first_choice" }] });
+    const body = html({ reading: false, entries: [{ ...accountsSample("near_limit").entries[2]!, tag: "first_choice", shown: "in_use" }] });
     expect(words(body)).toContain("Cursor models resets in 14d 64%");
     expect(body.match(/role="meter"/g)).toHaveLength(1);
     expect(words(body)).toContain("Cursor plan. On-demand spending is off.");
@@ -152,13 +155,13 @@ describe("a full entry (AC-ACCT-03, AC-READ-01)", () => {
 describe("a reading Kiln couldn't get (AC-READ-02)", () => {
   it("says Usage unknown on the one line, never 0%", () => {
     const cursor = entry(sample("reading_failed"), "Cursor CLI");
-    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Usage unknown Show usage");
+    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Usage unknown Show usage Show less");
     expect(cursor).not.toMatch(/\d%/);
   });
 
   it("opened, says Unknown with no meter and no percent for its limit, when it failed and when the last good reading was", () => {
     const failed = accountsSample("reading_failed").entries[2]!;
-    const body = html({ reading: false, entries: [{ ...failed, tag: "fallback", slot: 2 }] });
+    const body = html({ reading: false, entries: [{ ...failed, tag: "fallback", shown: "named", slot: 2 }] });
     expect(words(body)).toContain("Cursor models Unknown");
     expect(body).not.toMatch(/role="meter"|\d%/);
     expect(words(body)).toContain("Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM.");
@@ -171,11 +174,11 @@ describe("why a limit reads Unknown (AC-READ-01)", () => {
     const failed = accountsSample("reading_failed").entries[2]!;
     const unfailed = { ...failed };
     delete unfailed.failed;
-    const body = html({ reading: false, entries: [{ ...unfailed, tag: "fallback", slot: 2, usageProblem: "Kiln couldn't read Cursor's usage from `agent usage --json`." }] });
+    const body = html({ reading: false, entries: [{ ...unfailed, tag: "fallback", shown: "named", slot: 2, usageProblem: "Kiln couldn't read Cursor's usage from `agent usage --json`." }] });
     expect(words(body)).toContain("Cursor models Unknown Kiln couldn't read Cursor's usage from agent usage --json .");
     expect(body).toMatch(/<p class="quiet[^"]*" data-usage-problem="">Kiln couldn't read Cursor's usage from <span class="code-inline">agent usage --json<\/span>/);
     // An entry with no reason draws no note.
-    expect(html({ reading: false, entries: [{ ...unfailed, tag: "fallback", slot: 2 }] })).not.toContain("data-usage-problem");
+    expect(html({ reading: false, entries: [{ ...unfailed, tag: "fallback", shown: "named", slot: 2 }] })).not.toContain("data-usage-problem");
   });
 });
 
@@ -183,7 +186,7 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
   const onDefaults = (accounts: AccountsView, thresholds?: Record<string, number>, disabled = false) => {
     const snapshot = runningSnapshot();
     snapshot.accounts = accounts;
-    return render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds, disabled } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    return render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds, roles: { claude_code: "First choice", codex: "Fallback" }, disabled } } }).body.replace(/<!--[\s\S]*?-->/g, "");
   };
 
   it("lists every agent in a fixed order, Claude Code then Codex then Cursor CLI, whatever the run's order", () => {
@@ -191,11 +194,13 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     expect(order(onDefaults(accountsSample("fallback_in_use"), { claude_code: 95, codex: 95, cursor: 80 }))).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
   });
 
-  it("draws every entry in full with no tag, no next-step line, no billing line and no Details", () => {
+  it("draws every entry in full with its place among the choices, and no tag, next-step line, billing line or Details", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
     expect(body).not.toContain("data-tag");
-    expect(words(body)).not.toMatch(/In use now|Fallback 1|Not used by this run|Show usage|Details|Claude subscription|ChatGPT plan|Cursor plan|close to|next phase/);
-    expect(words(entry(body, "Claude Code"))).toMatch(/^Claude Code sam@acme\.example · Max plan Weekly resets in 3d 84%/);
+    expect(words(body)).not.toMatch(/In use now|Fallback 1|Show usage|Details|Claude subscription|ChatGPT plan|Cursor plan|close to|next phase/);
+    expect(words(entry(body, "Claude Code"))).toMatch(/^Claude Code First choice sam@acme\.example · Max plan Weekly resets in 3d 84%/);
+    expect(words(entry(body, "Codex"))).toMatch(/^Codex Fallback /);
+    expect(words(entry(body, "Cursor CLI"))).toMatch(/^Cursor CLI Always-approve Not used /);
     expect(body).toMatch(/<div class="grid[ "]/);
   });
 
@@ -211,12 +216,12 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
   it("carries no mark under Never, Always or one model, when no thresholds are in view", () => {
     const body = onDefaults(accountsSample("near_limit"), undefined);
     expect(body).not.toMatch(/class="tick/);
-    expect(words(body)).not.toContain("Falls back at");
+    expect(words(body)).not.toMatch(/Falls back (at|to)/);
   });
 
   it("says an account charged separately has no limit to read, without the separate-charges warning", () => {
     const body = onDefaults(accountsSample("separate_charges"), { claude_code: 95, codex: 95, cursor: 80 });
-    expect(words(entry(body, "Claude Code"))).toBe("Claude Code Organization acme-engineering · Anthropic API key Charged separately from a subscription, so there is no usage limit to read.");
+    expect(words(entry(body, "Claude Code"))).toBe("Claude Code First choice Organization acme-engineering · Anthropic API key Charged separately from a subscription, so there is no usage limit to read.");
   });
 
   it("says when a failed reading failed and when the last one was", () => {
@@ -225,9 +230,9 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
 
   it("pins every limit of every agent, each with its reset and percent, and its threshold line (AC-DEFAULTS-01)", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
-    expect(words(entry(body, "Claude Code"))).toBe("Claude Code sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
-    expect(words(entry(body, "Codex"))).toBe("Codex sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
+    expect(words(entry(body, "Claude Code"))).toBe("Claude Code First choice sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
+    expect(words(entry(body, "Codex"))).toBe("Codex Fallback sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve Not used sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
     expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
     expect(entry(body, "Cursor CLI").match(/role="meter"/g)).toHaveLength(1);
   });
@@ -258,12 +263,12 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
   });
 
   it("leaves out a run's parallel rule and the figures its phases met, so each agent's own threshold stands (Kiln Parallel Phases AC-THRESH-01)", () => {
-    const entries = accountsSample("near_limit").entries.map((one, index) => index === 0 ? { ...one, threshold: 90, rule: { own: 95, maximum: 2 as const, phases: 2 }, phasesHandedOver: [{ started: true, activity: "phase 4", to: { agentId: "codex" as const, agent: "Codex" }, limit: "Weekly", met: 90 }] } : one);
+    const entries = accountsSample("near_limit").entries.map((one, index) => index === 0 ? { ...one, threshold: 90, rule: { own: 95, maximum: 2 as const, phases: 2 }, phasesHandedOver: [{ activity: "phase 4", to: { agentId: "codex" as const, agent: "Codex" }, limit: "Weekly", met: 90 }] } : one);
     const [claude] = defaultsEntries(entries, { claude_code: 95 });
     expect(claude).not.toHaveProperty("rule");
     expect(claude).not.toHaveProperty("phasesHandedOver");
     expect(claude!.threshold).toBe(95);
-    const body = words(render(AccountEntry, { props: { entry: claude!, now: RUNNING_NOW, connected: true, closeToLimit: "", launched: true } }).body);
+    const body = words(render(AccountEntry, { props: { entry: claude!, now: RUNNING_NOW, connected: true, launched: true } }).body);
     expect(body).toContain("Falls back at 95%");
     expect(body).not.toMatch(/while two phases|it met/);
   });
@@ -272,16 +277,16 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
 describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRESH-05)", () => {
   const [claude, codex, cursor] = accountsSample("near_limit").entries;
   it("is the account's highest reading for an agent not chosen", () => {
-    expect(pickerHeadline(claude)).toEqual({ text: "Weekly 84% used", percent: 84, near: true });
-    expect(pickerHeadline(codex)).toEqual({ text: "Weekly 31% used", percent: 31, near: false });
+    expect(pickerHeadline(claude)).toEqual({ text: "Weekly 84% used", near: true });
+    expect(pickerHeadline(codex)).toEqual({ text: "Weekly 31% used", near: false });
     expect(pickerHeadline(undefined)).toEqual({ text: "Usage is unknown" });
     expect(pickerHeadline({ usage: "separate", limits: [] })).toEqual({ text: "Charged separately" });
   });
 
   it("follows the chosen model on Antigravity CLI: a Gemini model shows the Gemini pair, a Claude model the Claude and GPT pair (Kiln Antigravity CLI AC-LIMIT-02)", () => {
     const antigravity = antigravityEntry(40, 100);
-    expect(pickerHeadline(antigravity, "gemini-neon")).toEqual({ text: "5-hour · Gemini 40% used", percent: 40, near: false });
-    expect(pickerHeadline(antigravity, "claude-opus")).toEqual({ text: "5-hour · Claude and GPT 100% used", percent: 100, near: true });
+    expect(pickerHeadline(antigravity, "gemini-neon")).toEqual({ text: "5-hour · Gemini 40% used", near: false });
+    expect(pickerHeadline(antigravity, "claude-opus")).toEqual({ text: "5-hour · Claude and GPT 100% used", near: true });
     expect(pickerHeadline(antigravityEntry(97, 12), "claude-opus").text).toBe("5-hour · Claude and GPT 12% used");
   });
 
@@ -309,25 +314,25 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
 describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
   it("shows the agent, its tag and its highest reading with that limit's reset, and Show usage", () => {
     const cursor = entry(sample("near_limit"), "Cursor CLI");
-    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Cursor models 64% used, resets in 14d Show usage");
+    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Cursor models 64% used, resets in 14d Show usage Show less");
     expect(cursor).not.toMatch(/role="meter"/);
     expect(cursor).toMatch(/aria-expanded="false"[^>]*>Show usage/);
     expect(words(entry(sample("fallback_never"), "Codex"))).toBe("Codex Not used by this run Weekly 31% used, resets in 5d Show usage");
   });
 
   it("says the account is charged separately when it carries no warning", () => {
-    const separate: Entry = { id: "claude_code:api", agentId: "claude_code", agent: "Claude Code", tag: "not_used", usage: "separate", limits: [], billing: { ...API_CARD } };
+    const separate: Entry = { id: "claude_code:api", agentId: "claude_code", agent: "Claude Code", tag: "not_used", shown: "other", usage: "separate", limits: [], billing: { ...API_CARD } };
     delete separate.billing!.separate;
-    expect(words(html({ reading: false, entries: [separate] }))).toBe("Accounts Not read yet Refresh Claude Code Not used by this run Charged separately from a subscription Show usage");
+    expect(words(html({ reading: false, entries: [separate] }))).toBe("Accounts Not read yet Refresh Claude Code Not used by this run Charged separately from a subscription Show usage Show less");
   });
 
   it("says an agent with no account to read isn't installed or isn't signed in, how to fix it, and that a Refresh is reading it, with no Show usage (AC-ACCT-01)", () => {
-    const codex: Entry = { id: "codex:", agentId: "codex", agent: "Codex", tag: "not_used", usage: "none", limits: [], reading: true, noAccount: { reason: "signed_out", remedy: "Run `codex login` in a terminal, then press Refresh in the Accounts card." } };
-    const cursor: Entry = { id: "cursor:", agentId: "cursor", agent: "Cursor CLI", tag: "not_used", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: "Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card." } };
+    const codex: Entry = { id: "codex:", agentId: "codex", agent: "Codex", tag: "not_used", shown: "other", usage: "none", limits: [], reading: true, noAccount: { reason: "signed_out", remedy: "Run `codex login` in a terminal, then press Refresh in the Accounts card." } };
+    const cursor: Entry = { id: "cursor:", agentId: "cursor", agent: "Cursor CLI", tag: "not_used", shown: "other", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: "Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card." } };
     const body = html({ reading: true, entries: [codex, cursor] });
     expect(words(entry(body, "Codex"))).toBe("Codex Not used by this run Not signed in. Run codex login in a terminal, then press Refresh in the Accounts card. Reading…");
     expect(entry(body, "Codex")).toMatch(/class="code-inline">codex login</);
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve Not used by this run Not installed. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card.");
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve Not used by this run Not installed. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card. Show less");
     expect(body).not.toMatch(/Show usage|Details/);
   });
 
@@ -344,7 +349,7 @@ describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
 // Show usage, Hide usage and Details are the page's own state: the server render draws them closed,
 // so their opened forms are the entry drawn with that state set, as pressing them sets it.
 const opened = (one: Entry, state: { opened?: boolean; details?: boolean }, snapshot: Snapshot = runningSnapshot()) =>
-  render(AccountEntry, { props: { entry: one, now: RUNNING_NOW, connected: true, closeToLimit: "", launched: snapshot.feature.state !== "not_started", ...state } }).body.replace(/<!--[\s\S]*?-->/g, "");
+  render(AccountEntry, { props: { entry: one, now: RUNNING_NOW, connected: true, form: one.shown === "other" ? "other" as const : "full" as const, launched: snapshot.feature.state !== "not_started", ...state } }).body.replace(/<!--[\s\S]*?-->/g, "");
 
 describe("Show usage and Hide usage (AC-ACCT-04)", () => {
   it("opens the full entry in place, headed by the identity and Hide usage, and Hide usage closes it", () => {
@@ -366,8 +371,8 @@ describe("the threshold on each meter (AC-NEXT-01)", () => {
   it("marks each read limit at its agent's threshold and names it beneath the limits", () => {
     const claude = entry(sample("near_limit"), "Claude Code");
     expect(claude.match(/<span class="tick[^"]*" data-threshold="95" style="left: calc\(95% - 1px\);?"><\/span>/g)).toHaveLength(2);
-    expect(words(claude)).toContain("Falls back at 95%");
-    expect(words(entry(sample("near_limit"), "Codex"))).toContain("Falls back at 95%");
+    expect(words(claude)).toContain("Falls back to Codex at 95%");
+    expect(words(entry(sample("near_limit"), "Codex"))).toContain("Waits for the reset at a usage limit");
   });
 
   it("marks a limit at or above its threshold as past it", () => {
@@ -381,58 +386,108 @@ describe("the threshold on each meter (AC-NEXT-01)", () => {
   it("carries no mark and names no threshold while the entry has none", () => {
     const body = sample("fallback_never");
     expect(body).not.toContain('class="tick');
-    expect(words(body)).not.toContain("Falls back at");
+    expect(words(body)).not.toMatch(/Falls back (at|to)/);
   });
 });
 
-describe("what happens next (AC-NEXT-02)", () => {
-  it("says the account in use is close to its threshold and where the next phase starts past it", () => {
-    expect(words(entry(sample("near_limit"), "Claude Code"))).toContain("Falls back at 95% Close to its threshold. Past it, the next phase starts on Codex.");
-    expect(words(entry(sample("near_limit"), "Codex"))).not.toMatch(/Close to|Past its/);
+describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)", () => {
+  it("says how far the account is from falling back, and offers another account", () => {
+    const claude = entry(sample("near_limit"), "Claude Code");
+    expect(words(claude)).toContain("Falls back to Codex at 95% 11 points from falling back to Codex Use another Claude account");
+    expect(claude).toMatch(/aria-expanded="false" data-switch-account/);
+    expect(words(entry(sample("near_limit"), "Codex"))).not.toMatch(/points from|Use another/);
   });
 
-  it("names the first activity before Start (mockup 10 C)", () => {
-    const body = sample("before_start", { snapshot: documentsFoundSnapshot() });
-    expect(words(entry(body, "Claude Code"))).toContain("Claude Code First choice");
-    expect(words(entry(body, "Claude Code"))).toContain("Close to its threshold. Past it, the preflight starts on Codex.");
+  it.each([["claude_code", "Claude", "claude auth login"], ["codex", "Codex", "codex login"], ["cursor", "Cursor", "agent login"], ["antigravity", "Antigravity", "agy login"]] as const)("offers another %s account by its agent's name, with the command that signs in to one", (agentId, name, command) => {
+    const close: Entry = { ...accountsSample("near_limit").entries[0]!, agentId, closeness: { state: "close", points: 4, mark: 95, percent: 91, limit: "Weekly", activity: "phase 6", fallback: true } };
+    expect(words(button(render(AccountEntry, { props: { entry: close, now: RUNNING_NOW, connected: true, launched: true } }).body, "account"))).toBe(`Use another ${name} account`);
+    expect(/data-command="([^"]*)"/.exec(render(SwitchAccountCommand, { props: { agentId } }).body)?.[1]).toBe(command);
   });
 
-  it("keeps a close limit's line under Never, Always or one model, as each page said it", () => {
-    expect(words(entry(sample("fallback_never"), "Claude Code"))).toContain("Close to the limit. Pause after this phase to switch accounts.");
-    expect(words(entry(sample("fallback_never", { snapshot: pausedSnapshot() }), "Claude Code"))).toContain("Close to the limit. Switch accounts before you start the next phase.");
-    expect(words(entry(sample("fallback_never", { snapshot: documentsFoundSnapshot() }), "Claude Code"))).toContain("Close to the limit. Sign in to another account before starting.");
+  it("stands under an entry on one line too, with the other account", () => {
+    const view = accountsSample("near_limit");
+    Object.assign(view.entries[0]!, { shown: "named", tag: "first_choice" });
+    expect(words(entry(html(view, { every: false }), "Claude Code"))).toBe("Claude Code First choice Weekly 84% · Weekly · Fable 13% 11 points from falling back to Codex Use another Claude account");
   });
 
-  it("words past, stays, and a line with nothing next", () => {
-    const lead = { agent: "Claude Code" };
-    expect(nextLine({ ...lead, next: { state: "past", limit: "Weekly", activity: "phase 4", to: { agentId: "codex", agent: "Codex" } } }, "")).toBe("Past its threshold. Phase 4 starts on Codex.");
-    expect(nextLine({ ...lead, next: { state: "close", limit: "Weekly", activity: "the next phase", stays: true } }, "")).toBe("Close to its threshold. Past it, the next phase stays on Claude Code.");
-    expect(nextLine({ ...lead, next: { state: "past", limit: "Weekly", activity: "phase 4", stays: true } }, "")).toBe("Past its threshold. Phase 4 stays on Claude Code.");
-    expect(nextLine({ ...lead, next: { state: "close", limit: "Weekly" } }, "")).toBe("Close to its threshold.");
-    expect(nextLine({ ...lead, next: { state: "past", limit: "Weekly" } }, "")).toBe("Past its threshold.");
-    expect(nextLine({ ...lead, next: { state: "close_to_limit", limit: "Weekly" } }, "Close to the limit.")).toBe("Close to the limit.");
-    expect(nextLine(lead, "")).toBeUndefined();
+  it("stands under an account the work named doesn't start on, which stays in view while it has something to say", () => {
+    const view = accountsSample("near_limit");
+    Object.assign(view.entries[0]!, { shown: "other", tag: "not_used" });
+    expect(words(entry(html(view, { every: false }), "Claude Code"))).toMatch(/Show usage 11 points from falling back to Codex Use another Claude account$/);
+  });
+
+  it("counts to the limit itself with nowhere to fall back to", () => {
+    expect(words(entry(sample("fallback_never"), "Claude Code"))).toContain("Waits for the reset at a usage limit 16 points from its usage limit Use another Claude account");
+  });
+
+  it("words the points left, and past the mark where the work starts and why", () => {
+    const at = (closeness: Partial<NonNullable<Entry["closeness"]>>) => closenessWords({ agent: "Claude Code", closeness: { mark: 95, percent: 92, limit: "Weekly", activity: "phase 6", fallback: true, ...closeness } as NonNullable<Entry["closeness"]> });
+    const codex = { agentId: "codex" as const, agent: "Codex" };
+    expect(at({ state: "close", points: 1, to: codex })).toEqual({ headline: "1 point from falling back to Codex" });
+    expect(at({ state: "close", points: 3 })).toEqual({ headline: "3 points from its 95% mark", detail: "Phase 6 still starts there: no other choice can take it." });
+    expect(at({ state: "past", mark: 90, beside: 2, to: codex })).toEqual({ headline: "Phase 6 starts on Codex", detail: "Claude Code’s weekly limit is at 92%. A second phase only starts there below 90%." });
+    expect(at({ state: "past", mark: 85, beside: 3, limit: "Weekly · Fable", usedUp: ["Codex"], to: { agentId: "antigravity", agent: "Antigravity CLI" } })).toEqual({ headline: "Phase 6 starts on Antigravity CLI", detail: "Claude Code’s weekly Fable limit is at 92%. A third phase only starts there below 85%. Codex is used up." });
+    expect(at({ state: "past", mark: 90, to: codex })?.detail).toBe("Claude Code’s weekly limit is at 92%. New work only starts there below 90%.");
+    expect(at({ state: "past", usedUp: ["Codex"] })).toEqual({ headline: "Phase 6 still starts on Claude Code", detail: "Claude Code’s weekly limit is at 92%. Codex is used up. No other choice can take it." });
+    expect(closenessWords({ agent: "Claude Code" })).toBeUndefined();
+  });
+});
+
+describe("what the card shows of each account (Kiln Follow Your Run UI AC-ACCOUNTS-01)", () => {
+  it("shows the one in use in full, the other choices on one line, and leaves out an account no choice names", () => {
+    const body = sample("near_limit", { every: false });
+    expect(order(body)).toEqual(["Claude Code", "Codex"]);
+    expect(words(entry(body, "Claude Code"))).toContain("Weekly resets in 3d 84%");
+    expect(words(entry(body, "Codex"))).toBe("Codex Fallback 1 5-hour 12% · Weekly 31% Show every limit");
+    expect(entry(body, "Codex")).not.toContain('role="meter"');
+    expect(body).toMatch(/aria-expanded="false" data-every-limit/);
+  });
+
+  it("opens those in full with Show every limit, and adds a line for the one no choice names", () => {
+    const body = sample("near_limit");
+    expect(order(body)).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
+    expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
+    expect(words(entry(body, "Cursor CLI"))).toContain("Not used by this run Cursor models 64% used, resets in 14d");
+    expect(words(body)).toMatch(/Show less$/);
+  });
+
+  it("offers nothing to open when every account is in use, and keeps separate charges in full however it is used", () => {
+    const view = accountsSample("separate_charges");
+    expect(html({ ...view, entries: view.entries.slice(0, 1) }, { every: false })).not.toContain("data-every-limit");
+    expect(words(html({ ...view, entries: [{ ...view.entries[0]!, tag: "not_used", shown: "other" }] }, { every: false }))).toContain("Anthropic bills this API account for each request");
+  });
+
+  it("says where new work goes from an account, and at what figure", () => {
+    const codex = { agentId: "codex" as const, agent: "Codex" };
+    expect(fallsLine({ falls: codex, threshold: 95 }, true)).toBe("Falls back to Codex at 95%");
+    expect(fallsLine({ falls: codex, threshold: 90, rule: { own: 95, maximum: 2, phases: 1 } }, true)).toBe("Falls back to Codex at 90% with two phases on it, 95% with one");
+    expect(fallsLine({ falls: codex, threshold: 90, rule: { own: 95, maximum: 3, phases: 2 } }, true)).toBe("Falls back to Codex at 85% with three phases on it, 90% with two, 95% with one");
+    expect(fallsLine({ falls: codex }, true)).toBe("Falls back to Codex at a usage limit");
+    expect(fallsLine({ falls: "nowhere" }, true)).toBe("Waits for the reset at a usage limit");
+    expect(fallsLine({ falls: "nowhere" }, false)).toBe("Stops at a usage limit and shows you how to finish by hand");
+    expect(fallsLine({ falls: "skipped" }, true)).toBe("Nothing new starts here. Fallbacks are used for everything");
+    expect(fallsLine({ threshold: 95 }, true)).toBe("Falls back at 95%");
   });
 });
 
 describe("a fallback in use (AC-NEXT-03)", () => {
   it("says on the first choice's entry that it is past its threshold until the limit resets, and which phase started on the fallback", () => {
-    expect(words(entry(sample("fallback_in_use"), "Claude Code"))).toContain("Falls back at 95% Past its threshold until Weekly resets in 3d. Phase 4 started on Codex.");
+    expect(words(entry(sample("fallback_in_use"), "Claude Code"))).toContain("Falls back to Codex at 95% Past its threshold until Weekly resets in 3d. Phase 4 started on Codex.");
   });
 
-  it("says it in the future tense while nothing is in use and the next phase will start on the fallback", () => {
+  it("says where the next phase starts while nothing is in use", () => {
     const body = sample("starts_on_fallback");
     expect(order(body)).toEqual(["Codex", "Claude Code", "Cursor CLI"]);
-    expect(words(entry(body, "Claude Code"))).toContain("Past its threshold until Weekly resets in 3d. Phase 4 starts on Codex.");
+    expect(words(entry(body, "Claude Code"))).toContain("Phase 4 starts on Codex Claude Code’s weekly limit is at 96%. New work only starts there below 95%. Use another Claude account");
   });
 
   it("says only which activity started where once the limit no longer reads past its threshold", () => {
-    expect(handedOverLine({ started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" } }, new Date(RUNNING_NOW))).toBe("Phase 4 started on Codex.");
+    expect(handedOverLine({ activity: "phase 4", to: { agentId: "codex", agent: "Codex" } }, new Date(RUNNING_NOW))).toBe("Phase 4 started on Codex.");
   });
 
   it("names the limit when it has no reset, or its reset has passed", () => {
     const now = new Date(RUNNING_NOW);
-    const handedOver = { started: true, activity: "phase 4", to: { agentId: "codex" as const, agent: "Codex" }, limit: "Weekly" };
+    const handedOver = { activity: "phase 4", to: { agentId: "codex" as const, agent: "Codex" }, limit: "Weekly" };
     expect(handedOverLine(handedOver, now)).toBe("Past its threshold on Weekly. Phase 4 started on Codex.");
     expect(handedOverLine({ ...handedOver, resetsAt: new Date(now.getTime() - 60_000).toISOString() }, now)).toBe("Past its threshold on Weekly. Phase 4 started on Codex.");
   });
@@ -456,9 +511,9 @@ describe("Details (AC-ACCT-05)", () => {
     expect(codex).toContain("Workspace credits [workspace] 58,906 · workspace account ws-acme · read 11:45 AM");
     expect(codex).toContain("ChatGPT usage settings ↗");
     // Disconnected, the billing card's facts are last known, as the card said before the Accounts card.
-    const offline = words(render(AccountEntry, { props: { entry: accountsSample("near_limit").entries[1]!, now: RUNNING_NOW, connected: false, closeToLimit: "", launched: true, details: true } }).body);
+    const offline = words(render(AccountEntry, { props: { entry: accountsSample("near_limit").entries[1]!, now: RUNNING_NOW, connected: false, launched: true, details: true } }).body);
     expect(offline).toContain("Last known workspace credits [workspace] 58,906");
-    expect(words(render(AccountEntry, { props: { entry: claude, now: RUNNING_NOW, connected: false, closeToLimit: "", launched: true, details: true } }).body)).toContain("Last known billing at the last launch Claude subscription, Max plan");
+    expect(words(render(AccountEntry, { props: { entry: claude, now: RUNNING_NOW, connected: false, launched: true, details: true } }).body)).toContain("Last known billing at the last launch Claude subscription, Max plan");
     // A run with no billing recorded at its last launch says so rather than showing nothing.
     const noHistory = { ...claude.billing! }; delete noHistory.lastLaunch;
     expect(words(opened({ ...claude, billing: noHistory }, { details: true }))).toContain("Billing at the last launch Billing for the previous run is unavailable.");
@@ -475,7 +530,7 @@ describe("Details (AC-ACCT-05)", () => {
 
   it("links the provider's usage settings for an account billed through the Anthropic API that no activity uses", () => {
     const card = { ...API_CARD }; delete card.separate; delete card.held;
-    const unused: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], billingLine: "Anthropic API. Billed for each request.", billing: card };
+    const unused: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", shown: "other", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], billingLine: "Anthropic API. Billed for each request.", billing: card };
     const body = opened(unused, { opened: true, details: true });
     expect(body).toContain('href="https://platform.claude.com/settings/limits"');
     expect(words(body)).toContain("Anthropic API billing settings ↗");
@@ -484,16 +539,15 @@ describe("Details (AC-ACCT-05)", () => {
   it("links the provider's usage settings for an Anthropic API credential Kiln can't qualify", () => {
     const reading = { ...API_CARD.reading! }; delete reading.orgId;
     const card: BillingCard = { id: "claude_code:", agentId: "claude_code", agent: "Claude Code", ...billingHeading(reading), billed: "unknown", unusable: { reason: "Kiln cannot identify the billing organization and contract for this API or cloud credential." }, reading, pending: false };
-    const unqualified: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", usage: "unknown", limits: [], billing: card };
+    const unqualified: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", shown: "other", usage: "unknown", limits: [], billing: card };
     const body = opened(unqualified, { opened: true, details: true });
     expect(body).toContain('href="https://platform.claude.com/settings/limits"');
     expect(words(body)).toContain("Anthropic API billing settings ↗");
   });
 
-  it("keeps the line on how to switch accounts in the lead entry on Paused", () => {
+  it("offers another account in the lead entry on Paused", () => {
     const body = render(AccountsCard, { props: { snapshot: pausedSnapshot(), connected: true, now: RUNNING_NOW } }).body;
-    expect(words(body)).toContain("To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in. claude auth login");
-    expect(words(sample("near_limit"))).not.toContain("To switch accounts");
+    expect(words(body)).toContain("Use another Claude account");
   });
 });
 
@@ -540,7 +594,7 @@ describe("separate charges in the account that pays (AC-PAY-01)", () => {
 
   it("says why Kiln can't use an account, from its billing card", () => {
     const cursor = accountsSample("near_limit").entries[2]!;
-    const unusable: Entry = { ...cursor, tag: "first_choice", billing: { ...cursor.billing!, unusable: { reason: "Kiln cannot identify what this Cursor account charges. Sign in again with cursor-agent login, then recheck." } } };
+    const unusable: Entry = { ...cursor, tag: "first_choice", shown: "in_use", billing: { ...cursor.billing!, unusable: { reason: "Kiln cannot identify what this Cursor account charges. Sign in again with cursor-agent login, then recheck." } } };
     const body = html({ reading: false, entries: [unusable] });
     expect(words(body)).toContain("Kiln cannot identify what this Cursor account charges.");
     expect(body).toContain("data-unusable");
@@ -557,20 +611,20 @@ describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks
     for (const state of ["near_limit", "fallback_in_use"] as const) expect(tagged(sample(state))).toEqual(["Cursor CLI"]);
     const snapshot = runningSnapshot();
     snapshot.accounts = accountsSample("near_limit");
-    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
     expect(tagged(defaults)).toEqual(["Cursor CLI"]);
   });
 
   it("isn't on Antigravity CLI's entry, which runs without always-approve, on a run's card or on Model defaults (Kiln Antigravity CLI AC-RUN-02)", () => {
     const accounts = accountsSample("near_limit");
-    accounts.entries.push({ ...antigravityEntry(40, 12), tag: "fallback", slot: 2 });
+    accounts.entries.push({ ...antigravityEntry(40, 12), tag: "fallback", shown: "named", slot: 2 });
     const card = html(accounts);
     expect(order(card)).toContain("Antigravity CLI");
     expect(tagged(card)).toEqual(["Cursor CLI"]);
     expect(entry(card, "Antigravity CLI")).not.toMatch(/data-always-approve|Always-approve/);
     const snapshot = runningSnapshot();
     snapshot.accounts = accounts;
-    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
     expect(order(defaults)).toContain("Antigravity CLI");
     expect(tagged(defaults)).toEqual(["Cursor CLI"]);
   });
@@ -595,16 +649,11 @@ describe("with phases in parallel (Kiln Parallel Phases AC-THRESH-02, AC-CARD-01
     const body = entry(html(view), "Claude Code");
     expect(words(body)).toContain("Claude Code In use by 2 phases");
     expect(body).toContain('data-threshold="90"');
-    expect(words(body)).toContain("Falls back at 90% while two phases are in progress on it · 95% for one");
+    expect(words(body)).toContain("Falls back to Codex at 90% with two phases on it, 95% with one");
   });
 
-  it("names the figure the next phase would meet, and the one a phase that started on a fallback met", () => {
-    const lead = { agent: "Claude Code", next: { state: "close" as const, limit: "Weekly", activity: "the next phase", to: { agentId: "codex" as const, agent: "Codex" } } };
-    expect(nextLine({ ...lead, next: { ...lead.next, meets: 90, metPast: true } }, "")).toBe("Close to its threshold. The next phase starts on Codex: Weekly is past the 90% it would meet.");
-    expect(nextLine({ ...lead, next: { ...lead.next, meets: 90 } }, "")).toBe("Close to its threshold. Past 90%, the next phase starts on Codex.");
-    expect(nextLine({ ...lead, next: { ...lead.next, state: "past", meets: 95 } }, "")).toBe("Past its threshold. The next phase still starts on Claude Code: Weekly is below the 95% it would meet.");
-    expect(nextLine({ ...lead, next: { ...lead.next, state: "past", meets: 85, metPast: true } }, "")).toBe("Past its threshold. The next phase starts on Codex: Weekly is past the 85% it would meet.");
-    expect(handedOverLine({ started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 90 }, new Date(RUNNING_NOW))).toBe("Phase 4 started on Codex: Weekly was past the 90% it met.");
+  it("names the figure a phase that started on a fallback met", () => {
+    expect(handedOverLine({ activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 90 }, new Date(RUNNING_NOW))).toBe("Phase 4 started on Codex: Weekly was past the 90% it met.");
     expect(tagText({ tag: "in_use", phases: 1 })).toBe("In use now");
   });
 });

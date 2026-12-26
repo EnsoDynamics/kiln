@@ -84,6 +84,11 @@ it("sends merge from the command line, lists it in kiln status, and refuses a co
     const answer = await cli(["merge", target(), ...safety("merge-old")]);
     expect(answer.code).toBe(4);
     expect(answer.json().errors).toEqual([expect.objectContaining({ code: "instance_incompatible", message: "This controller does not support merge. Restart it with updated Kiln." })]);
+    // So are the commands a later Kiln added (Kiln Follow Your Run UI AC-CLI-01).
+    for (const [name, sent] of [["kiln settings --save-as-defaults", ["settings", target(), "--save-as-defaults"]], ["kiln resume --all", ["resume", target(), "--all"]]] as const) {
+      const refused = await cli([...sent, ...safety("later-old")]);
+      expect([refused.code, refused.json().errors], refused.stdout).toEqual([4, [expect.objectContaining({ code: "instance_incompatible", message: `This controller does not support ${name}. Restart it with updated Kiln.` })]]);
+    }
     expect(older.posted).toEqual([]);
   } finally { await older.close(); }
 });

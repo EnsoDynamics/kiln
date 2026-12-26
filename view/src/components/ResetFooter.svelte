@@ -75,7 +75,7 @@
 </footer>
 
 <style>
-  .reset { max-width: 1120px; margin: 12px auto 0; padding: 20px 32px 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+  .reset { max-width: 1240px; margin: 12px auto 0; padding: 20px clamp(16px, 4vw, 32px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
   .line { padding-top: 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   .text { font-size: 13px; color: var(--dim); max-width: 760px; }
   .open-reset { font-size: 13.5px; color: var(--muted); border-color: var(--line-strong); }
@@ -87,12 +87,12 @@
   .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .column { background: var(--deep); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
   .forgets { color: var(--amber); } .stays { color: var(--green); }
-  ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+  ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
   .actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
   .undo, .reading { font-size: 13px; color: var(--dim); }
   .confirm-reset { color: var(--red); border-color: var(--red); }
   .problem { font-size: 12.5px; color: var(--amber); }
-  code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+  code { font-family: var(--mono); font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   @media (max-width: 720px) { .columns { grid-template-columns: minmax(0, 1fr); } }
 </style>

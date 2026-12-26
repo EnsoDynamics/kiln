@@ -1,6 +1,6 @@
 /** Coherent saved-document observations and immutable accepted scope for active runs. */
 import { readRepositoryName } from "../plan/repository-names.js";
-import MarkdownIt from "markdown-it";
+import MarkdownIt, { type Token } from "markdown-it";
 import { createHash } from "node:crypto";
 import { existsSync, statSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, posix, relative, resolve, sep, join } from "node:path";
@@ -102,11 +102,13 @@ export function phaseScopeDigest(content: string, fileName: string, phaseLinks: 
 }
 
 /** Why Kiln did not follow a local Markdown link (Kiln Linked Documents AC-LINK-01). */
-export type UnfollowedReason = "not a usable path" | "outside the repository" | "not in this repository" | "a symbolic link" | "not a file";
+export type UnfollowedReason = "not a usable path" | "outside the repository" | "not in this repository" | "a symbolic link" | "not a file"
+  /** A pointer's line names the repository its document is in, and the PRD's own has no such file (AC-LINK-02). */
+  | `in the ${string} repository`;
 /** A local Markdown link Kiln did not follow: the document holding it, the link as written, the path it names and why. */
 export interface UnfollowedLink { from: string; href: string; target: string; reason: UnfollowedReason }
-/** One link or replacement pointer a document names: its repository path, or why it names none. */
-export type DocumentLink = { href: string; required: boolean } & ({ target: string } | { target?: undefined; reason: UnfollowedReason });
+/** One link or replacement pointer a document names: its repository path, or why it names none. `repository` is the one a pointer's line names. */
+export type DocumentLink = { href: string; required: boolean; repository?: string } & ({ target: string } | { target?: undefined; reason: UnfollowedReason });
 const POINTER = /(?:Superseded(?: in part)? by|Replaces(?: in part)?):/;
 
 /** A repository path from a decoded link path, or why it isn't one. `base` is the linking document's directory; pointers name repository paths. */
@@ -118,29 +120,63 @@ function linkTarget(decoded: string, base: string): { target: string } | { reaso
 }
 
 /**
+ * The repository a pointer's line names for its document, from the line's text on each side of the path.
+ * Only a name directly beside the path counts, or a possessive with a few words between, such as
+ * "repository's design, ": one elsewhere may belong to the note or to another path.
+ *
+ *   namedRepository("Replaces: AC-OLD-01 in the `ledger` repository's ", "")   // "ledger"
+ *   namedRepository("Replaces in part: `ledger` repository, ", ", §Retries")    // "ledger"
+ *   namedRepository("Replaces: AC-OLD-01 in ", " in the `acme/ledger` repository") // "acme/ledger"
+ *   namedRepository("Replaces: AC-OLD-01 (the `ledger` repository only) in ", "")  // undefined
+ */
+function namedRepository(before: string, after: string): string | undefined {
+  return (/`([^`\s]+)`\s+repo(?:sitory)?(?:['’]s\s+(?:(?!\band\b)[^`;(),])*(?:,\s+)?|[,:]?\s+)$/i.exec(before) ?? /^,?\s+(?:in|of|from)\s+(?:the\s+)?`([^`\s]+)`\s+repo(?:sitory)?\b/i.exec(after))?.[1];
+}
+
+/** The text of a link's own line before and after it, with code spans in backticks as written. */
+function lineAround(tokens: Token[], open: number): [before: string, after: string] {
+  const text = (part: Token[]) => part.map(one => one.type === "code_inline" ? `\`${one.content}\`` : /break$/.test(one.type) ? "\n" : one.content).join("");
+  const close = tokens.findIndex((one, at) => at > open && one.type === "link_close");
+  return [text(tokens.slice(0, open)).split("\n").at(-1)!, text(tokens.slice(close + 1)).split("\n", 1)[0]!];
+}
+
+/** A pointer is required unless its line names a repository for it (AC-LINK-02). */
+function pointerLink(before: string, after: string): { required: boolean; repository?: string } {
+  const repository = namedRepository(before, after);
+  return repository === undefined ? { required: true } : { required: false, repository };
+}
+
+/**
  * Every local Markdown link and replacement pointer in one of the PRD's own documents, in order.
  * A link titled `kiln:reference` is not listed unless it is a pointer. A pointer's target is
- * required; every other target is optional (AC-LINK-02).
+ * required unless its line names a repository for it; every other target is optional (AC-LINK-02).
  *
  *   documentLinks("docs/prds/x/technical-design.md", "[a](../../a.md)")
  *   // [{ href: "../../a.md", required: false, target: "docs/a.md" }]
  */
 export function documentLinks(file: string, content: string): DocumentLink[] {
   const links: DocumentLink[] = [];
-  for (const block of markdown.parse(content, {})) for (const token of block.children ?? []) {
+  for (const block of markdown.parse(content, {})) for (const [index, token] of (block.children ?? []).entries()) {
     if (token.type !== "link_open") continue;
     const pointer = POINTER.test(block.content);
     if (token.attrGet("title") === "kiln:reference" && !pointer) continue;
     const href = token.attrGet("href")?.toString() ?? "";
     const path = href.split(/[?#]/)[0]!;
     if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path)) continue;
+    const kind = pointer ? pointerLink(...lineAround(block.children!, index)) : { required: false };
     let decoded: string;
-    try { decoded = decodeURIComponent(path); } catch { links.push({ href, required: pointer, reason: "not a usable path" }); continue; }
+    try { decoded = decodeURIComponent(path); } catch { links.push({ href, ...kind, reason: "not a usable path" }); continue; }
     if (!decoded.endsWith(".md")) continue;
-    links.push({ href, required: pointer, ...linkTarget(decoded, posix.dirname(file)) });
+    links.push({ href, ...kind, ...linkTarget(decoded, posix.dirname(file)) });
   }
   for (const match of content.matchAll(/(?:Superseded(?: in part)? by|Replaces(?: in part)?):[^\n]*?`([^`]+\.md)`/g)) {
-    links.push({ href: match[1]!, required: true, ...linkTarget(match[1]!, "") });
+    const path = match[1]!;
+    const before = match[0].slice(0, -(path.length + 2));
+    const after = content.slice(match.index + match[0].length).split("\n", 1)[0]!;
+    // A path that is a Markdown link's text is that link, read above by where it leads.
+    if (/\[[^\]]*$/.test(before) && /^[^[\]]*\][([]/.test(after)) continue;
+    const kind = pointerLink(before, after);
+    links.push({ href: path, ...kind, ...linkTarget(path, "") });
   }
   return links;
 }
@@ -149,8 +185,8 @@ export function documentLinks(file: string, content: string): DocumentLink[] {
 export interface SeedLinks {
   /** Each document the seeds name that is not a seed, in the order they first name it. */
   targets: string[];
-  /** The targets a replacement pointer names (AC-LINK-02). */
-  required: Set<string>;
+  /** The targets a replacement pointer requires, each with the first document that points at it (AC-LINK-02). */
+  required: Map<string, string>;
   unfollowed: UnfollowedLink[];
   /** Records every seed link naming `target` as not followed. */
   unfollow(target: string, reason: UnfollowedReason): void;
@@ -160,33 +196,35 @@ export interface SeedLinks {
  * The documents the PRD's own documents (`seeds`, path to content) link to or name in a pointer.
  * Kiln reads those and goes no further: a document reached by a link is never parsed, so what
  * Kiln reads grows with the PRD, not with the repository its links reach (AC-LINK-06). A pointer
- * that can't be read as a repository path stops Kiln (AC-LINK-02).
+ * that can't be read as a repository path stops Kiln, unless its line names a repository (AC-LINK-02).
  *
  *   seedLinks({ "docs/prds/x/technical-design.md": "[a](../../a.md)" }).targets
  *   // ["docs/a.md"], whatever docs/a.md links to
  */
 export function seedLinks(seeds: Record<string, string>): SeedLinks {
-  const citations = new Map<string, { from: string; href: string }[]>();
-  const required = new Set<string>();
+  const citations = new Map<string, { from: string; href: string; elsewhere?: UnfollowedReason }[]>();
+  const required = new Map<string, string>();
   const unfollowed: UnfollowedLink[] = [];
   const record = (link: UnfollowedLink) => {
-    if (!unfollowed.some(one => one.from === link.from && one.href === link.href)) unfollowed.push(link);
+    if (!unfollowed.some(one => one.from === link.from && one.href === link.href && one.reason === link.reason)) unfollowed.push(link);
   };
   for (const [from, content] of Object.entries(seeds)) for (const link of documentLinks(from, content)) {
+    const elsewhere = link.repository === undefined ? undefined : `in the ${link.repository} repository` as const;
     if (link.target === undefined) {
       if (link.required) throw requiredLinkError(link, from);
-      record({ from, href: link.href, target: link.href, reason: link.reason });
+      record({ from, href: link.href, target: link.href, reason: elsewhere ?? link.reason });
       continue;
     }
-    if (link.required) required.add(link.target);
+    if (link.required && !required.has(link.target)) required.set(link.target, from);
     if (Object.hasOwn(seeds, link.target)) continue;
+    const citation = { from, href: link.href, ...(elsewhere ? { elsewhere } : {}) };
     const known = citations.get(link.target);
-    if (known) known.push({ from, href: link.href });
-    else citations.set(link.target, [{ from, href: link.href }]);
+    if (known) known.push(citation);
+    else citations.set(link.target, [citation]);
   }
   return {
     targets: [...citations.keys()], required, unfollowed,
-    unfollow: (target, reason) => { for (const { from, href } of citations.get(target) ?? []) record({ from, href, target, reason }); },
+    unfollow: (target, reason) => { for (const { from, href, elsewhere } of citations.get(target) ?? []) record({ from, href, target, reason: elsewhere ?? reason }); },
   };
 }
 
@@ -210,14 +248,20 @@ function targetFile(root: string, path: string): { file: string } | { reason: Un
   return { file: target };
 }
 
-/** A required document's file; its absence or an unsafe path stops Kiln, as before Kiln Linked Documents. */
-function safeFile(root: string, path: string): string {
+/** What a stop on a pointer's target adds to the path: the document to look in. No line number, because a waiver matches by the problem's text. */
+export function pointedAtBy(from: string): string { return ` (named on a "Replaces:" or "Superseded by:" line in ${from})`; }
+/** How to write a pointer whose document is in another repository, for a stop on one Kiln can't find. */
+export function namingAnotherRepository(path: string): string { return ` If it is in another repository, name that repository on the line: in the \`<repository>\` repository's \`${path}\`.`; }
+
+/** A required document's file; its absence or an unsafe path stops Kiln, as before Kiln Linked Documents. `from` is the document whose pointer names it. */
+function safeFile(root: string, path: string, from?: string): string {
+  const by = from === undefined ? "" : pointedAtBy(from);
   if (isAbsolute(path) || path.includes("\\") || path.includes("\0") || path.split("/").some(p => p === ".." || !p)) throw new Error(`Document path escapes repository: ${path}`);
   const found = targetFile(root, path);
   if ("file" in found) return found.file;
-  if (found.reason === "a symbolic link") throw new Error(`Document symlink is not allowed: ${path}`);
-  if (found.reason === "not in this repository") throw new Error(`Linked document is missing: ${path}`);
-  throw new Error(`Document is not a repository file: ${path}`);
+  if (found.reason === "a symbolic link") throw new Error(`Document symlink is not allowed: ${path}${by}`);
+  if (found.reason === "not in this repository") throw new Error(`Linked document is missing: ${path}${by}${by && `.${namingAnotherRepository(path)}`}`);
+  throw new Error(`Document is not a repository file: ${path}${by}`);
 }
 
 export interface LinkedDocuments { documents: Record<string, string>; unfollowed: UnfollowedLink[] }
@@ -254,7 +298,7 @@ export function readLinkedDocuments(path: string, prdDirectory: string): LinkedD
   // Every seed is parsed before a target is judged, so each required pointer is known by then.
   const links = seedLinks(documents);
   for (const name of links.targets) {
-    if (links.required.has(name)) { read(name, safeFile(root, name)); continue; }
+    if (links.required.has(name)) { read(name, safeFile(root, name, links.required.get(name))); continue; }
     const found = targetFile(root, name);
     if ("file" in found) read(name, found.file);
     else links.unfollow(name, found.reason);

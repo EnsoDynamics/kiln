@@ -91,7 +91,7 @@ it("requires every affected repository and preserves earlier results when a requ
   const failure = await h.engine.checkCompletedPlan(); expect(failure.status).toBe("failed"); expect(failure.result).toBeUndefined(); expect(failure.earlierResult).toEqual(success.result); expect(failure.lastSuccessfulAt).toBe(success.lastSuccessfulAt);
 });
 
-it("shows distinct external accounting above history in the actual browser at desktop and narrow widths", async () => {
+it("shows distinct external accounting under the pull request in the actual browser at desktop and narrow widths", async () => {
   const f = await createCometContinuation(); h = f.h;
   const server = await startLocalServer({ engine: h.engine, port: 0, folderName: "library-catalog", featureName: "Comet Library", token: h.engine.record.token });
   const chrome = await launchChrome();
@@ -104,7 +104,9 @@ it("shows distinct external accounting above history in the actual browser at de
         await page.waitFor("!document.body.innerText.includes('Showing earlier results.')");
         const text = await page.evaluate<string>("document.body.innerText");
         expect(text).toContain("Phase 15 · Catalog capability 15 · planned, not built");
-        expect(text.indexOf("Closed outside Kiln")).toBeLessThan(text.indexOf("Earlier catalog delivery"));
+        // The offer stands under the pull request, above the rest of what was delivered (Kiln Follow Your Run UI AC-KEEP-01).
+        expect(text.indexOf("Earlier catalog delivery")).toBeLessThan(text.indexOf("Phase 15 · Catalog capability 15"));
+        expect(text.indexOf("Closed outside Kiln")).toBeLessThan(text.indexOf("Closing audits"));
         expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
         expect(await page.evaluate("[...document.querySelectorAll('button')].filter(b => b.textContent.includes('Continue with')).map(b => b.disabled)")).toEqual([true]);
         expect(h.claudeCalls()).toEqual([]);

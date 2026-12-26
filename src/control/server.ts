@@ -14,7 +14,7 @@ import { processConfirmed } from "../engine/lane.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
-import { instructionPhase, NO_CHECK_RUN, validateInstruction } from "./commands.js";
+import { instructionPhase, NO_CHECK_RUN, validateInstruction, type Receipt } from "./commands.js";
 import type { LiveTarget } from "../live/target.js";
 import { heldIn, heldText } from "./held-instruction.js";
 import { markCompletePreview } from "./waiver-facts.js";
@@ -52,7 +52,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "stop_waiting", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "run_audit_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "stop_waiting", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "run_audit_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", "settings_defaults", "resume_all", ...(saveModelDefaults ? ["model_defaults", "model_follow_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
@@ -138,16 +138,19 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       return send(c, result({ ...facts, data: continuationFacts(answer.check, startPath(engine.record)) }, answer.check.status === "failed" ? [errorFact("check_unavailable", answer.check.errors.join(" ") || "The check for new phases could not read the plan.")] : []));
     } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
-  // `kiln model-defaults … --prd` naming the Audits row's first position while the PRD's record holds a choice for the audits (Kiln Accounts and Usage AC-MODELS-03, "Command line"): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record.
+  // `kiln model-defaults … --prd` naming the first choice of Preflight, Audits or Final pull request while the PRD's record holds one made on the plan (Kiln Accounts and Usage AC-MODELS-03, "Command line"; Kiln Follow Your Run UI AC-PLAN-02): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record; and `use-defaults` and `save-as-defaults`, which first keep what the rows that can't change ran with (AC-DEFAULTS-02).
   if (saveModelDefaults) app.post("/api/control/v1/model-defaults", async c => {
     const engine = current(); const facts = { prd_path: resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record)), execution_id: engine.record.executionId! };
     try {
       let body: unknown; try { body = strictJson(await c.req.text()); } catch { throw new ControlFailure("invalid_input", "A valid JSON save is required.", 2); }
-      const save = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).save : undefined;
-      if (!save || typeof save !== "object" || Object.keys(body as object).length !== 1 || (save as Record<string, unknown>).target !== "this_prd") throw new ControlFailure("invalid_input", "Send save with target this_prd.", 2);
-      const answer = await saveModelDefaults(body as Record<string, unknown>);
+      const sent = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+      const keys = Object.keys(sent).sort().join();
+      const ofThisPrd = keys === "save" && !!sent.save && typeof sent.save === "object" && (sent.save as Record<string, unknown>).target === "this_prd";
+      if (!ofThisPrd && keys !== "useDefaults" && keys !== "revision,saveAsDefaults") throw new ControlFailure("invalid_input", "Send save with target this_prd, useDefaults, or saveAsDefaults with its revision.", 2);
+      const answer = await saveModelDefaults(sent);
       if (answer.status === 200) return send(c, result({ ...facts, data: answer.body }));
       const { reason, code, source, path, canRestore } = answer.body;
+      if (code === "setting_fixed" || code === "nothing_to_save") return send(c, result(facts, [errorFact(code, String(reason))]));
       // A refused record write is the control's refusal (exit 3); a file that can't be read, or a record write that didn't succeed after the file was written, is state (exit 4); anything else is the save's own check.
       const error = answer.status === 409 ? code === "control_unavailable" || code === "busy" ? code : "state_unavailable" : answer.status === 500 ? "state_unavailable" : "invalid_input";
       return send(c, result({ ...facts, ...(source === undefined ? {} : { source, path, can_restore: canRestore }), ...heldIn(answer.body) }, [errorFact(error, String(reason ?? "The save was refused."))]));
@@ -207,6 +210,9 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         // A limit below its floor is refused at admission, with the floor in the message (AC-CHOICE-02).
         if (command.action === "settings" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
+          // So is a setting whose row can't change now, with the row's reason (Kiln Follow Your Run UI AC-SETTINGS-01). A repeated command is answered with what it did.
+          const fixed = known ? undefined : current().settingsInstructionRefusal(inputs);
+          if (fixed) throw new ControlFailure("setting_fixed", fixed, 3);
           const errors = current().loopLimitErrors({ ...(typeof inputs.delivery_audit_loops === "number" ? { deliveryLimit: inputs.delivery_audit_loops } : {}), ...(typeof inputs.test_audit_loops === "number" ? { testLimit: inputs.test_audit_loops } : {}) });
           if (Object.keys(errors).length) throw new ControlFailure("invalid_input", Object.values(errors).join(" "), 2);
         }
@@ -251,6 +257,17 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           return c.json(...await continueWithPhases(current(), command));
         }
         const old = current().commands.all().find(r => r.command_id === command.command_id);
+        // `kiln resume --all` is the page's Resume them all, for the pause it is offered for now (Kiln Follow Your Run UI AC-CLI-01).
+        if (command.action === "resume" && command.inputs && typeof command.inputs === "object" && "all" in command.inputs) {
+          const answer = resumeEveryPhase(current(), command, old);
+          return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
+        }
+        // A save as the defaults, or going back to them, is for the settings as they stand now; a repeated command keeps the ones it was sent for.
+        if (command.action === "settings" && command.inputs && typeof command.inputs === "object" && "defaults" in command.inputs && !("revision" in command.inputs)) {
+          const nothing = old ? undefined : current().settingsTab.nothingToSave();
+          if (nothing) throw new ControlFailure("nothing_to_save", nothing.reason, 3);
+          Object.assign(command.inputs, { revision: old?.instruction.inputs.revision ?? current().settingsTab.view().revision });
+        }
         if (old && old.instruction.action !== command.action) throw new ControlFailure("command_id_conflict", "Command ID already belongs to a different action. Use a new ID for a new instruction.", 2);
         // Deduplication precedes current eligibility. Never reconstruct an old target from a successor.
         if (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
@@ -294,6 +311,19 @@ function refuseNow(engine: Engine, code: string, reason: string, whole: () => un
   // One already given has its own receipt, which nothing holds back.
   if (commands.has(id)) throw new ControlFailure(code, reason, 3);
   throw Object.assign(new ControlFailure("busy", held.reason, 3), { held_by: held.held_by });
+}
+
+/**
+ * `kiln resume --all` (Kiln Follow Your Run UI AC-CLI-01): one instruction that resumes every phase
+ * the run's pause still holds, the caller naming no pause. A repeated command replays the one it was sent for.
+ */
+function resumeEveryPhase(engine: Engine, command: Record<string, unknown>, old: Receipt | undefined): Result {
+  const inputs = command.inputs as Record<string, unknown>;
+  if (inputs.all !== true || Object.keys(inputs).length > 1 || command.phase !== undefined) throw new ControlFailure("invalid_input", "--all resumes every phase the pause stopped and takes no phase and nothing else.", 2);
+  if (old && old.instruction.action !== "resume-all") throw new ControlFailure("command_id_conflict", "Command ID already belongs to a different action. Use a new ID for a new instruction.", 2);
+  const pause = old?.instruction.inputs.pause_instruction_id ?? engine.resumeAllOffer(1)?.pauseInstructionId;
+  if (pause === undefined) throw new ControlFailure("control_unavailable", "No pause of the run holds a stopped phase now, or it is still taking hold. Read kiln status, and resume a paused phase with kiln resume.", 3);
+  return engine.commands.submitInternal({ command_id: command.command_id, execution_id: command.execution_id, status_token: command.status_token, action: "resume-all", inputs: { pause_instruction_id: pause } });
 }
 
 /**

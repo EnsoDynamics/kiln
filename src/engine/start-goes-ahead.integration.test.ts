@@ -136,7 +136,7 @@ describe("a press while Kiln is finishing something else (AC-FROM-06)", () => {
     const billing = h.engine.billing as unknown as { commandBusy: boolean };
     // The save ends well inside the wait another command gets, and the press still doesn't ride on it.
     busyFor(200, busy => { billing.commandBusy = busy; });
-    expect(await h.engine.start({ refinementConfirmed: true, previewId: shownPreviewId(h) })).toEqual({ ok: false, status: 409, reason: "Kiln is saving a billing approval. Press Start again once it’s saved." });
+    expect(await h.engine.start({ refinementConfirmed: true, previewId: shownPreviewId(h) })).toEqual({ ok: false, status: 409, reason: "Kiln is saving a billing approval. Press Start the build again once it’s saved." });
     expect(h.engine.record.startedAt).toBeUndefined();
     billing.commandBusy = false;
     expect(await h.engine.start({ refinementConfirmed: true, previewId: shownPreviewId(h) })).toEqual({ ok: true });
@@ -159,7 +159,7 @@ describe("a press while Kiln is finishing something else (AC-FROM-06)", () => {
       };
       h.engine.pressWaitMs = 150;
       commands.applying = {} as Receipt;
-      expect(await press()).toEqual({ status: 409, body: { ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try Start again in a moment." } });
+      expect(await press()).toEqual({ status: 409, body: { ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try again in a moment." } });
       expect(h.engine.record.startedAt).toBeUndefined();
 
       h.engine.pressWaitMs = 5_000;

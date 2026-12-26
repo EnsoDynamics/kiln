@@ -4,8 +4,10 @@
 import { getContext, setContext } from "svelte";
 import type { PageConfig } from "./api.js";
 import type { Connection } from "./connection.svelte.js";
-import { journalHoldsRun } from "../../../src/engine/run-words.js";
+import { journalHoldsRun } from "../../../src/engine/run-state.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
+import type { PlanSections } from "./plan-sections.svelte.js";
+import type { RecoveryPages } from "./recovery-pages.svelte.js";
 import type { Router } from "./router.svelte.js";
 
 export interface ViewContext {
@@ -14,6 +16,10 @@ export interface ViewContext {
   connection?: Connection;
   /** The shown run's snapshot, for what holds its controls back. */
   shown?: () => Pick<Snapshot, "heldInstruction" | "storageFault" | "restartReviewCheckFailed"> | undefined;
+  /** Which of the plan's sections are open, kept as the start, run and session pages take turns. */
+  planSections?: PlanSections;
+  /** Unsent replies and feedback on each stop, kept the same way. */
+  recoveryPages?: RecoveryPages;
 }
 
 const KEY = Symbol("kiln-view");

@@ -4,4 +4,6 @@ Finalize delivery for `{{featureName}}` (`{{prdFile}}`) on `{{branch}}`. Read `k
 
 Finalization does not authorize merging remaining review work merely to finish. Missing/failed delivery evidence remains unresolved. Stop with the concrete missing approval or evidence when it cannot be obtained safely. Kiln independently reconciles current work and completion.
 
+{{sessionQuestion}}
+
 {{deliveryAuthority}}

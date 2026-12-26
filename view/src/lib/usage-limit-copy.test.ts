@@ -1,73 +1,71 @@
+// What the card of work at a usage limit says (usage-limit recovery AC-LIMIT-01 to 03, AC-AUTO-05;
+// Kiln Follow Your Run UI AC-STOP-04): its wait, with a countdown from the view's own clock, and its
+// stop, when Kiln isn't waiting the limit out.
+process.env.TZ = "America/New_York";
+
 import { describe, expect, it } from "vitest";
 import type { LimitView } from "../../../src/engine/snapshot.js";
-import { automaticResumeStatus, limitStopCopy, waitingCopy } from "./usage-limit.js";
+import type { UsageWaitView } from "../../../src/engine/work-cards.js";
+import { limitStopCopy, waitWords } from "./usage-limit.js";
 
-process.env.TZ = "America/New_York";
-const now = new Date("2026-10-26T18:06:00Z");
-const limit: LimitView = { agentId: "codex", label: "A usage limit", resetPassed: false, account: { email: "fixture@example.invalid", at: "2026-10-26T18:05:00Z" } };
-describe("automatic resume countdown", () => {
-  const since = "2026-10-26T18:00:00Z";
-  const scheduled: LimitView = { label: "5-hour window", resetPassed: false, resetsAt: "2026-10-26T19:00:00Z", automaticResume: { label: "5-hour window", at: "2026-10-26T19:01:00Z" } };
-  it("includes the full buffer, then replaces the bar with availability checking", () => {
-    const before = automaticResumeStatus(scheduled, since, new Date("2026-10-26T19:00:00Z"), true, false);
-    expect(before.headline).toBe("Will resume automatically in 1m");
-    expect(before.detail).toContain("1-minute reset buffer");
-    expect(before.progress).toBeCloseTo(60 / 61 * 100);
-    const due = automaticResumeStatus(scheduled, since, new Date("2026-10-26T19:01:00Z"), true, false);
-    expect(due.headline).toBe("Checking usage availability…");
-    expect(due.progress).toBeUndefined();
+const at = (iso: string) => new Date(iso);
+const now = at("2026-10-26T18:06:00Z");
+const scheduled: LimitView = { label: "5-hour window", resetPassed: false, resetsAt: "2026-10-26T19:00:00Z", automaticResume: { label: "5-hour window", at: "2026-10-26T19:01:00Z" } };
+const wait = (limit: LimitView, options: Partial<{ agent: string; moved: true; heldBy: NonNullable<UsageWaitView["heldBy"]>; now: Date; automatic: boolean; checking: boolean }> = {}) =>
+  waitWords({ agent: options.agent ?? "Claude Code", limit, ...(options.moved ? { moved: options.moved } : {}), since: "2026-10-26T18:00:00Z", resumeNow: !options.heldBy, ...(options.heldBy ? { heldBy: options.heldBy } : {}) }, { now: options.now ?? now, automatic: options.automatic ?? true, checking: options.checking ?? false });
+
+describe("work waiting for usage", () => {
+  it("names the limit, and counts down to when it carries on by itself", () => {
+    expect(wait(scheduled)).toEqual({ limit: "Claude Code’s 5-hour usage limit is used up.", then: "It carries on by itself at 3:00 PM, in 54m, when the limit resets." });
+    expect(wait(scheduled, { now: at("2026-10-26T18:59:00Z") }).then).toBe("It carries on by itself at 3:00 PM, in 1m, when the limit resets.");
   });
-  it("updates remaining minutes and clamps elapsed time before a wait", () => {
-    expect(automaticResumeStatus(scheduled, since, now, true, false).headline).toBe("Will resume automatically in 55m");
-    expect(automaticResumeStatus(scheduled, since, new Date("2026-10-26T17:59:00Z"), true, false).progress).toBe(0);
-    const weekly = { ...scheduled, automaticResume: { label: "Weekly", at: "2026-10-28T20:01:00Z" } };
-    expect(automaticResumeStatus(weekly, since, now, true, false).headline).toBe("Will resume automatically in 2d 1h 55m");
+
+  it("waits for the weekly limit that still holds the account after the one that stopped it", () => {
+    expect(wait({ ...scheduled, automaticResume: { label: "Weekly", at: "2026-10-28T20:01:00Z" } }).then).toBe("It carries on by itself Wed 4:01 PM, in 2d 1h, when the weekly usage limit resets.");
   });
-  it("never invents a countdown for unknown reset times or Codex permission", () => {
-    for (const unknown of [limit, { ...scheduled, automaticResume: { label: "Weekly" } }]) {
-      const status = automaticResumeStatus(unknown, since, now, true, false);
-      expect(status.headline).toBe("Will resume automatically when usage is available");
-      expect(status.progress).toBeUndefined();
-    }
+
+  it("says it is checking once the reset has passed, and what still holds the account", () => {
+    expect(wait(scheduled, { now: at("2026-10-26T19:01:00Z") }).then).toBe("Checking usage availability… It carries on by itself once usage is available and its checks pass.");
+    expect(wait({ ...scheduled, blockingLimit: { label: "Weekly", resetsAt: "2026-10-28T20:00:00Z" } }, { now: at("2026-10-26T19:01:00Z") }).then).toContain("The weekly usage limit is at 100% until Wed 4:00 PM.");
+    expect(wait(scheduled, { checking: true }).then).toBe("Kiln is checking the saved work before it carries on.");
   });
-  it("lets disabled recovery and active prechecks override the deadline", () => {
-    expect(automaticResumeStatus(scheduled, since, now, false, false).headline).toBe("Automatic resume is off");
-    const checking = automaticResumeStatus(scheduled, since, now, true, true);
-    expect(checking.headline).toBe("Resuming automatically…");
-    expect(checking.progress).toBeUndefined();
+
+  it("never invents a countdown for a reset nobody knows", () => {
+    const unknown: LimitView = { label: "A usage limit", resetPassed: false };
+    expect(wait({ ...unknown, agentId: "codex" }, { agent: "Codex" })).toEqual({ limit: "A Codex usage limit is used up.", then: "It carries on by itself once Codex has usage left. When it resets isn’t known." });
+    expect(wait(unknown, { agent: "Antigravity" })).toEqual({ limit: "An Antigravity usage limit is used up.", then: "It carries on by itself once Antigravity has usage left. When it resets isn’t known, so Kiln keeps checking." });
+    // Work moved to another agent since waits for that one, whose own reset a reading gives, once there is one.
+    expect(wait({ ...scheduled, agentId: "codex" }, { agent: "Codex", moved: true })).toEqual({ limit: "This now runs on Codex. Codex’s 5-hour usage limit is used up.", then: "It carries on by itself at 3:00 PM, in 54m, when the limit resets." });
+    expect(wait({ ...unknown, agentId: "codex" }, { agent: "Codex", moved: true })).toEqual({ limit: "This now runs on Codex, which has no usage left.", then: "It carries on by itself once Codex has usage left. When it resets isn’t known." });
   });
-});
-describe("independently dated Codex allowance copy", () => {
-  it.each(["waiting", "stopped"])("uses the allowance reading in %s, not nearby authentication", screen => {
-    const reading: LimitView = { ...limit, allowancesObservation: { observedAt: "2026-10-26T18:00:00Z", state: "stale", reason: "Optional usage failed" } };
-    const footnote = screen === "waiting" ? waitingCopy("1", reading, now).footnote : limitStopCopy("1", reading, true, now).footnote;
-    expect(footnote).toContain("Stale usage last updated 2:00 PM."); expect(footnote).not.toContain("2:05 PM");
+
+  it("asks for Resume now where carrying on by itself is turned off", () => {
+    expect(wait(scheduled, { automatic: false }).then).toBe("Resets at 3:00 PM, in 54m. Carrying on by itself is turned off, so press Resume now when you are ready.");
   });
-  it.each(["waiting", "stopped"])("reports undated %s allowances unavailable", screen => {
-    const footnote = screen === "waiting" ? waitingCopy("1", limit, now).footnote : limitStopCopy("1", limit, true, now).footnote;
-    expect(footnote).toContain("Usage observation unavailable."); expect(footnote).not.toContain("2:05 PM");
-  });
-  it.each(["waiting", "stopped"])("shows an actual current %s usage date", screen => {
-    const reading: LimitView = { ...limit, allowancesObservation: { observedAt: "2026-10-26T18:00:00Z", state: "current", reason: null } };
-    const footnote = screen === "waiting" ? waitingCopy("1", reading, now).footnote : limitStopCopy("1", reading, true, now).footnote;
-    expect(footnote).toContain("Usage last updated 2:00 PM."); expect(footnote).not.toContain("Stale");
+
+  it("says what holds its automatic resume, whatever holds it", () => {
+    expect(wait(scheduled, { heldBy: "pause" }).then).toBe("It resets at 3:00 PM. Resuming the run starts its wait again.");
+    expect(wait(scheduled, { heldBy: "restart" }).then).toBe("It resets at 3:00 PM. Resume Kiln starts its wait again.");
+    expect(wait({ label: "A usage limit", resetPassed: false }, { heldBy: "billing" }).then).toBe("It goes on once you have decided about billing.");
+    expect(wait(scheduled, { heldBy: "account" }).then).toBe("It resets at 3:00 PM. It goes on once Kiln can check your Claude Code account.");
+    expect(wait(scheduled, { heldBy: "preflight" }).then).toBe("It resets at 3:00 PM. It goes on once the preflight is done.");
+    expect(wait(scheduled, { heldBy: "exit" }).then).toBe("It resets at 3:00 PM. Kiln exits after the current step, so it goes on once you keep Kiln open or open it again.");
   });
 });
-// AC-RUN-02: a Cursor wait promises only what Kiln does for one: it resumes at the reset, with no reading that brings it forward.
-describe("Cursor limit copy", () => {
-  const cursor: LimitView = { agentId: "cursor", label: "Cursor usage", resetPassed: false, resetsAt: "2026-10-26T19:00:00Z", automaticResume: { label: "Cursor usage", at: "2026-10-26T19:00:00Z" }, account: { at: "2026-10-26T18:05:00Z" }, allowancesObservation: { observedAt: "2026-10-26T18:05:00Z", state: "current", reason: null } };
-  it("gives the reset as the moment of the resume", () => {
-    const copy = waitingCopy("1", cursor, now);
-    expect(copy.reported).toContain("Cursor reported that");
-    expect(copy.resumes).toContain("Kiln resumes this session by itself then.");
-    expect(JSON.stringify(copy)).not.toMatch(/5 minutes|Claude|Codex/);
-    const status = automaticResumeStatus(cursor, "2026-10-26T18:00:00Z", now, true, false);
-    expect(status.headline).toBe("Will resume automatically in 54m");
-    expect(status.detail).toContain("when the limit resets"); expect(status.detail).not.toContain("buffer");
-    expect(limitStopCopy("1", cursor, true, now).footnote).not.toContain("5 minutes");
+
+describe("work stopped at a usage limit", () => {
+  it("gives what the agent reported, the reset with its countdown, and an automatic resume the limit refused again", () => {
+    expect(limitStopCopy({ ...scheduled, refusedAgainAt: "2026-10-26T18:01:00Z" }, now, "Claude Code")).toEqual({
+      reported: "Claude Code reported that this account’s 5-hour usage limit is used up.",
+      reset: "Resets at 3:00 PM, in 54m.",
+      refusedAgain: "Kiln resumed by itself at 2:01 PM and the limit refused it again.",
+    });
+    expect(limitStopCopy({ ...scheduled, resetPassed: true }, now, "Claude Code").reset).toBe("Reset at 3:00 PM.");
   });
-  it("waits for a Cursor reading when the activity moved to Cursor", () => {
-    const { resetsAt: _reset, automaticResume: _resume, ...moved } = cursor; void _reset; void _resume;
-    expect(waitingCopy("1", { ...moved, label: "A usage limit" }, now).resumes).toBe("Kiln starts it by itself at the first Cursor reading that shows usage left.");
+
+  it("has no reset line when nobody said when, and gives Codex’s own reason for not waiting", () => {
+    expect(limitStopCopy({ label: "A usage limit", resetPassed: false }, now, "Cursor CLI")).toEqual({ reported: "Cursor CLI reported that a usage limit on this account is used up." });
+    const codex: LimitView = { ...scheduled, agentId: "codex", recovery: { state: "blocked", reason: "Codex says this account can’t start another turn yet." } };
+    expect(limitStopCopy(codex, now, "Codex").reported).toBe("Codex reported that this account’s 5-hour usage limit is used up. Codex says this account can’t start another turn yet.");
   });
 });

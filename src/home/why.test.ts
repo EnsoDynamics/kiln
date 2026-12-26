@@ -44,7 +44,7 @@ describe("an Idle line (AC-WHY-04, AC-WHY-05, the Idle rows)", () => {
     const unreadable = idleWhy(idle({ state: { kind: "unreadable", words: "Kiln can't read its state" } }));
     expect(unreadable.because).toBe("Its Kiln run is running, but Kiln can't read its state.");
     expect(unreadable.move).toBe("Kiln places it once it can read its run's state.");
-    expect(idleWhy(idle({ state: { kind: "not_started", words: "Open, not started" } })).because).toBe("Its Kiln run is open, and Start hasn't been pressed.");
+    expect(idleWhy(idle({ state: { kind: "not_started", words: "Open, not started" } })).because).toBe("Its Kiln run is open and hasn't been started.");
   });
 
   it("names a run from source material whose PRD isn't written yet, and a repository whose shared branch Kiln can't tell", () => {

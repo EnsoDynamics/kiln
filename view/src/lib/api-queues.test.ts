@@ -42,7 +42,7 @@ it("sends Exit Kiln, Pause and another phase's action while a launch is unanswer
 it("gives Stop waiting a new command ID once an answer settled the last one, though the run then couldn't be read", async () => {
   const ids: string[] = [];
   const answers = [{ status: 503, body: { ok: false, code: "check_unavailable", reason: "The plan can't be read.", operation: { state: "failed" } } }, { status: 200, body: { ok: true } }];
-  vi.stubGlobal("fetch", async (_path: string, init: { headers: Record<string, string> }) => { ids.push(init.headers["X-Kiln-Command-Id"]!); const { status, body } = answers.shift()!; return { ok: status === 200, status, json: async () => body }; });
+  vi.stubGlobal("fetch", async (_path: string, init: { headers: Record<string, string> }) => { ids.push(init.headers["X-Kiln-Command-Id"]!); const { status, body } = answers.shift()!; return { ok: status === 200, status, headers: new Headers(), json: async () => body }; });
   const config: PageConfig = { token: "page", controlToken: "run", base: "/x" };
   expect(await stopWaiting(config)).toMatchObject({ ok: false, code: "check_unavailable", reason: "The plan can't be read." });
   expect(await stopWaiting(config)).toMatchObject({ ok: true });

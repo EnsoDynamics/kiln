@@ -2,7 +2,7 @@
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
-import { ago, clockTime, countdown, earlier, elapsed, limitTime, outputTime, resetsIn, shortDuration, stepTime, timeSpan, timingText } from "./time.js";
+import { ago, clockTime, countdown, earlier, elapsed, limitTime, outputTime, resetsIn, shortDuration, timeSpan, timingAt } from "./time.js";
 
 const now = new Date("2026-10-17T15:47:00Z"); // Saturday 11:47 AM in New York
 
@@ -22,10 +22,9 @@ describe("a time on screen", () => {
     expect(timeSpan("2026-10-12T13:17:00Z", "2026-10-12T14:09:00Z", now)).toBe("Mon 9:17 to 10:09 AM");
   });
 
-  it("keeps the output and step columns to the clock, with a day when not today", () => {
+  it("keeps the output column to the clock, with a day when not today", () => {
     expect(outputTime("2026-10-17T17:20:51Z", now)).toBe("13:20:51");
     expect(outputTime("2026-10-16T17:20:51Z", now)).toBe("Yesterday 13:20:51");
-    expect(stepTime("2026-10-17T14:58:00Z", now)).toBe("10:58");
   });
 
   it("words spans and distances as drawn", () => {
@@ -84,9 +83,12 @@ describe("running and waiting clocks", () => {
     const asOf = "2026-10-24T12:00:00Z";
     const now = Date.parse(asOf);
     const timing = { runningMs: 90 * 60_000, waitingMs: 9 * 3_600_000, asOf };
-    expect(timingText({ ...timing, advancing: "running" }, now + 30 * 60_000)).toBe("2h running · 9h waiting");
-    expect(timingText({ ...timing, advancing: "waiting" }, now + 30 * 60_000)).toBe("1h 30m running · 9h 30m waiting");
-    expect(timingText({ ...timing, advancing: "running" }, now)).toBe("1h 30m running · 9h waiting");
-    expect(timingText(timing, now + 3_600_000)).toBe("1h 30m running · 9h waiting");
+    expect(timingAt({ ...timing, advancing: "running" }, now + 30 * 60_000)).toEqual({ running: 120 * 60_000, waiting: 9 * 3_600_000, usage: 0 });
+    expect(timingAt({ ...timing, advancing: "waiting" }, now + 30 * 60_000)).toEqual({ running: 90 * 60_000, waiting: 570 * 60_000, usage: 0 });
+    expect(timingAt({ ...timing, advancing: "running" }, now)).toEqual({ running: 90 * 60_000, waiting: 9 * 3_600_000, usage: 0 });
+    expect(timingAt(timing, now + 3_600_000)).toEqual({ running: 90 * 60_000, waiting: 9 * 3_600_000, usage: 0 });
+    // Only a wait for usage makes the usage part grow (Kiln Follow Your Run UI AC-SESSION-01).
+    expect(timingAt({ ...timing, usageMs: 3_600_000, advancing: "waiting" }, now + 30 * 60_000).usage).toBe(3_600_000);
+    expect(timingAt({ ...timing, usageMs: 3_600_000, waitsForUsage: true, advancing: "waiting" }, now + 30 * 60_000).usage).toBe(90 * 60_000);
   });
 });

@@ -1,0 +1,11 @@
+# {{title}}
+
+A person has opened this session in a terminal to talk through work that waits for them. The conversation that wrote it can't be reopened, so read what is listed here first. They are here: answer their questions from the documents and the code, and ask them what you need to know.
+
+## What is waiting
+
+{{waiting}}
+
+## What to do
+
+The person decides what changes, if anything. Make only the changes they ask for, and commit them to `{{branch}}`. {{limits}}

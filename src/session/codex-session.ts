@@ -16,6 +16,7 @@ import { CodexOwnedProcesses, OwnershipUnread, stopCodexOwnedProcesses } from ".
 import { readCodexTurnExecutions } from "./codex-turn-provenance.js";
 import { CODEX_NATIVE_CLEANUP_WARNING, stopCodexBackgroundTerminals } from "./codex-background-terminals.js";
 import { newSessionPrompt, requiredBackgroundWorkPrompt } from "./prompts.js";
+import { toolQuestion } from "./session-question.js";
 import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, LaunchRefused, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { activityUsageRelease, CodexLaunchCancelled, CodexUsageRecoveryUnavailable, codexUsageRefusal, codexUsageRelease, consumeCodexUsage, recordCodexUsageProgress } from "./codex-usage.js";
 
@@ -134,6 +135,11 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     stopTimer = setTimeout(() => rpc.fail(new Error("Codex did not settle during the stop grace.")), options.stopWaitMs ?? 30_000);
     wake();
   };
+  // Only a request with question text is one: a request Kiln doesn't know stops the run too, and is no question.
+  const noteQuestion = (request: unknown) => {
+    const asked = Array.isArray((request as { questions?: unknown }).questions) ? toolQuestion(request) : undefined;
+    if (asked) run.question = asked;
+  };
   const rememberChild = (id: unknown) => {
     if (typeof id !== "string" || !id || id === parentId) return;
     const known = record.conversation!.knownThreadIds ??= [];
@@ -152,7 +158,9 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     }
     if (message.method && message.id !== undefined) {
       const decision = codexRequestDecision(message.method);
-      facts.humanRequests.push({ at, method: message.method, request: params, decision, stopped: decision.stop }); save();
+      facts.humanRequests.push({ at, method: message.method, request: params, decision, stopped: decision.stop });
+      if (decision.stop) noteQuestion(params);
+      save();
       rpc.send({ id: message.id, ...(decision.result !== undefined ? { result: decision.result } : { error: decision.error }) });
       if (decision.stop) interrupt();
       return;
@@ -193,7 +201,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
         if (message.method === "item/completed" && params.threadId === parentId && item.phase === "final_answer") run.result = { subtype: "codex_final", isError: false, text: item.text };
         if (item.text.trimStart().startsWith("{")) { try { const parsed = JSON.parse(item.text) as { questions?: unknown[] }; if (Array.isArray(parsed.questions)) questions.push(...parsed.questions); } catch { /* Prose is not a structured question. */ } }
       }
-      if (questions.length) { facts.humanRequests.push({ at, method: message.method!, request: params, decision: { interrupted: true }, stopped: true }); save(); interrupt(); }
+      if (questions.length) { noteQuestion({ questions }); facts.humanRequests.push({ at, method: message.method!, request: params, decision: { interrupted: true }, stopped: true }); save(); interrupt(); }
     }
   };
   const server: CodexWorkServer = { executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) } };

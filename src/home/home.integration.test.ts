@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
-import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, sameInstant, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, TITLE_PUT_BACK, titleSaveAndSet, type HomeList } from "./home.js";
 import { sessionCommand } from "./session-command.js";
@@ -231,7 +231,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   const shop = repository("acme-shop");
   const repo = shop.path;
   // Ready to start: a brief, an intake record and two planned PRDs, one of which waits for the other's build.
-  commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n\nText.\n" });
+  commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Gift card balance lookup: Business Intent\n\nText.\n" });
   commitFiles(sandbox, repo, "source-material/wholesale-price-lists", { "wholesale-price-lists-requirements-intake.md": "# Requirements intake: Wholesale price lists\n" });
   commitFiles(sandbox, repo, "docs/initiatives/loyalty-program", {
     "loyalty-program-initiative-prds.md": "# Loyalty program Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Points earning](loyalty-program-prd-contracts.md#points-earning) | None | planned |\n| 2 | [Redemption](loyalty-program-prd-contracts.md#redemption) | Points earning | planned |\n",
@@ -349,6 +349,8 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect(opened).toMatch(/\/gift-card-balance$/);
     expect((await fetch(opened)).status).toBe(200);
     expect(output()).toContain("Gift card balance lookup · ");
+    // The home screen has said its own version, so a run it starts leaves its line out (AC-START-09).
+    expect(output()).not.toMatch(/Gift card balance lookup · Kiln \d/);
     // Opened again, it goes to the same Kiln rather than starting a second.
     expect((await page.open(gift.id)).body.address).toBe(opened);
     expect((await openedRun(opened).then(run => run.snapshot())).feature.state).toBe("not_started");
@@ -451,7 +453,7 @@ it("opens a quiet PRD from Idle in its own Kiln (AC-GROUP-01, AC-GROUP-04)", asy
   const childEnv = { KILN_NO_BROWSER: "", PATH: [openers, env().PATH].join(delimiter) };
   await home(repo, async page => {
     const [saved] = (await page.list()).idle;
-    expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: "2026-11-18T12:00:00Z" });
+    expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: sameInstant("2026-11-18T12:00:00Z") });
     const address = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet"], absent: ["Not running"] });
     expect(new URL(address).pathname).toBe("/saved-addresses");
     expect((await (await openedRun(address)).snapshot()).feature.state).toBe("not_started");
@@ -671,6 +673,8 @@ it("counts a line that needs the person and a run that works, across a folder, w
 it("copies the intake prompt and shows a newly committed brief on the open Home page (AC-HOME-06, AC-HOME-07)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
+  // The empty page shows the intake panel once the plan read has settled.
+  knownTwoStageMethod();
   await home(repo, async homePage => {
     chrome = await launchChrome();
     const page = await chrome.open(homePage.address);
@@ -756,7 +760,7 @@ it("publishes a plan notice when a queued Read again can't clear the cache (AC-R
   const helpers = join(sandbox.root, "home-sessions.json.helpers.jsonl");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
   sandbox.env.KILN_STANDIN_AUTH_WAIT = release;
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
   await home(repo.path, async page => {
     try {
@@ -814,7 +818,7 @@ it("starts a read that couldn't launch once its choice changes and once its acco
   signIn("team");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
   // This computer's own Codex stays out of it.
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   const first = { agentId: "claude_code" as const, family: "fable", effort: "high" };
   writeSettings(env(), { rows: { requirements: { first, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "everything" } });
   await home(repo.path, async (page) => {
@@ -863,8 +867,8 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
     const viewer = first.needsYou.find(item => item.title === "Data viewer")!;
     expect(first.finished.map(item => [item.title, item.finished])).toMatchObject([
-      ["newer-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T12:00:00Z", landing: { kind: "commit" } }],
-      ["earlier-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-10T12:00:00Z", landing: { kind: "commit" } }],
+      ["newer-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: sameInstant("2026-11-20T12:00:00Z"), landing: { kind: "commit" } }],
+      ["earlier-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: sameInstant("2026-11-10T12:00:00Z"), landing: { kind: "commit" } }],
     ]);
     expect(brief.canSetAside).toBe(true);
     expect(viewer.canSetAside).toBe(true);
@@ -1232,7 +1236,7 @@ it("resumes a plan-only read after a billing wait and removes progress on succes
   updatePlanFile(root, file => { delete file.plans.claude_code; });
   const account = join(sandbox.root, "account.json");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
   const release = join(sandbox.root, "finish-plan");
   const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"], done: [{ file: "{name}-technical-design.md" }] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
@@ -1423,17 +1427,21 @@ it.skipIf(process.platform === "win32")("shows each repository's lines as soon a
   knownTwoStageMethod();
 
   // The git the home runs: the real one, except that while a hold file exists it holds the slow repository's last-change read (part
-  // of its scan), its refs read (part of its scan and of the home's fingerprint) on the first visit, and the fast repository's PRD
-  // history read (the deferred evidence read).
+  // of its scan), its refs read (part of its scan and of the home's fingerprint) on the first visit, and only the Returns
+  // history read. Labels in the same repository must be free to finish its own history read.
   const holdScan = join(sandbox.root, "hold-scan");
   const holdRefs = join(sandbox.root, "hold-refs");
   const holdEvidence = join(sandbox.root, "hold-evidence");
+  const readingReturns = join(sandbox.root, "reading-returns");
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(join(sandbox.root, "bin", "git"), `#!/bin/sh
 here=$(pwd -P)
 case "$here" in "${slow}"*) case " $* " in *" log -1 --format=%cI "*) while [ -e "${holdScan}" ]; do sleep 0.2; done;; esac;; esac
 case "$here" in "${slow}"*) case " $* " in *" for-each-ref "*) while [ -e "${holdRefs}" ]; do sleep 0.2; done;; esac;; esac
-case "$here" in "${fast}"*) case " $* " in *" log --follow "*) while [ -e "${holdEvidence}" ]; do sleep 0.2; done;; esac;; esac
+case "$here" in "${fast}"*) case " $* " in *" log --follow "*' -- docs/prds/returns/returns-prd.md ')
+  touch "${readingReturns}"
+  while [ -e "${holdEvidence}" ]; do sleep 0.2; done;;
+esac;; esac
 exec "${realGit}" "$@"
 `, { mode: 0o755 });
   writeFileSync(holdScan, "");
@@ -1445,7 +1453,7 @@ exec "${realGit}" "$@"
     const events = page.events();
     // The page is served, and the fast repository's lines are listed with their controls, while the slow one is still being read.
     // A line is listed as Checking until its own read lands, so this waits for the Labels line's read, with the other reads still held.
-    await waitFor(async () => line(await page.list(), "Labels")?.nextStep?.state === "known", 30_000);
+    await waitFor(async () => existsSync(readingReturns) && line(await page.list(), "Labels")?.nextStep?.state === "known", 30_000);
     const first = await page.list();
     expect(first.scope.scanning).toEqual(["acme-slow"]);
     expect(first.scope.nothingFound).toEqual([]);
@@ -1734,7 +1742,7 @@ it.runIf(process.platform !== "win32")("keeps the plan's wait for billing throug
   updatePlanFile(root, file => { delete file.plans.claude_code; });
   const account = join(sandbox.root, "account.json");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
   const runs = standInRuns(sandbox.root);
   const running = await homeWithPendingOpener(repo.path, { kilnCommand: runs.kilnCommand });

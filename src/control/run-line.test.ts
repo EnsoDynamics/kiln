@@ -15,7 +15,7 @@ const engine = (current: Engine["current"]) => ({ settingUp: false, heldForExit:
 
 // Catches a "Pausing phase 3" line still counting as working with a running clock once the session's process has ended (Kiln Run It Again AC-LIVE-01).
 it("stops reporting a Pausing line as working once its session process has ended, while keeping the running start while it runs", () => {
-  expect(runLine(engine(undefined), pausing)).toEqual({ working: false, held: false, paused: true, pausing: "Pausing phase 3", next: "phase 4",
+  expect(runLine(engine(undefined), pausing)).toEqual({ working: false, held: false, paused: true, words: { kind: "pausing", label: "Pausing phase 3" }, next: "phase 4",
     following: { title: "Phase 4", skill: "implement-from-requirements" } });
   // While the process runs, its own run's start and working: true.
   const running = { phaseKey: "3", session: { runs: [{ startedAt: "2026-12-04T08:20:00Z" }] } } as unknown as Engine["current"];
@@ -49,42 +49,43 @@ it("names a running requirements stage by its skill and title, then the stage af
 // Catches a run carrying on its setup after Start that isn't working, or that says something else (AC-GROUP-05).
 it("counts a run setting up after Start as working, saying so since Start", () => {
   const settingUp = { ...engine(undefined), settingUp: true } as unknown as Engine;
-  const view = { feature: { state: "not_started" }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
-  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
+  const view = { feature: { state: "not_started", settingUp: true }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
+  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, words: { kind: "setting_up", label: "Setting up the worktree…" }, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
 });
 
 // Catches phases a restart interrupted read as Not running on the home screen, and a wait's line without the phases it names (Kiln Parallel Phases AC-PAGE-03).
 it("places phases a restart interrupted as paused, and names the phases waiting in the working line, as the run's header does", () => {
   const several = (kind: string, feature: string) => ({ feature: { state: feature, currentPhaseId: "3" }, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "implementing" }], settings: {},
-    inProgress: [{ phaseId: "3" }, { phaseId: "4" }], header: { state: { kind, phases: ["3", "4"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
+    inProgress: [{ phaseId: "3" }, { phaseId: "4" }], parallelHeader: { state: { kind, phases: ["3", "4"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
     waiting: { phaseId: "3", since: "2026-12-04T09:30:00Z", limit: { label: "5-hour limit" } } }) as unknown as Snapshot;
   expect(runLine(engine(undefined), several("interrupted", "paused"))).toMatchObject({ working: false, paused: true, header: { label: "Interrupted", subject: "Phases 3 and 4", additions: ["up to 2 at once", "nothing else can start yet"] } });
   expect(runLine(engine(undefined), several("waiting", "waiting"))).toMatchObject({ working: true, paused: false, doing: { text: "Waiting for usage · Phases 3 and 4 · up to 2 at once · nothing else can start yet" }, limit: { label: "5-hour limit" } });
 });
 
-// Catches status runLine missing the "Working in your feedback" copy or the build/review next step (AC-FINAL-03, AC-STAGE-05).
-it("names Working in your feedback and the chosen next step while final-review feedback runs", () => {
+// Catches status runLine missing the "Working your feedback in" copy or the build/review next step (AC-FINAL-03, AC-STAGE-05).
+it("names Working your feedback in and the chosen next step while final-review feedback runs", () => {
   const snap = (afterFinalFeedback: "review" | "build") => ({
     feature: { state: "implementing", currentPhaseId: "req-fb-1" },
     phases: [],
     settings: {},
     requirements: {
-      rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: "running" }],
+      rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", task: "feedback", state: "running" }],
+      plan: { status: "read" },
       afterFinalFeedback,
     },
   }) as unknown as Snapshot;
   expect(runLine(engine(undefined), snap("build"))).toMatchObject({
     working: true,
-    doing: { text: "Working in your feedback" },
+    doing: { text: "Working your feedback in" },
     next: "build",
-    current: { title: "Working in your feedback" },
+    current: { title: "Working your feedback in" },
     following: { title: "Build", skill: "implement-from-requirements" },
   });
   expect(runLine(engine(undefined), snap("review"))).toMatchObject({
     working: true,
-    doing: { text: "Working in your feedback" },
+    doing: { text: "Working your feedback in" },
     next: "final stakeholder review",
-    current: { title: "Working in your feedback" },
+    current: { title: "Working your feedback in" },
     following: { title: "Final stakeholder review" },
   });
 });
@@ -100,9 +101,9 @@ it("says why it can't check a run's session, without what it does, unless anothe
   expect(line).toMatchObject({ working: false, paused: false, unconfirmed: { since: unconfirmed.since, reason: "ps timed out" } });
   expect([line.doing, line.current]).toEqual([undefined, undefined]);
   const beside = { ...alone, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "implementing" }], inProgress: [{ key: "3", phaseId: "3", headerState: "unconfirmed" }, { key: "4", phaseId: "4", headerState: "running" }],
-    header: { state: { kind: "running", phases: ["4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
+    parallelHeader: { state: { kind: "running", phases: ["4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
   const other = runLine(unchecked(1), beside);
-  expect(other).toMatchObject({ working: true, doing: { text: "Implementing phase 4 · up to 2 at once", since: "2026-12-04T08:40:00Z" } });
+  expect(other).toMatchObject({ working: true, doing: { text: "Running phase 4 · up to 2 at once", since: "2026-12-04T08:40:00Z" } });
   expect(other.unconfirmed).toBeUndefined();
 });
 
@@ -112,7 +113,7 @@ it("says which step goes on while the run itself waits for the person, and nothi
   const held = { feature: { state: "needs_you", underlyingState: "implementing", currentPhaseId: "3" }, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "planned" }], settings: {}, heldInstruction: { receiptId: "r-1" } } as unknown as Snapshot;
   const behind = (change: object) => ({ ...engine({ phaseKey: "3", session } as unknown as Engine["current"]), phaseWorking: true, workingBehindWait: true, ...change }) as unknown as Engine;
   const line = runLine(behind({}), held);
-  expect(line).toMatchObject({ working: false, going_on: { text: "Implementing phase 3", since: "2026-12-04T08:15:00Z" } });
+  expect(line).toMatchObject({ working: false, going_on: { text: "Running phase 3", since: "2026-12-04T08:15:00Z" } });
   expect(line.doing).toBeUndefined();
   expect(runLine(behind({ heldForExit: true }), held).going_on).toBeUndefined();
   expect(runLine(behind({ phaseWorking: false, workingBehindWait: false }), held).going_on).toBeUndefined();

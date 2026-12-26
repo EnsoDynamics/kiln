@@ -7,7 +7,7 @@ import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // github.com through an SSH stand-in, and the stand-in claude and gh.
 
 import { EventEmitter } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { renameSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auditWorkflow from "./audit/workflow.js";
@@ -15,6 +15,7 @@ import * as auditWorkflow from "./audit/workflow.js";
 // Audit workflow integration and installed-provider proofs exercise real gates separately.
 beforeEach(() => { vi.spyOn(auditWorkflow, "auditNext").mockResolvedValue("final_delivery"); });
 afterEach(() => { vi.restoreAllMocks(); });
+import { nextViewSnapshot, viewEventReader } from "./test-support/view-event-stream.js";
 import type { Snapshot } from "./engine/snapshot.js";
 import type { Receipt } from "./control/commands.js";
 import { displayPath } from "./engine/worktree-setup.js";
@@ -116,7 +117,7 @@ function startKiln(f: Feature, resumeImmediately = false) {
     openBrowser: async () => ({ kind: "opened" as const }),
     onServing: resolveAddress,
   });
-  const lines = () => stdout.split("\n").filter((line) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake"));
+  const lines = () => stdout.split("\n").filter((line, index) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake") && !(index === 0 && /^Kiln \d+\.\d+\.\d+/.test(line)));
   return { done, lines, signals, address };
 }
 
@@ -201,7 +202,7 @@ describe("kiln run on a PRD across repositories", () => {
     const token = await tokenOf(address);
     const workspace = join(f.sandbox.root, ".worktrees", FOLDER);
 
-    // AC-REPO-03: the terminal's first line counts the repositories; Documents found lists them.
+    // AC-REPO-03: the terminal's line saying what Kiln found counts the repositories; Documents found lists them.
     expect(kiln.lines()[0]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs, 3 repositories  ·  all checks passed");
     let snapshot = await snapshotOf(address, token);
     expect(snapshot.feature).toMatchObject({ repositoryName: "product", multiRepository: true });
@@ -389,6 +390,8 @@ describe("kiln run on a PRD across repositories", () => {
       ["returns-api", true],
       ["storefront", false],
     ]);
+    // The Branch row keeps the choices it still has, and says why the branch and folders aren't among them (Kiln Follow Your Run UI AC-SETTINGS-01).
+    expect(snapshot.settingsRows.rows.find((row) => row.key === "branch")).toEqual({ key: "branch", canChange: true, reason: "Set when Kiln made the branch" });
     expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/other" })).toMatchObject({ status: 409 });
     expect(await api(address, token, "POST", "/api/settings", { bases: { "returns-api": "develop" } })).toMatchObject({ status: 409 });
     // storefront's add failed before git made its branch, so its base can still change.
@@ -559,7 +562,7 @@ describe("kiln run on a PRD across repositories", () => {
       ["Pushed", false, [expect.stringMatching(/^product: feature\/customer-returns isn't on origin yet$/)]],
     ]);
     // AC-SPACE-04: the resume command changes to the folder the session started in, the workspace.
-    expect(snapshot.needsYou!.resumeCommand).toMatch(new RegExp(`^cd ${displayPath(join(f.sandbox.root, ".worktrees", FOLDER)).replace(/[.]/g, "\\.")}\\nclaude --resume `));
+    expect(snapshot.needsYou!.resumeCommand).toMatch(new RegExp(`^cd ${displayPath(join(f.sandbox.root, ".worktrees", FOLDER)).replace(/[.]/g, "\\.")} && claude --resume `));
     const workspaceFolder = join(f.sandbox.root, ".worktrees", FOLDER);
     expect(snapshot.needsYou!.freshSessionPrompt).toContain(`Work only in this Kiln workspace, \`${workspaceFolder}\``);
     expect(snapshot.needsYou!.freshSessionPrompt).toContain(`- \`returns-api\` (\`acme/returns-api\`): \`${join(workspaceFolder, "returns-api")}\`, base \`develop\``);
@@ -756,7 +759,7 @@ describe("kiln run on a PRD across repositories", () => {
     expect(needsYou.freshSessionPrompt).toContain("check the workspace");
     // Paths are from the folder the session started in, which both commands change to.
     expect(needsYou.freshSessionPrompt).toContain(`\`docs/prds/${FOLDER}/phase-1-return-intake.md\``);
-    const cd = `cd ${displayPath(worktree)}\n`;
+    const cd = `cd ${displayPath(worktree)} && `;
     expect(needsYou.freshSessionCommand).toBe(`${cd}claude`);
     expect(needsYou.resumeCommand!.startsWith(`${cd}claude --resume `)).toBe(true);
     kiln.signals.emit("SIGINT");
@@ -931,7 +934,13 @@ describe("one catch-up offer over several repositories at a stop (run restart AC
     expect(start.catchUp).toBeUndefined();
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true, previewId: start.previewId })).toEqual({ status: 200, body: { ok: true } });
     // Phase 1's session exits before beginning a conversation, so the phase stops with Start again offered.
-    await waitFor(async () => (await snapshotOf(address, token)).needsYou?.startAgain !== undefined, 60_000);
+    // Let the stop's own Git read finish before changing either base.
+    await waitFor(async () => {
+      const stop = (await snapshotOf(address, token)).needsYou;
+      if (stop?.work && "unknown" in stop.work) throw new Error(stop.work.unknown);
+      return stop?.startAgain !== undefined && stop.work !== undefined;
+    }, 60_000);
+    expect((await snapshotOf(address, token)).needsYou!.catchUp).toBeUndefined();
 
     // Both bases move on: develop gains a commit in product and two in returns-api.
     const productBare = git(f.sandbox, f.product, "remote", "get-url", "origin").trim();
@@ -940,10 +949,21 @@ describe("one catch-up offer over several repositories at a stop (run restart AC
     git(f.sandbox, apiCheckout, "push", "-q", "origin", "develop");
     const apiDevelop = git(f.sandbox, apiCheckout, "rev-parse", "develop").trim();
 
-    // A page open reads the stop afresh: the offer names returns-api alone, two behind.
-    await waitFor(async () => (await snapshotOf(address, token)).needsYou?.catchUp !== undefined, 30_000);
-    expect((await snapshotOf(address, token)).needsYou!.catchUp).toEqual({ repositories: [{ name: "returns-api", label: "returns-api", branch: BRANCH, base: "develop", behind: 2 }] });
+    // Opening the page's event stream refreshes stopped work. GET /api/snapshot
+    // alone only reads the last result, and the stream may send it during the refresh.
     const origin = new URL(address).origin;
+    const page = new AbortController();
+    try {
+      const events = await fetch(`${origin}/api/events?token=${token}`, { signal: AbortSignal.any([page.signal, AbortSignal.timeout(30_000)]) });
+      expect(events.status).toBe(200);
+      const read = viewEventReader(events);
+      let snapshot = await nextViewSnapshot(read);
+      while (!snapshot.needsYou?.catchUp) {
+        if (snapshot.needsYou?.work && "unknown" in snapshot.needsYou.work) throw new Error(snapshot.needsYou.work.unknown);
+        snapshot = await nextViewSnapshot(read);
+      }
+      expect(snapshot.needsYou.catchUp).toEqual({ repositories: [{ name: "returns-api", label: "returns-api", branch: BRANCH, base: "develop", behind: 2 }] });
+    } finally { page.abort(); }
     const pressed = await fetch(`${origin}/api/start-again`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json", "X-Kiln-Status": (await snapshotOf(address, token)).controlToken!, "X-Kiln-Command-Id": "stop-catch-up" }, body: JSON.stringify({ bringUpToDate: true }) });
     const answer = await pressed.json() as { operation?: Receipt };
     expect(answer.operation?.branch_catch_up, JSON.stringify(answer)).toEqual([{ repository: "returns-api", branch: BRANCH, from: apiBefore, to: apiDevelop, commits: 2 }]);
@@ -973,7 +993,30 @@ describe("a repository only the chosen branch's plan names (run restart AC-FROM-
     const kiln = startKiln(f);
     const address = await kiln.address;
     const token = await tokenOf(address);
+    const card = async () => { const { start } = await snapshotOf(address, token); return { holds: start!.holds.map(one => one.text).filter(one => one.includes("returns-api")), passed: start!.checked!.passed }; };
+    expect((await api(address, token, "POST", "/api/settings", { start: { from: "new", bringUpToDate: true } })).status).toBe(200);
+    // A check that can't read the plan takes back no early merge the person agreed to: only a plan that no longer names the repository does (Kiln Follow Your Run UI AC-START-07).
+    const allowed = () => recordOf(f).settings.developmentDeployments!.targets.map(one => one.target.repository.split("/").at(-1));
+    const targets = (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.target!);
+    expect((await api(address, token, "POST", "/api/settings", { earlyMerges: true, earlyMergeTargets: targets })).status).toBe(200);
+    expect(allowed()).toEqual(["product", "returns-api"]);
+    renameSync(phase1, `${phase1}-moved`);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect((await snapshotOf(address, token)).start!.checked!.passed).toBe(false);
+    expect(allowed()).toEqual(["product", "returns-api"]);
+    renameSync(`${phase1}-moved`, phase1);
+    // The repository only the checkout's plan names goes missing: it holds a start on a new branch, and none on the branch whose plan doesn't name it (Kiln Follow Your Run UI AC-START-06).
+    renameSync(f.code["returns-api"]!.checkout, `${f.code["returns-api"]!.checkout}-moved`);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect(await card()).toMatchObject({ holds: [expect.stringContaining("returns-api")], passed: false });
     expect((await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } })).status).toBe(200);
+    expect(await card()).toEqual({ holds: [], passed: true });
+    // Found again, with an origin Kiln can't reach, it still holds nothing.
+    const api_ = f.code["returns-api"]!;
+    renameSync(`${api_.checkout}-moved`, api_.checkout);
+    renameSync(api_.bare, `${api_.bare}-gone`);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect(await card()).toEqual({ holds: [], passed: true });
     const snapshot = await snapshotWithModelsRead(address, token);
     expect(snapshot.feature.multiRepository).toBe(true);
     expect(snapshot.repositories.map(row => [row.name, row.baseBranch])).toEqual([["product", "develop"], ["notifications", "main"]]);

@@ -1,0 +1,8 @@
+The plan also names the repositories below, which are not set up yet. Kiln sets each one up
+itself, as part of the build, before the first phase that names it: it creates {{branch}} in the
+repository's own checkout, from develop on its origin or else from origin's default branch, and
+adds its worktree under {{workspaceFolder}}. Nobody adds them by hand. That phase stops at Needs
+you only if Kiln can't do this then, as when {{branch}} already exists in the repository or its
+origin can't be reached. Where the skill's checks reach one of these repositories, read its own
+checkout, changing nothing there:
+{{repositories}}

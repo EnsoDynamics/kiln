@@ -38,6 +38,10 @@ export interface MissingDocument {
   description: string;
 }
 
+/** Each missing document, as every failed check says it: "Missing from docs/prds/gift-cards/: technical-design.md the technical design, or …". */
+export const missingDocumentLines = (report: Pick<StartCheckReport, "missingDocuments">, prdDirectoryFromRoot: string): string[] =>
+  report.missingDocuments.map(document => `Missing from ${prdDirectoryFromRoot}/: ${document.name} ${document.description}`);
+
 export interface StartCheckReport {
   origin?: RequirementsOrigin;
   missingDocuments: MissingDocument[];
@@ -52,6 +56,10 @@ export interface StartCheckReport {
   repositories: FoundRepository[];
   /** Every named repository in plan order, found or asked about (find repositories anywhere AC-ASK-01). */
   named: NamedRepositoryRow[];
+  /** What is wrong with the repositories the phase documents name, also in `problems`: they are this checkout's plan's, so they give way to an existing branch's own. */
+  repositoryProblems?: string[];
+  /** The names of those repositories, as the phase documents write them. */
+  unusableRepositories?: string[];
   /** Lines for the terminal the search and the remembered answers gave. */
   lines: string[];
   /**
@@ -292,7 +300,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
       ...(repositoryContext.said ? { said: repositoryContext.said } : {}),
       ...(repositoryContext.changing ? { changing: repositoryContext.changing } : {}),
     })
-    : { named: [], problems: [] };
+    : { named: [], problems: [], unusable: [] };
   problems.splice(repositoryProblemsAt, 0, ...resolved.problems);
   const repositories = resolved.named.flatMap((row) => (row.found ? [row.found] : []));
 
@@ -314,6 +322,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     ...(github ? { github: `${github.owner}/${github.name}` } : {}),
     repositories,
     named: resolved.named,
+    ...(resolved.problems.length ? { repositoryProblems: resolved.problems, unusableRepositories: resolved.unusable } : {}),
     lines,
     ...(uncommitted ? { uncommitted } : {}),
     ...(committed ? { committed } : {}),

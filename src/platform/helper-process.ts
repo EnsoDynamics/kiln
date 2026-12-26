@@ -19,6 +19,8 @@ export interface HelperOptions {
   cwd: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  /** Written to the command's stdin, which then closes; without it the command has no stdin. */
+  input?: string;
   /**
    * Aborted when Kiln is stopping: a running call is ended (SIGINT to its group; its tree on
    * Windows) and a new one fails at once, so a stop never waits on git or gh.
@@ -34,6 +36,9 @@ export const WINDOWS_CTRL_C_GRACE_MS = 1000;
 
 /** The failure of a helper call made, or still running, once Kiln began to stop. */
 export const STOPPING_FAILURE = "Kiln is stopping";
+
+/** How a helper call fails when a SIGINT that Kiln didn't send ended it. */
+const CAUGHT_BY_CTRL_C = "ended by SIGINT";
 
 /**
  * Finds an executable on the PATH the way a shell would, without running it. On Windows it
@@ -80,13 +85,23 @@ function isExecutableFile(candidate: string): boolean {
 
 /**
  * Runs a helper command (git, gh) the way the technical design requires of every call Kiln
- * makes other than a session: detached in its own process group, with stdin closed, no
- * terminal prompt for credentials, and a timeout. A credential prompt or a hung network call
+ * makes other than a session: detached in its own process group, with stdin closed (after `input`,
+ * when given), no terminal prompt for credentials, and a timeout. A credential prompt or a hung network call
  * becomes the call's failure instead of a stall.
+ *
+ * On Linux a child starts in Kiln's process group and leaves for its own just before it becomes the
+ * helper. A Ctrl+C in that moment ends it before it has run anything, even a press that only asks,
+ * as the home screen's first does while a run is working. That call starts once more, unless
+ * `signal` says by then that Kiln is stopping.
  *
  *   const result = await runHelper(gitPath, ["status", "--porcelain"], { cwd: checkout });
  */
-export function runHelper(executable: string, args: string[], options: HelperOptions): Promise<HelperResult> {
+export async function runHelper(executable: string, args: string[], options: HelperOptions): Promise<HelperResult> {
+  const result = await startHelper(executable, args, options);
+  return result.failure === CAUGHT_BY_CTRL_C ? startHelper(executable, args, options) : result;
+}
+
+function startHelper(executable: string, args: string[], options: HelperOptions): Promise<HelperResult> {
   const timeoutMs = options.timeoutMs ?? HELPER_TIMEOUT_MS;
   const env = { ...(options.env ?? process.env), GIT_TERMINAL_PROMPT: "0" };
 
@@ -121,11 +136,16 @@ export function runHelper(executable: string, args: string[], options: HelperOpt
     };
 
     let child: PipedChild;
-    try { child = spawnPiped(executable, args, { cwd: options.cwd, env, stdin: "ignore" }); }
+    try { child = spawnPiped(executable, args, { cwd: options.cwd, env, stdin: options.input === undefined ? "ignore" : "pipe" }); }
     catch (error) { resolve({ exitCode: null, stdout, stderr, failure: (error as Error).message }); return; }
     let timer = setTimeout(() => terminate(`timed out after ${timeoutMs / 1000} seconds`, "SIGTERM"), timeoutMs);
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
+    if (options.input !== undefined) {
+      // A command that ends before reading all of it closes the pipe; its exit code says why it ended.
+      child.stdin!.on("error", () => undefined);
+      child.stdin!.end(options.input);
+    }
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.on("error", (error) => finish({ exitCode: null, stdout, stderr, failure: error.message }));
@@ -145,11 +165,11 @@ export function runHelper(executable: string, args: string[], options: HelperOpt
 
 /**
  * Spawns a process with stdout and stderr piped. On macOS and Linux it is detached, in its own
- * process group, so the terminal's Ctrl+C reaches only Kiln. On Windows it stays in Kiln's
- * console: Node's detached spawn there gives the child no console at all, so the program a
- * .cmd shim starts gets a new console in place of Kiln's pipes, and PowerShell's output is lost
- * (technical design, "Windows"). Node refuses to spawn a .cmd or .bat file directly on Windows,
- * so those go through cmd.exe with their arguments quoted for it.
+ * process group, so once it is running the terminal's Ctrl+C reaches only Kiln. On Windows it
+ * stays in Kiln's console: Node's detached spawn there gives the child no console at all, so the
+ * program a .cmd shim starts gets a new console in place of Kiln's pipes, and PowerShell's output
+ * is lost (technical design, "Windows"). Node refuses to spawn a .cmd or .bat file directly on
+ * Windows, so those go through cmd.exe with their arguments quoted for it.
  */
 export function spawnDetached(executable: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; stdin: "ignore" | "pipe" }): ChildProcess {
   const viaShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(executable);

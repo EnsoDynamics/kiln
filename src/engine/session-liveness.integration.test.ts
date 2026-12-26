@@ -298,11 +298,9 @@ it("keeps preparation notices, pause views, history, handoff and after-delivery 
   expect(rpView?.rows.some(one => one.text.includes("checking whether the session is still running."))).toBe(true);
   expect(rpView?.rows.some(one => one.text.includes("stops after the command it is running."))).toBe(false);
   expect(rpView?.cancel.available).toBe(false);
-  expect(rpView?.finishingFirst).toBeUndefined();
-  // An unconfirmed finishing phase also suppresses finishingFirst and reports checking.
+  // An unconfirmed finishing phase reports checking too.
   h.engine.record.liveControl.run = { operationId: "op-1", instructionId: "ins-1", requestedAt, held: [], finishing: [{ phase: "1", reason: "Codex finishes its phase first." }] };
   const finishingView = h.engine.runPauseView();
-  expect(finishingView?.finishingFirst).toBeUndefined();
   expect(finishingView?.rows.some(one => one.text === "Phase 1: checking whether the session is still running.")).toBe(true);
   // Status projection with an unconfirmed/offline takeover hold never falls back to "The new session is starting."
   const heldLiveStatus = statusProjection(work, h.engine, false) as { pause_status?: string | null };

@@ -40,8 +40,68 @@ export async function text(git: GitContext, cwd: string, args: string[]): Promis
   return result.exitCode === 0 ? result.stdout : undefined;
 }
 
+/** The folders the home scan reads at the tip of every branch. */
+const TIP_FOLDERS = ["docs", "docs/prds", "docs/changes", "docs/initiatives", "source-material"] as const;
+type TipFolder = (typeof TIP_FOLDERS)[number];
+/** Each folder's tree at a commit, `null` where the commit doesn't have it. A folder left out is read from the commit itself. */
+type FolderTrees = Partial<Record<TipFolder, string | null>>;
+const treesKey = (cwd: string, commit: string) => `trees\0${cwd}\0${commit}`;
+
+/**
+ * Learns which tree each of the scan's folders is at these commits, in one Git call for all of them. The reads below then ask Git
+ * once per version of a folder rather than once per branch, and not at all for a branch without it: a repository with hundreds of
+ * branches otherwise takes thousands of Git calls, one after another, before its lines show. When this call fails, each read asks
+ * Git for its own commit, as it does for a commit this was never called with.
+ *
+ *   await readFolderTrees(git, repo, [tipOfDevelop, tipOfFeature])
+ */
+export async function readFolderTrees(git: GitContext, cwd: string, commits: readonly string[]): Promise<void> {
+  const unread = [...new Set(commits)].filter(commit => !isCached(treesKey(cwd, commit)));
+  if (!unread.length) return;
+  const paths = [...TIP_FOLDERS, ".gitmodules"];
+  const asked = unread.flatMap(commit => paths.map(path => `${commit}:${path}`));
+  const result = await runGit(git, cwd, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], undefined, `${asked.join("\n")}\n`);
+  // One line for each name asked, in order.
+  const answers = result.stdout.split(/\r?\n/).filter(Boolean);
+  if (result.exitCode !== 0 || answers.length !== asked.length) return;
+  await Promise.all(unread.map((commit, at) => cached(treesKey(cwd, commit), async () => {
+    const trees: FolderTrees = {};
+    const answer = (path: string) => answers[at * paths.length + paths.indexOf(path)]!;
+    const missing = (path: string) => answer(path) === `${commit}:${path} missing`;
+    // Git calls a submodule missing too, so a commit with submodules says nothing of a folder that seems absent.
+    const submodules = !missing(".gitmodules");
+    for (const folder of TIP_FOLDERS) {
+      const tree = /^tree ([0-9a-f]{40,64})$/.exec(answer(folder))?.[1];
+      if (tree) trees[folder] = tree;
+      else if (missing(folder) && !submodules) trees[folder] = null;
+    }
+    return trees;
+  })));
+}
+
+/** A folder's tree at a commit: `null` where the commit doesn't have it, undefined where `readFolderTrees` didn't learn it. */
+export function folderTreeAt(cwd: string, commit: string, folder: string): string | null | undefined {
+  const kept = cache.get(treesKey(cwd, commit));
+  if (kept) kept.used = Date.now();
+  return (kept?.value as Record<string, string | null> | undefined)?.[folder];
+}
+
+/** What `read` finds in these folders at a commit, kept by their trees where they are known, so branches with the same copy share one read. */
+function readFolders(kind: string, cwd: string, commit: string, folders: readonly string[], read: () => Promise<string[]>): Promise<string[]> {
+  const trees = folders.map(folder => folderTreeAt(cwd, commit, folder));
+  if (trees.every(tree => tree === null)) return Promise.resolve([]);
+  const version = trees.includes(undefined) ? commit : trees.map(tree => tree ?? "-").join(",");
+  return cached(`${kind}\0${cwd}\0${version}\0${folders.join(",")}`, read);
+}
+
+/** Every PRD and initiative folder at a commit, by repository path. */
+export const prdFoldersAt = (git: GitContext, cwd: string, commit: string) => readFolders("dirs", cwd, commit, ["docs/prds", "docs/changes", "docs/initiatives"], async () =>
+  ((await text(git, cwd, ["ls-tree", "-d", "--name-only", commit, "--", "docs/prds/", "docs/changes/", "docs/initiatives/"])) ?? "").split("\n").filter(Boolean));
+/** The folders under source-material/ that the documents under docs/ name at a commit. */
+export const sourceFoldersNamedAt = (git: GitContext, cwd: string, commit: string) => readFolders("mentions", cwd, commit, ["docs"], async () =>
+  ((await text(git, cwd, ["grep", "-I", "-h", "-o", "-E", "-e", "source-material/[^]/[:space:]`'\"()<>|*]+", commit, "--", "docs/"])) ?? "").split("\n").filter(Boolean).map(match => match.slice("source-material/".length).replace(/[.,;:!?]+$/, "")));
 /** The files under a path at a commit, by repository path. */
-export const filesAt = (git: GitContext, cwd: string, commit: string, path: string) => cached(`files\0${cwd}\0${commit}\0${path}`, async () =>
+export const filesAt = (git: GitContext, cwd: string, commit: string, path: string) => readFolders("files", cwd, commit, [path], async () =>
   ((await text(git, cwd, ["--literal-pathspecs", "ls-tree", "-r", "--name-only", "-z", commit, "--", `${path}/`])) ?? "").split("\0").filter(Boolean));
 /** Each file directly in a directory at a commit, with its blob. */
 export const blobsAt = (git: GitContext, cwd: string, commit: string, directory: string) => cached(`blobs\0${cwd}\0${commit}\0${directory}`, async () =>

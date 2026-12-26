@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { UnfollowedLink } from "../engine/plan-reconciliation.js";
 import type { CompletionPhase } from "../engine/stopped-audit.js";
+import type { PendingRepository } from "../engine/preflight.js";
 import { skipList, type OptionalStep } from "../state/optional-steps.js";
 
 // src/session/ and dist/session/ both sit two levels under the package root, beside prompts/.
@@ -101,13 +102,13 @@ export function sentForms(prompt: string, agentId: "claude_code" | "codex" | "cu
   return [agentId === "antigravity" ? antigravityPrompt(prompt) : requiredBackgroundWorkPrompt(prompt)];
 }
 
-function template(name: string): string {
+export function template(name: string): string {
   return readFileSync(new URL(name, PROMPTS), "utf8").replace(/\s+$/, "");
 }
 
-function fill(text: string, values: Record<string, string>): string {
+export function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{\{(\w+)\}\}/g, (whole: string, key: string) => {
-    const value = values[key];
+    const value = key === "sessionQuestion" ? template("session-question.txt") : values[key];
     if (value === undefined) throw new Error(`Prompt placeholder ${whole} has no value.`);
     return value;
   });
@@ -480,7 +481,9 @@ export function resumePrompt(values: ResumePromptValues): string {
   const block = values.deliveryBlock !== undefined && values.phaseDoc === undefined && !values.auditTask && !values.preflightTask && !values.mergeTask && !values.planPushTask ? [fill(template("resume-delivery-block.txt"), { block: values.deliveryBlock }).trimEnd()] : [];
   // A resumed phase conversation is told its skip request again: its first message may have been compacted away (AC-PASS-03).
   const skip = values.phaseDoc !== undefined && !values.requirementsStage && !values.auditTask && !values.preflightTask && !values.mergeTask && !values.planPushTask ? skipRequest(values.skipSteps) : undefined;
-  return [...before, ...(values.deliveryAuthority && !values.auditTask?.instructions && !values.mergeTask && !values.planPushTask ? [authorityBlock(values.deliveryAuthority)] : []), `${opening} ${carryOn}`, ...(skip === undefined ? [] : [skip]), ...block, ...(values.note === undefined ? [] : [template("resume-reply-policy.txt")])].join("\n\n");
+  // How to ask the person something, said again for a conversation whose first message may be older or compacted away; a preflight reports its items in its own form.
+  const question = values.preflightTask || values.auditTask?.instructions ? [] : [`${template("session-question.txt")}${values.requirementsStage ? " The question goes before the kiln-report block." : ""}`];
+  return [...before, ...(values.deliveryAuthority && !values.auditTask?.instructions && !values.mergeTask && !values.planPushTask ? [authorityBlock(values.deliveryAuthority)] : []), `${opening} ${carryOn}`, ...(skip === undefined ? [] : [skip]), ...block, ...question, ...(values.note === undefined ? [] : [template("resume-reply-policy.txt")])].join("\n\n");
 }
 
 /** A checkout outside the workspace that a session changed, as the prompt names it. */
@@ -582,8 +585,22 @@ export function auditSessionPrompt(values: { label: string; skillName: string; s
 }
 
 /** The build preflight session's prompt (build preflight "The Preflight Session"): no pinned CLI, no report path. */
-export function preflightSessionPrompt(values: { skillName: string; skillPath: string; prdFile: string; repositories: PromptRepository[]; branch: string }): string {
-  return fill(template("preflight-session.txt"), { ...values, repositories: values.repositories.map(r => `- ${r.name}: ${r.worktreePath}, base ${r.baseBranch}`).join("\n") });
+/**
+ * The preflight session's prompt. `pending`: the repositories the plan names that aren't set up
+ * yet, which Kiln adds before their phases; each of its two blocks is left out when it has no line.
+ *
+ *   preflightSessionPrompt({ …, pending: [{ name: "returns-api", addressPath: "acme/returns-api", checkout: "/code/acme/returns-api", phase: "1" }], workspaceFolder: "/code/acme/.worktrees/customer-returns" })
+ *   // … "- returns-api (acme/returns-api): checkout /code/acme/returns-api, set up before phase 1" …
+ */
+export function preflightSessionPrompt(values: { skillName: string; skillPath: string; prdFile: string; repositories: PromptRepository[]; branch: string; workspaceFolder: string; pending?: PendingRepository[] }): string {
+  const { pending = [], workspaceFolder, ...rest } = values;
+  const found = pending.flatMap(one => ("problem" in one ? [] : [`- ${one.name} (${one.addressPath}): checkout ${one.checkout}, set up before phase ${one.phase}`]));
+  const unreachable = pending.flatMap(one => ("problem" in one ? [`- phase ${one.phase}: ${one.problem}`] : []));
+  const blocks = [
+    ...(found.length ? [fill(template("preflight-pending-repositories.txt"), { branch: values.branch, workspaceFolder, repositories: found.join("\n") })] : []),
+    ...(unreachable.length ? [fill(template("preflight-unreachable-repositories.txt"), { repositories: unreachable.join("\n") })] : []),
+  ];
+  return fill(template("preflight-session.txt"), { ...rest, repositories: values.repositories.map(r => `- ${r.name}: ${r.worktreePath}, base ${r.baseBranch}`).join("\n"), pending: blocks.length ? `\n\n${blocks.join("\n\n")}\n` : "" });
 }
 
 export function preparationPrompt(values: { phaseId: string; featureName: string; branch: string; bindings: string; cli: string; executionId: string; recovery: string }): string { return fill(template("preparation-session.txt"), values); }

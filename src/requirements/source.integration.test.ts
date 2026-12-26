@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { launchChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { enumerateWork } from "../control/private-state.js";
 import { createSandbox, createGithubOrigin, createRepository, commitFiles, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
@@ -67,7 +68,7 @@ it("says which PRD was written from a row the method marked written, and matches
 it("opens a committed brief through kiln run and reports its identity through kiln status before Start", async () => {
   const repo = repository();
   const source = "source-material/boxes";
-  commitFiles(sandbox, repo, source, { "boxes-brief.md": "# Brief: Shift counter\n", "prototype.html": "<h1>Count</h1>" });
+  commitFiles(sandbox, repo, source, { "boxes-brief.md": "# Shift counter: Business Intent\n", "prototype.html": "<h1>Count</h1>" });
   const bin = join(sandbox.root, "bin");
   installStandIns(bin);
   const env = { ...sandbox.env, PATH: bin + delimiter + (sandbox.env.PATH ?? ""), KILN_PORT_RANGE: await reservePortRange() };
@@ -79,16 +80,18 @@ it("opens a committed brief through kiln run and reports its identity through ki
     await waitFor(() => !!address || code !== undefined);
     expect(address, output).toMatch(/\/boxes\/?$/);
     const [work] = enumerateWork(env).work;
+    expect(work?.record.featureName).toBe("Shift counter");
     expect(work?.record.origin).toMatchObject({ title: "Shift counter", files: [source + "/boxes-brief.md", source + "/prototype.html"], commit: git(sandbox, repo, "rev-parse", "develop").trim() });
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(address);
-      await page.waitFor('document.querySelector("#found-h")?.textContent === "What Kiln found"');
-      const documents = await page.evaluate<string[]>('[...document.querySelectorAll("main.requirements [data-source-files] code.file")].map(el => el.textContent)');
+      await page.waitFor('document.querySelector("main.prd [data-source-files]")');
+      await openTab(page, "plan");
+      const documents = await page.evaluate<string[]>('[...document.querySelectorAll("main.prd [data-source-files] .file")].map(el => el.textContent)');
       expect(documents).toEqual([source + "/boxes-brief.md", source + "/prototype.html"]);
       const sha = git(sandbox, repo, "rev-parse", "develop").trim();
       expect(await page.evaluate<string>('document.querySelector("[data-source-files]").innerText.replace(/\\s+/g, " ")')).toContain("Committed " + sha.slice(0, 8) + " on develop");
-      expect(await page.evaluate<string>('document.querySelector("#feature-branch")?.value')).toBe("feature/boxes");
+      expect(await page.evaluate<string>('document.querySelector("[data-setting=branch] input[id$=-branch]")?.value')).toBe("feature/boxes");
     } finally { await chrome.close(); }
     expect(work?.record.prdDirectory).toBeUndefined();
     expect(git(sandbox, repo, "branch", "--list", "feature/boxes")).toBe("");
@@ -234,9 +237,10 @@ it.each([
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(address);
-      await page.waitFor('document.querySelector("#found-h")?.textContent === "What Kiln found"');
+      await page.waitFor('document.querySelector("main.prd [data-source-files]")');
+      await openTab(page, "plan");
       expect(await page.evaluate<string>("document.body.innerText")).toContain(kind === "intake" ? "incoming-requirements-intake.md" : "shifts-initiative-prds.md");
-      expect(await page.evaluate<string>('document.querySelector("#feature-branch")?.value')).toBe("feature/" + name);
+      expect(await page.evaluate<string>('document.querySelector("[data-setting=branch] input[id$=-branch]")?.value')).toBe("feature/" + name);
       await page.waitFor('document.querySelector(\'[data-action="start"]\')?.disabled === false');
       await page.click('[data-action="start"]');
       await waitFor(() => !!git(sandbox, repo, "branch", "--list", "feature/" + name));

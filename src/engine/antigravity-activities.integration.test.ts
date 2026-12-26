@@ -49,6 +49,18 @@ async function control(engine: Engine, action: string, inputs: Record<string, un
 }
 
 describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
+  // Catches the engine no longer telling an Antigravity session that its phase merges back, so its last step never starts.
+  it("shows a phase in a folder of its own merging back from its first rebase (Kiln Follow Your Run UI AC-NOW-01)", async () => {
+    const own: AgySession = { turns: [[{ skill: "implement-from-requirements" }, { skill: "test-hardening" }, { command: "git commit -q --allow-empty -m work" }, { command: "git fetch -q origin && git rebase -q origin/develop" }, { text: "Rebasing." }]] };
+    const made = await antigravityHarness([own]);
+    ({ h, agy } = made); const engine = made.engine;
+    expect(await engine.changeSettings({ phasesRun: { choice: "in_parallel" } })).toMatchObject({ ok: true });
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await engine.settled();
+    expect(engine.placeOf("1").own).toBe(true);
+    expect(session(engine).steps.map(step => step.name)).toContain("Push");
+  });
+
   it("runs the preflight, every phase, the pull request and the merge, named as Antigravity CLI wherever the agent shows (AC-RUN-02, AC-RUN-05)", async () => {
     const merging: AgySession = { turns: [[{ run: `git push -q origin HEAD:develop && node "${MARK_MERGED}" ${KEY} "$(git rev-parse HEAD)"`, bypass: true }, { text: SUMMARY }]] };
     const made = await antigravityHarness([{ turns: [[{ skill: "build-preflight" }, { permission: { name: "run_command", rawInput: { CommandLine: "gh auth refresh" } } }], [{ subagent: "Check that the build tools are installed, and report as the preflight skill says.", output: "Preflight: 2 items need you\n1. Install Node 24.\n2. Sign in to gh." }, { text: "Preflight: ready" }]] }, landing("src/intake.txt"), landing("src/credit.txt"), landing("src/dashboard.txt"), pullRequest, merging], {}, { preflight: true, skills: ["build-preflight"] });
@@ -72,7 +84,7 @@ describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
     // Merge with the agent: one more Antigravity session, and Merged only from GitHub's own reading.
     h.setPullRequestViews({ [KEY]: recordedPullRequest("open", { number: 218, base: "develop", url: "https://github.com/acme/acme-shop/pull/218", head: git(h.sandbox, engine.worktreePath, "rev-parse", "HEAD").trim() }) });
     expect((await engine.checkCompletedPlan()).status).toBe("awaiting_merge");
-    expect(buildSnapshot(engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringContaining("Merge with Antigravity CLI starts one more session") });
+    expect(buildSnapshot(engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringContaining("Merge with Antigravity starts one more session") });
     expect(await control(engine, "merge", { via: "command_line" })).toMatchObject({ state: "completed", outcome: "merge_started" });
     await engine.settled();
     expect(session(engine, MERGE_KEY)).toMatchObject({ kind: "merge", agentId: "antigravity", antigravity: { base: "gemini-4-neon" } });
@@ -225,8 +237,11 @@ describe("a stop on Antigravity CLI", () => {
     expect(agy.prompts()).toHaveLength(1);
     // Kiln doesn't make the refused launch again (Kiln Run It Again AC-RETRY-01).
     expect(session(engine).runs).toHaveLength(2);
-    expect(buildSnapshot(engine).needsYou!.finalMessage).toBe("Which mapping should I use?");
-    expect(buildSnapshot(engine).needsYou!.launchFailure?.error).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
+    // Its card gives the reason as Kiln's, and keeps what the agent said last (Kiln Follow Your Run UI AC-STOP-01).
+    const stopped = buildSnapshot(engine);
+    expect(stopped.needsYou!.finalMessage).toBe("Which mapping should I use?");
+    expect(stopped.needsYou!.launchFailure?.error).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
+    expect(stopped.work!.find(one => one.key === "1")).toMatchObject({ said: { by: "Antigravity", text: "Which mapping should I use?" }, stop: { notes: [ANTIGRAVITY_NOT_SIGNED_IN] } });
 
     // Signed in again, the same conversation resumes.
     agy.setFacts(made.facts());

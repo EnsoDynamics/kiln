@@ -34,6 +34,7 @@ The person sees the message composer and both clearly labeled pause choices with
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-SHOW-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (the added composer, grouped pause choices and affected running/session-detail arrangement; unaffected layout and style remain).
   - Superseded in part by: AC-PAUSE-01 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the pause group's heading and its narrow-screen order).
   - Superseded in part by: AC-AUDIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the session view and the hand-back name an audit by its title and loop, never its round)
+  - Superseded in part by: AC-SESSION-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the page's header, what is shown at first, where the pause choices and the message field stand, the field also on the run page's card, and **Watch the session** in place of **Control live session**; the rest remains)
 - [x] **AC-LIVE-02 — Availability is explained in every state.** Browser controls and bot status follow this table. Disabled actions show the reason; they never imply a successful request. On narrow screens the message composer comes first, then the takeover choice, then the end-of-activity pause; each keeps its timing and consequence beside its button.
   - Replaces in part: AC-WATCH-01, AC-WATCH-02 and AC-VIEW-07 in `docs/prds/kiln-v1/kiln-v1-prd.md` (transport loss labels retained state and time as last known; it does not establish that work stopped or enable terminal recovery).
   - Replaces in part: AC-LIMIT-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a disconnected waiting state remains last known rather than implying a proven interruption).
@@ -62,6 +63,7 @@ Taking over unfinished work and letting Kiln finish the current activity are dif
 
 - [x] **AC-LIVE-03 — The two pause choices explain their timing and result.** Under **When should Kiln pause?**, display the following peer choices. Use the actual phase identifier or audit name/round. Neither control is labeled just “Pause” or “Pause now”; the takeover choice does not imply abrupt interruption. Meaning must be clear from words, without relying on color, icons, a tooltip or opening another page.
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-SHOW-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (the paired pause region; unaffected layout and styling remain).
+  - Superseded in part by: AC-SESSION-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the page's header, what is shown at first, where the pause choices and the message field stand, the field also on the run page's card, and **Watch the session** in place of **Control live session**; the rest remains)
 
   | Choice | Visible timing and explanation | Action |
   |---|---|---|
@@ -73,6 +75,8 @@ Taking over unfinished work and letting Kiln finish the current activity are dif
 - [x] **AC-LIVE-04 — Pending and completed pauses remain distinguishable.** The visible states and action labels follow the table below. Preserve any independently requested end-of-activity pause when takeover is requested or handed back; show that pending request and its separate cancellation action. Cancelling it never cancels takeover or resumes stopped work.
   - Replaces in part: AC-VIEW-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` (replace “Keep going” and ambiguous pending/reached pause presentation; deferred timing and persistence remain).
   - Replaces in part: AC-ACT-03 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (the human-facing cancellation wording and pause status; `cancel-pause` and its deferred semantics remain).
+  - Superseded in part by: AC-PAUSE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how a pause that waits for work to finish is worded, and **Keep going instead** as its cancel; the rest remains)
+  - Superseded in part by: AC-PAUSE-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (after a pause, **Resume** on the next work's card starts it; the rest remains)
 
   | State | Required wording and available next action |
   |---|---|

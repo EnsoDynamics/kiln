@@ -14,7 +14,7 @@ const requirementsAt = (rows: RequirementsRow[], waitAtEarlyReview = true): Snap
 
 it("during the build, names the activity under way and the first row after it that isn't done", () => {
   const snapshot = runningSnapshot();
-  expect(runWords(snapshot)).toEqual({ kind: "implementing", label: "Implementing phase 2b" });
+  expect(runWords(snapshot)).toEqual({ kind: "implementing", label: "Running phase 2b" });
   expect(nextWords(snapshot)).toBe("phase 3");
   // On the last row, nothing comes next.
   expect(nextWords({ ...snapshot, feature: { ...snapshot.feature, currentPhaseId: "4" } })).toBeUndefined();
@@ -54,6 +54,7 @@ it("counts carrying out a step, pausing, waiting for usage and setting up as wor
   const opened = runningSnapshot();
   expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" } })).toEqual({ kind: "not_started", label: "Not started" });
   expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" }, documents: { starting: true } as NonNullable<Snapshot["documents"]> }).kind).toBe("setting_up");
+  expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" }, requirements: { starting: true, rows: [] } as unknown as NonNullable<Snapshot["requirements"]> }).kind).toBe("setting_up");
 });
 
 // Catches a home line naming the row after an interrupted phase, the page's loop words lost, or Kiln's merge with no current step (Kiln Home Next Step AC-NEXT-02, AC-NEXT-04, AC-PATH-08).

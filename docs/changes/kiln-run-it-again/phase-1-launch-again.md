@@ -19,7 +19,7 @@ Noticing an end that the session's own runner didn't see, and everything a resta
 None.
 
 ## Phase-specific notes
-- Moves the records to schema 36. Phases 2 to 4 add their fields within schema 36, since nothing is released between phases.
+- Moves the records to schema 36, renumbered 37 when this change merged after Kiln Follow Your Run UI. Phases 2 to 4 add their fields within the same schema, since nothing is released between phases.
 - An audit whose three launches all ended before they began lands on today's stopped-audit page, with **What Kiln found** and the line saying Kiln tried again, as any other step's page gets them. Phase 4 lays that page out as AC-PAGE-01 says.
 - AC-HOLD-01 is proved here for an end the session's runner sees. Phase 2 proves it for an end only the process watch or a restart finds.
 - A crash in the middle of a series is still reconciled by today's startup rules after this phase. Counting the settled launch and carrying the series on after a restart is Phase 2's.

@@ -11,6 +11,7 @@ import { sessionFiles } from "../session/claude-session.js";
 import { auditRunAgainPrompt, carryOnPrompt, CARRY_ON_MESSAGE_LIMIT } from "../session/prompts.js";
 import { SCHEMA_VERSION, writeSessionRecord, type SessionRecord, type SessionRun } from "../state/records.js";
 import { defectWords, fixCommandFor, reopenSentence, shellWord } from "./reopen-check.js";
+import { agentMessage } from "../session/run-verdict.js";
 import { conversationBegan, interruptedReopening, lastMessageLeft, lastRecordedRun, lastRunIndexThatRan, latestConversation, latestLaunch, launchFailure, refusedBeforeWork, workSummary } from "./stopped-phase.js";
 
 const directories: string[] = [];
@@ -26,6 +27,27 @@ function session(stateDirectory: string, runs: SessionRun[], agentId: "claude_co
   return record;
 }
 const run = (fields: Partial<SessionRun>): SessionRun => ({ startedAt: "2026-11-11T21:31:00Z", cause: "launch", ...fields });
+
+describe("what the agent itself said last (Kiln Follow Your Run UI AC-NOW-01, AC-STOP-01)", () => {
+  const result = (subtype: string, text: string, isError = true) => ({ subtype, text, isError });
+  const antigravity = (turnError?: string) => ({ refusals: [], followUps: 0, commands: [], processOwner: "o", ...(turnError ? { turnError } : {}) });
+  it.each([
+    ["Cursor CLI's failure", run({ result: result("cursor_stop", "Cursor ended the turn: an error") })],
+    ["Antigravity CLI's failure", run({ result: result("antigravity_stop", "Antigravity CLI ended before it answered."), antigravity: antigravity() })],
+    ["an Antigravity CLI turn's own error", run({ result: result("error_during_execution", "stream closed"), antigravity: antigravity("stream closed") })],
+    ["Claude Code's own notice of a used-up limit", run({ result: result("success", "You've hit your limit"), limitRefusal: { label: "5-hour window", at: "2026-11-11T21:32:00Z" } })],
+    ["Claude Code's own text for an API error", run({ result: result("success", "API Error: 529 Overloaded.") })],
+    ["a question Kiln couldn't read", run({ result: result("success", "Antigravity CLI asked a question.", false), antigravity: antigravity() })],
+  ])("is never %s, and an earlier message still is", (_, failed) => {
+    expect(agentMessage(failed)).toBeUndefined();
+    const said = run({ result: result("success", "The form saves.", false) });
+    expect(lastRecordedRun(session(state(), [said, failed]))).toBe(said);
+  });
+  it("is what an agent wrote before its turn failed", () => {
+    expect(agentMessage(run({ result: result("error_during_execution", "I got half way."), antigravity: antigravity("stream closed") }))).toBe("I got half way.");
+    expect(agentMessage(run({ result: result("error_max_turns", "Stopped here.") }))).toBe("Stopped here.");
+  });
+});
 
 describe("which session is the latest launch and which the latest conversation", () => {
   it("takes the session whose latest run started last, never a record with no run, and the last that began a conversation", () => {

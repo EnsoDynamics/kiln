@@ -1,6 +1,7 @@
 // A process-scoped SQLite write lock serializes settings access across Kiln controllers and
 // standalone commands. The OS releases it on process death. The durable JSON record survives
 // that death and is replayed while holding the lock, before exposing either settings file.
+import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, openSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 // Node 22 emits an experimental-module notice on first import, including in --json commands.
@@ -41,6 +42,20 @@ function complete(root: string, commit: SettingsCommit): void {
   } catch (error) {
     throw new SettingsRecoveryPending(commit.id, error);
   }
+}
+
+/**
+ * Writes Model defaults and removes a PRD's own settings as one change, inside `withSettingsLock`:
+ * the journal is written first, so a crash between the two is finished by the next read.
+ *
+ *   commitDefaultsAndFollow(defaultsPath, { schemaVersion: 6, … }, settingsPath)
+ */
+export function commitDefaultsAndFollow(defaultsPath: string, defaults: object, settingsPath: string): void {
+  const root = dirname(resolve(defaultsPath));
+  const commit: SettingsCommit = { revision: `${Date.now()}`, id: randomUUID(), defaultsPath: resolve(defaultsPath), defaults, settingsPath: resolve(settingsPath), settings: null };
+  validateCommit(root, commit);
+  writeDurableMetadata(journalPath(root), commit);
+  complete(root, commit);
 }
 
 let database: typeof DatabaseSync | undefined;

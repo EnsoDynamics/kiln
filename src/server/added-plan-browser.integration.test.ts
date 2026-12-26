@@ -18,6 +18,8 @@ it("shows accepted additions and an active-plan integrity failure without launch
         await page.waitFor("document.body.innerText.includes('added to the plan')");
         // One line: what was added and what is left, no plan path (the page already names the PRD folder).
         expect(await page.evaluate("document.querySelector('.command-notice').innerText.replace(/\\s+/g, ' ')")).toContain("Phases 9, 10 added to the plan · 2 phases left to build");
+        // When it was added stays beside it on a phone too (Kiln Follow Your Run UI AC-SAME-03).
+        expect(await page.evaluate("document.querySelector('.command-notice .meta').getClientRects().length")).toBeGreaterThan(0);
         expect(await page.evaluate("document.body.innerText")).not.toContain("/fictional/");
         expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
         writeFileSync(`/tmp/kiln-added-plan-${width}.png`, await page.screenshot());

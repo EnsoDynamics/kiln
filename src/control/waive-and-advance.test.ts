@@ -14,10 +14,11 @@ import type { MarkCompleteOffer } from "../engine/waivers.js";
 const RUN = "3f2b8c1e-5a4d-4e6f-9a7b-1c2d3e4f5a6b";
 const OTHER_RUN = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 const offered: MarkCompleteOffer = {
-  offered: true, label: "Mark Phase 3 complete", heading: "Phase 3 is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: RUN,
+  offered: true, label: "Mark phase 3 done anyway", activity: "Phase 3", heading: "Mark phase 3 done with 1 check waived?", confirm: "Yes, mark it done", continueInOrder: false, checkRunId: RUN,
   items: [{ check: "Required development delivery verified", kind: "development_requirement", subject: "phase3-dev-fixes-4/dev-health-reports-merge", text: "/deployed_sha does not match its declared target/artifact.", against: "phase3-dev-fixes-4:eae98b13" }],
   failingChecks: 1, nextActivity: { kind: "phase", key: "4", title: "Reporting views" }, resultingLabel: "Complete · 1 check waived",
-  sentence: ["Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to the next step. Phase 3 will show as “Complete · 1 check waived”."], noReport: false,
+  goingOn: { kind: "phase", name: "phase 3", checks: [{ name: "Required development delivery verified", found: ["/deployed_sha does not match its declared target/artifact."] }], next: "Kiln then starts phase 4.", resume: false },
+  sentence: ["Kiln passes over one check: Required development delivery verified.", "Kiln then starts phase 4."], noReport: false,
 };
 
 let base: string | undefined;

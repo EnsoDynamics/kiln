@@ -3,7 +3,8 @@
 // method has `build-preflight` is read and resolved on a separate path. Real engine and Git, with
 // the deterministic Codex peer; the Claude Code cases are in build-preflight.integration.test.ts.
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as launchProfile from "../session/codex-launch-profile.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
@@ -14,14 +15,14 @@ import { reviewCodexFixtureWarning, runPrdOn, writeModelDefaults, writeSettings 
 
 let h: Harness | undefined;
 let f: ReturnType<typeof codexWorkFixture> | undefined;
-afterEach(async () => { await h?.cleanup(); await f?.sandbox.cleanup(); h = undefined; f = undefined; });
+afterEach(async () => { vi.restoreAllMocks(); await h?.cleanup(); await f?.sandbox.cleanup(); h = undefined; f = undefined; });
 
-async function codexRun(additionalSkills: string[]) {
+async function codexRun(additionalSkills: string[], behavior: Record<string, unknown> = {}) {
   h = await createHarness({ sessions: [], claude: join("missing", "claude") });
   f = codexWorkFixture();
   Object.assign(h.tools, { codex: f.options.executable });
   f.configureEnvironment(h.env);
-  f.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, additionalSkills });
+  f.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, additionalSkills, ...behavior });
   h.engine.close();
   const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, h.engine.paths.prdDirectoryFromRoot);
   h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: async () => [] } });
@@ -44,6 +45,8 @@ describe("an older method under Codex is not an error (AC-PREFLIGHT-05)", () => 
     expect(turns(f)[0]).not.toContain("build preflight");
     expect(h.engine.record.preflight?.activities ?? []).toEqual([]);
     expect((buildSnapshot(h.engine).activities ?? []).some(row => row.kind === "preflight")).toBe(false);
+    // No installed agent's method has one, so the Models tab's row is over (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(buildSnapshot(h.engine).modelsTab!.table!.rows.preflight).toMatchObject({ canChange: false, reason: "Done" });
     await h.engine.settled();
   });
 
@@ -52,13 +55,39 @@ describe("an older method under Codex is not an error (AC-PREFLIGHT-05)", () => 
     expect(h.engine.readers.codex.state.optionalSkills).toEqual({ buildPreflight: true });
     // With no Documents found passed, the planned row has no activity to sit above.
     // It reads Will run on with the PRD's Codex choice (Kiln Phase Model Tiers AC-PICK-02).
-    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: { state: "will_run_on", from: "changed", fallbacks: [], choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" }, choices: [{ slot: 0, choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" }, standing: "used" }], change: { available: true }, useDefault: true } } });
+    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: { state: "will_run_on", row: "preflight", from: "changed", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" }, choices: [{ slot: 0, choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" }, standing: "used" }], change: { available: true }, useDefault: true } } });
     h.engine.start({ refinementConfirmed: true }).catch(() => {});
     await waitFor(() => turns(f).length >= 1);
     expect(turns(f)[0]).toContain("Run the Enso Method's build preflight");
     expect(h.engine.record.preflight!.activities).toHaveLength(1);
     await h.engine.settled();
   });
+});
+
+it("tests again what Codex's launch refused, and offers to go on while it still does (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
+  const { h } = await codexRun([]);
+  const refused = vi.spyOn(launchProfile, "prepareCodexLaunch").mockRejectedValue(new Error("Codex Windows MXC startup check failed."));
+  await h.engine.start({ refinementConfirmed: true });
+  await h.engine.settled();
+  const facts = () => h.engine.record.phases["1"]!.stop!.checks[0]!.facts.join(" ");
+  expect(facts()).toContain("MXC startup check failed");
+  await h.engine.checkAgain();
+  await h.engine.settled();
+  expect(facts()).toContain("MXC startup check failed");
+  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: true, label: "Mark phase 1 done anyway" });
+  refused.mockRestore();
+  await h.engine.checkAgain();
+  await h.engine.settled();
+  expect(h.engine.latestSession("1")!.runs).toHaveLength(1);
+});
+
+it("says which limit ended a preflight that stops on its safety check, with the way in to another account (Kiln Follow Your Run UI AC-STOP-04)", async () => {
+  const { h } = await codexRun(["build-preflight"], { usageRefusal: true, observedMismatch: true });
+  await h.engine.start({ refinementConfirmed: true });
+  await h.engine.settled();
+  const [card] = buildSnapshot(h.engine).work!;
+  expect(card).toMatchObject({ kind: "preflight", state: "needs_you", limit: { label: "A usage limit" }, terminal: { also: { command: "codex login" } } });
+  expect(h.engine.stoppedPhaseKey()).toMatch(/^preflight-/);
 });
 
 /**
@@ -167,5 +196,10 @@ describe("the installed method checked is the Preflight row's agent, not the Aud
     expect(h.engine.readers.codex.state.optionalSkills).toEqual({ buildPreflight: true });
     expect(buildSnapshot(h.engine).preflight).toBeUndefined();
     expect((buildSnapshot(h.engine).activities ?? []).some(row => row.kind === "preflight")).toBe(false);
+    // Codex's method has one, so the row stays open for a choice that would run it (Kiln Follow Your Run UI AC-MODELS-04).
+    h.engine.start({ refinementConfirmed: true }).catch(() => {});
+    await waitFor(() => turns(f!).length >= 1);
+    expect(buildSnapshot(h.engine).modelsTab!.table!.rows.preflight).toMatchObject({ canChange: true });
+    await h.engine.settled();
   });
 });

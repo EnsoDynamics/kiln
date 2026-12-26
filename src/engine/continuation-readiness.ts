@@ -15,6 +15,13 @@ import { runGit, originBranches, type GitContext } from "./git-reads.js";
 import { PLAN_LIMIT, PlanCapacityError, phaseRepositories, completedPhaseScopeUnchanged, type PlanBaseline, type PlanSource } from "./plan-reconciliation.js";
 import { extractPreparation, type PreparationInstruction } from "./preparation-documents.js";
 const authorityDigest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/**
+ * The settings an offer to go on is bound to: its branch, bases and folders. The rest can change
+ * while it is offered and are read when it is accepted (Kiln Follow Your Run UI AC-SETTINGS-01).
+ */
+export function continuationSettingsDigest({ featureBranch, baseBranch, bases, workspaceFolder, worktreePath }: PrdRecord["settings"]): string {
+  return authorityDigest({ featureBranch, baseBranch, bases, workspaceFolder, worktreePath });
+}
 import { readPendingAuthority, pendingForProposal, type ContinuationInputObservation } from "./continuation-authority.js";
 import { mergeTargetKey, type MergeTarget } from "../state/development-delivery.js";
 import { findRepository, repositoriesParent } from "./repositories.js";
@@ -51,6 +58,8 @@ export interface ContinuationProposal {
   repositories: { name: string; shortName?: string; identity: string; path: string; baseBranch: string; baseRevision: string;
     /** A branch offer only: the branch's tip and merge base here, or the base revision for both where the repository lacks the branch. */
     startsAt?: { revision: string; mergeBase: string } }[];
+  /** The repositories the phases name that Kiln would ask about or can't use, so the offer has no base for them; for the merge question alone, outside `scopeDigest`. */
+  withoutBase?: { name: string; label: string }[];
   branchView?: BranchView;
   preparation: PreparationBinding[]; settingsDigest: string;
   /** Proposals saved before Kiln After Delivery: a digest of the main checkout's files, no longer read or written. */
@@ -89,6 +98,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
   // Each name reaches its repository first, and the reader works with Kiln's name for it (find repositories anywhere "Names").
   const reach = names.length ? await reachRecordNames(git, record, shared, candidate.plan.phases) : new Map<string, PlanReach>();
   const seen = new Set<string>();
+  const withoutBase: { name: string; label: string }[] = [];
   // Each repository in a problem by its label (find repositories anywhere AC-FOLDER-02).
   const labels = recordLabelSet(record, candidate.plan.phases);
   const shown = (name: string): string => {
@@ -99,10 +109,13 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
   // A repository Kiln would ask about is left out: the stop before the phase that names it asks (find repositories anywhere AC-ASK-07), unless the first phase's preparation reads it.
   // So is it on a branch, unless a phase closed there names it: that phase's work must be found.
   const namedClosed = (written: string) => accounting.leaves.find(leaf => leaf.classification === "closed_on_branch" && candidate.plan.phases.some(phase => (phase.id === leaf.id || isAncestorOf(phase.id, leaf.id)) && phase.repositories.includes(written)))?.id;
+  /** Names a repository the offer has no base for, once, for the merge question. */
+  const leaveOut = (about: { name: string; label: string }) => { if (!withoutBase.some(one => one.name === about.name)) withoutBase.push(about); };
   const prepared = names.length ? preparationReads(candidate, writtenDirectory(record), first, record.repository.name) : new Set<string>();
   for (const written of names) {
     const reached = reachedName(written, record.repository.name, reach.get(written));
     const closedBy = "problem" in reached ? namedClosed(written) : undefined;
+    if ("problem" in reached) { const row = reach.get(written); const about = row?.kind === "repository" ? { name: row.row.addressPath, label: labelAmong({ shortName: row.row.shortName, addressPath: row.row.addressPath }, labels) } : { name: written, label: written }; leaveOut(about); }
     if ("question" in reached && !prepared.has(written.toLowerCase()) && closedBy === undefined) continue;
     if ("problem" in reached) { if (reached.unavailable) throw new Error(`source_unavailable: ${reached.problem} Restore repository access, then check again.`); problems.push(closedBy === undefined ? reached.problem : `Phase ${closedBy}: ${reached.problem}`); continue; }
     const name = reached.name;
@@ -111,11 +124,11 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     let repo: { mainCheckoutPath: string; github: string; baseBranch: string; shortName?: string } | undefined = record.repositories.find(one => one.name === name);
     if (!repo) {
       const found = reached.row?.found ? { ok: true as const, repository: reached.row.found } : await findRepository(git, repositoriesParent(shared), name, first?.fileName ?? "current plan");
-      if (!found.ok) { if (found.unavailable) throw new Error(`source_unavailable: ${found.problem} Restore repository access, then check again.`); problems.push(found.problem); continue; }
+      if (!found.ok) { if (found.unavailable) throw new Error(`source_unavailable: ${found.problem} Restore repository access, then check again.`); problems.push(found.problem); leaveOut({ name, label: shown(name) }); continue; }
       const origin = await originBranches(git, found.repository.mainCheckoutPath);
       if (!origin.ok) throw new Error(`source_unavailable: Could not read ${shown(name)}'s delivery bases: ${origin.error}. Restore repository access, then check for new phases again.`);
       const baseBranch = record.settings.bases[name] ?? defaultBaseBranch(origin.value);
-      if (!baseBranch) { problems.push(`Establish a configured delivery base for ${shown(name)}, then check again.`); continue; }
+      if (!baseBranch) { leaveOut({ name: found.repository.github, label: shown(name) }); problems.push(`Establish a configured delivery base for ${shown(name)}, then check again.`); continue; }
       repo = { ...found.repository, baseBranch };
     }
     const path = name === record.repository.name ? shared : expandHome(repo.mainCheckoutPath);
@@ -188,7 +201,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     input.observeInput?.({ kind: "source", repository: repo.name, sourceRef: binding.sourceRef, revision });
     if (revision !== binding.sourceRevision) throw new Error(`source_changed: preparation source ${binding.sourceRef} moved. Check again.`);
   }
-  const body: Omit<ContinuationProposal, "id"> = { formatVersion: 1, completedExecutionId: record.executionId, baselineId: baseline.id, candidateDigest: candidate.digest, ...(input.source ? { source: input.source } : {}), ...(input.commits ? { commits: input.commits } : {}), added, ...(first ? { firstEligiblePhase: first.id } : {}), readiness: problems.length ? "blocked" : "ready", problems: [...new Set(problems)], prerequisites, repositories, preparation, settingsDigest: authorityDigest(record.settings) };
+  const body: Omit<ContinuationProposal, "id"> = { formatVersion: 1, completedExecutionId: record.executionId, baselineId: baseline.id, candidateDigest: candidate.digest, ...(input.source ? { source: input.source } : {}), ...(input.commits ? { commits: input.commits } : {}), added, ...(first ? { firstEligiblePhase: first.id } : {}), readiness: problems.length ? "blocked" : "ready", problems: [...new Set(problems)], prerequisites, repositories, preparation, settingsDigest: continuationSettingsDigest(record.settings) };
   const scopeDigest = authorityDigest(body);
   const retained = readPendingAuthority(input.directory, record);
   const pending = pendingForProposal(retained, { scopeDigest, completedExecutionId: record.executionId });
@@ -196,7 +209,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     const target = { repository: `github.com/${binding.repositoryIdentity}`.toLowerCase(), baseBranch: binding.baseBranch };
     return [mergeTargetKey(target), target];
   })).values()].map(target => ({ target, granted: !!pending?.authorization.grants.some(grant => mergeTargetKey(grant.target) === mergeTargetKey(target)) }));
-  const bound = { ...body, ...(onBranch ? { branchView: viewOf(onBranch) } : {}), scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
+  const bound = { ...body, ...(withoutBase.length ? { withoutBase } : {}), ...(onBranch ? { branchView: viewOf(onBranch) } : {}), scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
   for (const { target, granted } of targets) if (!granted) bound.problems.push(`${target.repository}/${target.baseBranch} needs an explicit early-merge target grant for the proposed fresh run. Earlier execution grants do not apply; existing CI/CD may run before the PRD finishes.`);
   bound.readiness = bound.problems.length ? "blocked" : "ready";
   return { ...bound, id: authorityDigest(bound) };

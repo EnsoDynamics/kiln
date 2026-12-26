@@ -4,13 +4,13 @@
   // with recovery's extra help lines and fixed fields, and Before you start with the Starting lets
   // Kiln list and Start. Edits go to the engine's draft and nothing is saved before Start (AC-SAFE-01).
   import BusyStatus from "./BusyStatus.svelte";
-  import ModelsCard from "./ModelsCard.svelte";
+  import ModelsTab from "./ModelsTab.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Part, PanelFields, SetupPanel, StartKind } from "../../../src/engine/folder-setup.js";
   import AccountsCard from "./AccountsCard.svelte";
   import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
   import { changeFolderPanel, checkFolders, startFolderSetup, type PageConfig } from "../lib/api.js";
-  import { agentsHoldStart } from "../lib/documents-found.js";
+  import { agentsHoldStart, setOnce } from "../lib/documents-found.js";
   import { neededAgents } from "../lib/agents.js";
   import { day } from "../lib/folder-missing.js";
   import { addedLabel } from "../lib/progress.js";
@@ -88,7 +88,7 @@
 {#snippet parts(list: Part[])}{#each list as part, index (index)}{#if part.date}{day(part.date)}{:else if part.tone === "code"}<code>{part.text}</code>{:else if part.tone === "strong"}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}{/snippet}
 
 <h2 class="section-title" id="setup-h">Set the run up again</h2>
-<p class="setup-lead">The same settings as when you first started this run, filled in from what Kiln found. Nothing changes until you press Start.</p>
+<p class="setup-lead">The same settings as when you first started this run, filled in from what Kiln found. The models save as you choose them; nothing else changes until you press Start.</p>
 <section class="setup" aria-labelledby="setup-h">
   {#if blocked}
     <p class="caution first">{blocked}</p>
@@ -121,7 +121,7 @@
           <label for="fm-workspace">Workspace folder</label>
           <input id="fm-workspace" type="text" class="mono" value={drafts.workspaceFolder ?? `${panel.fields.workspaceFolder.replace(/\/$/, "")}/`} disabled={!connected || fixed("workspaceFolder")} oninput={(event) => typed("workspaceFolder", event.currentTarget.value)} onblur={() => committed("workspaceFolder")} />
           {#if panel.fieldErrors.workspaceFolder}<span class="message">{panel.fieldErrors.workspaceFolder}</span>{/if}
-          <span class="help">Holds a worktree of each repository below, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} These are set once, before the first phase; keep-awake can be changed later.</span>
+          <span class="help">Holds a worktree of each repository below, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} {setOnce("These are", snapshot.settings)}</span>
           {#if panel.helpLines.folder}<span class="help">{panel.helpLines.folder}</span>{/if}
         </div>
         <div class="field">
@@ -154,7 +154,7 @@
           <label for="fm-worktree">Worktree</label>
           <input id="fm-worktree" type="text" class="mono" value={drafts.worktreePath ?? panel.fields.worktreePath} disabled={!connected || fixed("worktreePath")} oninput={(event) => typed("worktreePath", event.currentTarget.value)} onblur={() => committed("worktreePath")} />
           {#if panel.fieldErrors.worktreePath}<span class="message">{panel.fieldErrors.worktreePath}</span>{/if}
-          <span class="help">{inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} These three are set once, before the first phase; keep-awake can be changed later.</span>
+          <span class="help">{inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} {setOnce("These three are", snapshot.settings)}</span>
           {#if panel.helpLines.folder}<span class="help">{panel.helpLines.folder}</span>{/if}
         </div>
         <div class="pair">
@@ -174,22 +174,25 @@
         <span class="help">{SESSIONS_ADD}</span>
       {/if}
 
-      <!-- The Models card in place of Agent, Model and Effort (Kiln Phase Model Tiers AC-KEEP-01; Kiln Accounts and Usage AC-MODELS-01). -->
+      <!-- The Models tab's own table (Kiln Follow Your Run UI AC-KEEP-01). -->
       <div class="field">
-        <ModelsCard {snapshot} />
+        <span class="label">Models</span>
+        <ModelsTab {snapshot} {connected} framed={false} />
         {#each agents as agent (agent.agentId)}{#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}{/each}
-        {#if snapshot.settings.models.problem}<span class="message">{snapshot.settings.models.problem}</span>{/if}
+        {#if snapshot.settings.models.problem && snapshot.modelsTab.table}<span class="message">{snapshot.settings.models.problem}</span>{/if}
         {#if fallbackWarning}<span class="help"><strong>The fallback’s agent, {fallbackWarning.agent}, isn’t ready</strong><br /><span class="message">{fallbackWarning.problem} {fallbackWarning.remedy} Until then, this run waits at a usage limit as if the fallback were off.</span></span>{/if}
       </div>
       {#each readiness as agent (agent.agentId)}<p class="message">{agent.readinessErrors!.join(" ")}</p>{/each}
+      {#if !snapshot.settings.keepAwakeNotNeeded}
       <label class="check"><input type="checkbox" checked={panel.fields.keepAwake} disabled={!connected} onchange={(event) => change(panel.selected, { keepAwake: event.currentTarget.checked })} /> <span>Keep this computer awake while a session works or Kiln waits<span class="help block">Stops idle sleep only. Closing a laptop’s lid can still put it to sleep; Kiln picks up where it left off afterwards.</span>{#if snapshot.settings.keepAwakeError}<span class="message block">{snapshot.settings.keepAwakeError}</span>{/if}</span></label>
-      <label class="check"><input type="checkbox" checked={panel.fields.resumeAfterUsageLimit} disabled={!connected} onchange={(event) => change(panel.selected, { resumeAfterUsageLimit: event.currentTarget.checked })} /> <span>Resume after a usage limit<span class="help block">Switch off to finish the phase yourself; Needs you then shows how.</span></span></label>
+      {/if}
+      <label class="check"><input type="checkbox" checked={panel.fields.resumeAfterUsageLimit} disabled={!connected} onchange={(event) => change(panel.selected, { resumeAfterUsageLimit: event.currentTarget.checked })} /> <span>Resume after a usage limit<span class="help block">Switch off to finish the phase yourself; its card then shows how.</span></span></label>
       <dl class="fixed">
         <dt>Pushes</dt><dd>After every phase</dd>
         <dt>Ends at</dt><dd>{(snapshot.settings.earlyMerges?.on ?? snapshot.settings.developmentDeployments?.enabled) ? (snapshot.settings.autoMerge?.on ? "Confirmed development deliveries and any remaining PRs, merged by Kiln once every phase is done" : "Confirmed development deliveries and any remaining review PRs") : snapshot.settings.autoMerge?.on ? panel.multi ? "One PR in each repository that changed, merged by Kiln once every phase is done" : `One PR into ${snapshot.settings.baseBranch}, merged by Kiln once every phase is done` : panel.multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
       </dl>
       <!-- After Start, Allow early merges may have been switched in the settings (Kiln Development Deployments AC-PERMIT-04). -->
-      {#if snapshot.settings.earlyMerges ? snapshot.developmentDelivery?.authorization.enabled : snapshot.settings.developmentDeployments?.enabled}<DevelopmentDelivery {snapshot} {config} {connected} />{/if}
+      {#if snapshot.settings.earlyMerges ? snapshot.developmentDelivery?.authorization.enabled : snapshot.settings.developmentDeployments?.enabled}<DevelopmentDelivery {snapshot} {config} {connected} part="record" />{/if}
       <AccountsCard {snapshot} {connected} {now} />
     </div>
 

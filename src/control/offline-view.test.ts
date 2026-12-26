@@ -38,30 +38,30 @@ describe("a saved snapshot with no Kiln running", () => {
 
   it("ranks the header again over phases side by side, a stopped one before those interrupted", () => {
     const status = (view: Snapshot) => parallelStatusText({ header: { ...headerLine(view)!, subject: headerLine(view)!.subject ?? null, stopped_at: null }, phases_in_progress: (view.inProgress ?? []).map(one => ({ phase_id: one.phaseId, header_state: one.headerState, title: null })) });
-    const both = offlineView(saved({ phases: [{ id: "1", title: "Labels" }, { id: "2", title: "Refunds" }], inProgress: [inProgress("1", "running"), inProgress("2", "unconfirmed")], header: { state: { kind: "running", phases: ["1"], inProgress: 2, title: "Labels" }, maximum: 2 } }));
+    const both = offlineView(saved({ phases: [{ id: "1", title: "Labels" }, { id: "2", title: "Refunds" }], inProgress: [inProgress("1", "running"), inProgress("2", "unconfirmed")], parallelHeader: { state: { kind: "running", phases: ["1"], inProgress: 2, title: "Labels" }, maximum: 2 } }));
     expect(status(both)).toBe("Run: Interrupted · Phases 1 and 2 · up to 2 at once\n  Phase 1 · interrupted · --phase 1\n  Phase 2 · interrupted · --phase 2");
     // As a restart leaves one it hasn't picked up: no session of its own, and the steps its last one reached.
     expect(both.inProgress![0]).toEqual({ phaseId: "1", key: "1", state: "interrupted", headerState: "interrupted", steps: [{ name: "Build", state: "current" }] });
 
     const stoppedAt = "2026-12-23T05:30:00Z";
-    const one = offlineView(saved({ inProgress: [inProgress("1", "running"), inProgress("2", "needs_you", "needs_you")], header: { state: { kind: "needs_you", phases: ["2"], inProgress: 2, stoppedAt } } }));
-    expect(one.header!.state).toEqual({ kind: "needs_you", phases: ["2"], inProgress: 2, stoppedAt });
+    const one = offlineView(saved({ inProgress: [inProgress("1", "running"), inProgress("2", "needs_you", "needs_you")], parallelHeader: { state: { kind: "needs_you", phases: ["2"], inProgress: 2, stoppedAt } } }));
+    expect(one.parallelHeader!.state).toEqual({ kind: "needs_you", phases: ["2"], inProgress: 2, stoppedAt });
 
     // One phase in progress: the builder lists no `inProgress` and gives the header no state, so the words come from the run's own state.
-    const one1 = (view: Record<string, unknown>) => offlineView(saved({ phases: [{ id: "1", title: "Labels", state: "implementing" }, { id: "2", title: "Refunds", state: "planned" }], header: { maximum: 2, addition: { kind: "runs_alone", phase: "1" } }, ...view }));
+    const one1 = (view: Record<string, unknown>) => offlineView(saved({ phases: [{ id: "1", title: "Labels", state: "implementing" }, { id: "2", title: "Refunds", state: "planned" }], parallelHeader: { maximum: 2, addition: { kind: "runs_alone", phase: "1" } }, ...view }));
     const alone = one1({ feature: { state: "implementing", currentPhaseId: "1" } });
     expect(status(alone)).toMatch(/^Run: Interrupted · Phase 1 · Labels · up to 2 at once/);
     expect(headerLine(alone)!.label).toBe("Interrupted");
-    expect(one1({ feature: { state: "implementing" } }).header!.state).toEqual(alone.header!.state);
+    expect(one1({ feature: { state: "implementing" } }).parallelHeader!.state).toEqual(alone.parallelHeader!.state);
     // So is the phase a preflight ran ahead of, whose key is never named as a phase.
-    expect(one1({ feature: { state: "implementing", currentPhaseId: "preflight-7f3a" } }).header!.state).toEqual(alone.header!.state);
+    expect(one1({ feature: { state: "implementing", currentPhaseId: "preflight-7f3a" } }).parallelHeader!.state).toEqual(alone.parallelHeader!.state);
     // A pause still under way was cut off too; one that had finished, a wait and a stop stand as they were saved.
     const pausing = { feature: { state: "needs_you", currentPhaseId: "1" }, liveControl: { pauseNow: { phase: "pausing" } } };
-    expect(one1(pausing).header!.state).toEqual(alone.header!.state);
-    for (const view of [{ ...pausing, liveControl: { pauseNow: { phase: "paused", releasedAt: stoppedAt } } }, ...["waiting", "needs_you", "paused"].map(state => ({ feature: { state, currentPhaseId: "1" } }))]) expect(one1(view).header!.state, JSON.stringify(view)).toBeUndefined();
+    expect(one1(pausing).parallelHeader!.state).toEqual(alone.parallelHeader!.state);
+    for (const view of [{ ...pausing, liveControl: { pauseNow: { phase: "paused", releasedAt: stoppedAt } } }, ...["waiting", "needs_you", "paused"].map(state => ({ feature: { state, currentPhaseId: "1" } }))]) expect(one1(view).parallelHeader!.state, JSON.stringify(view)).toBeUndefined();
 
     const wholeRun = { state: { kind: "needs_you", phases: [], inProgress: 2, runStop: { title: "Billing needs a decision", stoppedAt } } };
-    expect(offlineView(saved({ inProgress: [inProgress("1", "running")], header: wholeRun })).header).toEqual(wholeRun);
+    expect(offlineView(saved({ inProgress: [inProgress("1", "running")], parallelHeader: wholeRun })).parallelHeader).toEqual(wholeRun);
   });
 
   it("says a pause that was still ending its session was interrupted, and one that had finished is paused", () => {

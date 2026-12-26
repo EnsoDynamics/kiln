@@ -1,4 +1,5 @@
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 // Real engine, private process pipes, saved provider-shaped history, Git and browser.
 // The deterministic peer covers failures beside the separate real Codex workflow proof.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +11,8 @@ import { createHarness, waitFor, type Harness } from "../test-support/engine-har
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine } from "./engine.js";
-import { buildSnapshot, codexResumeCommand } from "./snapshot.js";
+import { buildSnapshot } from "./snapshot.js";
+import { codexResumeCommand } from "./terminal-commands.js";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
@@ -265,6 +267,9 @@ it("refreshes terminal recovery messages and separate observed settings on Check
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address + "/phase/1", { width: 360 });
+  // What the subagent said is folded under the action before it, shown with the command output (Kiln Follow Your Run UI AC-SESSION-01).
+  await page.waitFor(`document.querySelector('[data-output-entry]')`);
+  await page.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='With command output').click()`);
   await page.waitFor(`document.body.textContent.includes('Saved child review.')`);
   const visible = () => page.evaluate<string>(`document.body.innerText`);
   expect(await visible()).toContain("Codex conversation details");
@@ -273,7 +278,7 @@ it("refreshes terminal recovery messages and separate observed settings on Check
   await page.evaluate(`document.querySelector(".codex-facts summary").click()`);
   await page.waitFor(`document.body.innerText.includes("Observed recovery turn manual-turn")`);
   const text = await page.evaluate<string>(`document.body.textContent`);
-  for (const expected of ["Codex conversation", "Requested:", "Effective configuration:", "Observed turn", "Observed recovery turn manual-turn", "Manual recovery work is saved.", "browser-child", "[turn time]", "[recovered now; item time unavailable]", "Unobserved — no reliable activity evidence", "Activity observed; completion unobserved", "Independently detached"]) expect(text).toContain(expected);
+  for (const expected of ["Codex conversation", "Requested:", "Effective configuration:", "Observed turn", "Observed recovery turn manual-turn", "Manual recovery work is saved.", "browser-child", "turn time", "recovered now; its own time is unavailable", "Unobserved — no reliable activity evidence", "Activity observed; completion unobserved", "Independently detached"]) expect(text).toContain(expected);
   expect(text).not.toContain("Last message from Claude");
   expect(await page.evaluate(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
   expect(page.problems).toEqual([]); await page.close();
@@ -293,7 +298,7 @@ it("shows independent work and cleanup failures in the browser and blocks contin
     const text = await page.evaluate<string>(`document.body.textContent`);
     expect(text).toContain("observed turn"); expect(text).toContain("inventory failure");
     expect(text).toContain("Independently detached"); expect(text).toContain("Check background servers or jobs");
-    expect(text).toContain("Last message from Codex"); expect(text).not.toContain("Claude Code session");
+    expect(text).toContain("Codex said last"); expect(text).not.toContain("Claude Code session");
     expect(await page.evaluate(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
     expect(page.problems).toEqual([]); await page.close();
   }
@@ -342,6 +347,8 @@ it("keeps the note that Claude Code isn't installed on a row while its launch is
   expect(f.calls().filter(call => call.method === "turn/start").map(call => [call.params?.model, call.params?.effort])).toEqual([["gpt-6.1-sol", "high"]]);
   // Then while its session runs with no response yet.
   expect(h.engine.startedSessionOf("1")).toBeUndefined();
+  // Its Session tab gives no command while Kiln has the conversation (Kiln Follow Your Run UI AC-SESSION-03).
+  expect(terminalOffer(h.engine, "1")).toEqual({ kind: "later", line: "Kiln can’t pause this session. The command shows here once it needs you, so two sessions never work on it at once." });
   const phase = buildSnapshot(h.engine).phases.find(row => row.id === "1")!;
   expect(phase.model).toMatchObject({ state: "will_run_on", claudeCodeMissing: true, from: "model_defaults", choice: { agentId: "codex" } });
   const savedRoute = { claudeCodeMissing: true, substituteSlot: 1, savedPrimary: { agentId: "claude_code", family: "opus", effort: "medium" } };
@@ -478,6 +485,10 @@ it("shows the full stopped Codex question at Needs you and keeps prior edits rec
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   chrome = await launchChrome(); const page = await chrome.open(server.address, { width: 360 });
   try {
+    // The question stands on the stopped work's card (Kiln Follow Your Run UI AC-STOP-01), and what Codex sent on its session's page.
+    await page.waitFor(`document.querySelector('[data-question]')?.textContent.trim() === 'Need a person'`);
+    expect(await page.evaluate(`document.querySelector('[data-work-card]').textContent`)).not.toContain("requestUserInput");
+    await page.navigate(`location.href = ${JSON.stringify(`${server.address}/phase/1`)}`);
     await page.waitFor(`document.querySelector('.codex-facts pre')`);
     const request = await page.evaluate<string>(`document.querySelector('.codex-facts pre').textContent`);
     expect(JSON.parse(request)).toMatchObject({ questions: [{ question: "Need a person" }] });

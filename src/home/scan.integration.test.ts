@@ -15,7 +15,7 @@ import { stateRoot, writeJsonAtomically } from "../state/state-files.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, waitFor } from "../test-support/engine-harness.js";
-import { commitFiles, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, createBareOrigin, createRepository, createSandbox, git, sameInstant, type Sandbox } from "../test-support/git-repositories.js";
 import { scanRepository, type RepositoryScan } from "./scan.js";
 import type { Group } from "./place.js";
 import { inspectSource } from "../requirements/source.js";
@@ -32,6 +32,21 @@ function record(repo: string, path: string, change: (one: PrdRecord) => void): S
   change(one);
   return { root: "/state", directory: `/state/${path}`, record: one, canonical: path, observedAt: new Date().toISOString() };
 }
+
+it("lists a run from source material by its PRD's title once the PRD is written, even when its record still holds the brief's name", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  commitFiles(sandbox, repo, "source-material/boxes", { "boxes-brief.md": "# What we want for boxes\n" });
+  commitFiles(sandbox, repo, "docs/prds/box-totals", { "box-totals-prd.md": "# PRD: Box Totals\n" });
+  const run = record(repo, "docs/prds/box-totals", one => {
+    one.origin = { kind: "brief", path: "source-material/boxes", title: "What we want for boxes", files: [], commit: "a".repeat(40), committedAt: "2026-11-27T00:00:00Z" };
+    one.featureName = "What we want for boxes";
+    one.startedAt = "2026-11-27T01:00:00Z";
+    one.requirements = newRequirements();
+  });
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [run], probe: async () => ({ state: "not_running" }) });
+  expect(scan.items.map(item => [item.path, item.title])).toEqual([["source-material/boxes", "Box Totals"]]);
+});
 
 it("places recorded runs, material Kiln or a PRD was started from, origin-only material, files in progress and quiet lines newest first (AC-HOME-13, AC-GROUP-01)", async () => {
   sandbox = createSandbox();
@@ -109,7 +124,7 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   expect(of(scan, "idle").find(item => item.title === "Drafted")!.nextStep?.title).toBe("PRD written, no technical design yet");
   // Quiet lines, newest documents first.
   expect(of(scan, "idle").slice(-2).map(item => item.title)).toEqual(["Newer", "Older"]);
-  expect(of(scan, "idle").find(item => item.title === "Newer")!.lastChanged).toBe("2026-11-18T12:00:00Z");
+  expect(of(scan, "idle").find(item => item.title === "Newer")!.lastChanged).toEqual(sameInstant("2026-11-18T12:00:00Z"));
   // A quiet PRD on the shared branch names it, unmarked (AC-BRANCH-02).
   expect(of(scan, "idle").find(item => item.title === "Newer")).toMatchObject({ branch: { name: "develop", marks: [] }, state: { kind: "not_running", words: "Not running" } });
 });
@@ -397,7 +412,7 @@ it("reads a live controller's state from Home and retains the stopped or unreada
       const since = h.engine.current!.session!.runs.at(-1)!.startedAt;
       expect(await probeRun(work())).toEqual({ state: "working", address, feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running Next stage", since },
         // The plan wasn't read: the stage has no skill Kiln can name, and what follows it is left out (Kiln Home Next Step AC-NEXT-07).
-        current: { title: "Next stage" } },
+        current: { title: "Next stage" }, words: { kind: "implementing", label: "Running Next stage" } },
         // Whether it follows a home, and where the home sends its message (Kiln Home Status and Navigation, "One Tab").
         followsHome: false, controller: new URL(address).origin, takesHome: true });
       h.engine.pause();
@@ -533,8 +548,8 @@ it("counts work merged only when a shared copy has every leaf closed and no bran
 
   // Each was committed straight on develop: on it, with no pull request recorded (AC-FIN-02).
   expect(of(scan, "finished").map(item => [item.title, item.finished]).sort()).toMatchObject([
-    ["done", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z", landing: { subject: "build", kind: "commit" } }],
-    ["tidy", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z", landing: { subject: "build", kind: "commit" } }],
+    ["done", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: sameInstant("2026-11-20T15:00:00Z"), landing: { subject: "build", kind: "commit" } }],
+    ["tidy", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: sameInstant("2026-11-20T15:00:00Z"), landing: { subject: "build", kind: "commit" } }],
   ]);
   // Finished lines carry no branch and no button, and a set-aside entry doesn't take them out of Finished.
   // Finished lines carry no track and no next step (AC-PATH-01, AC-FIN-01).
@@ -585,15 +600,15 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
     one.repositories = [{ name: "shop", kind: "prd", mainCheckoutPath: repo, baseBranch: "develop", worktreePath: join(sandbox!.root, "no-such-worktree"), setupCompletedAt: "2026-12-01T00:01:00Z" }] as unknown as PrdRecord["repositories"];
   });
   const probes = new Map<SavedWork, Awaited<ReturnType<typeof probeRun>>>([
-    [live, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
+    [live, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running phase 2", since }, next: "phase 3" } }],
     [limit, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since }, next: "phase 3", limit: { label: "5-hour window", resets_at: "2026-12-03T17:00:00Z" } } }],
     // With In parallel chosen and one phase in progress, the wait keeps its limit and adds the header's additions (Kiln Parallel Phases AC-PAGE-03).
     [alongside, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage · up to 2 at once · nothing else can start yet", since }, limit: { label: "5-hour window", resets_at: "2026-12-03T17:00:00Z" }, header: { label: "Waiting for usage", additions: ["up to 2 at once", "nothing else can start yet"] } } }],
     // Pause now reads Pausing and is working while its session runs, and moves to Idle keeping Pausing words once its process has ended (Kiln Run It Again AC-LIVE-01).
     [pausing, { state: "waiting_for_you", feature: "needs_you", line: { working: true, held: false, paused: false, doing: { text: "Pausing phase 2", since }, next: "phase 3" } }],
-    [pausingEnded, { state: "waiting_for_you", feature: "needs_you", line: { working: false, held: false, paused: true, pausing: "Pausing phase 2", next: "phase 3" } }],
+    [pausingEnded, { state: "waiting_for_you", feature: "needs_you", line: { working: false, held: false, paused: true, words: { kind: "pausing", label: "Pausing phase 2" }, next: "phase 3" } }],
     [paused, { state: "paused", feature: "paused", line: { working: false, held: false, paused: true, next: "phase 2" } }],
-    [branched, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
+    [branched, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running phase 2", since }, next: "phase 3" } }],
   ]);
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [live, limit, alongside, pausing, pausingEnded, paused, released, gone, branched], probe: async work => probes.get(work) ?? { state: "not_running" }, setAside: { schemaVersion: 1, repositories: {} } });
   const line = (title: string) => scan.items.find(item => item.title === title);
@@ -606,7 +621,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   expect(of(scan, "workingNow").map(item => item.canSetAside)).toEqual([false, false, false, false, false]);
   expect(of(scan, "needsYou").map(item => item.canSetAside)).toEqual([true]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true, true]);
-  expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true });
+  expect(line("live")).toMatchObject({ state: { kind: "working", words: "Running phase 2", since }, moving: true });
   // The step it is on is outlined as Running now, whether or not the run's line names it as a step (AC-NEXT-04, AC-PATH-08).
   expect(Object.values(statuses(line("live")!)).filter(status => status !== "done" && status !== "to_come" && status !== "skipped")).toHaveLength(1);
   expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });
@@ -757,7 +772,7 @@ it("gives each source-material line its folder and when it last changed (Kiln Ho
   });
   const withRun = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [started], probe: async () => ({ state: "not_running" }) });
   expect(withRun.items.filter(item => item.path === startPath)).toMatchObject([
-    { id: line(startPath).id, group: "idle", where: "docs/initiatives/rewards/", lastChanged: "2026-10-05T12:00:00Z" },
+    { id: line(startPath).id, group: "idle", where: "docs/initiatives/rewards/", lastChanged: sameInstant("2026-10-05T12:00:00Z") },
   ]);
 });
 

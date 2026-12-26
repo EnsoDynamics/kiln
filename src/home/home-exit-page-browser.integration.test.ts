@@ -23,11 +23,11 @@ const SINCE = new Date(Date.now() - 42 * 60_000).toISOString();
 /** A home that started fifteen runs, each working. */
 function longList(): HomeList {
   const titles = Array.from({ length: 15 }, (_, index) => `Run ${index + 1}`);
-  const line = (title: string): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "workingNow", branch: { name: `feature/${title.toLowerCase().replace(/ /g, "-")}`, marks: ["not_merged"] }, lastChanged: SINCE, canSetAside: false, canPutBack: false, alsoChanges: [], startedHere: true, button: "open", state: { kind: "working", words: "Implementing phase 2", since: SINCE } });
+  const line = (title: string): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "workingNow", branch: { name: `feature/${title.toLowerCase().replace(/ /g, "-")}`, marks: ["not_merged"] }, lastChanged: SINCE, canSetAside: false, canPutBack: false, alsoChanges: [], startedHere: true, button: "open", state: { kind: "working", words: "Running phase 2", since: SINCE } });
   return {
     scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] },
     plan: { status: "read" }, counts: { needsYou: 0, working: 15 }, fetch: { state: "idle", unreachable: [] },
-    exit: { state: "open", token: "token-1", stops: titles.map(title => ({ id: `acme-shop:${title}`, title, doing: { text: "Implementing phase 2", since: SINCE } })), keepsRunning: [] },
+    exit: { state: "open", token: "token-1", stops: titles.map(title => ({ id: `acme-shop:${title}`, title, doing: { text: "Running phase 2", since: SINCE } })), keepsRunning: [] },
     needsYou: [], workingNow: titles.map(line), idle: [], ready: [], notReady: [], finished: [], setAside: [],
   };
 }

@@ -3,7 +3,7 @@
   // launch, with the phase's work so far, and no reply box or terminal instructions.
   import BusyStatus from "./BusyStatus.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import { workLine } from "../lib/restart.js";
+  import { workLine } from "../../../src/engine/stop-words.js";
 
   type NeedsYou = NonNullable<Snapshot["needsYou"]>;
   let { activity, requirementsStage = false, work, control, pending, disabled, reason, onpress }: { activity: string; requirementsStage?: boolean; work: NeedsYou["work"]; control: NonNullable<NeedsYou["startAgain"]>; pending: boolean; disabled: boolean; reason?: string | undefined; onpress: () => void } = $props();
@@ -26,10 +26,10 @@
 
 <style>
   .again { gap: 14px; }
-  h2 { margin: 0; font-size: 20px; line-height: 1.35; font-family: inherit; font-weight: 600; }
-  p { margin: 0; color: var(--muted); line-height: 1.6; }
+  h2 { margin: 0; font-size: 20px; line-height: 1.35; font-family: inherit; font-weight: 600; overflow-wrap: anywhere; }
+  p { margin: 0; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
   .work { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .work li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 13.5px; }
+  .work li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 13.5px; overflow-wrap: anywhere; }
   .work li span:first-child { color: var(--dim); }
   .button { align-self: flex-start; } .button:disabled { opacity: .45; }
   .hint { font-size: 12.5px; color: var(--dim); }

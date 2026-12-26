@@ -3,6 +3,7 @@
 // same shapes (Kiln Antigravity CLI technical design, "Running a Session" and "Refused Actions";
 // AC-CHOOSE-05, AC-RUN-02, AC-RUN-03, AC-RUN-04, AC-RUN-05).
 
+import { AgentActivity } from "./agent-activity.js";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,7 @@ function fixture(sessions: AgySession[], facts: AgyFacts = {}, skills: { name: s
   };
 }
 
+const activityOf = (f: Fixture) => new AgentActivity(readOutputLines(join(f.root, "state"), f.session)).facts;
 describe("a launch that never has its prompt (Kiln Run It Again AC-RETRY-04)", () => {
   it("is ended and saved with what Kiln found when its process can't be identified", async () => {
     const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
@@ -106,6 +108,15 @@ describe("a recorded turn", () => {
     expect(lines).toContain("tool: Bash ./check.sh");
     expect(lines.filter(line => line.startsWith("antigravity: "))).toEqual([`antigravity: ${run.result!.text}`]);
     expect(lines.at(-1)).toBe("exit: Process exited with code 0");
+    // Its card says the same: its own words last, and its last three actions by their one name (Kiln Follow Your Run UI AC-NOW-01, AC-NOW-02).
+    expect(activityOf(f)).toMatchObject({ lastMessage: { text: run.result!.text }, lastActions: [{ verb: "Run", target: "git push origin main" }, { verb: "Run", target: 'git add notes.txt && git commit -m "Add a second line"' }, { verb: "Edit" }] });
+  });
+
+  it.each([[true, "Push"], [false, undefined]] as const)("starts its merge back at the first rebase after its commit, on a branch of its own: %s (Kiln Follow Your Run UI AC-NOW-01)", async (mergesBack, last) => {
+    const f = fixture([{ turns: [[{ skill: "implement-from-requirements" }, { skill: "test-hardening" }, { command: "git init -q . && git commit -q --allow-empty -m work" }, { command: "git rebase origin/feature || true" }, { text: "Rebasing." }]] }], {}, ["implement-from-requirements", "test-hardening"].map(name => ({ name, path: `/skills/${name}/SKILL.md` })));
+    await f.run({ mergesBack });
+    expect(f.session.steps.find(step => step.name === "Push")?.name).toBe(last);
+    expect(f.session.steps.map(step => step.name)).toContain("Commit");
   });
 
   it("refuses a permission request, records it once, and sends one follow-up so the session carries on (AC-RUN-03)", async () => {
@@ -199,6 +210,8 @@ describe("the session's result and questions", () => {
     const f = fixture([{ turns: [[{ text: "Checking." }, { ask: { question: "Which registry should I publish to?", options: ["npm", "GitHub Packages"] } }], [{ text: "never reached" }]] }]);
     const run = await f.run();
     expect(run.antigravity).toMatchObject({ question: true, followUps: 0 });
+    // What its card shows as the question (Kiln Follow Your Run UI AC-STOP-01).
+    expect(run.question).toBe("Which registry should I publish to?\n1. npm\n2. GitHub Packages");
     expect(run.result).toEqual({ subtype: "success", isError: false, text: "Which registry should I publish to?\n1. npm\n2. GitHub Packages" });
     expect(f.agy.prompts()).toHaveLength(1);
   });

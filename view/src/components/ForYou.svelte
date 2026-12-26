@@ -25,5 +25,6 @@
   .for-you h2 { margin: 0 0 10px; }
   .for-you ul { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
   .for-you li + li { margin-top: 8px; }
-  .tag { font-size: 12.5px; color: var(--dim); }
+  /* Who waived it and when is a line's worth, so it wraps on a phone. */
+  .tag { display: inline-block; max-width: 100%; box-sizing: border-box; border-radius: 12px; white-space: normal; font-size: 12.5px; color: var(--dim); }
 </style>

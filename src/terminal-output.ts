@@ -128,9 +128,9 @@ export function resetClock(at: Date, now: Date): string {
   return rounded.toDateString() === now.toDateString() ? time : `${rounded.toLocaleDateString("en-US", { weekday: "short" })} ${time}`;
 }
 
-/** After a reset, in the Started line's form: ` 9:17  Reset  ·  back to Documents found` (run restart "Doing it"). */
+/** After a reset, in the Started line's form: ` 9:17  Reset  ·  back to the start page` (run restart "Doing it"). */
 export function formatResetLine(at: Date, colors: TerminalColors): string {
-  return `${colors.grey(`${terminalTime(at)}  `)}Reset${colors.grey("  ·  back to Documents found")}`;
+  return `${colors.grey(`${terminalTime(at)}  `)}Reset${colors.grey("  ·  back to the start page")}`;
 }
 
 /**
@@ -145,31 +145,32 @@ export function formatStartedLine(at: Date, branch: string, baseBranch: string, 
 /**
  * The ● line for a feature not started, as drawn, then the grey line under it:
  *
- *   ● Opened http://127.0.0.1:4700/customer-returns. Review it there and press Start.
+ *   ● Opened http://127.0.0.1:4700/customer-returns. Review it there and press Start the build.
  *     Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.
  *
  * When the browser wasn't opened, the line gives the address and says where to open it: over
  * SSH, from the person's own computer through a tunnel to the same port (the view accepts only
  * its own port in the Host header), with an example command under it; with no opener, in their
- * browser. Only an opener that failed gets an amber ✗ line saying why. `decisionAbove` is set
- * for a feature underway, whose ● line above says what Kiln does next: the lines here then only
- * say where the view is, with no Start to press.
+ * browser. Only an opener that failed gets an amber ✗ line saying why. `start` names the page's
+ * button and the repositories Kiln has still to find; without it the feature is underway and the
+ * ● line above says what Kiln does next, so the lines here only say where the view is.
  */
-export function formatOpenedLine(address: string, opening: BrowserOpening, colors: TerminalColors, decisionAbove = false, locating: string[] = []): string {
-  const pressStart = (joiner: string) => (decisionAbove ? "" : `${joiner} press Start`);
+export function formatOpenedLine(address: string, opening: BrowserOpening, colors: TerminalColors, start?: { button: string; locating?: string[] }): string {
+  const { button, locating = [] } = start ?? {};
+  const pressStart = (joiner: string) => (start ? `${joiner} press ${button}` : "");
   // While a repository needs locating, the line says to tell Kiln where it is first (find repositories anywhere AC-SEE-02).
   // On every way the view is reached: opened, opened by hand, or through a tunnel from another computer.
   const where = locating.length === 1 ? `where ${locating[0]} is` : `where ${locating.length} repositories are`;
-  const review = locating.length === 0 ? ". Review it there and press Start." : `. Tell Kiln ${where} there, then review it and press Start.`;
-  const thenPressStart = (joiner: string) => (locating.length === 0 ? `${pressStart(joiner)}.` : `, tell Kiln ${where} there, then review it and press Start.`);
+  const review = locating.length === 0 ? `. Review it there and press ${button}.` : `. Tell Kiln ${where} there, then review it and press ${button}.`;
+  const thenPressStart = (joiner: string) => (locating.length === 0 ? `${pressStart(joiner)}.` : `, tell Kiln ${where} there, then review it and press ${button}.`);
   const viewAt = (rest: string) => `${colors.red("●")} Kiln’s view is at ${colors.red(address)}${colors.grey(rest)}`;
   let lines: string[];
   switch (opening.kind) {
     case "opened":
-      lines = decisionAbove ? [] : [`${colors.red("●")} Opened ${colors.red(address)}${colors.grey(review)}`];
+      lines = !start ? [] : [`${colors.red("●")} Opened ${colors.red(address)}${colors.grey(review)}`];
       break;
     case "failed":
-      lines = [...(decisionAbove ? [] : [viewAt(review)]), `${colors.amber("✗")} Couldn’t open the browser: ${opening.reason}. Open ${address} yourself.`];
+      lines = [...(!start ? [] : [viewAt(review)]), `${colors.amber("✗")} Couldn’t open the browser: ${opening.reason}. Open ${address} yourself.`];
       break;
     case "no_opener":
       lines = [viewAt(`. Open it in your browser${thenPressStart(" and")}`)];
@@ -183,7 +184,7 @@ export function formatOpenedLine(address: string, opening: BrowserOpening, color
       break;
     }
   }
-  if (!decisionAbove) lines.push(colors.grey("  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up."));
+  if (start) lines.push(colors.grey("  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up."));
   return lines.join("\n");
 }
 
@@ -197,7 +198,7 @@ export function formatRepositoryLine(at: Date, text: string, colors: TerminalCol
 }
 
 /**
- * The first line for a feature not started, as drawn:
+ * What Kiln found for a feature not started, as drawn:
  *
  *   Customer returns  ·  PRD, technical design, assumptions, 6 phase docs  ·  all checks passed
  */
@@ -212,28 +213,54 @@ export function formatDocumentsFound(featureName: string, found: StartCheckRepor
   return featureName + colors.grey(`  ·  ${documents.join(", ")}  ·  `) + (locatingCount === 0 ? colors.grey(outcome) : colors.amber(outcome));
 }
 
+/** Back to the line's start, erasing it. */
+const ERASE_LINE = "\r\x1b[2K";
+
+/** How long a status shows before it counts its seconds, so a quick check never does. */
+const STATUS_SECONDS_AFTER = 5;
+
+/** The room the seconds take: " 9999s". */
+const STATUS_SECONDS_WIDTH = 6;
+
 /**
  * A grey line shown only on a terminal while Kiln works quietly, erased before the next line is
  * written so the output reads the same once the work is done:
  *
  *   const status = new TransientStatus(stdout, env);
- *   status.show("Checking where things stand…");  // shown until clear()
+ *   status.show("Checking what comes next…");  // shown until clear()
+ *   // after 5 seconds, and every second from then: "Checking what comes next… 5s"
  *   status.clear();
  */
 export class TransientStatus {
   private shown = false;
-  constructor(private readonly stream: { isTTY?: boolean; write(text: string): unknown }, private readonly env: NodeJS.ProcessEnv) {}
+  private timer: NodeJS.Timeout | undefined;
+  constructor(private readonly stream: { isTTY?: boolean; columns?: number; write(text: string): unknown }, private readonly env: NodeJS.ProcessEnv) {}
 
   show(text: string): void {
     if (!this.stream.isTTY) return;
     this.clear();
-    this.stream.write(terminalColors(this.stream, this.env).grey(text));
+    const { grey } = terminalColors(this.stream, this.env);
+    this.stream.write(grey(text));
     this.shown = true;
+    // A line that wraps can't be erased whole, so a terminal too narrow for the seconds shows none.
+    if (this.stream.columns && text.length + STATUS_SECONDS_WIDTH > this.stream.columns) return;
+    const since = Date.now();
+    this.timer = setInterval(() => {
+      const seconds = Math.round((Date.now() - since) / 1000);
+      if (seconds >= STATUS_SECONDS_AFTER) this.stream.write(`${ERASE_LINE}${grey(`${text} ${seconds}s`)}`);
+    }, 1000);
+    this.timer.unref();
+  }
+
+  /** Stops the seconds and writes nothing, for a stop under way: a closed terminal can't be written to. */
+  hold(): void {
+    clearInterval(this.timer);
   }
 
   clear(): void {
+    this.hold();
     if (!this.shown) return;
-    this.stream.write("\r\x1b[2K");
+    this.stream.write(ERASE_LINE);
     this.shown = false;
   }
 }

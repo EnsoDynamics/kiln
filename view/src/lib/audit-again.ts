@@ -5,21 +5,9 @@ import { reopenSentence } from "../../../src/engine/reopen-check.js";
 import type { StoppedAuditView } from "../../../src/engine/stopped-audit.js";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const SMALL_NUMBERS = ["no", "one", "two", "three", "four", "five"];
 
 /** "delivery audit" or "test audit", as the button and headings name it. */
 export const auditName = (audit: Pick<StoppedAuditView, "kind">): string => audit.kind === "delivery_audit" ? "delivery audit" : "test audit";
-
-/**
- * The line under the headline when the latest launch never began, from how many launches ended this way.
- *
- *   neverBeganLine(3)  // "The session ended before it began the audit, and so did the two Kiln started after it. Nothing was lost."
- */
-export function neverBeganLine(launches: number): string {
-  const later = launches - 1;
-  const rest = later < 1 ? "" : later === 1 ? ", and so did the one Kiln started after it" : `, and so did the ${SMALL_NUMBERS[later] ?? later} Kiln started after it`;
-  return `The session ended before it began the audit${rest}. Nothing was lost.`;
-}
 
 /** "1 completion phase added · 1 commit · no report", "Nothing yet", or the read that failed. */
 export function auditWorkLine(work: StoppedAuditView["work"]): string {

@@ -20,6 +20,7 @@ import * as identities from "../platform/process-start-time.js";
 import { withGate } from "./gate.js";
 import { soleHold } from "../test-support/holds.js";
 import { failingLaunches } from "../test-support/launch-failures.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 /** An activity's name mid-sentence, as the hand-back page writes it: "Phase 2b", "delivery audit · Round 3". */
 const inSentence = (label: string) => /^Phase /.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
 
@@ -48,6 +49,9 @@ afterEach(async ({ task }) => {
 });
 
 const button = (text: string) => `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(text)})`;
+/** Whether the page's terminal says this: a command to reopen the conversation, one for a new session, or why there is none. */
+const terminal = (kind: "reopens" | "starts_new" | "withheld") => `document.querySelector('[data-terminal]')?.dataset.terminal === '${kind}' && !!document.querySelector('[data-terminal] [data-command]') === ${kind !== "withheld"}`;
+const CHECK = "document.querySelector('[data-check-again]')";
 async function post(route: string, body: unknown) {
   const response = await fetch(`${origin}/api/${route}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json() as Record<string, unknown> };
@@ -198,7 +202,6 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
     beforeEach(async () => { await prepareHeldRecovery(kind, recovery); });
     it("keeps unusable exact history pending through HTTP/browser/bot and accepts only a fresh explicit return after restoration", async () => {
       const testStarted = Date.now();
-      const label = h.engine.liveView()!.label;
       const calls = h.claudeCalls().length;
       const auditIdentity = h.engine.auditActivity(target.activityKey);
       for (const [index, fixture] of invalidHistory.entries()) {
@@ -212,12 +215,12 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
         await page.waitFor(`document.body.innerText.includes('Reply here and let Kiln carry on')`);
         const body = await page.evaluate<string>("document.body.innerText");
         expect(body, fixture.name).not.toContain("Paused for terminal takeover.");
-        expect(body).toContain("Why the earlier conversation can't be reopened"); expect(body).toContain("Start a fresh session in your terminal");
+        expect(body).toContain("Why the earlier conversation can't be reopened"); expect(await page.evaluate(terminal("starts_new"))).toBe(true);
         expect(body).not.toContain("Wait before opening Claude");
         // A Pause now whose conversation can't be reopened shows the carry-on cards under the Paused header (AC-PAUSE-06).
         if (recovery === "takeover") expect(body).toContain("Paused in ");
-        expect(await page.evaluate(`Boolean(${button("Copy resume command")})`)).toBe(false);
-        expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b=>/^(Have Kiln resume |Check .* again)/.test(b.textContent.trim())&&!b.disabled)`)).toBe(false);
+        expect(await page.evaluate(terminal("reopens"))).toBe(false);
+        expect(await page.evaluate(`Array.from(document.querySelectorAll('[data-resume],[data-check-again]')).some(b=>!b.disabled)`)).toBe(false);
         expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
         expect(page.problems).toEqual([]); await page.close(); page = undefined;
       }
@@ -248,16 +251,16 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
         // Pause now's paused page: Resume and the command, and no Check again or checks (AC-PAUSE-06, PAUSE-004).
         const resume = `Array.from(document.querySelectorAll('button')).find(b=>/^Resume /.test(b.textContent.trim()))`;
         await page.waitFor(`${resume} && !${resume}.disabled`);
-        expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Copy')`)).toBe(true);
-        expect(await page.evaluate(`Boolean(${button(`Check ${inSentence(label)} again`)})`)).toBe(false);
+        expect(await page.evaluate(terminal("reopens"))).toBe(true);
+        expect(await page.evaluate(`Boolean(${CHECK})`)).toBe(false);
         await page.close(); page = undefined;
         // The explicit return, through the unchanged Verify route.
         proofStage = `awaiting Verify, after ${Date.now() - testStarted} ms of assertions`;
         const answer = await post("check-again", { target: h.engine.phaseRecoveryTarget(), intent: "verify" });
         expect(answer.body, JSON.stringify(answer.body)).toMatchObject({ ok: true, outcome: "advanced" });
       } else {
-        await page.waitFor(`${button(`Check ${inSentence(label)} again`)} && !${button(`Check ${inSentence(label)} again`)}.disabled`);
-        expect(await page.evaluate(`Boolean(${button("Copy resume command")})`)).toBe(true);
+        await page.waitFor(`${CHECK} && !${CHECK}.disabled`);
+        expect(await page.evaluate(terminal("reopens"))).toBe(true);
         // Observe the real Verify response rather than impose a separate 20-second
         // polling deadline on the full report/currentness/ownership evaluation.
         await page.evaluate(`(() => {
@@ -285,7 +288,7 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
           };
         })()`);
         proofStage = `awaiting the browser Verify response, clicked after ${Date.now() - testStarted} ms of assertions`;
-        await page.evaluate(`${button(`Check ${inSentence(label)} again`)}.click()`);
+        await page.evaluate(`${CHECK}.click()`);
         const answer = await page.evaluate<{ status: number; body: { ok: boolean; outcome?: string } }>("window.__historyVerifyDone");
         expect(answer).toMatchObject({ status: 200, body: { ok: true, outcome: "advanced" } });
       }
@@ -392,17 +395,19 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
       expect(hold.history).toMatchObject({ state: "unavailable" });
       expect(hold.carryOnObstacle).toBe("Claude is open on this conversation in a terminal. Exit it first.");
       expect(buildSnapshot(h.engine).needsYou!.carryOn).toMatchObject({ available: false, reason: hold.carryOnObstacle });
+      expect(terminalOffer(h.engine, target.activityKey)).toEqual({ kind: "withheld", line: hold.carryOnObstacle });
       // kiln handoff gives no fresh-session instructions while Claude is open on the conversation.
       const handoff = await cli(["handoff"]);
       expect(handoff.body.data, JSON.stringify(handoff.body)).toMatchObject({ resume_command: null, fresh_session_instructions: null });
       page = await chrome.open(server!.address, { width: 1200, height: 1100 });
       await page.waitFor(`document.body.innerText.includes('Reply here and let Kiln carry on')`);
       expect(await page.evaluate(`${button(`Send reply & continue ${inSentence(h.engine.liveView()!.label)}`)}.disabled`)).toBe(true);
-      expect(await page.evaluate(`Boolean(${button("Copy terminal command")})`)).toBe(false);
+      expect(await page.evaluate(terminal("withheld"))).toBe(true);
       expect(await page.evaluate<string>("document.body.innerText")).toContain("Claude is open on this conversation in a terminal. Exit it first.");
       // Once it exits, the next reconciliation clears the obstacle.
       open.mockRestore(); await reconcile();
       expect(soleHold(h.engine.record)!.carryOnObstacle).toBeUndefined();
+      expect(terminalOffer(h.engine, target.activityKey)).toMatchObject({ kind: "starts_new" });
       expect(h.claudeCalls()).toHaveLength(originalCalls);
     }, 120000);
     if (kind === "phase" && recovery === "takeover") it("keeps today's wait text until the attempt ends, keeps carry-on unavailable while its work may still run, and Check again clears the card once the history is back (run restart AC-CARRY-06, AC-CARRY-02)", async () => {
@@ -443,7 +448,7 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
       page = await chrome.open(server!.address, { width: 1200, height: 1100 });
       await page.waitFor(`document.body.innerText.includes('Reply here and let Kiln carry on')`);
       expect(await page.evaluate(`${button(`Send reply & continue ${inSentence(h.engine.liveView()!.label)}`)}.disabled`)).toBe(true);
-      expect(await page.evaluate(`Boolean(${button("Copy terminal command")})`)).toBe(false);
+      expect(await page.evaluate(terminal("withheld"))).toBe(true);
       expect(await page.evaluate<string>("document.body.innerText")).toContain("Kiln couldn't read the paused session's processes: the process table can't be read");
       await page.close(); page = undefined;
       const blocked = await cli(["status"]);
@@ -471,7 +476,7 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
         page = await chrome.open(server!.address, { width: 1200, height: 1100 });
         await page.waitFor(`document.body.innerText.includes('Reply here and let Kiln carry on')`);
         expect(await page.evaluate(`${button(`Send reply & continue ${inSentence(h.engine.liveView()!.label)}`)}.disabled`)).toBe(true);
-        expect(await page.evaluate(`Boolean(${button("Copy terminal command")})`)).toBe(false);
+        expect(await page.evaluate(terminal("withheld"))).toBe(true);
         expect(await page.evaluate<string>("document.body.innerText")).toContain(stillRunning);
         await page.close(); page = undefined;
         const tracked = await cli(["status"]);
@@ -519,7 +524,7 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
       const send = button(`Send reply & continue ${inSentence(h.engine.liveView()!.label)}`);
       const acknowledge = button("I reviewed this message in the conversation");
       // The message and its acknowledgement come before both cards.
-      expect(await page.evaluate(`(() => { const ack = ${acknowledge}; const carry = ${send}; const terminal = Array.from(document.querySelectorAll('h2,h3')).find(h => h.textContent.includes('Start a fresh session in your terminal')); return !!ack && !!carry && !!terminal && !!(ack.compareDocumentPosition(carry) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(ack.compareDocumentPosition(terminal) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)).toBe(true);
+      expect(await page.evaluate(`(() => { const ack = ${acknowledge}; const carry = ${send}; const terminal = document.querySelector('[data-terminal=starts_new]'); return !!ack && !!carry && !!terminal && !!(ack.compareDocumentPosition(carry) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(ack.compareDocumentPosition(terminal) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)).toBe(true);
       expect(await page.evaluate(`${send}.disabled`)).toBe(true);
       await page.evaluate(`${acknowledge}.click()`);
       await page.waitFor(`!${send}.disabled`);

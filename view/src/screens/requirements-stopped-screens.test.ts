@@ -3,15 +3,11 @@
 // stage by its place and title, never as a phase or by its key, and each keeps the feedback card.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { expect, it } from "vitest";
 import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { headerState } from "../lib/progress.js";
-import Paused from "./Paused.svelte";
-import PausedHold from "./PausedHold.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
+import { headerOf } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 const buttons = (markup: string) => [...markup.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map(match => text(match[1]!));
@@ -34,7 +30,7 @@ const requirements = (refinement: RequirementsRow["state"]): RequirementsView =>
 });
 /** The sample run moved back into its requirements: no phase plan yet, and the refinement stage in the state given. */
 const inRequirements = (base: Snapshot, refinement: RequirementsRow["state"], current = true): Snapshot => {
-  const snapshot: Snapshot = { ...base, feature: { ...base.feature, phasesTotal: 0, phasesDone: 0 }, phases: [], requirements: requirements(refinement) };
+  const snapshot: Snapshot = { ...base, feature: { ...base.feature, phasesTotal: 0, phasesDone: 0 }, phases: [], estimates: { ...base.estimates, carryingOn: [] }, requirements: requirements(refinement) };
   delete snapshot.activities;
   if (current) snapshot.feature.currentPhaseId = KEY; else delete snapshot.feature.currentPhaseId;
   return snapshot;
@@ -43,55 +39,45 @@ const inRequirements = (base: Snapshot, refinement: RequirementsRow["state"], cu
 it("names the running stage, not a phase, in the terminal note and the settings (AC-STAGE-03)", () => {
   const snapshot = inRequirements(runningSnapshot(), "running");
   snapshot.current = { ...snapshot.current!, phaseId: KEY };
-  const shown = text(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+  const shown = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
   expect(shown).toContain("Ctrl+C there interrupts the current stage");
   expect(shown).toContain("Now · requirements stage 2 of 3");
-  expect(shown).toContain("A stage that has started keeps the model it started with.");
-  expect(shown).toContain("Where Kiln works Fixed for this PRD Worktree");
-  expect(shown).not.toContain("The same for every");
+  expect(shown).toContain("Branch Work on Set when the run started Kiln’s work lands on this branch, and is merged into the base branch. Feature branch");
   expect(shown).not.toMatch(AS_A_PHASE);
-  // With the connection lost, the header still names the stage by its title.
-  expect(headerState(snapshot, false, new Date(RUNNING_NOW))).toMatchObject({ kind: "interrupted", label: "Last known: Refine the PRD", facts: ["1 of 3 requirements stages done"] });
+  // With the connection lost, the header still names the stage.
+  expect(headerOf(renderPage({ snapshot, connected: false, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body)).toMatch(/^Last known: Running stage 2 /);
 });
 
-it("says which stage finished and which one Start launches when paused between stages (AC-STAGE-03, AC-STAGE-04)", () => {
+it("says which stage finished and which one Resume launches when paused between stages (AC-STAGE-03, AC-STAGE-04)", () => {
   const snapshot = inRequirements(pausedSnapshot(), "next", false);
-  const body = render(Paused, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body;
+  const body = renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body;
   const shown = text(body);
-  expect(shown).toContain("Paused after Write the PRD");
-  expect(shown).toContain("Next: Refine the PRD");
-  expect(shown).toContain("Write the PRD finished. Paused before the next stage.");
-  expect(shown).toMatch(/Write the PRD finished with its commit and push at [^.]*10:38 AM\. Nothing is running\./);
-  expect(shown).toContain("they apply to Refine the PRD.");
-  expect(buttons(body)).toContain("Start Refine the PRD");
+  expect(shown).toMatch(/Next · requirements stage 2 of 3 Refine the PRD [^]*Paused before Refine the PRD You asked Kiln to pause after Write the PRD\. It finished at [^.]*10:38 AM, committed and pushed\. Nothing is running\. Resume/);
+  expect(buttons(body)).toContain("Resume");
   expect(shown).not.toMatch(AS_A_PHASE);
   // Feedback is taken while paused, as at any time (AC-TALK-02).
-  expect(body).toContain("data-feedback");
-  expect(headerState(snapshot, true, new Date(RUNNING_NOW))).toMatchObject({ kind: "paused", label: "Paused", facts: ["1 of 3 requirements stages done"] });
+  expect(body).toContain(`data-message-field="feedback"`);
+  expect(headerOf(body)).toBe("Paused Waiting for you Resume the run");
 });
 
 it("names a stage paused partway by its place in the plan (AC-STAGE-03, AC-STAGE-04)", () => {
   const snapshot = inRequirements(pausedHoldSnapshot({ activityKey: KEY, label: "Refine the PRD" }), "needs_you");
   snapshot.needsYou = { ...snapshot.needsYou!, phaseId: KEY, phaseRecovery: { ...snapshot.needsYou!.phaseRecovery!, target: { ...snapshot.needsYou!.phaseRecovery!.target, phaseKey: KEY } } };
-  const body = render(PausedHold, { props: { snapshot, now: RUNNING_NOW, page: { key: KEY, draft: "", choice: false, unsent: false } } }).body;
+  const body = renderPage({ snapshot, now: RUNNING_NOW, page: { key: KEY, draft: "", choice: false, unsent: false } }).body;
   const shown = text(body);
-  expect(shown).toContain("Paused partway · requirements stage 2 of 3");
+  expect(shown).toContain("Paused · requirements stage 2 of 3");
   expect(body).toMatch(/<[^>]*class="[^"]*circle[^"]*"[^>]*>\s*R2\s*</);
   expect(shown).not.toMatch(AS_A_PHASE);
   expect(body).toContain("data-feedback");
-  expect(headerState(snapshot, true, new Date(RUNNING_NOW))).toMatchObject({ kind: "paused", label: "Paused in Refine the PRD" });
-  expect(headerState(snapshot, true, new Date(RUNNING_NOW)).facts[0]).toBe("1 of 3 requirements stages done");
+  expect(headerOf(body)).toBe("Paused in stage 2 Waiting for you Resume the run");
 });
 
-it("names the stage waiting for usage, and how to finish it yourself (AC-STAGE-03, AC-STAGE-04)", () => {
+it("names the stage waiting for usage, and never a phase (AC-STAGE-03, AC-STAGE-04)", () => {
   const snapshot = inRequirements(waitingSnapshot(), "waiting");
   snapshot.waiting = { ...snapshot.waiting!, phaseId: KEY };
-  const body = render(Waiting, { props: { snapshot, now: USAGE_LIMIT_NOW } }).body;
+  const body = renderPage({ snapshot, now: USAGE_LIMIT_NOW }).body;
   const shown = text(body);
-  expect(shown).toContain("Switch off to finish the stage yourself; Needs you then shows how.");
   expect(shown).not.toMatch(AS_A_PHASE);
-  expect(body).toContain("data-feedback");
-  const header = headerState(snapshot, true, new Date(USAGE_LIMIT_NOW));
-  expect(header).toMatchObject({ kind: "waiting", label: "Waiting for usage" });
-  expect(header.facts[0]).toBe("Requirements stage 2 of 3 · Refine the PRD");
+  expect(body).toMatch(/data-work-card="waiting"[\s\S]*data-message-field="feedback"/);
+  expect(headerOf(body)).toMatch(/^Waiting for usage /);
 });

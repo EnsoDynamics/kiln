@@ -47,7 +47,8 @@ describe("Codex command evidence compatibility notice (AC-AGENT-04)", () => {
     work = codexWorkFixture(); Object.assign(h.tools, { codex: work.options.executable }); work.configureEnvironment(h.env);
     work.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, version: "0.167.0" }); h.engine.close();
     const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, h.engine.paths.prdDirectoryFromRoot);
-    h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: async () => [] } });
+    const options: ConstructorParameters<typeof Engine>[0] = { prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: async () => [] } };
+    h.engine = new Engine(options);
     await runPrdOn(h.engine);
     expect(await h.engine.changeSettings({ developmentDeployments: { enabled: true, targets: [{ target, confirmedTarget: target, confirmedNonProduction: true }] } })).toMatchObject({ ok: true });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled();
@@ -115,6 +116,30 @@ describe("Codex command evidence compatibility notice (AC-AGENT-04)", () => {
     expect(h.engine.record.compatibility).toBeUndefined();
     expect(readPrdRecord(h.stateDirectory)!.compatibility).toBeUndefined();
     expect(buildSnapshot(h.engine)).not.toHaveProperty("compatibility");
+
+    // The phase's newest session can't be read: its older one's commands are still listed.
+    const facts = h.engine.record.phases["1"]!; facts.sessionIds.push("other-session");
+    const partial = await h.engine.deliveryReadStatus();
+    expect(partial.availableCommandEvidence).toEqual(otherVersion.availableCommandEvidence);
+    expect(partial).toHaveProperty("commandEvidenceError", expect.stringMatching(/^other-session: /));
+
+    // A read still going at the deadline, or still cleaning up after it, holds back only the rest of
+    // the list. The phase's newest session is read first, then its older ones, then other activities'.
+    const engine = h.engine as unknown as { deliveryCommands(id: string, ...rest: unknown[]): Promise<unknown[]> };
+    const readCommands = engine.deliveryCommands.bind(h.engine);
+    engine.deliveryCommands = (id, ...rest) => id === "other-session" ? new Promise(() => {}) : readCommands(id, ...rest);
+    options.deliveryEvidenceWaitMs = 2_000;
+    const usable = { executionId: h.engine.record.executionId, revision: otherVersion.revision, documentsDigest: expect.any(String) };
+    const problem = "Kiln stopped reading command history after 2 seconds, at session other-session, 2 of 2.";
+    facts.sessionIds.reverse();
+    const late = await h.engine.deliveryReadStatus();
+    expect(late).toMatchObject({ ...usable, commandEvidenceError: problem });
+    expect(late.availableCommandEvidence).toEqual(otherVersion.availableCommandEvidence);
+    facts.sessionIds = facts.sessionIds.filter(id => id !== "other-session");
+    h.engine.record.phases["0"] = { sessionIds: ["other-session"], finishedByPerson: false, repositories: {} };
+    const earlierPhase = await h.engine.deliveryReadStatus();
+    expect(earlierPhase).toMatchObject({ ...usable, commandEvidenceError: problem });
+    expect(earlierPhase.availableCommandEvidence).toEqual(otherVersion.availableCommandEvidence);
   });
 });
 

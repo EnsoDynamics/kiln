@@ -3,10 +3,11 @@
   // earlier conversation, so it starts a new session given the person's optional reply, the
   // agent's last message and the phase's work, and says why the conversation can't be reopened.
   import BusyStatus from "./BusyStatus.svelte";
+  import TerminalCommand from "./TerminalCommand.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ReopenCheck } from "../../../src/engine/reopen-check.js";
   import { defectWords, reopenSentence } from "../../../src/engine/reopen-check.js";
-  import { workLine } from "../lib/restart.js";
+  import { workLine } from "../../../src/engine/stop-words.js";
 
   type NeedsYou = NonNullable<Snapshot["needsYou"]>;
   let { agent, activity, work, reopen, control, draft = $bindable(""), pending, checking, disabled, reason, onpress, oncheck, unique = false }: {
@@ -34,7 +35,7 @@
     <strong>Why the earlier conversation can't be reopened</strong>
     {#if reopen.reason === "unsafe"}
       <span>Kiln won't hand the saved conversation back to an agent to act on unattended, because <code>{reopen.path}</code> {defectWords(reopen.defects ?? [])}.{#if reopen.fixCommand}{" "}To remove their access, run this, then check again:{/if}</span>
-      {#if reopen.fixCommand}<code class="command">{reopen.fixCommand}</code>{/if}
+      {#if reopen.fixCommand}<TerminalCommand command={reopen.fixCommand} />{/if}
     {:else if reopen.reason === "not_a_file"}<span>The saved conversation isn't an ordinary file: <code>{reopen.path}</code>.</span>
     {:else if reopen.reason === "missing"}<span>Claude Code has no saved conversation for this session.</span>
     {:else if reopen.reason === "no_messages"}<span>The saved conversation has no messages Kiln can reopen.</span>
@@ -48,10 +49,10 @@
 
 <style>
   .carry { gap: 14px; min-width: 0; }
-  h2 { margin: 0; font-size: 20px; line-height: 1.35; }
-  p { margin: 0; color: var(--muted); line-height: 1.6; }
+  h2 { margin: 0; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
+  p { margin: 0; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
   .work { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .work li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 13.5px; }
+  .work li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 13.5px; overflow-wrap: anywhere; }
   .work li span:first-child { color: var(--dim); }
   .note-field { font-size: 13.5px; color: var(--muted); }
   .optional { color: var(--dim); }
@@ -61,6 +62,5 @@
   .why { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 12.5px; line-height: 1.6; color: var(--dim); overflow-wrap: anywhere; }
   .why strong { color: var(--muted); font-weight: 600; }
   .why code { font-family: var(--mono); font-size: 12px; color: var(--text); }
-  .command { display: block; padding: 8px 10px; background: var(--deep); border: 1px solid var(--line); border-radius: 8px; }
   .reason { font-size: 12.5px; color: var(--amber); }
 </style>

@@ -118,3 +118,16 @@ it("says a pushed plan waits for kiln continue, apart from a push that was inter
   expect(afterDeliveryText(after(true), false)).toBe("Pushing the plan: pushed. Run kiln continue to have Kiln check for new phases again and start the build.");
   expect(afterDeliveryText(after(), false)).toBe("Pushing the plan, interrupted: resume with kiln continue.");
 });
+
+describe("the merge in kiln status's text, before a merge session exists (Kiln Follow Your Run UI AC-JOURNEY-04, AC-CLI-01)", () => {
+  type After = NonNullable<Parameters<typeof afterDeliveryText>[0]>;
+  const after = (...states: string[]) => ({ pullRequests: states.map((state, at) => ({ repository: at ? "api" : "web", number: 218 + at, state, readAt: "2026-12-23T14:00:00Z", ...(state === "merged" ? { mergedAt: "2026-12-23T13:00:00Z", mergeCommit: "a".repeat(40) } : {}) })), offer: { kind: "offered", available: true, note: "It merges them." } }) as unknown as After;
+  it("says Needs you with what to merge or reopen, as the header does", () => {
+    expect(afterDeliveryText(after("open"), false, "Needs you")).toBe("Needs you: merge #218.\nMerge with the agent: It merges them. Run kiln merge to start it.");
+    expect(afterDeliveryText(after("merged", "open"), true, "Needs you")).toMatch(/^Needs you: merge api #219\./);
+    expect(afterDeliveryText(after("open", "closed"), true, "Needs you")).toMatch(/^Needs you: reopen api #219\./);
+  });
+  it("says it is merging while Kiln is about to merge by itself", () => {
+    expect(afterDeliveryText(after("open"), false, "Merging")).toBe("Merging: Kiln starts the merge session by itself.");
+  });
+});

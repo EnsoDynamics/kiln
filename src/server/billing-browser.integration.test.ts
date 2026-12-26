@@ -108,20 +108,20 @@ describe("Claude billing browser controls", () => {
     h.engine.record.pause.requestedAt = new Date().toISOString(); // Existing pending pause is part of the displayed control token.
     const page = await open(mode === "verify" ? 360 : 1280);
     const button = (label: string) => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
-    const reply = button("Send reply & resume Phase 1"); const resume = button("Have Kiln resume Phase 1"); // A phase that built nothing shows Check Phase 1 anyway in place of its checks (run restart AC-CASE-03).
-    const verify = `[...document.querySelectorAll('button')].find(b => ["Check Phase 1 again", "Check Phase 1 anyway"].includes(b.textContent.trim()))`;
+    // One button resumes, named for what it sends (Kiln Follow Your Run UI AC-STOP-01).
+    const resume = `document.querySelector('[data-resume]')`; const verify = `document.querySelector('[data-check-again]')`;
     await page.waitFor(`document.querySelector('textarea')`);
     await page.evaluate(`(() => { const field = document.querySelector('textarea'); field.value = 'Preserve this unsent draft'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await page.waitFor(`${reply}.disabled && ${resume}.disabled`);
+    await page.waitFor(`${resume}.textContent.trim() === 'Send and resume' && ${resume}.disabled`);
     expect(await page.evaluate(`${verify}.disabled`)).toBe(false);
-    await page.evaluate(`${reply}.click(); ${resume}.click()`); expect(h.claudeCalls()).toHaveLength(1);
-    await page.evaluate(`${verify}.click()`); await page.waitFor(`document.body.textContent.includes('failing check')`);
+    await page.evaluate(`${resume}.click()`); expect(h.claudeCalls()).toHaveLength(1);
+    await page.evaluate(`${verify}.click()`); await page.waitFor(`document.querySelector('[data-stop-ways]').textContent.includes('Nothing has changed.')`);
     expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.engine.latestSession("1")!.sessionId).toBe(original.sessionId);
     expect(await page.evaluate(`document.querySelector('textarea').value`)).toBe("Preserve this unsent draft");
     writeFileSync(`/tmp/kiln-billing-resume-held-${mode === "verify" ? 360 : 1280}.png`, await page.screenshot());
     await page.evaluate(`${recheck}.click()`); await page.waitFor(`!${recheck}.disabled`);
     expect(await page.evaluate(`${resume}.disabled`)).toBe(true); expect(h.claudeCalls()).toHaveLength(1);
-    await clickChoice(page); await page.waitFor(`!${reply}.disabled && !${resume}.disabled`);
+    await clickChoice(page); await page.waitFor(`!${resume}.disabled`);
     expect(h.claudeCalls()).toHaveLength(1); // Approval itself never resumes or sends the draft.
     const phase = "docs/prds/customer-returns/phase-1-return-intake.md"; const file = join(h.engine.worktreePath, phase);
     writeFileSync(file, readFileSync(file, "utf8").replace("\n", "\n\n**Closed:** 2026-10-26\n"));
@@ -200,7 +200,7 @@ describe("Claude billing browser controls", () => {
     expect(await narrow.evaluate(`${choiceBox}.checked`)).toBe(true);
     // Each page observes its own SSE disconnect; the narrow page cannot synchronize the wide page.
     await page.waitFor(`document.body.innerText.includes('Disconnected from Kiln') && ${recheck}.disabled`);
-    expect(await page.evaluate(`document.querySelector('#refined').disabled`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('[data-start] .refined input').matches(':disabled')`)).toBe(true);
   });
   it("keeps unavailable optional billing neutral and recheck separate from approval, with bounded API validation", async () => {
     h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "unrecognised"; await h.engine.refreshBilling(); const page = await open();
@@ -315,7 +315,7 @@ describe("Claude billing browser controls", () => {
     h.env.KILN_STANDIN_API_ORG = "fixture-api-payer";
     const off = h.engine.onChange(() => { if (h!.engine.record.setupCompletedAt) h!.env.ANTHROPIC_API_KEY = "held-browser-canary"; });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled(); off();
-    await page.waitFor(`document.body.textContent.includes('The next AI launch is held for review') && ${review}.querySelector('input')`);
+    await page.waitFor(`document.querySelector('[data-stop-found] h3')?.textContent === 'Billing needs a decision' && ${review}.querySelector('input')`);
     expect(h.claudeCalls()).toHaveLength(0);
     // The hold names the account's card and what to do there, and nothing sends the person to review spending (AC-BILL-01).
     const held = await page.evaluate<string>(`document.body.textContent`);

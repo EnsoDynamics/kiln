@@ -242,6 +242,8 @@ Superseded in part by: `docs/prds/kiln-codex-support/kiln-codex-support-technica
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Exit Kiln (on a finished run the waiting screen also offers Exit Kiln).
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Card (a card on the run page).
+
 Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Snapshot ("Needs you on screen", the Disconnected rules)
 
 The three drawn screens are built from their mockups' HTML, which is their specification. The rest:

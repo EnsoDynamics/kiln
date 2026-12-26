@@ -73,6 +73,8 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §After-Delivery Activities, "At the stop" (a merge stop never offers Mark complete).
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Going On Without a Fix (only after a check the person asked for, and also after one that couldn't finish).
+
 A stop records the identity of its latest check run:
 
 ```
@@ -142,6 +144,8 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Mark Complete (at a **Nothing holds the run** stop the offer is Continue anyway with effect `continued`, even after a pull request session ran, so waiving it never completes the run).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (Check again and Mark complete) (a requirements stage completes through its own judgement, pushing the feature branch unless the push was waived, not through `recordDone`).
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Going On Without a Fix (a check that can't finish no longer refuses the press).
 
 Under the exclusive checking boundary, held from admission until the record write or refusal:
 
@@ -251,6 +255,8 @@ Superseded in part by: [Kiln Run Restart technical design](../kiln-run-restart/k
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop and §Display Contract (Mark complete's label, placement and sentence at a preflight stop).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Snapshot (for a phase that hasn't started, the hand-back page's terminal card is **Start a fresh session in your terminal** also while its current choice isn't the one its saved conversation ran on).
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Going On Without a Fix (the choice's names, where it stands, and a question before anything is waived).
 
 Build arrangement and wording from the approved mockup.
 

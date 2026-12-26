@@ -7,10 +7,9 @@
   import type { ChoiceView } from "../../../src/engine/activity-models.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { StoppedAuditView } from "../../../src/engine/stopped-audit.js";
-  import { pickerUsage } from "../lib/accounts.js";
   import { previewAuditAgain, runAuditAgain, type AuditChoice } from "../lib/api.js";
   import { auditName, auditWorkLine, notReopened, runAgainSentence, unplacedPhases } from "../lib/audit-again.js";
-  import { choiceLine, rowEditorAgents } from "../lib/models.js";
+  import { choiceLine, rowEditorAgents, rowPickerUsage, type PickedModel } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import BusyStatus from "./BusyStatus.svelte";
   import ModelEditor from "./ModelEditor.svelte";
@@ -20,16 +19,16 @@
     snapshot: Snapshot; audit: StoppedAuditView; control: NonNullable<StoppedAuditView["runAgain"]>; disabled: boolean; starting?: boolean;
   } = $props();
   const { config } = viewContext();
-  type Draft = { agentId: string; value: string; effort?: string };
   let open = $state(false);
-  let draft = $state<Draft>({ agentId: "", value: "" });
+  let draft = $state<PickedModel>({ agentId: "", value: "" });
   let pick = $state<AuditChoice | undefined>(undefined);
   let preview = $state<{ choice?: ChoiceView | undefined; available: boolean; reason?: string | undefined } | undefined>(undefined);
   let note = $state("");
   let reason = $state<string | undefined>(undefined);
 
   const editorAgents = $derived(rowEditorAgents(snapshot.agents));
-  const usage = $derived(pickerUsage(snapshot.agents, snapshot.accounts, snapshot.settings.models));
+  const usage = $derived(rowPickerUsage(snapshot));
+  const startOf = (agentId: string) => { const start = snapshot.modelsTab.starts.audits?.[agentId as keyof Snapshot["modelsTab"]["starts"]["audits"]]; return start ? { value: start.model, effort: start.effort } : undefined; };
   const name = $derived(auditName(audit));
   const why = $derived(notReopened(audit));
   const shown = $derived(pick ? preview?.choice : control.runsOn);
@@ -37,7 +36,7 @@
   const unavailable = $derived(pick ? preview?.reason : control.reason);
   const noChoice = $derived(!draft.value || draft.agentId === "antigravity" && !!editorAgents.find(agent => agent.agentId === "antigravity")?.problem);
 
-  const draftOf = (choice: ChoiceView): Draft => ({ agentId: choice.agentId, value: choice.agentId === "cursor" && choice.parameters ? cursorKey({ agentId: "cursor", model: choice.model, parameters: choice.parameters }) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) });
+  const draftOf = (choice: ChoiceView): PickedModel => ({ agentId: choice.agentId, value: choice.agentId === "cursor" && choice.parameters ? cursorKey({ agentId: "cursor", model: choice.model, parameters: choice.parameters }) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) });
   function change() { draft = draftOf(shown ?? control.runsOn); open = true; }
   function done() {
     const current = draftOf(control.runsOn);
@@ -69,19 +68,19 @@
   }
 </script>
 
-<section class="card run-again" aria-label="Have Kiln run the audit again" data-run-audit-again>
-  <h2>Have Kiln run the audit again</h2>
+<section class="run-again" aria-label="Have Kiln run the audit again" data-run-audit-again>
+  <h3>Have Kiln run the audit again</h3>
   <p>{runAgainSentence(audit)}</p>
   <dl class="rows">
     <div><dt>The audit's work so far</dt><dd data-audit-work>{auditWorkLine(audit.work)}{#each unplacedPhases(audit.work) as problem (problem)}<span class="unplaced">{problem}</span>{/each}</dd></div>
     <div><dt>It will run on</dt><dd class="on"><span data-runs-on>{shown ? choiceLine(shown) : preview ? "This choice can't be used" : "Checking this choice…"}</span>{#if !open}<button type="button" class="link" disabled={disabled || starting} onclick={change}>Change</button>{/if}</dd></div>
   </dl>
   {#if open}
-    <ModelEditor agents={editorAgents} agentId={draft.agentId} value={draft.value} effort={draft.effort} label="Audit model" title="This audit" {usage} disabled={disabled || starting} onchange={(choice) => (draft = choice)}>
-      {#snippet actions()}
+    <ModelEditor agents={editorAgents} agentId={draft.agentId} value={draft.value} effort={draft.effort} title="Model for this audit" {usage} {startOf} disabled={disabled || starting} onpick={(choice) => (draft = choice)}>
+      <div class="picked">
         <button type="button" class="button small" disabled={disabled || starting || noChoice} onclick={done}>Done</button>
         <button type="button" class="button small" onclick={() => { open = false; }}>Cancel</button>
-      {/snippet}
+      </div>
     </ModelEditor>
   {/if}
   <label class="note-field"><span>A note for the new session (optional)</span><textarea rows="3" maxlength={4000} disabled={disabled || starting} bind:value={note}></textarea></label>
@@ -93,8 +92,8 @@
 </section>
 
 <style>
-  .run-again { gap: 16px; min-width: 0; }
-  h2 { margin: 0; font-size: 20px; line-height: 1.35; }
+  .run-again { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  h3 { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 600; color: var(--text); }
   p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; text-wrap: pretty; }
   .rows { margin: 0; border-top: 1px solid var(--line); }
   .rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -104,6 +103,7 @@
   .on { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
   .link { padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .link:disabled { opacity: 0.4; cursor: not-allowed; }
+  .picked { display: flex; flex-wrap: wrap; gap: 10px; }
   .note-field { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--muted); }
   textarea { width: 100%; box-sizing: border-box; resize: vertical; font-family: var(--sans); font-size: 14.5px; line-height: 1.6; color: var(--text); background: var(--deep); border: 1px solid var(--line-stronger); border-radius: 12px; padding: 12px 14px; }
   .button { align-self: flex-start; white-space: normal; }

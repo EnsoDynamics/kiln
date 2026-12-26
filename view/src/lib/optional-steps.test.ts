@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { auditLoopsView } from "../../../src/test-support/sample-snapshots.js";
-import { answered, auditsCanRun, offLine, PHASE_STEPS, skipQuestion, toggled, underWayLine } from "./optional-steps.js";
+import { answered, auditsCanRun, offLine, OPTIONAL_STEPS, skipQuestion, toggled, underWayLine } from "./optional-steps.js";
 
-describe("Each implementation phase runs (Kiln Optional Implementation Steps AC-STEPS-01)", () => {
-  it("lists a phase's six steps in order, three of them fixed", () => {
-    expect(PHASE_STEPS.map(step => step.name)).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"]);
-    expect(PHASE_STEPS.filter(step => step.fixed).map(step => step.name)).toEqual(["Build", "Test & commit", "Push"]);
+describe("Extra steps in each phase (Kiln Follow Your Run UI AC-SETTINGS-01; Kiln Optional Implementation Steps AC-STEPS-01)", () => {
+  it("lists the three steps a phase can leave out, in the order it runs them", () => {
+    expect(OPTIONAL_STEPS.map(step => step.name)).toEqual(["Deliverable review", "Test hardening", "Refactor pass"]);
     // No step shows an estimate of the time it takes.
-    expect(PHASE_STEPS.map(step => (step.fixed ? "" : step.what)).join(" ")).not.toMatch(/\b(longest|minutes?|hours?|time)\b/i);
+    expect(OPTIONAL_STEPS.map(step => step.what).join(" ")).not.toMatch(/\b(longest|minutes?|hours?|time)\b/i);
   });
 });
 
@@ -21,6 +20,13 @@ describe("the line under a step that is off follows whether its audit can still 
     expect(offLine("testHardening", neither)).toBe("Skipped. Each phase still writes its tests, and the full suite must pass before it commits. Nothing strengthens the tests later.");
     expect(offLine("refactorPass", both)).toBe(offLine("refactorPass", neither));
     expect(offLine("refactorPass", both)).toBe("Skipped. Nothing tidies this code later.");
+  });
+
+  it("says, while the last audit allowed is under way, that nothing checks a phase built after it (Kiln Follow Your Run UI AC-SETTINGS-01)", () => {
+    const last = { delivery: "last", test: "last" } as const;
+    expect(offLine("deliverableReview", last)).toBe("Skipped. The delivery audit under way is the last one, so nothing checks a phase built after it against the acceptance criteria.");
+    expect(offLine("testHardening", last)).toBe("Skipped. The test audit under way is the last one, so nothing strengthens the tests of a phase built after it.");
+    expect(skipQuestion("last").body).toContain("The delivery audit under way is the last one");
   });
 
   it("follows each step's own audit when one can still run and the other cannot", () => {
@@ -37,6 +43,11 @@ describe("the line under a step that is off follows whether its audit can still 
     expect(auditsCanRun({ auditLoops: auditLoopsView({ delivery: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, test: { used: 0, limit: 0, closed: true, floor: 0, skipped: true } }) })).toEqual({ delivery: false, test: false });
     expect(auditsCanRun({ auditLoops: auditLoopsView({ delivery: { used: 0, limit: 0, closed: true, floor: 0, skipped: true } }) })).toEqual({ delivery: false, test: true });
     expect(auditsCanRun({ auditLoops: auditLoopsView({ test: { used: 2, limit: 2, closed: true, floor: 2, skipped: false } }) })).toEqual({ delivery: true, test: false });
+    // One under way at its limit is the last, and new phases on offer count theirs from none (Kiln Follow Your Run UI AC-SETTINGS-01).
+    const used = { used: 4, limit: 4, closed: true, floor: 4, skipped: false };
+    const last = { auditLoops: auditLoopsView({ delivery: { ...used, underWay: true }, test: used }) };
+    expect(auditsCanRun(last)).toEqual({ delivery: "last", test: false });
+    expect(auditsCanRun({ ...last, settingsRows: { newPhases: true } })).toEqual({ delivery: true, test: true });
     // Before a snapshot carries the loops, from the limits shown: the defaults of 4.
     expect(auditsCanRun({})).toEqual({ delivery: true, test: true });
   });
@@ -62,7 +73,8 @@ describe("the question before deliverable review is skipped (AC-STEPS-04)", () =
 });
 
 describe("the line while a phase is under way (AC-STEPS-05)", () => {
-  it("says a change applies from the next phase and names the phase under way", () => {
-    expect(underWayLine({ id: "3", title: "Carrier label purchase" })).toBe("A change applies from the next phase to start. Phase 3 keeps the steps it started with.");
+  it("says a change applies from the next phase and names each phase under way", () => {
+    expect(underWayLine(["3"])).toBe("A change applies from the next phase to start. Phase 3 keeps the steps it started with.");
+    expect(underWayLine(["3", "4"])).toBe("A change applies from the next phase to start. Phases 3 and 4 keep the steps they started with.");
   });
 });

@@ -9,13 +9,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
-import { reviewCodexFixtureWarning, writeModelDefaults } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine, type EngineOptions } from "./engine.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
-import { buildSnapshot, claudeCommand, codexCommand, type PhaseView } from "./snapshot.js";
+import { buildSnapshot, type PhaseView } from "./snapshot.js";
+import { claudeCommand, codexCommand } from "./terminal-commands.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot, statusProjection } from "../control/projection.js";
@@ -77,6 +78,13 @@ describe("Kiln checks every agent the run can use before Start (AC-AGENTS-01)", 
     expect(h.claudeCalls()).toEqual([]);
     expect(agentEntry(h.engine, "codex")).toMatchObject({ installed: false, neededBy: { activities: ["Phase 2b"], fallbackOnly: false }, readinessErrors: [expect.stringContaining("Codex is not on PATH")] });
     expect(buildSnapshot(h.engine).settings.models.problem).toBe((answer as { reason: string }).reason);
+    // Said once, not again for the row whose choice names it.
+    expect(buildSnapshot(h.engine).settings.models.otherHolds).toBeUndefined();
+    // A second agent that isn't ready is said beside the first (Kiln Follow Your Run UI AC-START-07).
+    writeSettings(h.env, { rows: { ...CODEX_MECHANICAL, audits: { first: { agentId: "cursor", model: "composer-2.5", parameters: {} }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } });
+    h.engine.modelChoicesChanged();
+    const { problem, otherHolds } = buildSnapshot(h.engine).settings.models;
+    expect([problem, ...otherHolds ?? []]).toEqual([expect.stringMatching(/^Codex isn't ready: .* Needed by Phase 2b\.$/), expect.stringMatching(/^Cursor CLI isn't ready: .*Needed by the delivery audit/)]);
   });
 
   it("keeps Start available, with the warning, when only a fallback names an agent that isn't installed", async () => {
@@ -284,8 +292,14 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     expect(row(s.h.engine, "1").model).toMatchObject({ state: "will_run_on", choice: { model: "sonnet", effort: "low" } });
     // A weekly Opus window at 100% doesn't count for Sonnet; no counted limit at 100% ends the wait.
     const opusWeek = { ...usageRow("weekly_all", 100), scope: { by: "model" as const, name: "opus" } };
-    s.claude.deliver(signedIn([opusWeek, usageRow("session", 100)]));
+    const resetsAt = new Date(Date.now() + 5_400_000).toISOString();
+    s.claude.deliver(signedIn([opusWeek, usageRow("session", 100, resetsAt)]));
     expect(s.h.engine.waitingPhaseKey()).toBe("1");
+    // That one began before the refusal, so Kiln asks for another.
+    await waitFor(() => s.claude.waiting);
+    s.claude.deliver(signedIn([opusWeek, usageRow("session", 100, resetsAt)]));
+    // The limit that holds the new choice, not the one that refused the old (Kiln Follow Your Run UI AC-STOP-04).
+    expect(buildSnapshot(s.h.engine).work![0]!.wait).toMatchObject({ limit: { label: "5-hour window", resetsAt, automaticResume: { at: new Date(Date.parse(resetsAt) + 60_000).toISOString() } }, resumeNow: true });
     expect(s.h.claudeCalls()).toHaveLength(1);
     s.claude.queue(signedIn([opusWeek, usageRow("session", 10)]), signedIn([usageRow("session", 10)]), signedIn([usageRow("session", 10)]));
     void s.claude.refreshAccount();
@@ -318,7 +332,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
 
   afterSettledClaudeRefusal("gives the person's reply to a new session on the current choice, and withdraws the reopen command once the choice changes", async () => {
     const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600), landingSession("src/one.txt")], { withCodex: true });
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     const refused = h.engine.latestSession("1")!;
@@ -335,6 +349,8 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     const stop = buildSnapshot(h.engine).needsYou!;
     expect(stop.resumeCommand).toBeUndefined();
     expect(stop.freshSessionCommand).toBe(codexCommand(h.engine.sessionFolder));
+    // The account to change is still that of the agent whose limit is used up (Kiln Follow Your Run UI AC-STOP-04).
+    expect(buildSnapshot(h.engine).work![0]!.terminal).toMatchObject({ command: expect.stringContaining("codex"), also: { command: "claude auth login" } });
     // `kiln handoff` says why it returns no reopen command, and gives the fresh-session instructions.
     const handoff = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), refused.sessionId, h.env, h.engine);
     expect(handoff.data).toMatchObject({ resume_command: null, resume_argv: null, reason: expect.stringContaining("isn't reopened"), fresh_session_instructions: { command: expect.stringContaining("codex") } });
@@ -362,7 +378,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
   afterSettledClaudeRefusal("withdraws `kiln handoff`'s reopen command with Kiln not running after a Model defaults or tier change made once Kiln stopped", async () => {
     const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)], { withCodex: true });
     await waitFor(() => !h.engine.readers.codex.state.pending);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     const refused = h.engine.latestSession("1")!;
@@ -389,7 +405,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
 
   it("launches nothing while a session's history exists but can't be read, and stops with the reason", async () => {
     const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)]);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     const refused = h.engine.latestSession("1")!;
     // The session is recorded as a Codex one whose thread Kiln can't reach: Codex isn't installed.
@@ -434,6 +450,20 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
 });
 
 describe("a Codex wait before the start (AC-PICK-07, AC-AGENTS-04)", () => {
+  it("says when the limit of the agent the work moved to resets (Kiln Follow Your Run UI AC-STOP-04)", async () => {
+    const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)], { withCodex: true });
+    await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    expect(h.engine.waitingPhaseKey()).toBe("1");
+    writeModelDefaults(h.env, { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } } });
+    h.engine.modelChoicesChanged();
+    const wait = () => buildSnapshot(h.engine).work![0]!.wait!;
+    const resets = Math.floor(Date.now() / 1000) + 9_000;
+    codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: false, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: resets } } } } });
+    await h.engine.refreshAgents(); await h.engine.settled();
+    expect(h.engine.waitingPhaseKey()).toBe("1");
+    expect(wait()).toMatchObject({ agent: "Codex", moved: true, limit: { agentId: "codex", resetsAt: new Date(resets * 1000).toISOString(), resetPassed: false } });
+  });
+
   it("resumes the submitted Codex turn on its conversation once when usage is allowed", async () => {
     const h = await fixture([], { withCodex: true });
     const set = (value: Record<string, unknown>) => codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usageRefusal: true, ...value });

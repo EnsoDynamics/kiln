@@ -36,15 +36,17 @@ import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import type { CommandResult, Engine, ExitNotice, SettingsChange as RunSettingsChange } from "../engine/engine.js";
 import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
 import { startFromChoice } from "../engine/finished-start-from.js";
+import { modelsTable, NEW_PHASES_ON_THESE } from "../engine/models-tab.js";
 import { buildSnapshot, labelledExecution, labelledPlanCheck, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { NewerSchemaError } from "../state/records.js";
 import { cursorChoice, cursorKey } from "../models/cursor-choice.js";
 import { DEFAULTS_ROWS, type DefaultsRow, type FamilyChoice, type ModelChoice } from "../models/model-defaults.js";
 import type { ModelTarget } from "../engine/engine.js";
-import { editSkillChoice, type SkillChange, saveSettings, settingsView, useDefaults, type Refusal, type SettingsViewName } from "../models/model-defaults-edit.js";
+import { editSkillChoice, rowStarts, saveAsDefaults, type SkillChange, saveSettings, settingsView, useDefaults, type Refusal, type SettingsViewName } from "../models/model-defaults-edit.js";
 import type { RowChange, SaveTarget, SettingsChange } from "../models/settings-change.js";
-import { namesAuditsFirstChoice } from "../models/audits-row.js";
+import type { PlanEntryRow } from "../models/plan-entries.js";
+import { ROW_NAMES } from "../models/model-rows.js";
 import { AuditRefusal } from "../audit/contracts.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { homeMessageOf, type HomeLink } from "../home/home-link.js";
@@ -120,6 +122,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const { port, folderName } = options;
   // The holder: every route, stream and projection reads the engine through this one binding.
   let engine = options.engine;
+  // A run from source material changes its name once its PRD is written.
+  const name = () => engine.record.origin ? engine.paths.featureName : options.featureName;
   let documents = options.documents;
   // The package's dist/view, from the compiled server in dist/ or its source in src/.
   const viewDirectory = options.viewDirectory ?? fileURLToPath(new URL("../../dist/view/", import.meta.url));
@@ -129,7 +133,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   let closing = false;
   const snapshot = (): Snapshot => {
     // Read once: the run's status line over this view says whether it works, for its exit control too.
-    const view = engine.readingWork(() => buildSnapshot(engine, documents ?? engine.resetDocuments()), built => runLine(engine, built).working);
+    const view = engine.readingWork(() => buildSnapshot(engine, engine.resetDocuments() ?? documents), built => runLine(engine, built).working);
     const controls = engine.controlView();
     if (view.requirements?.review) view.requirements.review.resumeAvailable = controls.controls.some(action => action.name === "resume" && action.available);
     const link = options.homeLink?.view();
@@ -144,9 +148,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   };
   /** The engine's readings of whether the run is working and what it is doing, from the run's status `line`, so the exit page, its modes and the home agree. */
   const probe = (target: Engine) => {
-    target.workingProbe = () => runLine(target, buildSnapshot(target, documents ?? target.resetDocuments())).working;
+    target.workingProbe = () => runLine(target, buildSnapshot(target, target.resetDocuments() ?? documents)).working;
     target.doingProbe = () => {
-      const line = runLine(target, target.readingWork(() => buildSnapshot(target, documents ?? target.resetDocuments()), built => runLine(target, built).working));
+      const line = runLine(target, target.readingWork(() => buildSnapshot(target, target.resetDocuments() ?? documents), built => runLine(target, built).working));
       return (line.doing ?? (line.unconfirmed ? undefined : named(line.going_on)))?.text;
     };
     target.startedByLiveHome = () => options.homeLink?.startedByLiveHome ?? false;
@@ -184,6 +188,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   let offExitWatch = watchExit(engine);
   /** Each open event stream's subscriptions, moved to a new engine by a reset. */
   const subscriptions = new Map<SSEStreamingApi, { bind: () => () => void; off: () => void; send: () => void }>();
+  /** Counts up with each snapshot and each answer, so a page can tell that an answer arrived after a snapshot written later. */
+  let statusOrder = 0;
 
   const app = new Hono();
   app.onError((error, c) => c.json({ ok: false, reason: error instanceof NewerSchemaError ? error.message : "Kiln could not read the requested state." }, error instanceof NewerSchemaError ? 409 : 500));
@@ -200,6 +206,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     await next();
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
+    if (c.req.method !== "GET") c.res.headers.set("X-Kiln-Order", String(++statusOrder));
     if (c.req.path === `/${folderName}/stakeholder-review` || c.req.path === `/${folderName}/technical-design-overview`) c.res.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   });
 
@@ -228,7 +235,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!options.homeLink) return c.json({ ok: false, code: "control_unavailable", reason: "This run follows no home screen." }, 409);
     const accepted = options.homeLink.receive(message);
     followHomeExit();
-    const view = engine.readingWork(() => buildSnapshot(engine, documents ?? engine.resetDocuments()), built => runLine(engine, built).working);
+    const view = engine.readingWork(() => buildSnapshot(engine, engine.resetDocuments() ?? documents), built => runLine(engine, built).working);
     const line = runLine(engine, view);
     return c.json({ ok: true, accepted, working: line.working || engine.phaseWorking || engine.workingBehindWait, held: line.held });
   });
@@ -385,7 +392,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         pending = undefined;
         if (closing || !streams.has(stream)) return;
         lastSent = Date.now();
-        void stream.writeSSE({ event: "snapshot", data: JSON.stringify(snapshot()) });
+        void stream.writeSSE({ event: "snapshot", id: String(++statusOrder), data: JSON.stringify(snapshot()) });
       };
       const onChange = () => {
         if (closing || pending) return;
@@ -445,6 +452,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "", 10) || 200, 1), 1000);
     const earlier = Number.isFinite(before) ? lines.filter((line) => line.line < before) : lines;
     return c.json({ lines: earlier.slice(-limit), total: lines.length });
+  });
+
+  // The steps and commits of work at rest, for its session page (Kiln Follow Your Run UI AC-SESSION-01).
+  app.get("/api/work/:key/record", async (c) => {
+    const found = await engine.workRecord(c.req.param("key"), c.req.query("executionId"));
+    return found ? c.json(found) : refuse(c, 404, "No work with that identity belongs to this execution.");
   });
 
   app.post("/api/live/message", async c => {
@@ -529,6 +542,21 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   });
   runPauseRoute("/api/live/pause-run", "pause-run");
   runPauseRoute("/api/live/cancel-pause-run", "cancel-pause-run");
+  // Resume them all (Kiln Follow Your Run UI AC-PAUSE-03): goes on with every phase that pause of the run still holds.
+  app.post("/api/live/resume-all", async c => {
+    const body = await liveBody(c);
+    const named = (id: unknown) => typeof id === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(id);
+    if (!body || Object.keys(body).sort().join() !== "instructionId,pauseInstructionId" || !named(body.instructionId) || !named(body.pauseInstructionId)) return c.json({ ok: false, code: "invalid_request", reason: "Supply instructionId and pauseInstructionId.", observedAt: new Date().toISOString(), remedy: "Refresh the page." }, 400);
+    try {
+      const id = body.instructionId as string;
+      const answer = engine.commands.submitInternal({ command_id: id, execution_id: engine.record.executionId, status_token: "run-pause", action: "resume-all", inputs: { pause_instruction_id: body.pauseInstructionId } }, false);
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
+      await engine.commands.settled();
+      const receipt = engine.commands.lookup(id).operation as Receipt;
+      if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
+      return c.json({ ok: true, receipt, outcome: receipt.outcome }, 202);
+    } catch { return c.json({ ok: false, code: "state_unavailable", reason: "Resuming the run could not be durably recorded. Inspect this instruction before retrying." }, 503); }
+  });
   app.get("/api/live/instructions/:instructionId", c => {
     try { return c.json({ ok: true, receipt: engine.commands.lookup(c.req.param("instructionId")).operation }); }
     catch { return c.json({ ok: false, code: "receipt_not_found", reason: "No instruction with that ID belongs to this saved PRD." }, 404); }
@@ -593,9 +621,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       }
       if (op.state === "failed" || op.state === "indeterminate") return c.json({ ok: false, code: op.outcome === "state_write_failed" ? "state_write_failed" : op.outcome ?? "operation_indeterminate", reason: op.reason }, op.outcome === "state_write_failed" ? 500 : op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
       const outcome = op.outcome === "phase_already_complete" ? "already_complete" : op.outcome === "completion_checks_failed" ? "still_stopped" : op.outcome === "session_resumed" ? "resume_requested" : op.outcome;
-      return c.json({ ok: true, ...(action === "settings" ? { settings: snapshot().settings } : {}), ...(responseTarget && ["resume", "reply", "verify-and-advance"].includes(action) ? { outcome, target: responseTarget } : {}), ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
+      return c.json({ ok: true, ...(action === "settings" ? settingsAnswer() : {}), ...(responseTarget && ["resume", "reply", "verify-and-advance"].includes(action) ? { outcome, target: responseTarget } : {}), ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
     } catch { return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500); }
   };
+
+  /** What a settings change answers: the settings, and the Settings tab as it now stands. */
+  const settingsAnswer = () => { const { settings, settingsRows } = snapshot(); return { settings, settingsRows }; };
 
   app.post("/api/settings", async (c) => {
     let body = await jsonBody(c);
@@ -610,7 +641,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       void _start;
       const result = await engine.changeStart({ from: start.from as "new" | "existing", bringUpToDate: start.bringUpToDate as boolean });
       if (!result.ok) return commandRefused(c, result);
-      if (Object.keys(rest).length === 0) return c.json({ settings: snapshot().settings });
+      if (Object.keys(rest).length === 0) return c.json(settingsAnswer());
       body = rest;
     }
     const change = settingsChange(body);
@@ -625,11 +656,33 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview", "steps", "phasesRun"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && !change.steps && !change.phasesRun && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.steps ?? {}), ...(change.phasesRun?.choice === undefined ? {} : { phases_run: change.phasesRun.choice }), ...(change.phasesRun?.atMost === undefined ? {} : { at_most: change.phasesRun.atMost }), ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
-    return result.ok ? c.json({ settings: snapshot().settings }) : commandRefused(c, result);
+    return result.ok ? c.json(settingsAnswer()) : commandRefused(c, result);
+  });
+
+  /**
+   * `POST /api/settings-defaults` (Kiln Follow Your Run UI AC-DEFAULTS-01, AC-DEFAULTS-02): Save as my
+   * defaults and Go back to my defaults for the tab the page showed, or Kiln's own settings in place
+   * of a saved file that can't be read. A conflict answers with the tab as it is now.
+   *
+   *   { "action": "save" | "go_back", "revision": "<settingsRows.revision>" }
+   *   { "action": "replace_unreadable" }
+   */
+  app.post("/api/settings-defaults", async (c) => {
+    const body = await jsonBody(c);
+    const { action, revision, ...others } = body ?? {};
+    const valid = action === "replace_unreadable" ? revision === undefined : (action === "save" || action === "go_back") && typeof revision === "string";
+    if (!valid || Object.keys(others).length) return refuse(c, 400, "The body takes action, save or go_back with the revision shown, or replace_unreadable.");
+    if (action === "replace_unreadable") {
+      const replaced = engine.settingsTab.replaceUnreadable();
+      return replaced.ok ? c.json(settingsAnswer()) : commandRefused(c, replaced);
+    }
+    const answer = await legacyControl(c, "settings", { defaults: action, revision });
+    if (answer.status !== 409) return answer;
+    return c.json({ ...await answer.json() as object, settingsRows: snapshot().settingsRows }, 409);
   });
 
   // What one view of Model defaults shows, and a save of one change for every PRD or for this one (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08; "Interfaces", HTTP).
-  const defaultsBody = (view?: SettingsViewName) => settingsView(engine.settingsPaths, { prd: options.featureName, ...(view ? { view } : {}), lists: engine.modelContext.lists, agents: engine.modelDefaultsAgents(), claudeCodeInstalled: engine.claudeCodeInstalled });
+  const defaultsBody = (view?: SettingsViewName) => settingsView(engine.settingsPaths, { prd: name(), ...(view ? { view } : {}), lists: engine.modelContext.lists, agents: engine.modelDefaultsAgents(), claudeCodeInstalled: engine.claudeCodeInstalled });
   const unread = (refusal: Refusal) => ({ source: refusal.source, reason: refusal.reason, path: refusal.path, canRestore: refusal.canRestore, revision: refusal.revision });
   app.get("/api/cursor-presets", async c => {
     const group = c.req.query("model");
@@ -643,16 +696,16 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const asked = c.req.query("view");
     if (asked !== undefined && asked !== "every_prd" && asked !== "this_prd") return refuse(c, 400, "view is every_prd or this_prd.");
     const view = defaultsBody(asked);
-    return view.ok ? c.json(view.view) : c.json({ ...unread(view), ...(view.committed ? { committed: true, transactionId: view.transactionId } : {}) }, view.status);
+    return view.ok ? c.json({ ...view.view, table: modelsTable(view.view), starts: rowStarts(engine.modelContext.lists) }) : c.json({ ...unread(view), ...(view.committed ? { committed: true, transactionId: view.transactionId } : {}) }, view.status);
   });
   /**
    * `POST /api/model-defaults` and `POST /api/control/v1/model-defaults`: one save, Use my defaults
    * here, or a remembered stage choice, answered with the saved view's body and `saved`.
    *
-   * A save for this PRD only that names the Audits row's first position while the PRD's record
-   * holds a choice for the audits also returns the audits to the row (AC-MODELS-03): checked
-   * before anything is written, then the settings file and the record with nothing awaited
-   * between them.
+   * A save for this PRD only that names the first choice of Preflight, Audits or Final pull request
+   * while the PRD's record holds a choice made on the plan for it also returns that work to the row
+   * (AC-MODELS-03; Kiln Follow Your Run UI AC-PLAN-02): checked before anything is written, then the
+   * settings file and the record with nothing awaited between them.
    */
   const saveModelDefaults = async (body: Record<string, unknown> | undefined, origin: InstructionOrigin): Promise<{ status: 200 | 400 | 409 | 422 | 500; body: Record<string, unknown> }> => {
     const refused = (status: 400 | 422 | 500, reason: string) => ({ status, body: { ok: false, reason } });
@@ -661,6 +714,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const request = body === undefined ? undefined : settingsRequest(operation);
     if (request === undefined || typeof request === "string") return refused(400, request ?? "The body must be a JSON object.");
     const save = "save" in request ? request.save : undefined;
+    if ("saveAsDefaults" in request && revision === undefined) return refused(400, "saveAsDefaults needs the revision its page was drawn from.");
     if ("remember" in request) {
       const problem = await engine.loadCursorChoices([request.remember.choice]);
       if (problem) return refused(422, problem);
@@ -669,28 +723,43 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const problem = await engine.loadCursorChoices([save.changes.oneModel, ...Object.values(save.changes.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []])]);
       if (problem) return refused(422, problem);
     }
-    const refusal = save?.target === "this_prd" || "useDefaults" in request ? engine.changeRefusal : undefined;
+    const refusal = save?.target === "this_prd" || "useDefaults" in request || "saveAsDefaults" in request ? engine.changeRefusal : undefined;
     if (refusal) return { status: 409, body: { ok: false, code: refusal.code ?? "control_unavailable", reason: refusal.reason, ...(engine.commands.heldBack ? { held_by: engine.commands.heldBack.held_by } : {}) } };
-    const returnsAudits = save?.target === "this_prd" && namesAuditsFirstChoice(save.changes) && engine.auditsChoiceHeld;
-    if (returnsAudits) {
-      const reason = engine.auditsReturnRefusal();
+    // Once the build is over the Models tab has neither button, so a press from a page drawn before then changes nothing (Kiln Follow Your Run UI AC-DEFAULTS-02).
+    if ("saveAsDefaults" in request || "useDefaults" in request) {
+      const modelsTab = engine.modelsTab.view();
+      // The command sends no revision, and is refused too while accepted new phases are about to start on these models.
+      const accepted = engine.newPhases === "accepted";
+      if (accepted && !modelsTab.unreadable) return { status: 409, body: { ok: false, code: "nothing_to_save", reason: NEW_PHASES_ON_THESE, modelsTab } };
+      if (("saveAsDefaults" in request || revision !== undefined) && modelsTab.standing === "closed" && !modelsTab.unreadable) return { status: 409, body: { ok: false, code: "nothing_to_save", reason: "The build is over, so these models can no longer be saved as your defaults or go back to them.", modelsTab } };
+    }
+    const fixed = engine.modelsTab.fixed();
+    const returned = save?.target === "this_prd" ? engine.planEntriesGivenUp(save.changes) : [];
+    if (returned.length) {
+      const reason = engine.rowReturnRefusal(returned);
       if (reason) return { status: 409, body: { ok: false, code: "control_unavailable", reason } };
     }
-    const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists, revision)
+    if (save) engine.holdLaunchingRows();
+    if ("useDefaults" in request || "saveAsDefaults" in request) engine.holdLaunchingRows(true);
+    const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists, revision, true, request.save.target === "this_prd" ? fixed : {})
+      : "saveAsDefaults" in request ? saveAsDefaults(engine.settingsPaths, engine.modelContext.lists, fixed, revision)
       : "useDefaults" in request ? useDefaults(engine.settingsPaths, revision)
       : editSkillChoice(engine.modelDefaultsFile, request, engine.modelContext.lists);
+    // A page drawn before the last change gets the tab as it stands now, beside why its press did nothing (Kiln Follow Your Run UI, "HTTP").
+    if (!answer.ok && answer.code) return { status: 409, body: { ok: false, code: answer.code, reason: answer.reason, modelsTab: engine.modelsTab.view() } };
     if (!answer.ok) return { status: answer.status, body: { ok: false, ...(answer.status === 409 ? unread(answer) : { reason: answer.reason }), ...(answer.committed ? { committed: true, transactionId: answer.transactionId } : {}) } };
-    const audits = returnsAudits ? await engine.returnAuditsToRow(origin) : undefined;
-    if (!returnsAudits) engine.modelChoicesChanged();
-    if (audits && !audits.ok) {
+    const row = returned.length ? await engine.returnToRows(returned, origin) : undefined;
+    if (!row) engine.modelChoicesChanged();
+    if (row && !row.ok) {
       engine.modelChoicesChanged();
-      return refused(500, audits.unknown ? "The Audits row was saved, but this PRD's audits may still keep their earlier choice. Check the plan." : `The Audits row was saved, but this PRD's audits keep their earlier choice.${audits.reason ? ` ${audits.reason}` : ""}`);
+      const [work, keep, its] = ENTRY_WORK[row.row];
+      return refused(500, `The ${ROW_NAMES[row.row]} row was saved, but this PRD's ${work} ${row.unknown ? `may still keep ${its} earlier choice. Check the plan.` : `${keep} ${its} earlier choice.${row.reason ? ` ${row.reason}` : ""}`}`);
     }
-    const target: SaveTarget | undefined = save?.target ?? ("useDefaults" in request ? "this_prd" : undefined);
+    const target: SaveTarget | undefined = save?.target ?? ("useDefaults" in request || "saveAsDefaults" in request ? "this_prd" : undefined);
     const view = defaultsBody(target);
     if (!view.ok) return { status: 409, body: unread(view) };
     const followsAgain = "follows" in answer && answer.follows === "again";
-    return { status: 200, body: { ...view.view, ...("notice" in answer && answer.notice ? { notice: answer.notice } : {}), ...(target ? { saved: { target, ...(followsAgain ? { followsAgain: true } : {}) } } : {}) } };
+    return { status: 200, body: { ...view.view, table: modelsTable(view.view), starts: rowStarts(engine.modelContext.lists), modelsTab: engine.modelsTab.view(), ...("notice" in answer && answer.notice ? { notice: answer.notice } : {}), ...(target ? { saved: { target, ...(followsAgain ? { followsAgain: true } : {}) } } : {}) } };
   };
   app.post("/api/model-defaults", async (c) => {
     const answer = await saveModelDefaults(await jsonBody(c), "browser");
@@ -782,10 +851,10 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (problem) return refuse(c, 400, problem);
     const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
     if (!engine.commands.has(id)) {
-      if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once Start is pressed.");
+      if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once the run has started.");
       if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
-      if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
-      if (body.startBuild === true && engine.reviewStop !== "final") return refuse(c, 409, "Start the build after feedback is offered only at the final review.");
+      if (body.stopAgain === true && engine.feedbackChoice !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
+      if (body.startBuild === true && engine.feedbackChoice !== "final") return refuse(c, 409, "Start the build after feedback is offered only at the final review.");
     }
     return feedbackControl(c, id, { text: body.text, ...(body.stopAgain === true ? { stop_again: true } : {}), ...(body.startBuild === true ? { start_build: true } : {}), ...(body.refinementConfirmed === true ? { refinement_confirmed: true } : {}) });
   });
@@ -811,11 +880,16 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!c.req.header("X-Kiln-Status") || !c.req.header("X-Kiln-Command-Id")) return refuse(c, 400, "Use the final review's status token and command ID.");
     return legacyControl(c, "start-build", body.refinementConfirmed ? { refinement_confirmed: true } : {});
   });
+  // Check again on the start card (Kiln Follow Your Run UI AC-START-07).
+  app.post("/api/start/check", async c => {
+    const result = await engine.checkStartAgain();
+    return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
+  });
   app.post("/api/start", async (c) => {
     const body = (await jsonBody(c)) ?? {};
     if (engine.record.pause.activeSince || engine.restartReview || engine.reviewCheckFailed) return legacyControl(c, "continue");
     // A press waits for a command that is already being applied (run restart AC-FROM-06).
-    if (engine.commands.heldBack || !await engine.idleWithin(() => engine.commands.busy)) return c.json({ ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try Start again in a moment." }, 409);
+    if (engine.commands.heldBack || !await engine.idleWithin(() => engine.commands.busy)) return c.json({ ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try again in a moment." }, 409);
     if (engine.record.pause.activeSince || engine.restartReview || engine.reviewCheckFailed) return legacyControl(c, "continue");
     if (body.previewId !== undefined && typeof body.previewId !== "string") return refuse(c, 400, "previewId must be text.");
     const result = await engine.start({ ...(body.refinementConfirmed === true ? { refinementConfirmed: true } : {}), ...(typeof body.previewId === "string" ? { previewId: body.previewId } : {}) });
@@ -1148,7 +1222,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!existsSync(index)) return c.text("Kiln's browser view isn't built.", 500);
     // Replaced with functions, so a `$` in a feature name is never read as a replacement pattern.
     const html = readFileSync(index, "utf8")
-      .replace("__KILN_TITLE__", () => escapeHtml(`${options.featureName} · Kiln`))
+      .replace("__KILN_TITLE__", () => escapeHtml(`${name()} · Kiln`))
       .replace("__KILN_TOKEN__", () => options.token)
       .replace("__KILN_BASE__", () => escapeHtml(root));
     return c.html(html);
@@ -1200,8 +1274,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   };
 }
 
-/** The routes that act while a folder is missing: Check again, refreshing agent information, Reset, and releasing a held instruction. */
-const FOLDER_MISSING_ROUTES = new Set(["/api/folder-setup/check", "/api/folder-setup/panel", "/api/folder-setup/start", "/api/metadata/refresh", "/api/reset", "/api/stop-waiting"]);
+/** The routes that act while a folder is missing: the page's own checks, choices and start, its models table, refreshing agent information, Reset, and releasing a held instruction. */
+const FOLDER_MISSING_ROUTES = new Set(["/api/folder-setup/check", "/api/folder-setup/panel", "/api/folder-setup/start", "/api/metadata/refresh", "/api/model-defaults", "/api/reset", "/api/stop-waiting"]);
 
 /** A step that goes on behind a held instruction, when the run has words for it: an exit page leaves out one it can't name. */
 const named = (step: RunLine["going_on"]) => step?.text === UNNAMED_STEP ? undefined : step;
@@ -1311,6 +1385,11 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
     if (typeof value !== "boolean") return `${field} must be true or false.`;
     change[field] = value;
   }
+  if (body.earlyMergeTargets !== undefined) {
+    // Exactly the repositories and base branches the question named (Kiln Follow Your Run UI AC-SETTINGS-04).
+    if (change.earlyMerges !== true || !Array.isArray(body.earlyMergeTargets) || !body.earlyMergeTargets.length) return "earlyMergeTargets goes with earlyMerges on, and names each repository and base branch.";
+    try { change.earlyMergeTargets = body.earlyMergeTargets.map(target => normalizeMergeTarget(target)); } catch (error) { return (error as Error).message; }
+  }
   if (body.bases !== undefined) {
     // The other repositories' bases, by name; the PRD's repository's is baseBranch (multi-repo technical design, "HTTP API").
     const bases = body.bases;
@@ -1322,7 +1401,7 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "earlyMergeTargets", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }
@@ -1371,6 +1450,9 @@ function choiceInputs(choice: ModelChoice): Record<string, unknown> {
   return { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) };
 }
 
+/** The work a choice made on the plan is for, as a save that couldn't give it up says it. */
+const ENTRY_WORK: Record<PlanEntryRow, [string, string, string]> = { audits: ["audits", "keep", "their"], preflight: ["preflight", "keeps", "its"], pull_request: ["final pull request", "keeps", "its"] };
+
 /** A choice in a body: `{ agentId, model | family, effort? }`, the effort never empty; a string is why it was refused. */
 function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "claude_code" | "codex" | "antigravity"; value: string; effort?: string } | string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `A choice is { agentId, ${name}, effort? }.`;
@@ -1384,14 +1466,16 @@ function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "clau
 
 /**
  * `POST /api/model-defaults`'s body (Kiln Accounts and Usage, "HTTP"): a save of one change for
- * every PRD or for this one, or Use my defaults here. The Models block's `choose` is no longer
+ * every PRD or for this one, or either of the Models tab's two default buttons. The Models block's `choose` is no longer
  * accepted.
  *
  *   settingsRequest({ save: { target: "this_prd", changes: { fallback: { use: "everything" } } } })
  *   settingsRequest({ useDefaults: true })
+ *   settingsRequest({ saveAsDefaults: true })  // this PRD's different rows become the saved ones
  */
-function settingsRequest(body: Record<string, unknown>): { save: { target: SaveTarget; changes: SettingsChange } } | { useDefaults: true } | SkillChange | string {
+function settingsRequest(body: Record<string, unknown>): { save: { target: SaveTarget; changes: SettingsChange } } | { useDefaults: true } | { saveAsDefaults: true } | SkillChange | string {
   if (Object.keys(body).length !== 1) return "Send one of save or useDefaults.";
+  if (body.saveAsDefaults !== undefined) return body.saveAsDefaults === true ? { saveAsDefaults: true } : "saveAsDefaults is true.";
   if (body.forget !== undefined) {
     const forget = body.forget as Record<string, unknown> | null;
     return forget && typeof forget === "object" && !Array.isArray(forget) && Object.keys(forget).join() === "skill" && typeof forget.skill === "string" && forget.skill !== "" ? { forget: { skill: forget.skill } } : "forget is { skill }.";

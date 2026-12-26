@@ -4,7 +4,7 @@ import { afterEach, expect, it } from "vitest";
 
 
 import { createCometContinuation, COMET_DIRECTORY, cometPhase } from "../test-support/comet-continuation-fixture.js";
-import { git } from "../test-support/git-repositories.js";
+import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import type { Harness } from "../test-support/engine-harness.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { formatDecisionLine } from "../underway-output.js";
@@ -12,7 +12,7 @@ import { terminalColors } from "../terminal-output.js";
 import { readContinuationProposal } from "./continuation-readiness.js";
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
-it("binds a stable integrated offer and changes identity when relevant base/settings move", async () => {
+it("binds a stable integrated offer, and changes identity when a base or the branch it is for moves, but not when another setting does", async () => {
   const f = await createCometContinuation(); h = f.h; f.integrate();
   const first = await h.engine.checkCompletedPlan();
   expect(first.status).toBe("available"); expect(first.result?.proposal).toMatchObject({ readiness: "ready", firstEligiblePhase: "9", added: Array.from({ length: 7 }, (_, i) => expect.objectContaining({ id: String(i + 9) })) });
@@ -23,7 +23,10 @@ it("binds a stable integrated offer and changes identity when relevant base/sett
   git(h.sandbox, h.repository, "add", "base-movement.txt"); git(h.sandbox, h.repository, "commit", "-qm", "test: move delivery base"); f.publish();
   const beforeSettings = (await h.engine.checkCompletedPlan()).result!.proposal!;
   expect(beforeSettings.id).not.toBe(proposal.id);
-  h.engine.record.settings.keepAwake = !h.engine.record.settings.keepAwake;
+  // Every other setting can change while the offer is open (Kiln Follow Your Run UI AC-SETTINGS-01).
+  h.engine.record.settings.keepAwake = !h.engine.record.settings.keepAwake; h.engine.record.settings.phasesRun = { max: 3 };
+  expect((await h.engine.checkCompletedPlan()).result!.proposal!.id).toBe(beforeSettings.id);
+  h.engine.record.settings.workspaceFolder = `${h.engine.record.settings.workspaceFolder}-moved`;
   const stale = await h.engine.continuationCommand("accept", { proposalId: beforeSettings.id, commandId: "stale-settings", executionId: h.engine.record.executionId, statusToken: h.engine.controlView().token });
   expect(stale).toMatchObject({ ok: false, status: 409, code: "proposal_changed" });
   expect(h.engine.record.completedPlanCheck!.result!.proposal!.id).not.toBe(beforeSettings.id);
@@ -71,7 +74,9 @@ it.skipIf(process.platform !== "darwin")("offers seven phases with local prepara
         const text = await page.evaluate<string>("document.body.innerText");
         expect(text).toContain("First phase to run: Phase 9");
         expect(text).toContain("7 phases were added to this PRD after Kiln finished it");
-        expect(text.indexOf("Readiness: Ready")).toBeLessThan(text.indexOf("Earlier catalog delivery"));
+        // The offer stands under the pull request, above the rest of what was delivered (Kiln Follow Your Run UI AC-KEEP-01).
+        expect(text.indexOf("Earlier catalog delivery")).toBeLessThan(text.indexOf("Readiness: Ready"));
+        expect(text.indexOf("Readiness: Ready")).toBeLessThan(text.indexOf("Closing audits"));
         expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
         writeFileSync(`/tmp/kiln-comet-readiness-${width}.png`, await page.screenshot());
       } finally { await page.close(); }
@@ -122,6 +127,21 @@ it("leaves out of a continuation a later phase's address path that Kiln would as
   expect(check.result?.proposal?.problems).toEqual([]);
   expect(check.status).toBe("available");
   expect(check.result?.proposal?.repositories.map(repo => repo.name)).toEqual(["comet-library"]);
+  // The questions that let Kiln merge still name it, without a branch (Kiln Follow Your Run UI AC-SETTINGS-04).
+  expect(h.engine.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toContainEqual(["ledger", undefined]);
+});
+
+it("names in the questions that let Kiln merge a repository only the new phases use whose base branch can't be told (Kiln Follow Your Run UI AC-SETTINGS-04)", async () => {
+  const f = await createCometContinuation(); h = f.h; f.integrate();
+  const origin = createGithubOrigin(h.sandbox, "fictional", "lending-api"); const repository = createRepository(h.sandbox, "lending-api", origin.url);
+  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  // Its default branch isn't there, nor any branch Kiln would take for one.
+  git(h.sandbox, repository, "push", "-q", "origin", "develop:refs/heads/topic");
+  f.write("phase-10-catalog.md", naming(cometPhase(10), "lending-api") + "\n## Phase dependencies\n9.\n");
+  commitPlan(f, "test: phase 10 names the lending API");
+  const check = await h.engine.checkCompletedPlan();
+  expect(check.result?.proposal?.problems.join(" ")).toContain("Establish a configured delivery base for lending-api");
+  expect(h.engine.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toEqual([["comet-library", "develop"], ["lending-api", undefined]]);
 });
 it("keeps a continuation blocked on an address path Kiln would ask about when the first phase's preparation reads it (find repositories anywhere AC-ASK-07)", async () => {
   const f = await createCometContinuation(); h = f.h;

@@ -5,6 +5,7 @@
 // design, "Connection").
 
 import type { ExitNotice } from "../../../src/engine/engine.js";
+import { piecesInProgress } from "../../../src/engine/run-state.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import type { OutputLine, PartialText } from "../../../src/session/session-output.js";
 import type { PageConfig } from "./api.js";
@@ -20,6 +21,8 @@ export class Connection {
   notice = $state<string | undefined>(undefined);
   /** Set once Kiln was exited (Kiln After Delivery AC-EXIT-02): the page says so and stops reconnecting. */
   exited = $state<ExitNotice | undefined>(undefined);
+  /** True from then on. A plain field: a screen the exit removes still reads `exited` as it was before. */
+  ended = false;
   /** When the last event arrived, for "updated <n>s ago" and, once disconnected, "last seen". */
   lastEventAt = $state<number | undefined>(undefined);
   private source: EventSource | undefined;
@@ -35,8 +38,9 @@ export class Connection {
     source.addEventListener("snapshot", (event) => {
       this.snapshot = JSON.parse((event as MessageEvent<string>).data) as Snapshot;
       this.config.controlToken = this.snapshot.controlToken;
+      this.config.statusOrder = Number((event as MessageEvent<string>).lastEventId);
       // Each phase in progress carries its own token; actions go to the phase a card or page is about, else the shown one (Kiln Parallel Phases AC-PAGE-01).
-      const inProgress = this.snapshot.inProgress ?? [];
+      const inProgress = piecesInProgress(this.snapshot);
       if (inProgress.length) this.config.phases = Object.fromEntries(inProgress.map(phase => [phase.key, phase.controlToken])); else delete this.config.phases;
       const focused = inProgress.find(phase => phase.key === this.config.focus) ?? inProgress.find((phase) => phase.shown);
       if (focused) this.config.phase = { key: focused.key, token: focused.controlToken }; else delete this.config.phase;
@@ -53,6 +57,7 @@ export class Connection {
       this.alive();
     });
     source.addEventListener("exited", (event) => {
+      this.ended = true;
       this.exited = JSON.parse((event as MessageEvent<string>).data) as ExitNotice;
       // Kiln is ending: no reconnecting, so the page never shows the disconnected banner.
       this.close();
