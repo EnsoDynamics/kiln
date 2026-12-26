@@ -27,65 +27,39 @@
 
 ## Decided by the Project Team
 
-> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
+> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or is easy to change later. The stakeholder review shows them in an optional closing section.
 
-### HOLD-001. Does a problem in a later phase's repository hold the whole build?
+### MERGE-001. If you let Kiln merge by itself and then change a base branch, does it go back to waiting for you?
 
-**Assumption**: **Yes: Start the build waits until every repository the plan names is settled**, even one that only the last phase changes.
+**Assumption**: **Yes: Kiln waits for you to press Merge**, for the whole PRD, whether it has one repository or several. The page says which change ended your choice, and you can choose **Merge automatically** again, which asks you with the new branch named.
 
-**If they choose otherwise**: The build starts with the problem still listed, and stops at the phase that needs that repository if nobody has settled it by then.
+**If they choose otherwise**: Kiln asks you about the new branch as soon as you change it.
 
-**Example**: In the mockups, Kiln can't find `loyalty-api`, which phases 4 and 5 change. Phases 1 to 3 could run without it, and the build still waits.
+**Example**: In the mockups, all four repositories merge into `develop`, and you chose **Merge automatically**. Then you change `loyalty-api` to `main`. When the build finishes, none of the four merges by itself: Kiln waits for you to press Merge.
 
 **Why we think so**:
-- The person is at the page then, and may not be when that phase comes up hours later.
-- A start from finished documents already waits this way.
-- The owner was told this on 2026-12-22 and raised no objection, but didn't rule on it.
+- The design approved on 2026-12-22 says that changing a branch after agreeing "must not leave a permission for the old one standing as if it covered the new one". It doesn't say what Kiln does instead.
+- **Allow early merges** already works this way before a start from finished documents: changing a branch ends its permission, and the page says so and offers to allow it again, without opening a question by itself.
+- Choosing it again asks because the product owner said on 2026-12-19, about turning automatic merging on during a run, "it should still ask them to confirm".
+- All repositories wait because Kiln merges a PRD's pull requests together, in order, and merging only some could break work that depends on the rest.
+- **Against:** the product owner said on 2026-11-15, about merges during a run, that Kiln "exists so that we can minimize stopping points as much as possible". If you miss the line on the page, you come back to a finished build that still needs one press.
+
+**Researched**: 2026-12-26, two passes; the approved design and prototype, earlier Kiln requirements and decisions about merging, the product owner's recorded words, how Kiln merges and handles these settings today, and how GitLab, GitHub and Azure DevOps treat a changed target branch. Not tried: the original conversation of 2026-12-19, which isn't available to Kiln's team here.
 
 **Confirm or Correct**:
-- [ ] Correct — the whole build waits
-- [ ] Wrong — start the phases that can run, and stop at the one that can't
+- [ ] Correct — Kiln waits for you, and the page says so
+- [ ] Wrong — ask right away, when the branch is changed
+- [ ] Wrong — keep merging by itself into the new branch, which reverses the design approved on 2026-12-22
 - [ ] Wrong — different approach: _______________
 
 **Confidence**: 85% | **Impact**: 🟡 MEDIUM
 
-### MERGE-001. After you let Kiln merge by itself, does changing a base branch take that permission back?
+---
 
-**Assumption**: **Yes: changing a base branch ends the permission to merge there.** **Merge automatically** goes back to **Wait for me** for the whole PRD, because it is one choice for all its pull requests. **Allow early merges** stops covering only the repository that changed. The page says so beside each setting, and choosing it again asks with the new branch named.
+## Validated Assumptions
 
-**If they choose otherwise**: The permission carries over to the new branch, or Kiln asks about it at the moment the branch is changed.
-
-**Example**: You allow Kiln to merge into `develop` in every repository, then change `loyalty-api` to `main`. Kiln waits for you at the final pull requests until you allow it again.
-
-**Why we think so**:
-- The design approved on 2026-12-22 says a permission for the old branch must not stand as if it covered the new one. It doesn't say what the page does instead.
-- A merge into another branch may start a deployment the person didn't have in mind.
-- **Against:** someone who changes a branch after agreeing may miss the line and find Kiln waiting at the end.
-
-**Confirm or Correct**:
-- [ ] Correct — the permission ends, and the page says so
-- [ ] Wrong — ask again right away, when the branch is changed
-- [ ] Wrong — keep the permission for whatever branch is chosen
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 75% | **Impact**: 🟡 MEDIUM
-
-### SAME-001. Does a run that starts from finished documents get the new parts too?
-
-**Assumption**: **Yes, for a PRD in several repositories.** Its start card gets the line saying where the repositories start from, its question about a missing repository also says how to clone it, and changing a base branch takes back a permission to merge there as well (MERGE-001).
-
-**Depends on**: MERGE-001
-
-**If they choose otherwise**: Those parts show only at the final review, and a start from finished documents stays as it is today.
-
-**Why we think so**:
-- The owner said of the redesign that "I have the same options that are in the same places".
-- The two starts share one page, so a difference would have to be made on purpose.
-- **Against:** the approved design draws only the final review.
-
-**Confirm or Correct**:
-- [ ] Correct — both starts get them
-- [ ] Wrong — only the final review
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 80% | **Impact**: 🟢 LOW
+| ID | Assumption | Validated | Notes |
+|----|------------|-----------|-------|
+| HOLD-001 | Start the build waits until every repository the plan names is settled, even one only a later phase changes | Written up 2026-12-26 | Research settled it at 95%: the design the product owner approved on 2026-12-22 draws it, with a missing repository first named by phase 4 and a taken branch name first named by phase 3 each holding the button, and a start from finished documents already waits this way. PRD AC-HOLD-01 |
+| MERGE-001 (early merges) | Changing a repository's base branch ends Allow early merges for that repository only | Written up 2026-12-26 | Research settled it at 96%: the approved design's words quoted in MERGE-001, and a start from finished documents already works this way. PRD AC-MERGE-03 |
+| SAME-001 | A start from finished documents gets this change's additions too | Answered 2026-12-26 | The product owner, on the redesign approved on 2026-12-22, about the options at the two kinds of start: "I saw slightly different options. I don't want to see anything like that. It should always be the same, and it should always be in the same spot." PRD AC-SAME-01 |
