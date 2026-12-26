@@ -17,7 +17,7 @@ import { stateRoot } from "../state/state-files.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import type { SessionRun } from "../state/records.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { expectedEarlier, failingLaunches, IDENTITY_FAILURE, instruct, processRunning, recordsOf, slowTerminalChecks, stuckFirstLaunch, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { expectedEarlier, failingLaunches, IDENTITY_FAILURE, instruct, processRunning, recordsOf, slowTerminalChecks, stuckFirstLaunch, submitTo, swapProgram, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { soleHold } from "../test-support/holds.js";
 import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { drivenRun, parallelSession } from "../test-support/parallel-run.js";
@@ -217,7 +217,7 @@ describe("the wait before the next launch", () => {
     // The program can't start only as the first launch starts it: every reading before it and the next launch have it whole.
     h.engine.onChange(() => {
       const [first] = h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : [];
-      if (first?.runs[0]) writeFileSync(claude, first.runs[0].endedAt ? working : "#!/no/such/interpreter\n");
+      if (first?.runs[0]) swapProgram(claude, first.runs[0].endedAt ? working : "#!/no/such/interpreter\n");
     });
     await start(); await h.engine.settled();
     const [first, second, ...more] = recordsOf(h.engine, "1");

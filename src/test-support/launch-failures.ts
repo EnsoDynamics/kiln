@@ -69,6 +69,18 @@ export function slowTerminalChecks(fails: () => boolean): { count: number } {
 }
 
 /**
+ * Puts another program in the place of an agent's, whole at every moment, since a reading of the
+ * account may start it meanwhile. One that is already there is left alone.
+ *
+ *   swapProgram(h.tools.claude, "#!/no/such/interpreter\n");
+ */
+export function swapProgram(path: string, source: string | Buffer): void {
+  if (readFileSync(path).equals(Buffer.from(source))) return;
+  writeFileSync(`${path}.next`, source); chmodSync(`${path}.next`, 0o755);
+  renameSync(`${path}.next`, path);
+}
+
+/**
  * Has phase 1's first launch start a program that ends neither when its input closes nor when Kiln
  * ends it, as one stuck in the kernel does, and shortens Kiln's wait for it. Give it an identity
  * read that fails, so that launch is one Kiln ends; `end` then ends the program.
@@ -81,7 +93,7 @@ export function stuckFirstLaunch(h: Harness, launches: ReturnType<typeof failing
   const { claude } = h.tools; const working = readFileSync(claude);
   h.engine.onChange(() => {
     const [first] = h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : [];
-    if (first?.runs[0]) writeFileSync(claude, first.runs[0].endedAt ? working : "#!/bin/sh\nexec /bin/sleep 600\n");
+    if (first?.runs[0]) swapProgram(claude, first.runs[0].endedAt ? working : "#!/bin/sh\nexec /bin/sleep 600\n");
   });
   const { endProcessTree } = helperProcess;
   const ending = vi.spyOn(helperProcess, "endProcessTree").mockImplementation((pid, signal) => pid === launches.pids[0] ? Promise.resolve() : endProcessTree(pid, signal));
