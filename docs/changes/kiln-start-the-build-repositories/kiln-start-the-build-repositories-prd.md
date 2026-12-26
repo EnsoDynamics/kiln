@@ -14,7 +14,7 @@ A run that starts from source material will offer, at its final review, the same
 
 Someone who has nothing to change does nothing: the start card says in one line where the repositories start from, and **Start the build** works as it does now. When Kiln can't find a repository, can't reach it, or finds the name of the run's new feature branch already used there, the review says so and offers the way out before the build starts.
 
-**Start the build** then sets up every repository at once, from the branches chosen. At the final review, a PRD in one repository sees no change.
+**Start the build** then sets up every repository at once, from the branches chosen. For a PRD in one repository, the final review page and **Start the build** stay as they are.
 
 ## Business Context
 
@@ -67,7 +67,7 @@ Most people never think about base branches. They see one more line on the start
   | Kiln can't find one, and nothing else is wrong | "4, and Kiln can't find 1 of them" |
   | Any other need | "4, and 1 needs an answer" |
 
-- [ ] **AC-CARD-02 — When no repository needs anything, starting is still one press.** Kiln asks nothing more. A PRD in one repository gets neither the list nor the card's line, and its final review and **Start the build** are as before this change.
+- [ ] **AC-CARD-02 — When no repository needs anything, starting is still one press.** Kiln asks nothing more. A PRD in one repository gets neither the list nor the card's line, and its final review page and **Start the build** are as before this change.
 
 ### Show Problems Before the Build Starts
 
@@ -152,7 +152,7 @@ The mockups start from the design the owner approved on 2026-12-22, redrawn on t
 - The start card's **Repositories** part: its line and its link.
 - In the start card's **To settle first** box, the link from each need to its repository's row, and **Check again** when Kiln can't find a repository.
 - In the Settings tab's list, the way to clone in the question where a repository is, and when the base branch was set in a row where it is fixed.
-- Under **Final pull request**, the line that says which change ended **Merge automatically**.
+- Under **Final pull request** and under **Allow early merges**, the line that says which change turned the setting off.
 - In the list, at the final review only, the explanation of a branch name already in use, with its command, copy icon and **Check again**.
 
 **Context.** These are drawn only to show where the design sits:
@@ -168,7 +168,7 @@ The mockups depart from the approved design in these places:
 - What a repository needs is said in the card's existing box, **To settle first**, above the button. The approved design had one line under the button, which couldn't hold two needs.
 - The question where a repository is keeps its present words, with where Kiln searched and that it remembers the answer.
 
-They also draw states the approved design left out: the first check (1.4), two repositories that need something at once (2.3), a branch name in use on origin too (3.2), a setup that stopped partway (4.1), a base branch changed after agreeing to merges (4.2), feedback that couldn't go on to the build (4.3), and a start from finished documents (5.1 and 5.2). A base branch that is no longer on origin isn't drawn: its row says so where 2.3 says why origin can't be reached, with the branches to choose from. Nor is a run on an existing branch: its card differs only in AC-CARD-01's words and, when that branch has changed since Kiln last checked, in the pause with **Start anyway**. That pause and its list are the ones a start from finished documents already has.
+They also draw states the approved design left out: the first check (1.4), two repositories that need something at once (2.3), a branch name in use on origin too (3.2), a setup that stopped partway (4.1), a base branch changed after agreeing to merges (4.2), feedback that couldn't go on to the build (4.3), and a start from finished documents (5.1 and 5.2). A base branch that is no longer on origin isn't drawn: its row says so where 2.3 says why origin can't be reached, with the branches to choose from. Two lines aren't drawn either: the one under **Allow early merges** once it has gone off, and the one that says the name in use is the branch of another PRD Kiln has started. Nor is a run on an existing branch: its card differs only in AC-CARD-01's words and, when that branch has changed since Kiln last checked, in the pause with **Start anyway**. That pause and its list are the ones a start from finished documents already has.
 
 ## Out of Scope
 

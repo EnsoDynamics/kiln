@@ -20,7 +20,7 @@ The build itself doesn't change. It already reads each repository's base branch 
 - Reused at a second moment: the checks and the setup of a start from finished documents, one repository at a time, with the PRD's repository already set up.
 - Stays for later additions: adding a repository just before the phase that names it, from `develop` or the default branch. Builds already started and repositories the plan gains after the build starts still use it.
 - Behavior to keep that the code alone doesn't make obvious:
-  - A PRD in one repository runs no repository check, and its final review reads and says what it does today.
+  - A PRD in one repository runs no repository check, and its final review page reads and says what it does today.
   - The person can change settings while a feedback session runs, so a base branch choice must never wait for that session.
   - Two repositories with one short name are both named by their whole path. A name can therefore change when the plan gains a repository.
 
@@ -67,7 +67,8 @@ The list holds the PRD's repository first, then every repository any phase docum
 - Every check covers every repository, side by side. The person waits for every check except one a connecting page started.
 - A newer check replaces one still running, whose result is dropped, and whatever waited for the old one waits for the newer. Nothing replaces a press's own check (§Starting the Build).
 - A check reads the phase plan from the PRD's worktree. While the plan can't be read, or Kiln can't give its repositories separate names, the rows stay as last read, nothing is dropped, and that problem holds the start as today.
-- While feedback is worked in or the review is made again, a session may be rewriting the plan, so it isn't read. A choice or an answer then checks the repositories already listed.
+- While feedback is worked in, which in this design includes the review being made again, a session may be rewriting the plan, so it isn't read. A choice, an answer or **Check again** then checks the repositories already listed.
+- A choice or an answer that arrives before any check has finished since Kiln opened waits for one, which starts if none is running, and is judged on what it read.
 - After a check has read the plan, each repository still named keeps its base branch, matched by address. A new one gets `develop`, or origin's default branch.
 - A repository that left the plan loses its base branch, unless it is set up, but only at a check that resolved every name in the plan. Until then the record keeps the name, address, base branch and permission to merge early of every repository listed before, and gives its name to no other. So a folder that is missing at one check and back at the next changes nothing.
 - A branch Kiln had already made in a repository that left stays on record, as today, in case the plan names it again.
@@ -106,7 +107,7 @@ There is no `taken` need on such a run (AC-TAKEN-03).
 
 The rows are open at the final review and while its feedback is worked in. They close while a press is under way (§Starting the Build) and once the build has started.
 
-- **Base branch.** Open until the repository is set up, or until Kiln has made its branch. A choice must be one of the branches last read from origin. It is saved at once.
+- **Base branch.** Open until the repository is set up, or until Kiln has made its branch. A choice must be one of the branches last read from origin, and is saved at once. When Kiln hasn't been able to read that origin since it opened, the choice is refused with what git said.
 - **When it was set.** A fixed row says "Set when the run started" for the PRD's repository and "Set when you pressed Start the build" for the others.
 - **The checkout.** The question, the picking of a checkout, the check of an answer and the remembering are today's. **Change** is offered on a row whose checkout came from an answer, and asks again with the folder filled in. Until it is answered, the row needs an answer like any other, and the build waits. As today, the row goes back to the remembered answer when **Check again** is pressed, when any page connects and its check starts, or when Kiln is opened again. No other check ends the question. As before a start from finished documents, **Change** goes once the repository is set up or Kiln has made its branch in that checkout.
 - **Cloning.** Before a build has started, the question where a repository is ends with "Not cloned yet? Clone it next to acme-shop, then check again." **Check again** there and on the card do the same thing. The search already looks beside the PRD's repository first, so the clone is found without an answer. The stops during a build ask as they do today.
@@ -119,6 +120,8 @@ On a run with a new feature branch, the name is in use when the checkout or orig
 
 The row gives the repository, the branch and where it is (in its checkout, on origin, or both). It then gives the commits that either copy holds and the chosen base branch on origin lacks: how many, and the date of the newest. With none, it says that the branch holds nothing the base branch doesn't. While no base branch can be compared with, it says only where the branch is. Reading origin's copy brings in its commits and changes no branch or remote-tracking name.
 
+When the branch is another PRD's that Kiln has started, the row also says so in the words of a start from an existing branch: "That branch is the feature branch of <feature>, which Kiln has started." It adds: "If that PRD isn't finished, finish it before you rename the branch. Its run can't go on without it." The command and **Check again** stay.
+
 The free name is the taken one with `-old`, then `-old-2` and so on, the first that neither the checkout nor origin has. The command changes to the checkout's folder and then runs, each step only if the one before it worked:
 
 | The name is | Steps |
@@ -130,7 +133,7 @@ The free name is the taken one with `-old`, then `-old-2` and so on, the first t
 - `<commit>` is where the check found origin's copy. If someone has pushed since, git refuses the whole push and nothing is renamed, and **Check again** gives a new command.
 - Origin goes first, so a push that is refused leaves both names as they were. The two copies may hold different commits: each keeps its own under the new name.
 - The last step can fail in a clone that follows only one branch. The names are free by then, and no commit depends on it.
-- On Windows the command is in PowerShell's form, whose older versions have no `&&`, as Kiln's other commands are.
+- On Windows the command is in PowerShell's form. Older versions have no `&&`, and the `;` in Kiln's other commands goes on after a failure, so each step is nested in an `if` on the one before. The `if` tests `$?` after the `cd`, and `$LASTEXITCODE -eq 0` after a git step, because Windows PowerShell can count a git command that writes its progress as failed. The folder and every argument holding a branch name are quoted as Kiln quotes them there.
 
 Kiln only shows the command. When it renames a branch on origin, the row adds that this closes any pull request open from it.
 
@@ -156,7 +159,7 @@ On an existing branch the last two read "merge into" and "into".
 
 - An origin that can't be read is said also when no base branch is filled in, in place of "Choose a base branch."
 - A repository named by a folder that isn't there gets a row, and its failed check links to it.
-- A problem with the feature branch's name or the workspace folder stays at its own field, and the line doesn't count it. That includes an existing branch one repository can't use.
+- A problem with the feature branch's name or the workspace folder stays at its own field, and the line doesn't count it. That includes an existing branch that can't be used in one repository because of the branch itself or its worktree. On an existing branch too, an origin that can't be read, a base branch that isn't on origin and one not filled in are that repository's own `origin` or `base` need: each stands at its row, and the line counts it. A PRD in one repository keeps them where they are today.
 
 **After feedback with Go on to the build** (AC-PLAN-02), a need, or an existing branch that changed, stops the build as at any press. The review opens again through today's path, which also opens it in the browser, on what that press's check found. For a need, the card's **Kiln didn't start the build** box says that the feedback is in, which newly named repository needs something if one does, and what Kiln needs first: "Your feedback is in, and the plan now changes loyalty-api too. Kiln needs to know where it is first." The needs stand in **To settle first** beside it. The first check that finds no need removes that line.
 
@@ -167,9 +170,9 @@ For a changed branch, the card shows the pause instead, opening with "Your feedb
 One press does this, in order:
 
 1. **Check.** Today's start checks and the repository check, read together. Any need refuses the press with every need's sentence.
-2. **Today's other refusals**: models and billing, review pages out of date, uncommitted files in the PRD's repository, the push of the person's own commits, and then the reading of the phase plan the build will use. All of them come before the setup, so a refusal leaves every repository untouched. Uncommitted files in another repository's existing worktree don't refuse the press, even after a partial setup.
+2. **Today's other refusals**: models and billing, review pages out of date, uncommitted files in the PRD's repository, the push of the person's own commits, and then the check of the phase plan the build will use. That is the plan as step 1 read it: if the documents have changed since, the press is refused. All these refusals come before the setup, so each leaves every repository untouched. Nothing about the plan is saved yet either, so a setup that stops leaves no trace of a plan that never started. Uncommitted files in another repository's existing worktree don't refuse the press, even after a partial setup.
 3. **Set up.** One save records an entry for each repository that isn't set up, with its base branch, its folder and the commit the press's check read as that base branch's tip on origin. Then each gets its branch and worktree in list order, and is saved as set up when its own is done.
-4. **Close the review.** The plan read in step 2 is recorded, the preflight falls due and the build starts, as today.
+4. **Close the review.** The plan is recorded in the same save that closes the review, the preflight falls due and the build starts.
 
 **A press is under way** from the start of step 1 until the review closes or the build doesn't start. The button, the terminal and the build that follows feedback are all presses. Meanwhile the run counts as setting up, as during a Start, and every row of the Settings tab, not only the repositories', is closed with "Kiln is setting the run up". A settings change, an answer, **Change**, **Check again**, feedback or a second press sent anyway is refused with today's words for a busy Kiln, and no other check starts. A PRD in one repository starts as today.
 
@@ -214,11 +217,13 @@ When a person's change gives a repository a different base branch, the same save
 - An older save that allows early merges without naming branches covers all of those shown. It is first written out as those branches, so the others keep theirs.
 - When one request both changes a base branch and turns a permission on, the change counts last.
 
-Under **Final pull request**, the row says "loyalty-api now merges into main, so Kiln is back to waiting for you. Choose Merge automatically again if it may merge there too." A PRD in one repository reads "This PRD now merges into main, …". A later change replaces the line. It goes when the person chooses either value.
+Under **Final pull request**, the row says "loyalty-api now merges into main, so Kiln is back to waiting for you. Choose Merge automatically again if it may merge there too." It goes when the person chooses either value.
 
-Under **Allow early merges**, today's line already names each repository and branch that isn't covered and offers to allow it, asking first.
+Under **Allow early merges**, while it stays on for others, today's line already names each repository and branch that isn't covered and offers to allow it, asking first. When the change ended the last permission, the switch is off and the row says "loyalty-api now merges into main, so early merges are off. Turn them on again if Kiln may merge there during the build." Turning the switch on asks first and names the branches as they are now, as today. The line goes once early merges are allowed again.
 
-At the final review, a check that resolved every name in the plan drops the early merge permission of a repository the plan no longer names, as before a start from finished documents. The other repositories keep theirs.
+In a PRD in one repository, both lines open "This PRD now merges into main, …". A later change replaces either.
+
+At the final review, a check that resolved every name in the plan drops the early merge permission of a repository the plan no longer names, as before a start from finished documents, where an `origin` or `base` need on an existing branch still stops the drop. The other repositories keep theirs.
 
 ## Interfaces
 
@@ -228,10 +233,10 @@ Every route keeps its token, origin rules and answer's shape.
 
 | Route | Change |
 |---|---|
-| `POST /api/settings` | Accepts `bases` while the rows are open. 409 `setting_fixed`, with the row's reason, for one that is fixed. 422 for a branch origin doesn't have. The answer gains `ended`, the permissions the change ended: `merge_automatically`, `early_merges` |
+| `POST /api/settings` | Accepts `bases` while the rows are open. 409 `setting_fixed`, with the row's reason, for one that is fixed. 422 for a branch origin doesn't have, and 503 `check_unavailable` when that origin couldn't be read. The answer gains `ended`, the permissions the change ended: `merge_automatically`, `early_merges` |
 | `POST /api/repository-location` | While the rows are open it submits `locate-repository` for the run, without a phase |
 | `POST /api/repository-location/change` | Accepted while the rows are open, for a row whose checkout came from an answer |
-| `POST /api/start/check` | At the final review it also runs the repository check, and answers when that has finished |
+| `POST /api/start/check` | At the final review it also runs the repository check, and answers when that has finished. While feedback is worked in, it runs only that check |
 | `POST /api/build/start` | 409 with every need's sentence, with "Kiln is still checking the repositories." while a check the person waits for runs, or with why the setup stopped. On an existing branch that changed, today's 409 `start_changed` with the reason. The card draws the pause from the snapshot and doesn't print that reason a second time |
 
 ### Snapshot
@@ -239,22 +244,22 @@ Every route keeps its token, origin rules and answer's shape.
 | Field | Holds |
 |---|---|
 | `repositories[]` | At the final review and while its feedback is worked in, every row of the list. Otherwise as today |
-| `repositories[].needs` | Each need: `kind`, `text` and, for `taken`, the branch, where it is, the commit count and last date, the free name, the command and whether it renames on origin |
+| `repositories[].needs` | Each need: `kind`, `text` and, for `taken`, the branch, where it is, the commit count and last date, the free name, the command, whether it renames on origin and the other PRD whose branch it is, if any |
 | `repositories[].baseSet` | On a fixed row: `run_start` or `build_start` |
 | `repositories[].question.cloneBeside` | The PRD's repository's label, while cloning is offered |
 | `feature.multiRepository` | Also true when the final review's list holds several |
 | `start.repositories` | The card's line, and whether a check the person waits for is running |
 | `start.holds[].repository` | The row a hold links to |
 | `start.paused` | While a pause stands: its headline, what changed, and when it is safe to go on |
-| `settingsRows` | The Branch row can change while a base branch can. The Final pull request row gains `endedBy`: the repository's label, absent for a PRD in one, and the branch |
+| `settingsRows` | The Branch row can change while a base branch can. The Final pull request and Allow early merges rows gain `endedBy`: the repository's label, absent for a PRD in one, and the branch |
 
 ### Command Line (AC-CLI-01, AC-CLI-02)
 
 | Command | At the final review |
 |---|---|
-| `kiln settings <PRD> --repository <address path> --base-branch <branch>` | Chooses a base branch. The two flags go together and with no other setting. A branch origin doesn't have is refused as `invalid_input`, naming the ones it has |
+| `kiln settings <PRD> --repository <address path> --base-branch <branch>` | Chooses a base branch. The two flags go together and with no other setting. A branch origin doesn't have is refused as `invalid_input`, naming the ones it has. An origin that couldn't be read fails the receipt as `check_unavailable` |
 | `kiln locate-repository <PRD> <address path> <folder>` | Answers a question, picks a checkout by its folder, or changes an earlier answer. Its outcomes are today's `located` and `folder_not_accepted`. A row that neither asks nor came from an answer is refused |
-| `kiln check-again <PRD>` | Does what **Check again** does. Its receipt is `completed` whatever is found |
+| `kiln check-again <PRD>` | Does what **Check again** does, in a PRD of one repository too, where it runs the checks the page runs there today. Its receipt is `completed` whatever is found |
 | `kiln start-build <PRD>` | Unavailable while a need stands or a check the person waits for runs, with the card's words as the reason. A setup that stops partway, or a pause for an existing branch that changed, fails the receipt with its reason |
 
 - Each takes the command ID, status token and `--json` of the commands beside it, and settles after the check it causes, so the next status shows the result. The first two are available whenever the rows are open, feedback being worked in included. `check-again` needs the review itself, since during a session it checks that session's stop.
@@ -263,7 +268,7 @@ Every route keeps its token, origin rules and answer's shape.
 - Kiln stopped during one of these: a base branch and an answer are settled by whether they were saved. `check-again` settles as `check_interrupted` and `start-build` by whether the review closed, both as today.
 - The controller announces `final_review_repositories`. A newer command line refuses the two flags as `instance_incompatible` without it.
 
-`kiln status --json` gains `review_repositories` at the final review:
+`kiln status --json` gains `review_repositories` at the final review and while its feedback is worked in. It is `null` at any other time, and for a PRD in one repository:
 
 ```json
 {
@@ -274,17 +279,17 @@ Every route keeps its token, origin rules and answer's shape.
     "phases": ["3", "7"], "checkout_folder": "/home/me/devel/acme/notifications", "located_by": "search",
     "base_branch": "develop", "base_branches": ["develop", "main"], "base_can_change": true, "base_set": null,
     "needs": [{
-      "kind": "taken", "text": "Free the branch name prd/customer-returns in notifications.",
-      "terminal_command": "cd ~/devel/acme/notifications && git branch -m …",
+      "kind": "taken", "text": "Free the branch name prd/customer-returns in notifications.", "other_prd": null,
+      "git_command": "cd ~/devel/acme/notifications && git branch -m …",
       "next_argv": ["kiln", "check-again", "…"], "next_command": "kiln check-again …"
     }]
   }]
 }
 ```
 
-`checking` is true only while the card says it is checking. During a connecting page's check it is false, and `line` and `needs` give the last result.
+`checking` is true only while the card says it is checking. During a connecting page's check it is false, and `line` and `needs` give the last result. While feedback is worked in, they cover the repositories listed before it, and one it adds appears once it is in.
 
-`next_argv` is what settles the need: `locate-repository` for a question, with each checkout found listed as at a stop, the two settings flags for `base`, and `check-again` for the rest. `taken` also gives the git command to run first. The text form prints the line, then each repository with its phases, folder and base branch, and under it each need with its command.
+`next_argv` is what settles the need: `locate-repository` for a question, with each checkout found listed as at a stop, the two settings flags for `base`, and `check-again` for the rest. While feedback is worked in, `check-again` isn't available, so `next_argv` and `next_command` are `null` for those needs. `taken` also gives `git_command`, to run first, and `other_prd`, the name of the other PRD whose branch it is, `null` when there is none. The text form prints the line, then each repository with its phases, folder and base branch, and under it each need with its command. For a branch that is another PRD's, it prints the row's warning too.
 
 `needs` is `null` until a check has finished, so a reader never takes unread for none. With Kiln closed it is `null` too, since no check is saved. The answer then gives what the record and the plan hold: each repository's name, address, phases and base branch, whether that is fixed, and the folder of one already set up. It says that Kiln checks the rest once it is open, and gives no command to run.
 
@@ -297,7 +302,7 @@ The record takes schema 38, unless another change has taken it. An older Kiln wo
 | `settings.bases` | At the final review too, the base branch of each repository in `requirements.repositories` by Kiln's name for it, the PRD's repository aside |
 | `requirements.repositories` | New. The name and address of each repository the last check listed, and of each one kept from an earlier check. It also tells what the plan newly names after a restart |
 | `repositories[]` | An entry of kind `named` for each repository the press sets up. No new field |
-| `autoMergeEndedBy` | New. The repository's address, its new base branch, and when (UTC) |
+| `autoMergeEndedBy`, `earlyMergesEndedBy` | New. The change each row's line names (§Permissions to Merge), under **Final pull request** and under **Allow early merges**: the repository's address, its new base branch, and when (UTC) |
 | `requirements.finalBuildRefusal` | Also why a setup stopped, or what the feedback's build waits for and whether that is a need |
 
 Neither what a check finds nor a pause is saved. The check runs again whenever Kiln opens at the final review.
@@ -320,7 +325,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §The command (`locate-repository` is accepted at the final review)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Starting the Build (the repository check, and the setup before the requirements close)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (the committed check and the push cover the PRD's repository, not one a partial setup left)
-- Replaces in part: `docs/changes/kiln-run-restart/kiln-run-restart-technical-design.md`, §The branch list (at the final review, worktrees that already hold the branch needn't share one folder, and each is used where it is)
+- Replaces in part: `docs/changes/kiln-run-restart/kiln-run-restart-technical-design.md`, §The branch list (at the final review, worktrees that already hold the branch needn't share one folder, and each is used where it is; before a start from finished documents in several repositories, an origin that can't be read and a base branch that isn't on origin or isn't filled in stand at the repository's row, not under **Feature branch**)
 - Replaces in part: `docs/changes/kiln-run-restart/kiln-run-restart-technical-design.md`, §Start (its setup of an existing branch also runs at the final review, where a repository set up stays set up after another fails, and a press pauses on what changed since the last check, not since the page was drawn)
 - Replaces in part: `docs/changes/kiln-run-restart/kiln-run-restart-technical-design.md`, §After Start (for a build started at the final review, which session counts as the first to be told of an existing worktree's files, and the note's opening words)
 - Replaces in part: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Start Card (the repositories line, and each need's link)
@@ -337,14 +342,14 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - **The check and the setup** are proved with scripted sessions on real git repositories with their own origins. Each kind of need is reached, shown and settled, alone and two at once. A start from finished documents and a final review over the same repositories give the same rows, words and entries.
 - **A build from chosen base branches** is followed to its pull requests: the commit each branch starts at, what the preflight and a phase are told, and the base each pull request opens into.
 - **A setup that stops** is proved with a worktree git can't make, then a press that finishes it, and with Kiln killed after the save, after a branch, partway through a worktree, and between two repositories. The half-made worktree is never shown as a name in use. Feedback sent after a partial setup runs in the PRD's worktree and pushes nothing else.
-- **The rename commands** are run for real: in the checkout only, on origin only, in both with different commits, with the branch open in a worktree, in a clone that follows one branch, and with a push to origin after the check. Every commit is still reachable afterward, and the last case renames nothing.
+- **The rename commands** are run for real: in the checkout only, on origin only, in both with different commits, with the branch open in a worktree, in a clone that follows one branch, and with a push to origin after the check. Every commit is still reachable afterward, and the last case renames nothing. The PowerShell form is run on Windows, in Windows PowerShell and in PowerShell 7 where the CI machine has them.
 - **An existing branch** is proved absent, in a worktree inside and outside the workspace folder, checked out nowhere, only on origin, and unusable. It is also moved between the check and the press, and Kiln is killed before it brings the branch up to date. For the pause:
   - A change found first by a connecting page's check still pauses the next press.
   - The pause survives a reload.
   - A feedback build pauses, Kiln restarts, and the card still says why.
   - A retry after a stopped setup doesn't pause on Kiln's own work.
-- **The plan changing** is proved with feedback that adds a repository, removes one, and adds one with the same short name as another whose base branch was chosen. A named folder is also moved away for one check and back, with a base branch and an early merge permission chosen, alone and beside another repository with its short name. A base branch and feedback sent while feedback's own build is being checked are both refused, and a check still running when that build starts doesn't stop it.
-- **Permissions** are proved for each kind of start, one repository and several: changed, changed back, changed while feedback runs, and a merge that then waits.
+- **The plan changing** is proved with feedback that adds a repository, removes one, and adds one with the same short name as another whose base branch was chosen. A named folder is also moved away for one check and back, with a base branch and an early merge permission chosen, alone and beside another repository with its short name. A base branch and feedback sent while feedback's own build is being checked are both refused, and a check still running when that build starts doesn't stop it. A base branch is also chosen just after Kiln is opened again during feedback, with its origin answering and not.
+- **Permissions** are proved for each kind of start, one repository and several: changed, changed back, changed while feedback runs, the last early merge permission ended, and a merge that then waits.
 - **The page** is proved in a headless browser against the 14 mockup states, and that a PRD in one repository shows the final review it shows today.
 - **The commands** are proved through the journal: each refusal, a repeated command ID, a stale token, a token that still holds after a check finds something new, a stop in the middle, status with Kiln closed, and an older controller. The guide's tests cover the new flags.
 
