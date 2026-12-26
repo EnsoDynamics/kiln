@@ -824,7 +824,7 @@ describe("automatic completion activities", () => {
     await h.engine.start({ refinementConfirmed: true }); await waitFor(() => existsSync(marker));
     const port = Number(new URL(server!.address).port);
     const original = h.engine.record.completionAudits!.activities[0]!;
-    const stopped = h.engine.stop("sigint"); writeFileSync(marker, "continue"); await stopped;
+    await h.engine.stop("sigint"); writeFileSync(marker, "continue");
     await server!.close(); server = undefined;
     const again = h.reopenFromDisk(); await again.refreshAgents();
     server = await startLocalServer({ engine: again, port, folderName: "proof", featureName: "Audit value", token: again.record.token });
@@ -1075,7 +1075,8 @@ describe("automatic completion activities", () => {
     await h.engine.start({refinementConfirmed:true});await waitFor(()=>existsSync(marker));
     const original=h.engine.latestSession("1")!;
     await runPrdOn(h.engine,{agentId:"claude_code",model:"sonnet",effort:"high"},false);writePrdRecord(h.stateDirectory,h.engine.record);
-    const stopping=h.engine.stop("sigint");writeFileSync(finish,"continue");await stopping;
+    // Stopped before it is let go on, or a slow stop lets the session finish the phase.
+    await h.engine.stop("sigint");writeFileSync(finish,"continue");
     const path=join(h.stateDirectory,"prd.json");const old=JSON.parse(readFileSync(path,"utf8"));old.schemaVersion=5;delete old.completionAudits;delete old.activities;delete old.nextActivityKey;writeFileSync(path,JSON.stringify(old));
     const port=Number(new URL(server!.address).port);await server!.close();const again=h.reopenFromDisk();await again.refreshAgents();
     server=await startLocalServer({engine:again,port,folderName:"proof",featureName:"Audit value",token:again.record.token});
