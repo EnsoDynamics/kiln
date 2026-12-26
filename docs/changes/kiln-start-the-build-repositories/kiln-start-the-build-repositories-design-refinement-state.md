@@ -4,7 +4,7 @@ Started: 2026-12-26   Current pass: 3   Status: In progress
 Branch: feature/kiln-start-the-build-repositories
 Existing code posture: Preserve (source: TD §Existing Code)
 PRD words: at start 3755 · growth baseline 3755, blob 1ca3e030ff149e868647910194322601f6cdfede (reset by each growth check, and by a feedback amendment applied on a resume)
-Last updated: 2026-12-26 13:53 EST
+Last updated: 2026-12-26 14:04 EST
 
 ## Documents
 | Document | Path |
@@ -19,6 +19,7 @@ Last updated: 2026-12-26 13:53 EST
 |---|---|---|---|---|---|---|---|
 | 1 | 8 | 8 | 7 | 0 | 0 | 0 | 1 |
 | 2 | 9 | 10 | 10 | 0 | 0 | 0 | 0 |
+| 3 | 2 | 2 | 2 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -41,6 +42,8 @@ Last updated: 2026-12-26 13:53 EST
 | Q16 | 2 | `kiln check-again` and `review_repositories` at the final review of a PRD in one repository | Technical | LOW | 75 → 91 | Resolved | TD §Command Line; PRD Summary |
 | Q17 | 2 | The JSON name of a `taken` need's git command, since `terminal_command` is an object elsewhere (raised by pass 2's conformance) | Technical | LOW | 90 → 96 | Resolved | TD §Command Line |
 | Q18 | 2 | Whether the text status prints the warning that a branch is another PRD's (raised by pass 2's conformance) | Technical | LOW | 92 → 95 | Resolved | TD §Command Line |
+| Q19 | 3 | Whether needs show on the start card while feedback is worked in, and hold **Start when my feedback is in** | Technical | MEDIUM | 80 → 94 | Resolved | TD §The Start Card; mockup script |
+| Q20 | 3 | Whether a person's first choice of a base branch, where none was filled in, ends a permission to merge | Technical | LOW | 80 → 90 | Resolved | TD §Permissions to Merge |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred · Blocked · Dropped
 
@@ -69,4 +72,4 @@ Pass 1: 2026-12-26 · 1 open entry · 0 moved to design · 0 written up · 0 set
 |---|---|---|
 
 ## Next action
-Pass 3 discovery.
+Completion: conflict re-check of AC-SETUP-04 and AC-CARD-02, final verification, completion commit; then consolidation.

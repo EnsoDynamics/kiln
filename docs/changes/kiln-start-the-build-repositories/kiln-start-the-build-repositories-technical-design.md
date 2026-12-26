@@ -67,7 +67,7 @@ The list holds the PRD's repository first, then every repository any phase docum
 - Every check covers every repository, side by side. The person waits for every check except one a connecting page started.
 - A newer check replaces one still running, whose result is dropped, and whatever waited for the old one waits for the newer. Nothing replaces a press's own check (§Starting the Build).
 - A check reads the phase plan from the PRD's worktree. While the plan can't be read, or Kiln can't give its repositories separate names, the rows stay as last read, nothing is dropped, and that problem holds the start as today.
-- While feedback is worked in, which in this design includes the review being made again, a session may be rewriting the plan, so it isn't read. A choice, an answer or **Check again** then checks the repositories already listed.
+- While feedback is worked in, which in this design includes the review being made again, a session may be rewriting the plan, so it isn't read. A choice, an answer or **Check again** then checks the repositories already listed, and the button doesn't wait for it (§The Start Card).
 - A choice or an answer that arrives before any check has finished since Kiln opened waits for one, which starts if none is running, and is judged on what it read.
 - After a check has read the plan, each repository still named keeps its base branch, matched by address. A new one gets `develop`, or origin's default branch.
 - A repository that left the plan loses its base branch, unless it is set up, but only at a check that resolved every name in the plan. Until then the record keeps the name, address, base branch and permission to merge early of every repository listed before, and gives its name to no other. So a folder that is missing at one check and back at the next changes nothing.
@@ -155,6 +155,8 @@ On an existing branch the last two read "merge into" and "into".
 
 **To settle first** lists every need, linked to its repository's row: **Answer it** for a question, **See how** for a name in use, **Change repositories** for the rest. **Check again** stands with them, now also when the only needs are questions. While a check the person waits for runs, the button waits and "Checking the base branches on origin…" stands under it, as today.
 
+**While feedback is worked in**, the card keeps the line, the repositories' needs with their links, and **Check again**. The other checks that hold a start are still read only once the feedback is in. Neither a need nor a running check holds **Start when my feedback is in**, or undoes a choice to go on to the build: the button only chooses what comes next, and the press after the feedback checks for itself. The refinement tick, where it is asked for, still holds it, and the card says so even with needs listed.
+
 **A start from finished documents** gets the same line, links and clone text from the rows it already has. There the person also waits for the check a connecting page starts, as today, so the line and the button show it. Three things change there:
 
 - An origin that can't be read is said also when no base branch is filled in, in place of "Choose a base branch."
@@ -213,7 +215,7 @@ When a person's change gives a repository a different base branch, the same save
 
 - It holds before a start of either kind, at the final review and while its feedback is worked in, for one repository or several. No requirements session merges, so nothing under way relies on the permission, and the change needn't wait for the session to end.
 - Changing back to the earlier branch is a change too. The earlier permission doesn't come back.
-- A base branch Kiln fills in, or drops because the plan stopped naming the repository, isn't a person's change and ends neither setting.
+- Only replacing a saved base branch with a different one is such a change. Choosing the one already saved ends neither setting, also when origin couldn't be read in between. Nor does a base branch Kiln fills in, one it drops because the plan stopped naming the repository (the end of this section says what happens to early merges there), or the person's first choice where none was filled in: **Merge automatically** already covers that repository, as its question says, and early merges there were never allowed.
 - An older save that allows early merges without naming branches covers all of those shown. It is first written out as those branches, so the others keep theirs.
 - When one request both changes a base branch and turns a permission on, the change counts last.
 
@@ -329,6 +331,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/changes/kiln-run-restart/kiln-run-restart-technical-design.md`, §Start (its setup of an existing branch also runs at the final review, where a repository set up stays set up after another fails, and a press pauses on what changed since the last check, not since the page was drawn)
 - Replaces in part: `docs/changes/kiln-run-restart/kiln-run-restart-technical-design.md`, §After Start (for a build started at the final review, which session counts as the first to be told of an existing worktree's files, and the note's opening words)
 - Replaces in part: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Start Card (the repositories line, and each need's link)
+- Replaces in part: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Review Tab (while feedback is worked in, the card also says what the repositories need, which doesn't hold its button)
 - Replaces in part: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Rows and When They Can Change (base branches stay open at the final review)
 - Replaces in part: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Letting Kiln Merge (the questions name the chosen base branches, and at the final review the check above takes the place of the read every 30 seconds)
 - Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Auto Merge When Done (a changed base branch turns the setting off)
@@ -349,8 +352,8 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
   - A feedback build pauses, Kiln restarts, and the card still says why.
   - A retry after a stopped setup doesn't pause on Kiln's own work.
 - **The plan changing** is proved with feedback that adds a repository, removes one, and adds one with the same short name as another whose base branch was chosen. A named folder is also moved away for one check and back, with a base branch and an early merge permission chosen, alone and beside another repository with its short name. A base branch and feedback sent while feedback's own build is being checked are both refused, and a check still running when that build starts doesn't stop it. A base branch is also chosen just after Kiln is opened again during feedback, with its origin answering and not.
-- **Permissions** are proved for each kind of start, one repository and several: changed, changed back, changed while feedback runs, the last early merge permission ended, and a merge that then waits.
-- **The page** is proved in a headless browser against the 14 mockup states, and that a PRD in one repository shows the final review it shows today.
+- **Permissions** are proved for each kind of start, one repository and several: changed, changed back, chosen where none was filled in, changed while feedback runs, the last early merge permission ended, and a merge that then waits.
+- **The page** is proved in a headless browser against the 14 mockup states. **Start when my feedback is in** can be pressed while a need stands and while a check runs. A PRD in one repository shows the final review it shows today.
 - **The commands** are proved through the journal: each refusal, a repeated command ID, a stale token, a token that still holds after a check finds something new, a stop in the middle, status with Kiln closed, and an older controller. The guide's tests cover the new flags.
 
 ## Delivery
