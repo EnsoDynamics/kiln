@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "executionId": "75377f24-a964-47c5-9a2e-7d686e29c0ac",
+  "activityId": "48e018b1-32df-4209-9373-9a2dc8b5face",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The audit found gaps in 18 of 26 acceptance criteria, most of them in unusual states such as a checkout that has gone, a check that fails or a session that adds a repository before the build. Phase 8 covers each repository's needs and questions as things change. Phase 9 covers using the chosen base branch everywhere, the merge settings and what the terminal says. The fourth assessment round still confirmed new gaps.",
+  "completionPhases": ["8", "9"],
+  "needsYou": []
+}
