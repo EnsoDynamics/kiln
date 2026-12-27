@@ -17,9 +17,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseGithubOrigin } from "./github-origin.js";
 import type { FoundRepository } from "./engine/repositories.js";
-import { resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories, type UnusableName } from "./engine/plan-repositories.js";
+import { reachedBefore, resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories, type UnusableName } from "./engine/plan-repositories.js";
 import { readPhasePlan, planStartProblems, phaseDocumentCount, type PhasePlan } from "./plan/phase-plan.js";
-import type { RepositoryEntry } from "./state/records.js";
+import type { PrdRecord, RepositoryEntry } from "./state/records.js";
 import { displayPath } from "./engine/worktree-setup.js";
 import { isPhaseFileName } from "./plan/phase-ids.js";
 import { runHelper } from "./platform/helper-process.js";
@@ -155,7 +155,7 @@ export function startChecksPassed(report: StartCheckReport): boolean {
  * Runs every start check, in the checkout the path is in, and reports all failures together
  * so the person can fix them in one pass.
  */
-export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; listed?: { name: string; address: string }[]; exclude?: ReadonlySet<string>; branch?: string; /** The PRD's deliveries by an earlier execution of Kiln's. */ deliveries?: readonly RecordedDelivery[]; uncommittedScope?: UncommittedScope; /** Ends the search for the named repositories, for a check a newer one replaces. */ signal?: AbortSignal } = {}): Promise<StartCheckReport> {
+export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; listed?: { name: string; address: string }[]; /** Before Start: what each name on the plan last reached, which stands for `listed`. */ reachedNames?: PrdRecord["reachedNames"]; exclude?: ReadonlySet<string>; branch?: string; /** The PRD's deliveries by an earlier execution of Kiln's. */ deliveries?: readonly RecordedDelivery[]; uncommittedScope?: UncommittedScope; /** Ends the search for the named repositories, for a check a newer one replaces. */ signal?: AbortSignal } = {}): Promise<StartCheckReport> {
   const scope = repositoryContext.uncommittedScope ?? "prd-folder";
   const fromSource = sourcePath(location.prdDirectoryFromRoot);
   const gitContext = { git: tools.git, env };
@@ -302,7 +302,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
       lookAgain: true,
       ...(repositoryContext.said ? { said: repositoryContext.said } : {}),
       ...(repositoryContext.changing ? { changing: repositoryContext.changing } : {}),
-      ...(repositoryContext.listed ? { listed: repositoryContext.listed } : {}),
+      ...(repositoryContext.listed ? { listed: repositoryContext.listed } : repositoryContext.reachedNames ? { listed: reachedBefore(repositoryContext.reachedNames, plan.phases, location.repositoryName) } : {}),
     })
     : undefined;
   const resolved = reached ?? { named: [], problems: [], unusable: [] };

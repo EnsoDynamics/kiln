@@ -5,7 +5,7 @@ import { besideAddressPath, planNames } from "../engine/plan-repositories.js";
 import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
 import { baseSetAt, phasesNaming, savedBase, unreadRepositories } from "../engine/repository-check.js";
 import { repositoriesStand } from "../engine/start-card.js";
-import { otherPrdWarning } from "../engine/taken-branch-words.js";
+import { branchHolds, otherPrdWarning, RENAMES_ON_ORIGIN } from "../engine/taken-branch-words.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import type { PrdRecord } from "../state/records.js";
 import { commandText } from "./result.js";
@@ -61,10 +61,12 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
       needs: !finished || row.unread ? null : row.needs.map(need => {
         const question = need.kind === "where" || need.kind === "which" ? row.question : undefined;
         const locate = (folder: string) => next("locate-repository", question!.repository, folder);
-        const other = need.taken?.otherPrd;
+        const { taken } = need;
+        const other = taken?.otherPrd;
         return {
           kind: need.kind, text: need.text, other_prd: other?.feature ?? null, warning: other ? otherPrdWarning(other) : null,
-          git_command: need.taken?.command ?? question?.clone?.command ?? null, clone_folder: question?.clone?.folder ?? null,
+          taken_branch: taken ? { name: taken.branch, where: taken.where, base_branch: taken.commits?.base ?? null, commits_not_in_base: taken.commits?.count ?? null, last_commit_at: taken.commits?.last ?? null, renames_on_origin: taken.renamesOnOrigin } : null,
+          git_command: taken?.command ?? question?.clone?.command ?? null, clone_folder: question?.clone?.folder ?? null,
           checkouts: question?.checkouts.map(c => ({ ...c, remembered: !!c.remembered, ...(c.pickable ? locate(c.folder) : {}) })),
           ...(question ? locate(question.clone?.folder ?? "<folder>") : (need.kind === "base" || need.anotherBase) && canChoose(row)
             ? next("settings", "--repository", row.addressPath!, "--base-branch", "<branch>") : next("check-again")),
@@ -75,7 +77,7 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
 }
 
 /** Text status uses the same paths and executable instructions as JSON. */
-export function reviewText(review: ReturnType<typeof reviewFacts> | undefined): string | undefined {
+export function reviewText(review: ReturnType<typeof reviewFacts> | undefined, now = new Date()): string | undefined {
   if (!review) return;
   const lines = [`Repositories: ${review.line}`];
   if (review.reason) lines.push(review.reason);
@@ -83,7 +85,9 @@ export function reviewText(review: ReturnType<typeof reviewFacts> | undefined): 
     lines.push(`  ${row.address_path ?? row.label} (${row.phases.length ? "phases " + row.phases.join(", ") : "no phases"}) — ${row.checkout_folder ?? "checkout unknown"} — ${row.base_branch ?? "base unknown"} (${row.base_can_change ? "can change" : row.base_set ? "fixed" : "can’t change now"})`);
     for (const need of row.needs ?? []) {
       lines.push(`    ${need.text}`);
-      for (const line of [need.warning, need.git_command, need.clone_folder, need.next_command]) if (line) lines.push(`    ${line}`);
+      const taken = need.taken_branch;
+      const holds = taken && `${row.label} already has a branch named ${taken.name}, ${branchHolds({ where: taken.where, ...(taken.base_branch === null ? {} : { commits: { base: taken.base_branch, count: taken.commits_not_in_base!, ...(taken.last_commit_at === null ? {} : { last: taken.last_commit_at }) } }) }, now)}`;
+      for (const line of [holds, need.warning, taken?.renames_on_origin ? RENAMES_ON_ORIGIN : null, need.git_command, need.clone_folder, need.next_command]) if (line) lines.push(`    ${line}`);
       for (const c of need.checkouts ?? []) lines.push(`    ${c.next_command ?? c.folder}`);
     }
   }

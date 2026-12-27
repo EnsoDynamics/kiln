@@ -103,7 +103,10 @@ a check has read the repository, `needs: null` means unchecked. An empty list me
 Each need gives `next_argv` and `next_command` when an answer can run. Replace the placeholders.
 For `where`, you can first run `git_command` to clone into `clone_folder`, or supply an existing
 checkout. For `which`, pick a listed checkout. For `taken`, read the warning about `other_prd`
-before running the rename command. Check again after making the change.
+and `taken_branch` before running the rename command. `taken_branch` says where the branch is and how
+many commits it holds that the base branch doesn't. When `renames_on_origin` is true, the command
+renames the branch on GitHub too, which closes any pull request open from it. Check again after
+making the change.
 
 ```sh
 kiln locate-repository "$prd" acme/api "$HOME/code/api" --only-if-status-matches "$token" --command-id "$id"
@@ -122,10 +125,16 @@ permissions the change ended, and `operation.ended_by` the repository, its new b
 whether early merges stay on for others. Give them again in the browser.
 
 At the review itself, `check-again` also works in a single repository. Its completion means
-the check finished. Read status for any remaining needs. `start-build` waits for a clear review
-and follows the browser's choice about bringing an existing branch up to date. If the branch
-or its worktree changed, read the reason in status. Once you are sure it is safe, use a new
-`start-build` instruction to go ahead. If setup stopped partway, fix the reported problem first.
+the check finished. Read status for any remaining needs.
+
+`start-build` doesn't wait for a clear review. While anything holds the build it is refused with
+`control_unavailable`, and when the check it makes itself finds something, its receipt fails. In a
+PRD in several repositories the reason gives every sentence the start card lists: each need, failed
+checks, documents that changed since their review, what holds the models, and a check still running.
+Settle those, then send a new instruction. The build follows the browser's choice about bringing an
+existing branch up to date. If the branch or its worktree changed, read the reason in status. Once
+you are sure it is safe, use a new `start-build` instruction to go ahead. If setup stopped partway,
+fix the reported problem first.
 
 ## When the conversation can't be reopened
 

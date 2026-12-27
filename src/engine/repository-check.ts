@@ -321,21 +321,31 @@ const other = (row: ReviewRepository, detail: string): RepositoryNeed => ({ kind
 /** An origin Kiln can't read, said about the base branch while the person can still choose one. */
 const originNeed = (row: ReviewRepository, detail: string): RepositoryNeed => ({ kind: "origin", text: `${row.label}${row.baseFixed ? "" : "’s base branch"}: ${detail}`, detail });
 
+/**
+ * What git says of a set-up repository's worktree: the branch it is on, or why it can't be read;
+ * and where its origin can be asked, which is its checkout while the worktree is gone or unusable,
+ * and nowhere once that is gone too, since neither says anything of origin.
+ */
+export async function readWorktree(git: GitContext, entry: Pick<RepositoryEntry, "worktreePath" | "mainCheckoutPath">): Promise<{ branch: string; from: string } | { problem: string; from?: string }> {
+  const worktree = expandHome(entry.worktreePath), checkout = expandHome(entry.mainCheckoutPath);
+  const on = await runGit(git, worktree, ["branch", "--show-current"]);
+  if (on.exitCode === 0) return { branch: on.stdout.trim(), from: worktree };
+  return { problem: `Kiln couldn’t read its worktree at ${displayPath(worktree)}: ${sentence(gitError(on))} Fix that, ${again}`, ...(existsSync(join(checkout, ".git")) ? { from: checkout } : {}) };
+}
+
 /** A repository set up already: its worktree is on the feature branch, and holds what origin's copy does. */
 async function readSetUp(input: RepositoryCheckInput, row: ReviewRepository, entry: RepositoryEntry): Promise<void> {
   const { git } = input;
   const branch = input.settings.featureBranch;
   const worktree = expandHome(entry.worktreePath);
-  const on = await runGit(git, worktree, ["branch", "--show-current"]);
-  // A worktree that is gone or unusable says nothing of origin, so its checkout is asked, where that is still one.
-  const from = on.exitCode === 0 ? worktree : row.mainCheckoutPath!;
-  if (on.exitCode !== 0) row.needs.push(other(row, `Kiln couldn’t read its worktree at ${displayPath(worktree)}: ${sentence(gitError(on))} Fix that, ${again}`));
-  else if (on.stdout.trim() !== branch) row.needs.push(other(row, `its worktree at ${displayPath(worktree)} must be on ${branch}. Switch it to that branch, ${again}`));
-  if (on.exitCode !== 0 && !existsSync(join(from, ".git"))) return;
-  const [local, origin] = await Promise.all([localBranchCommit(git, from, branch), originBranches(git, from)]);
+  const read = await readWorktree(git, entry);
+  if ("problem" in read) row.needs.push(other(row, read.problem));
+  else if (read.branch !== branch) row.needs.push(other(row, `its worktree at ${displayPath(worktree)} must be on ${branch}. Switch it to that branch, ${again}`));
+  if (read.from === undefined) return;
+  const [local, origin] = await Promise.all([localBranchCommit(git, read.from, branch), originBranches(git, read.from)]);
   if (!origin.ok) { row.needs.push(originNeed(row, `Couldn’t reach origin: ${origin.error}`)); return; }
   // Nothing can be brought into a worktree Kiln can't read.
-  if (on.exitCode !== 0) return;
+  if ("problem" in read) return;
   const onOrigin = origin.value.branches.get(branch);
   if (local !== undefined && onOrigin !== undefined && onOrigin !== local && !await isAncestor(git, worktree, onOrigin, local)) {
     row.needs.push(other(row, `${branch} on origin has commits that its worktree doesn’t. Bring them in with git pull --no-rebase origin ${branch} in ${displayPath(worktree)}, ${again}`));

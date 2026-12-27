@@ -20,6 +20,9 @@ export function branchHolds({ where, commits }: Pick<BranchNameInUse, "where" | 
   return commits.count === 1 ? `${WHERE[where]}, with 1 commit that isn’t in ${commits.base}. It was made on ${day}.` : `${WHERE[where]}, with ${commits.count} commits that aren’t in ${commits.base}. The last was on ${day}.`;
 }
 
+/** What renaming a branch that origin has too does there. */
+export const RENAMES_ON_ORIGIN = "This renames it on GitHub too, which closes any pull request open from it.";
+
 /** What to do first when the branch is one Kiln made for another PRD. */
 export function otherPrdWarning({ feature, phase }: NonNullable<BranchNameInUse["otherPrd"]>): string {
   const whose = phase === undefined ? `That branch is the feature branch of ${feature}, which Kiln has started.` : `That is Kiln’s branch for phase ${phase} of ${feature}, which Kiln has started.`;

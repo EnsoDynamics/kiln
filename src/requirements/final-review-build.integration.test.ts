@@ -1243,6 +1243,42 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   expect(holds()).toEqual([]);
   rmSync(twin); rmSync(stray);
   expect((await read(...command("check-again"))).operation.state).toBe("completed");
+  // A branch name in use is said with where the branch is, what it holds, and what renaming it does on GitHub (AC-CLI-01).
+  const api = join(h.sandbox.root, "api"), inApi = (...args: string[]) => git(h.sandbox, api, ...args);
+  inApi("switch", "-q", "-c", BRANCH); inApi("commit", "-q", "--allow-empty", "-m", "someone's own"); inApi("push", "-q", "origin", BRANCH); inApi("switch", "-q", "develop");
+  expect((await read(...command("check-again"))).operation.state).toBe("completed");
+  expect((await status()).review_repositories.repositories[1]!.needs).toMatchObject([{ kind: "taken", git_command: expect.stringContaining("branch -m"),
+    taken_branch: { name: BRANCH, where: "both", base_branch: "develop", commits_not_in_base: 1, last_commit_at: expect.stringMatching(/^\d{4}-/), renames_on_origin: true } }]);
+  const text = await cli(["status", path], false);
+  const { needs: [taken] } = row("api") as unknown as { needs: { taken: { command: string } }[] };
+  for (const said of [`api already has a branch named ${BRANCH}, in its checkout and on origin, with 1 commit that isn’t in develop`, "This renames it on GitHub too, which closes any pull request open from it.", taken!.taken.command]) expect(text).toContain(said);
+  inApi("branch", "-D", BRANCH); inApi("push", "-q", "origin", `:${BRANCH}`);
+  expect((await read(...command("check-again"))).operation.state).toBe("completed");
+  // What the check a press makes itself finds is refused with everything else that holds the build (AC-CLI-02).
+  expect(h.engine.controlView().controls.find(one => one.name === "start-build")).toMatchObject({ available: true });
+  const prd = join(dir, `${folder}-prd.md`), aside = join(h.sandbox.root, ".api-aside");
+  const document = readFileSync(join(h.engine.worktreePath, prd), "utf8");
+  writeFileSync(join(h.engine.worktreePath, prd), `${document}\nChanged since its review.\n`);
+  git(h.sandbox, h.engine.worktreePath, "commit", "-qam", "change the PRD");
+  renameSync(api, aside);
+  const routes = vi.spyOn(h.engine as unknown as { buildRouteHolds: () => string[] }, "buildRouteHolds").mockImplementation(() => h.engine.reviewRepositories.needs.length ? ["Claude Code can’t be used."] : []);
+  const all = ["Tell Kiln where acme/api is, or clone it.", "The stakeholder review needs refreshing. Press Recheck the documents.", "Claude Code can’t be used."];
+  expect((await read(...command("start-build"))).operation).toMatchObject({ state: "failed", reason: all.join("\n") });
+  // Changed documents alone hold it too, and a check still running hides none of the reasons.
+  let release = () => {};
+  const inner = h.engine as unknown as { readReview: (...args: unknown[]) => Promise<unknown> }, readReview = inner.readReview.bind(h.engine);
+  const slow = vi.spyOn(inner, "readReview").mockImplementation(async (...args) => { await new Promise<void>(resolve => { release = resolve; }); return readReview(...args); });
+  void h.engine.rerunStartChecks(true);
+  await waitFor(() => h.engine.reviewRepositories.waiting);
+  expect(h.engine.controlView().controls.find(one => one.name === "start-build")).toMatchObject({ available: false, reason: [...all, "Kiln is still checking the repositories."].join("\n") });
+  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: [...all, "Kiln is still checking the repositories."].join("\n") });
+  slow.mockRestore(); renameSync(aside, api); release();
+  await checked();
+  routes.mockRestore();
+  expect(holds()).toEqual([]);
+  expect(h.engine.controlView().controls.find(one => one.name === "start-build")).toMatchObject({ available: false, reason: all[1] });
+  git(h.sandbox, h.engine.worktreePath, "reset", "-q", "--hard", "HEAD~");
+  expect((await read(...command("check-again"))).operation.state).toBe("completed");
   // With nothing else in the way, the home screen's exit alone holds the start.
   h.engine.holdForHomeExit();
   expect(h.engine.controlView().controls.find(one => one.name === "start-build")).toMatchObject({ available: false, reason: EXIT_HOLD_HOME_REASON });

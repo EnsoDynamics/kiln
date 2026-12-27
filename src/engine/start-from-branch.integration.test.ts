@@ -429,6 +429,9 @@ describe("the repositories the start commit's plan names, on the card (Kiln Star
     expect(h.engine.record.settings.bases).toEqual({ billing: "develop" });
 
     // The checkout's plan names billing too. With no origin in reach the branch's own plan can't be read, and each repository still says so in its row.
+    const checkout = readPlanAt(h.repository, DIRECTORY);
+    if (!checkout.ok) throw new Error(checkout.problem);
+    (h.engine as unknown as { options: { startPlan: unknown } }).options.startPlan = checkout.plan;
     h.engine.setNamedRows(h.engine.startPreview!.named!.filter(row => row.found));
     git(h.sandbox, h.repository, "remote", "set-url", "origin", join(h.sandbox.root, "gone.git"));
     git(h.sandbox, billing, "remote", "set-url", "origin", join(h.sandbox.root, "gone.git"));
@@ -545,6 +548,26 @@ describe("the repositories the start commit's plan names, on the card (Kiln Star
     settings.workspaceFolder = folder; inner.options.startPlan = plan;
     await h.engine.resolveRepositoriesBeforeStart();
     git(h.sandbox, h.repository, "switch", "-q", "develop");
+
+    // Nor does it while the checkout's plan can't be read either: what was listed stays (Kiln Start the Build Repositories AC-SAME-01).
+    await h.engine.refreshStartPreview();
+    await check();
+    expect(shown()).toEqual([["acme-shop", [], false], ["api", ["where"], true]]);
+    git(h.sandbox, h.repository, "switch", "-q", BRANCH);
+    inner.options.startPlan = { ...plan, problems: ["Two documents are phase 1."] };
+    await check();
+    expect([shown(), repositoriesStand(rows()), h.engine.mergeBranches().map(one => one.label)]).toEqual([[["acme-shop", [], false], ["api", ["where"], true]], "2, and Kiln can’t find 1 of them", ["acme-shop", "api"]]);
+    inner.options.startPlan = plan;
+    git(h.sandbox, h.repository, "switch", "-q", "develop");
+
+    // One an earlier Start set up, whose checkout has gone with its worktree, says that and nothing of its origin.
+    h.engine.record.repositories = [{ name: "api", kind: "named", mainCheckoutPath: api, github: "acme-labs/api", baseBranch: "develop", worktreePath: join(h.sandbox.root, "api-worktree"), setupCompletedAt: "2026-11-22T10:00:00Z" }];
+    await h.engine.resolveRepositoriesBeforeStart();
+    await h.engine.refreshStartPreview();
+    await check();
+    expect(rows().find(row => row.name === "api")!.needs).toMatchObject([{ kind: "other", text: expect.stringContaining("Kiln couldn’t read its worktree at ") }]);
+    h.engine.record.repositories = [];
+    await h.engine.resolveRepositoriesBeforeStart();
 
     // Nor is it with no origin in reach, whose need is said beside the question. The branch's own worktree is still its own.
     git(h.sandbox, h.repository, "worktree", "add", "-q", join(expandHome(folder), "acme-shop"), BRANCH);

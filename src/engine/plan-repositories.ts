@@ -3,7 +3,7 @@
 // "Names", "Worktree Folders and Labels"). The start checks, the engine before Start and the
 // additions before a phase all read the plan's names through here.
 
-import type { RepositoryEntry } from "../state/records.js";
+import type { PrdRecord, RepositoryEntry } from "../state/records.js";
 import type { GitContext } from "./git-reads.js";
 import type { FoundRepository } from "./repositories.js";
 import { questionSentence, resolveNames, type Located, type NamedRepository, type Question, type Reached } from "./repository-finding.js";
@@ -86,6 +86,63 @@ export function planNames(phases: { fileName: string; repositories: string[] }[]
     for (const name of phase.repositories) if (name !== prdName && !names.some((one) => one.name === name)) names.push({ name, namedIn: phase.fileName });
   }
   return names;
+}
+
+/** What the record keeps before Start of the repositories the plan's names reached. */
+type KeptNames = Pick<PrdRecord, "reachedNames"> & { settings: Pick<PrdRecord["settings"], "bases"> };
+
+/**
+ * The repositories the names on the plan last reached, each once, by the names they have: what
+ * {@link resolvePlanRepositories} takes as `listed` before Start.
+ *
+ *   reachedBefore({ admin: { name: "admin", address: "acme/admin" } }, plan.phases, "product")
+ *   // [{ name: "admin", address: "acme/admin" }]
+ */
+export function reachedBefore(reachedNames: PrdRecord["reachedNames"], phases: { fileName: string; repositories: string[] }[], prdName: string): { name: string; address: string }[] {
+  const listed: { name: string; address: string }[] = [];
+  for (const { name } of planNames(phases, prdName)) {
+    const last = reachedNames?.[name];
+    if (last && !listed.some((one) => sameAddressPath(one.address, last.address))) listed.push({ name: last.name, address: last.address });
+  }
+  return listed;
+}
+
+/**
+ * The base branch saved before Start for a repository, by its address, whatever Kiln called it
+ * when it was chosen; one saved under its name for another repository isn't its own.
+ */
+export function baseSavedFor({ reachedNames, settings: { bases } }: KeptNames, { name, address }: { name: string; address: string }): string | undefined {
+  const known = Object.values(reachedNames ?? {});
+  const own = known.find((one) => sameAddressPath(one.address, address));
+  if (own) return bases[own.name];
+  return known.some((one) => one.name === name) ? undefined : bases[name];
+}
+
+/** Each repository the plan's names reached, as {@link takeReached} takes it. */
+export const reachedRows = (named: readonly NamedRepositoryRow[]): { written: string[]; name: string; address: string }[] => named.map((row) => ({ written: row.written, name: row.name, address: row.found?.github ?? row.addressPath }));
+
+/**
+ * Takes over what the plan's names reach before Start: the base branch chosen for a repository
+ * follows it to the name it has now, and one whose name goes to another while its own name on the
+ * plan reaches nothing keeps its choice under its whole path (Kiln Start the Build Repositories
+ * AC-MERGE-01). Answers whether the record changed.
+ */
+export function takeReached(record: KeptNames, prdName: string, rows: readonly { written: readonly string[]; name: string; address: string }[]): boolean {
+  const { bases } = record.settings;
+  const before = JSON.stringify([record.reachedNames, bases]);
+  const known = Object.values(record.reachedNames ?? {});
+  const moves = new Map<string, string>();
+  for (const one of known) {
+    const now = rows.find((row) => sameAddressPath(row.address, one.address));
+    const name = now ? now.name : rows.some((row) => row.name === one.name) ? wholePathForm(one.address) : one.name;
+    if (name !== one.name) moves.set(one.name, name);
+    one.name = name;
+  }
+  const moved = [...moves].map(([from, to]) => [to, bases[from]] as const);
+  for (const from of moves.keys()) delete bases[from];
+  for (const [to, base] of moved) if (base !== undefined) bases[to] = base;
+  for (const row of rows) for (const written of row.written) if (written !== prdName) (record.reachedNames ??= {})[written] = { name: row.name, address: row.address };
+  return JSON.stringify([record.reachedNames, bases]) !== before;
 }
 
 /**

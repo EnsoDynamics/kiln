@@ -30,6 +30,8 @@ export interface StartRepository {
   baseBranch: string;
   /** An earlier Start set it up: an existing-branch start keeps it whatever the start commit's plan names (AC-FROM-05). */
   setUp?: true;
+  /** Set up already in a checkout that has gone since: where its worktree was. Nothing of it can be read, and its row says so. */
+  lostWorktree?: string;
   /** The label its messages name it by (find repositories anywhere AC-FOLDER-02); absent: its name. */
   label?: string;
 }
@@ -192,6 +194,7 @@ export async function branchList(git: GitContext, repositories: StartRepository[
   for (const name of [...names].sort()) {
     let reason: string | undefined;
     for (const repository of repositories) {
+      if (repository.lostWorktree !== undefined) continue;
       const classified = await classifyBranch(git, repository, refs.get(repository.name)!, name, others, multi, predicates);
       if (classified.kind === "unavailable") { reason = classified.reason; break; }
     }
@@ -264,10 +267,10 @@ export interface PreviewInput {
   repositories: StartRepository[];
   /** Reaches the start commit's plan's names as the start checks do (find repositories anywhere "Names"). */
   resolve: (phases: PhasePlan["phases"]) => Promise<{ named: NamedRepositoryRow[]; problems: string[]; unusable?: UnusableName[] }>;
-  /** What the checkout's plan names reached, which stands in for the start commit's plan while that can't be read. */
-  checkout?: { named: NamedRepositoryRow[]; problems: string[]; unusable: UnusableName[] };
+  /** What stands in for the names the start commit's plan reaches while that can't be read. */
+  checkout?: () => Promise<{ named: NamedRepositoryRow[]; problems: string[]; unusable: UnusableName[] }>;
   /** The base a repository found from the start commit's plan uses. */
-  baseOf: (name: string) => string;
+  baseOf: (name: string, address: string) => string;
   /** The label of a repository the start commit's plan names, given Kiln's name for it (AC-FOLDER-02). */
   label?: (name: string) => string;
   others: OtherPrdBranch[];
@@ -380,18 +383,22 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
   const problems: { repository?: string; message: string; atRow?: boolean }[] = [];
   const classifications = new Map<string, Classification>();
   const classify = async (repository: StartRepository) => {
+    if (repository.lostWorktree !== undefined) return;
     let one = refs.get(repository.name);
     if (!one) { one = await readRepositoryRefs(git, repository.mainCheckoutPath); refs.set(repository.name, one); }
     const classified = await classifyBranch(git, repository, one, branch, input.others, false);
     classifications.set(repository.name, classified);
     if (classified.kind === "unavailable") problems.push({ repository: repository.label ?? repository.name, message: classified.reason, atRow: !!classified.originUnread });
-    return classified;
   };
   // One that only the checkout's plan names holds nothing here: the start commit's plan says which are used.
   const fixed = input.repositories.filter(repository => repository.kind !== "named" || repository.setUp);
   for (const repository of fixed) await classify(repository);
   const read = new Map<string, PreviewRepository>();
   const readOne = async (repository: StartRepository) => {
+    if (repository.lostWorktree !== undefined) {
+      read.set(repository.name, { ...repository, hasBranch: true, worktree: { path: repository.lostWorktree, adopted: true }, qualifies: false });
+      return false;
+    }
     const classified = classifications.get(repository.name)!;
     const one = refs.get(repository.name)!;
     const baseProblem = one.originError ? `Couldn’t reach origin: ${one.originError}` : !repository.baseBranch ? "Choose a base branch."
@@ -456,7 +463,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
   let named: NamedRepositoryRow[] = [];
   let unusable: UnusableName[] = [];
   let repositoryProblems: string[] = [];
-  const resolved = plan && plan.problems.length === 0 ? await input.resolve(plan.phases) : input.checkout;
+  const resolved = plan && plan.problems.length === 0 ? await input.resolve(plan.phases) : await input.checkout?.();
   if (resolved) {
     named = resolved.named;
     unusable = resolved.unusable ?? [];
@@ -472,7 +479,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
       // A repository only the start commit's plan names starts from v1's base rule unless the person chose one (AC-FROM-05).
       const foundRefs = await readRepositoryRefs(git, row.found.mainCheckoutPath);
       refs.set(name, foundRefs);
-      const repository: StartRepository = { name, ...(row.found.shortName === undefined ? {} : { shortName: row.found.shortName }), mainCheckoutPath: row.found.mainCheckoutPath, github: row.found.github, kind: "named", baseBranch: input.baseOf(name) || (foundRefs.origin ? defaultBaseBranch(foundRefs.origin) : ""), ...(input.label ? { label: input.label(name) } : {}) };
+      const repository: StartRepository = { name, ...(row.found.shortName === undefined ? {} : { shortName: row.found.shortName }), mainCheckoutPath: row.found.mainCheckoutPath, github: row.found.github, kind: "named", baseBranch: input.baseOf(name, row.found.github) || (foundRefs.origin ? defaultBaseBranch(foundRefs.origin) : ""), ...(input.label ? { label: input.label(name) } : {}) };
       selection.push(repository);
       await classify(repository);
     }

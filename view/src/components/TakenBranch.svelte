@@ -3,7 +3,7 @@
   // Repositories AC-TAKEN-01, AC-TAKEN-02): where it is, what it holds, and the command that renames
   // it, for the person to run in a terminal before Kiln checks again.
   import type { RepositoryNeed } from "../../../src/engine/repository-check.js";
-  import { branchHolds, otherPrdWarning } from "../../../src/engine/taken-branch-words.js";
+  import { branchHolds, otherPrdWarning, RENAMES_ON_ORIGIN } from "../../../src/engine/taken-branch-words.js";
   import TerminalCommand from "./TerminalCommand.svelte";
 
   let { label, taken, disabled = false, checking = false, onagain }: { label: string; taken: NonNullable<RepositoryNeed["taken"]>; disabled?: boolean; checking?: boolean; onagain: () => void } = $props();
@@ -14,7 +14,7 @@
   {#if taken.otherPrd}<p data-other-prd>{otherPrdWarning(taken.otherPrd)}</p>{/if}
   <p>Kiln needs that name for this build. To keep the old work, rename its branch in a terminal:</p>
   <TerminalCommand command={taken.command} />
-  {#if taken.renamesOnOrigin}<p data-renames-on-origin>This renames it on GitHub too, which closes any pull request open from it.</p>{/if}
+  {#if taken.renamesOnOrigin}<p data-renames-on-origin>{RENAMES_ON_ORIGIN}</p>{/if}
   <button type="button" class="button small" data-check-repositories disabled={disabled || checking} onclick={onagain}>{checking ? "Checking…" : "Check again"}</button>
 </div>
 

@@ -7,7 +7,7 @@ import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // Real git throughout, a temporary home folder, origins reached as github.com through an SSH stand-in.
 
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Snapshot } from "./engine/snapshot.js";
@@ -347,6 +347,91 @@ describe("kiln run on a plan that names repositories by their address path", () 
     await kiln.done;
   }, 90_000);
 
+  it("keeps each repository's base branch, label and place in the merge questions as names come and go and the plan breaks (Kiln Start the Build Repositories AC-MERGE-01, AC-SAME-01)", async () => {
+    const f = createFeature(
+      { "phase-1-return-intake.md": "**Repositories:** acme-labs/billing" },
+      { "acme/billing": "home/code/acme/billing", "acme-labs/billing": "home/code/acme-labs/billing" },
+    );
+    const labs = join(f.home, "code", "acme-labs", "billing"), beside = join(f.home, "code", "acme", "billing");
+    git(f.sandbox, labs, "push", "-q", "origin", "develop:refs/heads/main");
+    let kiln = startKiln(f);
+    let address = await kiln.address;
+    let token = await tokenOf(address);
+    await checksSettled(address, token);
+    const shown = async () => { const now = await snapshotOf(address, token); return { rows: now.repositories.map((row) => [row.label, row.baseBranch]), merges: now.settingsRows.mergeBranches.map((one) => [one.label, one.target?.baseBranch]) }; };
+    const check = async () => { expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200); await checksSettled(address, token); return shown(); };
+    expect(await api(address, token, "POST", "/api/settings", { bases: { billing: "main" } })).toMatchObject({ status: 200 });
+    await checksSettled(address, token);
+    const alone = [["product", "develop"], ["billing", "main"]];
+    expect(await shown()).toEqual({ rows: alone, merges: alone });
+    // What the person agrees to is for these, and stays with each whatever it comes to be called; no other gains it.
+    const named = (await snapshotOf(address, token)).settingsRows.mergeBranches.map((one) => one.target!);
+    expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
+    const covered = async () => (await snapshotOf(address, token)).settingsRows.mergeBranches.map((one) => [one.label, one.covered]);
+    const agreed = [["product", true], ["acme-labs/billing", true], ["acme/billing", false]];
+
+    // The plan comes to name another with its short name, by its folder: the choice follows the repository, not the name.
+    const phase = join(f.product, `docs/prds/${FOLDER}`, "phase-3-returns-dashboard.md");
+    const [title, ...rest] = readFileSync(phase, "utf8").split("\n");
+    writeFileSync(phase, [title, "", "**Repositories:** billing", ...rest].join("\n"));
+    git(f.sandbox, f.product, "commit", "-qam", "name billing"); git(f.sandbox, f.product, "push", "-q", "origin", "develop");
+    const both = [["product", "develop"], ["acme-labs/billing", "main"], ["acme/billing", "develop"]];
+    expect(await check()).toEqual({ rows: both, merges: both });
+    expect(await covered()).toEqual(agreed);
+    // Asked about, once its checkout can't be found, it is still told apart at its base branch.
+    const hidden = join(f.home, "code", "acme-labs", ".billing");
+    renameSync(labs, hidden);
+    expect((await check()).merges).toEqual([both[0], both[2], both[1]]);
+    expect((await snapshotOf(address, token)).repositories.find((row) => row.label === "acme-labs/billing")!.question).toMatchObject({ kind: "where" });
+    renameSync(hidden, labs);
+    expect(await check()).toEqual({ rows: both, merges: both });
+
+    // The other's folder goes: this one keeps its name and base branch, and the questions tell the two apart.
+    renameSync(beside, `${beside}-away`);
+    const gone = await check();
+    expect(gone.merges).toEqual(both);
+    expect(await covered()).toEqual(agreed);
+    expect(gone.rows.map(([, base]) => base)).toEqual(["develop", "main", ""]);
+    expect((await snapshotOf(address, token)).start!.holds.filter((one) => one.text.includes("names billing"))).toHaveLength(1);
+    // With a problem in the plan too, what was listed stays, with what it needs.
+    const twin = join(f.product, `docs/prds/${FOLDER}`, "phase-1-twin.md");
+    writeFileSync(twin, readFileSync(join(f.product, `docs/prds/${FOLDER}`, "phase-1-return-intake.md")));
+    expect(await check()).toEqual(gone);
+    const broken = await snapshotOf(address, token);
+    expect(broken.documents!.checksFailed).toBe(true);
+    expect(await covered()).toEqual(agreed);
+    expect(broken.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(broken.start!.holds.filter((one) => one.repository !== undefined)).toHaveLength(1);
+    renameSync(`${beside}-away`, beside);
+    expect(await check()).toEqual({ rows: both, merges: both });
+    rmSync(twin);
+    expect(await check()).toEqual({ rows: both, merges: both });
+
+    // On a branch that exists, which names both, they are told apart the same way.
+    git(f.sandbox, f.product, "branch", "feature/by-hand"); git(f.sandbox, f.product, "push", "-q", "origin", "feature/by-hand");
+    const begin = async (from: "new" | "existing", featureBranch: string) => { expect(await api(address, token, "POST", "/api/settings", { featureBranch, start: { from, bringUpToDate: false } })).toMatchObject({ status: 200 }); };
+    await begin("existing", "feature/by-hand");
+    expect(await check()).toEqual({ rows: both, merges: both });
+
+    // Opened again once the checkout's plan names only one of them, its base branch is still the one chosen, before the branch is read too.
+    kiln.signals.emit("SIGINT");
+    await kiln.done;
+    git(f.sandbox, f.product, "revert", "--no-edit", "HEAD"); git(f.sandbox, f.product, "push", "-q", "origin", "develop");
+    kiln = startKiln(f); address = await kiln.address; token = await tokenOf(address);
+    expect((await shown()).merges[1]![1]).toBe("main");
+    expect(await check()).toEqual({ rows: both, merges: both });
+    // With neither plan to read, what the branch's own named stays, not the checkout's one repository.
+    writeFileSync(twin, readFileSync(join(f.product, `docs/prds/${FOLDER}`, "phase-1-return-intake.md")));
+    const origin = git(f.sandbox, f.product, "remote", "get-url", "origin").trim();
+    git(f.sandbox, f.product, "remote", "set-url", "origin", join(f.sandbox.root, "gone.git"));
+    expect((await check()).merges).toEqual(both);
+    git(f.sandbox, f.product, "remote", "set-url", "origin", origin); rmSync(twin);
+    await begin("new", "feature/afresh");
+    expect(await check()).toEqual({ rows: alone, merges: alone });
+    kiln.signals.emit("SIGINT");
+    await kiln.done;
+  }, 90_000);
+
   it("labels a plan folder name by the repository its folder reaches, and the PRD's repository in the header and the clean check (AC-FOLDER-02)", async () => {
     const f = createFeature(
       { "phase-1-return-intake.md": "**Repositories:** acme-labs/admin, other/product", "phase-3-returns-dashboard.md": "**Repositories:** admin" },
@@ -400,13 +485,19 @@ describe("kiln run on a plan that names repositories by their address path", () 
     await waitFor(async () => { const now = await snapshotOf(address, token); return now.settings.baseCheck !== "checking" && now.repositories.every((row) => row.baseCheck !== "checking"); });
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 200, body: { ok: true } });
     await waitFor(async () => (await snapshotOf(address, token)).reset?.available === true, 60_000);
-    const before = await snapshotOf(address, token);
-    const reset = await fetch(`${new URL(address).origin}/api/reset`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: new URL(address).origin, "X-Kiln-Status": before.controlToken!, "X-Kiln-Command-Id": "reset-find-04" } });
-    expect(reset.status, await reset.clone().text()).toBe(200);
-
     // The folder goes, and a checkout of the same repository the search would find is elsewhere.
     rmSync(join(f.home, "code", "acme", "billing"), { recursive: true, force: true });
     createRepository(f.sandbox, "home/code/archive/billing", "git@github.com:acme/billing.git");
+    const before = await snapshotOf(address, token);
+    const reset = await fetch(`${new URL(address).origin}/api/reset`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: new URL(address).origin, "X-Kiln-Status": before.controlToken!, "X-Kiln-Command-Id": "reset-find-04" } });
+    expect(reset.status, await reset.clone().text()).toBe(200);
+    await checksSettled(address, token);
+    // The page still open has its row, count, link and place in the merge questions at once (Kiln Start the Build Repositories AC-SAME-01, AC-MERGE-01).
+    const open = await snapshotOf(address, token);
+    expect(open.repositories.map((row) => row.needs?.map((need) => need.kind))).toEqual([[], ["other"]]);
+    expect(open.start!.repositories!.line).toBe("2, and 1 needs an answer");
+    expect(open.start!.holds.filter((one) => one.text.includes("names billing"))).toMatchObject([{ repository: "billing" }]);
+    expect(open.settingsRows.mergeBranches.map((one) => one.label)).toContain("billing");
     await connectOnce(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).documents?.checksFailed === true, 30_000);
     const snapshot = await snapshotOf(address, token);

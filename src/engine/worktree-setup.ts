@@ -131,6 +131,8 @@ export interface FieldCheckOutcome {
   errors: FieldErrors;
   /** Each repository's base message other than the PRD's repository's, which is `errors.baseBranch`. */
   baseErrors: Record<string, string>;
+  /** Why each repository set up already can't be read where it works, by name. */
+  worktreeErrors?: Record<string, string>;
   /** Per repository not yet set up: the commit its branch would start from (the base's tip, or Kiln's own branch's commit). */
   startCommits: Record<string, string>;
   /** When the feature branch name is taken: the next free name, and whether the PRD repository's branch of that name is merged into its base (AC-BEGIN-06). */
@@ -358,7 +360,8 @@ export async function isOwnBranchAt(
   prdTree: { prdDirectoryFromRoot: string; tree: string } | undefined,
 ): Promise<boolean> {
   if ((await localBranchCommit(git, mainCheckoutPath, branch)) !== commit) return false;
-  if (origin === undefined || origin.branches.has(branch)) return false;
+  // One that couldn't be read says nothing of whose branch it is, and is reported as unread by itself.
+  if (origin?.branches.has(branch)) return false;
   const worktrees = await listWorktrees(git, mainCheckoutPath);
   if (!worktrees.ok || worktrees.worktrees.some((worktree) => worktree.branch === branch)) return false;
   if (prdTree === undefined) return true;

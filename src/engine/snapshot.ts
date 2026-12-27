@@ -1631,6 +1631,8 @@ function withRepositoriesCheck(found: DocumentsFound, engine: Engine): Documents
     if (held) return [];
     return [asking === 0 ? { name: REPOSITORIES_FOUND, passed: true } : { name: `${asking} ${asking === 1 ? "repository" : "repositories"} to locate`, passed: true, locate: true as const }];
   });
+  // With no other repository found the checks have no row for these, which hold Start all the same.
+  checks.push(...problems.filter((problem) => !checks.some((check) => check.name === problem)).map((problem) => ({ name: problem, passed: false, text: problem })));
   const plan = found.plan ? { ...found.plan, phases: found.plan.phases.map((phase) => ({ ...phase, repositories: phase.repositories.map((name) => engine.labelOfWritten(name)) })) } : undefined;
   return { ...found, checks, ...(plan ? { plan } : {}), ...(problems.length > 0 ? { checksFailed: true as const } : {}) };
 }
@@ -2949,7 +2951,8 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
       github: `github.com/${repository.github}`.toLowerCase(),
       kind: repository.kind,
       ...(entry?.kind === "added" && entry.addedInPhase !== undefined ? { addedInPhase: engine.judgedId(entry.addedInPhase) } : {}),
-      baseBranch: baseFor(repository, settings, engine.workspaceFixed),
+      baseBranch: notStarted ? engine.baseBeforeStart(repository) : baseFor(repository, settings, engine.workspaceFixed),
+      ...(notStarted && fixed && entry ? { baseSet: baseSetAt(entry) } : {}),
       ...(notStarted && !fixed ? { ...optional("baseBranches", choices), ...optional("baseCheck", engine.baseCheck) } : {}),
       worktreePath: displayPath(worktreePath),
       fixed,
@@ -2990,10 +2993,12 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
       const asking = engine.locatingRepositories.find(one => one.name === row.name)?.question;
       const message = row.fieldErrors.baseBranch;
       const unread = row.kind === "prd" ? engine.prdOriginUnread : undefined;
+      const worktree = engine.worktreeErrors[row.name];
       // What a held question asks still counts, and its row says when it is asked (Kiln Start the Build Repositories AC-SAME-01).
       row.needs = asking ? [{ ...questionNeed(asking), ...(held ? { detail: QUESTION_HELD } : {}) }]
         : [...(message ? [{ kind: message.startsWith("Couldn’t reach origin") ? "origin" as const : "base" as const, text: `${row.label}${row.fixed ? "" : "’s base branch"}: ${message}` }] : []),
-          ...(unread ? [{ kind: "origin" as const, text: `${row.label}: ${unread}`, detail: unread }] : [])];
+          ...(unread ? [{ kind: "origin" as const, text: `${row.label}: ${unread}`, detail: unread }] : []),
+          ...(worktree ? [{ kind: "other" as const, text: `${row.label}: ${worktree}`, detail: worktree }] : [])];
       if (!row.needs.length && !engine.startRepositoriesRead.has(checkouts.get(row.name)!)) row.unread = true;
     }
   }

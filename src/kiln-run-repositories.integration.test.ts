@@ -502,6 +502,33 @@ describe("kiln run on a PRD across repositories", () => {
     expect(recordOf(f).repositories.find((entry) => entry.name === "storefront")).toMatchObject({ createdBranch: { name: BRANCH, baseBranch: "develop" } });
     expect((await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")).toMatchObject({ fixed: true });
     expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" } })).toMatchObject({ status: 409 });
+    // A fixed row says when it was set, as at the final review (Kiln Start the Build Repositories AC-SAME-01).
+    expect((await snapshotOf(address, token)).repositories.map((row) => [row.name, row.baseSet])).toEqual([["product", "run_start"], ["returns-api", "build_start"], ["storefront", "build_start"], ["notifications", undefined]]);
+    // An origin that can't be read says nothing of whose branch it is: Kiln's own isn't called taken, and origin is the only need.
+    const shown = async () => { expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200); await waitFor(async () => (await snapshotOf(address, token)).settings.baseCheck !== "checking"); return snapshotOf(address, token); };
+    const needsOf = (snapshot: Snapshot) => Object.fromEntries(snapshot.repositories.map((row) => [row.name, row.needs?.map((need) => need.kind)]));
+    // The worktree git left with the failed hook is cleared, so the branch alone says whose it is.
+    git(f.sandbox, f.code.storefront!.checkout, "worktree", "remove", "--force", join(f.sandbox.root, ".worktrees", FOLDER, "storefront"));
+    rmSync(hook);
+    expect(needsOf(await shown())).toEqual({ product: [], "returns-api": [], storefront: [], notifications: [] });
+    const storefrontUrl = git(f.sandbox, f.code.storefront!.checkout, "remote", "get-url", "origin").trim();
+    git(f.sandbox, f.code.storefront!.checkout, "remote", "set-url", "origin", join(f.sandbox.root, "gone.git"));
+    let away = await shown();
+    expect([needsOf(away), away.settings.fieldErrors.featureBranch]).toEqual([{ product: [], "returns-api": [], storefront: ["origin"], notifications: [] }, undefined]);
+    git(f.sandbox, f.code.storefront!.checkout, "remote", "set-url", "origin", storefrontUrl);
+    // A set-up repository whose checkout has gone says so of its worktree, and nothing of an origin nobody asked. Start says the same.
+    const { checkout: returnsApi } = f.code["returns-api"]!;
+    renameSync(returnsApi, `${returnsApi}-away`);
+    away = await shown();
+    expect(away.repositories.find((row) => row.name === "returns-api")!.needs).toEqual([{ kind: "other", text: expect.stringContaining("returns-api: Kiln couldn’t read its worktree at "), detail: expect.any(String) }]);
+    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { reason: "The settings don’t pass their checks. Each one that needs fixing is marked on the page." } });
+    renameSync(`${returnsApi}-away`, returnsApi);
+    // With only its worktree gone, its checkout still reaches origin, so that alone is said.
+    const itsWorktree = join(f.sandbox.root, ".worktrees", FOLDER, "returns-api");
+    renameSync(itsWorktree, `${itsWorktree}-away`);
+    expect(needsOf(await shown())["returns-api"]).toEqual(["other"]);
+    renameSync(`${itsWorktree}-away`, itsWorktree);
+    expect(needsOf(await shown())).toEqual({ product: [], "returns-api": [], storefront: [], notifications: [] });
     // Its checkout goes away: the Branch row holds the question's field and Check again, so it stays open though every base it lists is fixed (Kiln Start the Build Repositories AC-HOLD-03).
     rmSync(f.code.notifications!.checkout, { recursive: true });
     expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
