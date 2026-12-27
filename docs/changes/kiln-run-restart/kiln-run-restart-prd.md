@@ -70,7 +70,7 @@ The first screen, Documents found, gains one choice: where Kiln starts from. A n
   - Superseded in part by: AC-SETUP-04 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review, where the workspace folder is already fixed, a worktree that already holds the branch is used where it is, even outside that folder; the rest remains).
   - Replaces in part: AC-SPACE-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (a repository that has the branch uses it).
 - [ ] **AC-FROM-06 — Start goes ahead unless the chosen branch may be in use, and a Start that can't go ahead says why beside the button.** Kiln reads the repositories again when Start is pressed and starts from what it finds, except as the table says. A press made while Kiln is still checking a base branch or finishing another command waits a few seconds for it before answering. A press made while a billing approval is being saved is refused, saying so, so that no Start uses an approval saved after it (AC-BILL-04 in `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-prd.md`).
-  - Superseded in part by: AC-SETUP-04 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review, **Start the build** pauses on what changed since the last check the person waited for, not since the page was drawn; the rest remains).
+  - Superseded in part by: AC-SETUP-04 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review, **Start the build** pauses on what changed in a repository not set up yet since the last check the person waited for, not since the page was drawn; the rest remains).
 
   | When Start is pressed | What happens |
   |---|---|
@@ -86,7 +86,7 @@ The first screen, Documents found, gains one choice: where Kiln starts from. A n
 A branch cut before something it needs reached the base branch can't build on that work. When the branch has nothing of its own yet, Kiln can safely move it forward. This is the one case in which Kiln moves a branch.
 
 - [ ] **AC-CURRENT-01 — Kiln offers to catch an untouched branch up.** A branch behind its base branch, with no **commits of its own** (commits its base branch lacks) and nothing uncommitted in its worktree, gets **Bring the branch up to date with `<base>` first**, ticked, with how many commits it is behind, in each place the table names. Ticked, Kiln moves the branch forward to the base branch's latest commit and pushes it before the session starts, and tells the session; if that fails, nothing starts and Kiln says why. Any other branch shows nothing. With several repositories there is one offer, which moves each repository's branch that qualifies and gives its count.
-  - Superseded in part by: AC-SETUP-04 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review and while its feedback is worked in, the offer also stands for the repositories not set up yet, and covers **Start the build**; the rest remains).
+  - Superseded in part by: AC-SETUP-04 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review and while its feedback is worked in, the offer also stands for the repositories not set up yet, except where the branch is still as Kiln cut it (AC-SETUP-04), and covers **Start the build**; the rest remains).
 
   | Where | What the offer covers |
   |---|---|
