@@ -41,7 +41,8 @@
   const held = $derived(!waits?.startsAfter && card.holds.length > 0);
   const presses = $derived(connected && !lock.on && !held && !unconfirmed && !pressing && (!checking || !!waits?.startsAfter) && !saving && !card.starting && (!waits || !!waits.startsAfter));
   // A refusal the holds already say isn't said twice.
-  const refused = $derived([reason, paused ? undefined : card.refused].find(text => text && !card.holds.some(hold => text.includes(hold.text) || hold.text.includes(text))));
+  const pause = $derived(card.from === "final_review" ? card.paused : paused);
+  const refused = $derived([reason, pause ? undefined : card.refused].find(text => text && !card.holds.some(hold => text.includes(hold.text) || hold.text.includes(text))));
 
   async function press() {
     if (!presses) return;
@@ -52,7 +53,7 @@
       : await start(config, refined, (snapshot.documents?.start ?? snapshot.requirements?.start)?.previewId);
     pressing = false;
     paused = answer.ok ? undefined : answer.paused;
-    if (!answer.ok && !answer.paused) reason = answer.unreachable ? "Couldn’t reach Kiln. Check that kiln run is still running in your terminal. This page reconnects by itself, and shows the run if the start did go through." : answer.reason;
+    if (!answer.ok && !answer.paused && answer.code !== "start_changed") reason = answer.unreachable ? "Couldn’t reach Kiln. Check that kiln run is still running in your terminal. This page reconnects by itself, and shows the run if the start did go through." : answer.reason;
   }
   /** Once feedback already goes on to the build, the confirmation it still needs is sent as it is ticked. */
   async function confirm() {
@@ -132,13 +133,13 @@
   {#if card.refinement}
     <label class="refined"><input type="checkbox" bind:checked={refined} disabled={!connected || lock.on || pressing || card.starting} onchange={confirm} /><span>{REFINEMENT_TICK}</span></label>
   {/if}
-  {#if paused}
+  {#if pause}
     <div class="box" role="alert" data-paused>
       <span class="tag">Paused · nothing has started</span>
-      <strong class="headline">{paused.headline}</strong>
-      <p>{paused.detail}</p>
+      <strong class="headline">{pause.headline}</strong>
+      <p>{pause.detail}</p>
       <button type="button" class="button go" class:busy={pressing} aria-busy={pressing} data-action="start-anyway" disabled={!presses} onclick={press}>Start anyway</button>
-      <p class="quiet">{paused.caution}</p>
+      <p class="quiet">{pause.caution}</p>
     </div>
   {:else}
     <button type="button" class="button go" class:busy={pressing} aria-busy={pressing} data-action={action} disabled={!presses} onclick={press}>{waits?.button ?? card.button}</button>

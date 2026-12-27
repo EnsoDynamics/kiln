@@ -154,13 +154,23 @@ describe("what a repository needs before the build can start (AC-HOLD-01)", () =
     expect(needs(await w.check(named))).toEqual({});
   });
 
-  it("on an existing branch, holds nothing for a branch or a folder that is there already (AC-TAKEN-03)", async () => {
+  it("on an existing branch, accepts its name but needs a free folder unless it already has a worktree (AC-SETUP-04)", async () => {
     const w = workspace();
     const docs = w.repository("docs");
     docs.git("branch", BRANCH);
     mkdirSync(join(w.workspaceFolder, "docs")); writeFileSync(join(w.workspaceFolder, "docs", "notes.txt"), "mine");
     expect((await w.check(["docs"]))[1]!.needs.map(need => need.kind)).toEqual(["taken", "other"]);
-    expect((await w.check(["docs"], { existingBranch: true }))[1]).toMatchObject({ baseBranch: "develop", needs: [] });
+    const check = async () => (await w.check(["docs"], { existingBranch: true }))[1]!;
+    expect(await check()).toMatchObject({ baseBranch: "develop", needs: [{ kind: "other", detail: expect.stringContaining("isn’t empty") }] });
+    const outside = join(w.root, "adopted");
+    docs.git("worktree", "add", "-q", outside, BRANCH);
+    expect(await check()).toMatchObject({ needs: [], preview: { worktree: { path: outside } } });
+    w.record.start = { from: "existing", bringUpToDate: true };
+    w.record.repositories.push({ ...w.record.repositories[0]!, name: "docs", kind: "named", github: docs.address, mainCheckoutPath: docs.checkout, worktreePath: outside });
+    delete w.entry("docs")!.setupCompletedAt;
+    expect(await settleUnfinishedSetup(w.host())).toBe(true);
+    expect(w.entry("docs")).toBeUndefined();
+    expect(await check()).toMatchObject({ setUp: false, preview: { worktree: { path: outside } } });
   });
 
   it("says every need at once: two in one repository, and others in others", async () => {

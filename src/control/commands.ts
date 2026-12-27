@@ -35,6 +35,7 @@ export interface Effects { message?: "not_sent" | "submitted" | "received" | "un
 export interface Receipt {
   message?: import("../live/target.js").LiveMessage;
   live_target?: import("../live/target.js").LiveTarget;
+  ended?: string[];
   settings?: import("../state/records.js").ControlSettingsEcho;
   source: "caller" | "automatic";
   /** Where it was given, recorded as it is admitted; absent on one saved before Kiln recorded it (Kiln Run It Again, "Data Models"). */
@@ -178,7 +179,7 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
   if (r.phase !== undefined && (typeof r.phase !== "string" || !PHASE_NAME.test(r.phase))) throw new ControlFailure("invalid_input", "Name a phase by its id.", 2);
   if (Object.keys(r).filter(key => key !== "phase").sort().join() !== ["action", "command_id", "execution_id", "inputs", "status_token"].join() || typeof r.command_id !== "string" || !/^[\w.-]{1,128}$/.test(r.command_id) || typeof r.execution_id !== "string" || !r.execution_id || typeof r.status_token !== "string" || !r.status_token || r.status_token.length > 512 || !ACTIONS.includes(r.action as Action) || !r.inputs || typeof r.inputs !== "object" || Array.isArray(r.inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
   const inputs = r.inputs as Record<string, unknown>; const keys = Object.keys(inputs).sort();
-  const allowed: Record<Action, string[]> = { exit: ["via", "mode"], "cancel-exit": [], "stop-waiting": [], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again", "start_build", "refinement_confirmed"], "check-again": [], settings: ["phases_run", "at_most", "keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", "deliverable_review", "test_hardening", "refactor_pass", "defaults", "revision", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], "run-audit-again": ["message", "agent_id", "model", "effort", "parameters", "launchSpec"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight", "pull_request", "agent_id", "model", "parameters", "launchSpec", "effort", "use_default", ...(saved ? ["preflight_pr"] : [])] };
+  const allowed: Record<Action, string[]> = { exit: ["via", "mode"], "cancel-exit": [], "stop-waiting": [], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again", "start_build", "refinement_confirmed"], "check-again": [], settings: ["repository", "base_branch", "phases_run", "at_most", "keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", "deliverable_review", "test_hardening", "refactor_pass", "defaults", "revision", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], "run-audit-again": ["message", "agent_id", "model", "effort", "parameters", "launchSpec"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight", "pull_request", "agent_id", "model", "parameters", "launchSpec", "effort", "use_default", ...(saved ? ["preflight_pr"] : [])] };
   if (keys.some(k => !allowed[r.action as Action].includes(k))) throw new ControlFailure("invalid_input", "Unexpected action input.", 2);
   if (inputs.refinement_confirmed !== undefined && typeof inputs.refinement_confirmed !== "boolean") throw new ControlFailure("invalid_input", "Refinement confirmation must be a boolean.", 2);
   if (inputs.reviewed_receipt_ids !== undefined && (!Array.isArray(inputs.reviewed_receipt_ids) || inputs.reviewed_receipt_ids.length > 50 || !inputs.reviewed_receipt_ids.every(id => typeof id === "string" && /^[\w.-]{1,128}$/.test(id)))) throw new ControlFailure("invalid_input", "Specify exact reviewed receipt IDs.", 2);
@@ -209,6 +210,9 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
     if (!["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Mark complete needs the entry point that admitted it.", 2);
     if (inputs.without_sending_reply !== undefined && typeof inputs.without_sending_reply !== "boolean") throw new ControlFailure("invalid_input", "Specify boolean control values.", 2);
   } else if (r.action === "settings") {
+    if ("repository" in inputs || "base_branch" in inputs) {
+      if (keys.length !== 2 || typeof inputs.repository !== "string" || !inputs.repository.trim() || typeof inputs.base_branch !== "string" || !inputs.base_branch.trim()) throw new ControlFailure("invalid_input", "Use --repository and --base-branch together, with no other setting.", 2);
+    }
     if ("phases_run" in inputs || "at_most" in inputs) {
       const problem = phasesRunChangeProblem({ choice: inputs.phases_run, atMost: inputs.at_most });
       if (problem) throw new ControlFailure("invalid_input", problem, 2);
@@ -367,8 +371,8 @@ export function readReceipts(directory: string, executions?: string[]): Receipt[
 }
 export function receiptResult(canonical: string, r: Receipt, state: string, query = false, markComplete?: Record<string, unknown>): Result {
   // A retried Mark complete whose rerun could not finish reports it as an error (exit 4); a receipt query stays a successful read.
-  const unavailable = !query && ["waive-and-advance", "locate-repository", "stop-waiting"].includes(r.instruction.action) && r.state === "failed" && r.outcome === "check_unavailable";
-  const errors = !query && r.state === "refused" ? [errorFact(r.outcome!, r.reason!, ["kiln", "status", canonical, "--json"])] : !query && r.state === "indeterminate" ? [errorFact("operation_indeterminate", r.reason ?? "Inspect the saved operation before issuing another instruction.", ["kiln", "command-status", canonical, "--command-id", r.command_id, "--json"])] : unavailable ? [errorFact("check_unavailable", r.reason ?? "The completion check could not finish.", ["kiln", "status", canonical, "--json"])] : [];
+  const unavailable = !query && ["waive-and-advance", "locate-repository", "stop-waiting", "settings"].includes(r.instruction.action) && r.state === "failed" && r.outcome === "check_unavailable";
+  const errors = !query && (r.state === "refused" || r.state === "failed" && r.instruction.action === "settings" && r.instruction.inputs.repository && r.outcome !== "check_unavailable") ? [errorFact(r.outcome!, r.reason!, ["kiln", "status", canonical, "--json"])] : !query && r.state === "indeterminate" ? [errorFact("operation_indeterminate", r.reason ?? "Inspect the saved operation before issuing another instruction.", ["kiln", "command-status", canonical, "--command-id", r.command_id, "--json"])] : unavailable ? [errorFact("check_unavailable", r.reason ?? "The completion check could not finish.", ["kiln", "status", canonical, "--json"])] : [];
   // Canonical inputs and their digest stay private. Ordinary reply text is intentionally retrievable.
   const operation: Partial<Receipt> & { action?: JournalAction } = { ...r, action: r.instruction.action }; delete operation.instruction; delete operation.digest; delete operation.series_id; delete operation.launch_try;
   return result({ prd_path: canonical, execution_id: r.execution_id, command_id: r.command_id, operation, ...(r.held_by ? { held_by: r.held_by } : {}), ...(r.released ? { released: r.released } : {}), ...(r.message ? { message_receipt: messageReceiptLabel(r.message.delivery, r.message.agent) } : {}), ...(markComplete ? { mark_complete: markComplete } : {}), run_state: state }, errors);
@@ -530,11 +534,11 @@ export class CommandJournal {
     }
     return this.sequence;
   }
-  lookup(id: string): Result {
+  lookup(id: string, query = true): Result {
     const r = this.find(id);
     if (!r) throw new ControlFailure("command_not_found", "No saved instruction has this command ID.", 2);
     if (this.unowned(r)) this.reconcileOne(r);
-    return receiptResult(this.canonical, r, this.host.runState(), true, this.markCompleteFor(r));
+    return receiptResult(this.canonical, r, this.host.runState(), query, this.markCompleteFor(r));
   }
   /**
    * A recheck that settled as `completion_checks_failed`, or that couldn't finish and can be gone on

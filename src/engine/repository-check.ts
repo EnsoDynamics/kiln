@@ -15,7 +15,7 @@ import type { Located, Question } from "./repository-finding.js";
 import { repositoriesParent } from "./repositories.js";
 import { labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
 import type { BaseSet } from "./setting-rows.js";
-import type { OtherPrdBranch } from "./start-from.js";
+import { classifyBranch, readRepository, readRepositoryRefs, type PreviewRepository, type OtherPrdBranch } from "./start-from.js";
 import { pruneWorktreesCommand } from "./terminal-commands.js";
 import { baseBranchChoices, comparable, defaultBaseBranch, displayPath, expandHome, fetchIfMissing, halfMadeMessage, holdsSomething, insideCheckout, isOwnBranchAt, realPathOfNearestAncestor, worktreePathFor, type OriginRead } from "./worktree-setup.js";
 
@@ -59,6 +59,7 @@ export interface ReviewRepository {
   defaultBase?: string;
   /** Where its branch starts: the base branch's tip on origin, or the branch Kiln already made. */
   startCommit?: string;
+  preview?: PreviewRepository;
   needs: RepositoryNeed[];
 }
 
@@ -156,7 +157,7 @@ export function listRepositories(input: Pick<RepositoryCheckInput, "prd" | "entr
  * The list while no check has read it yet: by the repositories kept on record, or else by the
  * names on the plan. Each has the base branch saved for it, if any, and needs nothing so far.
  */
-export function unreadRepositories(entries: RepositoryEntry[], known: readonly { name: string; address: string }[] | readonly string[], chosenBase: (addressPath: string) => string | undefined): ReviewRepository[] {
+export function unreadRepositories(entries: RepositoryEntry[], known: readonly ({ name: string; address: string } | string)[], chosenBase: (addressPath: string) => string | undefined): ReviewRepository[] {
   const rows = entries.filter((entry) => entry.kind === "prd").map(entryRow);
   for (const one of known) {
     const read = typeof one === "string" ? readRepositoryName(one) : undefined;
@@ -227,9 +228,9 @@ async function readFound(input: RepositoryCheckInput, row: ReviewRepository, ent
   const { git, settings } = input;
   const checkout = row.mainCheckoutPath!;
   const branch = settings.featureBranch;
-  const origin: OriginRead = await originBranches(git, checkout);
-  // On an existing branch, what the branch and its worktree mean for the setup isn't read here.
-  const folder = input.existingBranch ? undefined : await readFolder(input, row, entry, checkouts);
+  const refs = input.existingBranch ? await readRepositoryRefs(git, checkout) : undefined;
+  const origin: OriginRead = !refs ? await originBranches(git, checkout) : refs.origin ? { ok: true, value: refs.origin } : { ok: false, error: refs.originError! };
+  let folder = refs ? undefined : await readFolder(input, row, entry, checkouts);
   if (!origin.ok) row.needs.push(originNeed(row, `Couldn’t reach origin: ${origin.error}`));
   else {
     row.baseBranches = baseBranchChoices(origin.value);
@@ -240,10 +241,26 @@ async function readFound(input: RepositoryCheckInput, row: ReviewRepository, ent
       const detail = row.baseBranch === "" ? "Choose a base branch." : `${row.baseBranch} isn’t on origin.`;
       row.needs.push({ kind: "base", text: `${row.label}’s base branch: ${detail}`, detail });
     }
+    if (refs) {
+      if (branch === row.baseBranch && !row.baseFixed) {
+        const detail = `${branch} is the feature branch. Choose another base branch.`;
+        row.needs.push({ kind: "base", text: `${row.label}’s base branch: ${detail}`, detail });
+        return;
+      }
+      const repository = { name: row.name, kind: row.kind, mainCheckoutPath: checkout, github: row.addressPath!, baseBranch: row.baseBranch };
+      const classified = await classifyBranch(git, repository, refs, branch, [...input.others], false);
+      if (classified.kind === "unavailable") { row.needs.push(other(row, classified.reason)); return; }
+      if (classified.kind !== "worktree") folder = await readFolder(input, row, entry, checkouts);
+      if (tip) {
+        const read = await readRepository({ git, branch }, repository, refs, classified);
+        if (read.problem) row.needs.push(read.unread ? originNeed(row, read.problem) : other(row, read.problem));
+        else row.preview = read.repository;
+      }
+    }
     const made = entry?.createdBranch?.name === branch ? entry.createdBranch.commit : undefined;
     // A worktree at the entry's own folder holds the branch, which is still Kiln's: one git left half made, or one it finished after Kiln had recorded a failure, as when a hook of the repository's fails.
     const own = folder?.halfMade === true || made !== undefined && (folder?.finished === made ? !origin.value.branches.has(branch) : await isOwnBranchAt(git, checkout, branch, made, origin.value, undefined));
-    const commit = own ? made ?? tip : tip;
+    const commit = row.preview?.mergeBase ?? (own ? made ?? tip : tip);
     if (commit !== undefined) row.startCommit = commit;
     if (!input.existingBranch && !own) await readName(input, row, origin.value);
     const start = own ? undefined : tip;

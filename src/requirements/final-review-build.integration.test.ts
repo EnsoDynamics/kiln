@@ -3,11 +3,15 @@
 // AC-TAKEN-01 to 03, AC-SETUP-01 to 03, AC-PLAN-01, AC-PLAN-02): a real engine, HTTP, a browser and
 // disposable Git, with the scripted stand-in as each session. Every kind of need, and every place a
 // setup can stop, is proved on its own in src/engine/final-review-repositories.integration.test.ts.
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { processStartTime } from "../platform/process-start-time.js";
+import { writeJsonAtomically } from "../state/state-files.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, onTestFinished } from "vitest";
+import { afterAll, afterEach, expect, it, onTestFinished } from "vitest";
 import { runFacts } from "../engine/run-facts.js";
 import { withRunView } from "../engine/run-view.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -20,6 +24,8 @@ import { launchChrome } from "../test-support/headless-chrome.js";
 import { boundPort } from "../test-support/os-ports.js";
 import { runInTerminal, terminalShells } from "../test-support/terminal.js";
 
+let chrome: Awaited<ReturnType<typeof launchChrome>> | undefined;
+afterAll(async () => { await chrome?.close(); });
 let h: Harness;
 let server: LocalServer | undefined;
 afterEach(async () => { await server?.close(); server = undefined; await h?.cleanup(); });
@@ -106,8 +112,7 @@ it("says what each repository needs, takes every answer on the page, and builds 
   expect(await post("build/start")).toMatchObject({ status: 409, body: { reason: needed.map(([, text]) => text).join("\n") } });
   expect([h.engine.reviewStop, h.engine.record.repositories.map(one => one.name)]).toEqual(["final", ["acme-shop"]]);
 
-  const chrome = await launchChrome();
-  onTestFinished(() => chrome.close());
+  chrome ??= await launchChrome();
   const page = await chrome.open(server!.address);
   const at = (name: string) => `[data-repository="${name}"]`;
   await page.waitFor(`document.querySelectorAll("[data-hold=repository]").length === 2`);
@@ -157,6 +162,7 @@ it("says what each repository needs, takes every answer on the page, and builds 
   expect(pull).toContain("`notifications`");
   expect(snapshot().pullRequests!.map(one => [one.repository, one.base])).toEqual([["acme-shop", "develop"], ["notifications", "main"], ["loyalty-api", "develop"]]);
   expect(again.problems).toEqual([]);
+  await again.close();
 }, 120_000);
 
 it("keeps what a stopped setup made out of the feedback that follows, and finishes it at the next press", async () => {
@@ -242,16 +248,20 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect((await post("start/check")).status).toBe(200);
   expect([holds(), row("notifications").baseBranch]).toEqual([[], "main"]);
 
+  const all = h.engine.mergeBranches().map(one => one.target!);
+  expect(await h.engine.changeSettings({ autoMerge: true, earlyMerges: true, earlyMergeTargets: all })).toMatchObject({ ok: true });
   // While feedback is worked in, a base branch can still be chosen, from the repositories already listed, whatever the plan holds meanwhile.
   expect((await post("feedback", { text: "Cover the labs repository too.", startBuild: true })).status).toBe(202);
   await waitFor(() => existsSync(first.working));
   const half = join(h.engine.worktreePath, phaseFile(9));
   writeFileSync(half, "# Phase 9: half written\n\n**Repositories:** acme/not-yet\n");
-  expect(await post("settings", { bases: { notifications: "develop" } })).toMatchObject({ status: 200 });
+  expect(await post("settings", { bases: { notifications: "develop" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
   await checked();
+  expect(h.engine.mergeBranches().map(one => one.covered)).toEqual([true, false]);
   expect([snapshot().repositories.map(one => [one.name, one.baseBranch]), card().waits?.queued]).toEqual([[["acme-shop", "develop"], ["notifications", "develop"]], true]);
   expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200 });
   await checked();
+  expect(await h.engine.changeSettings({ autoMerge: true })).toMatchObject({ ok: true });
   rmSync(half);
   writeFileSync(gate, "");
   writeFileSync(first.go, "");
@@ -265,6 +275,8 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   // It can't start: the review opens again and says why, the repository the feedback added first (AC-PLAN-02).
   const why = "Your feedback is in, and the plan now changes loyalty-api too. Kiln needs to know where it is first.";
   expect([h.engine.reviewStop, opened - before, card().refused, holds()]).toEqual(["final", 1, why, [["loyalty-api", "Tell Kiln where acme/loyalty-api is, or clone it."]]]);
+  expect(h.engine.record.settings.autoMerge).toBe(true);
+  expect(h.engine.mergeBranches().map(one => one.covered)).toEqual([true, false, false, false]);
   // The one with the same short name takes nothing from the one whose base branch was chosen (AC-PLAN-01).
   const listed = () => snapshot().repositories.map(one => [one.label, one.baseBranch, one.phases]);
   expect(listed()).toEqual([["acme-shop", "develop", ["1"]], ["acme/notifications", "main", ["1"]], ["acme-labs/notifications", "develop", ["2"]], ["loyalty-api", "", ["2"]]]);
@@ -345,4 +357,153 @@ it("on an existing branch, never calls its name taken elsewhere, and takes a bas
   expect(await post("settings", { bases: { notifications: "develop" } })).toMatchObject({ status: 503, body: { reason: expect.stringMatching(/^notifications’s base branch can’t be changed yet\. Couldn’t reach origin: /) } });
   expect(h.engine.record.settings.bases).toEqual({ notifications: "main" });
   writeFileSync(mark.go, "");
+}, 120_000);
+
+it("adopts dirty worktrees, starts absent and remote branches and pauses on a change even through a background check", async () => {
+  let local!: ReturnType<typeof repository>, outside!: string;
+  await atFinalReview([requirements("acme-shop, local, remote, dirty, fresh"), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
+    git(h.sandbox, h.repository, "branch", BRANCH, "develop");
+    local = repository("local");
+    local.git("branch", BRANCH);
+    repository("remote").git("push", "-q", "origin", `develop:refs/heads/${BRANCH}`);
+    const dirty = repository("dirty");
+    outside = join(h.sandbox.root, "my-work");
+    dirty.git("worktree", "add", "-q", "-b", BRANCH, outside);
+    writeFileSync(join(outside, "mine"), "unfinished");
+    repository("fresh");
+    expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toMatchObject({ ok: true });
+    expect(await h.engine.changeSettings({ featureBranch: BRANCH })).toMatchObject({ ok: true });
+  });
+  const post = await serve();
+  await checked();
+  expect(await post("settings", { bases: { remote: "main", fresh: "main" } })).toMatchObject({ status: 200 });
+  await checked();
+  expect(holds()).toEqual([]);
+  expect(snapshot().requirements!.start).toMatchObject({ catchUp: { repositories: [{ name: "remote" }] }, bringUpToDate: true });
+  const token = h.engine.controlView().token;
+  chrome ??= await launchChrome();
+  const settings = await chrome.open(server!.address);
+  await settings.waitFor(`document.querySelector("#tab-settings")`);
+  await settings.click("#tab-settings");
+  const tick = "[data-setting=branch] .offer input";
+  await settings.waitFor(`document.querySelector("${tick}")?.checked`);
+  const words = await settings.evaluate<string>("document.querySelector('[data-setting=branch]').innerText");
+  expect(words).toContain(`${displayPath(outside)} with 1 uncommitted file`);
+  expect(words).toContain("The branch isn’t here yet.");
+  expect(words).toContain("In remote, the branch is 1 commit behind main.");
+  await settings.click(tick);
+  await waitFor(() => h.engine.record.start?.bringUpToDate === false);
+  await settings.close();
+  expect(h.engine.controlView().token).not.toBe(token);
+  local.git("branch", "-f", BRANCH, "origin/main");
+  await h.engine.rerunStartChecks(false);
+  await h.engine.reviewRepositories.settled();
+  expect(await post("build/start")).toMatchObject({ status: 409, body: { code: "start_changed" } });
+  expect(h.engine.record.repositories).toHaveLength(1);
+  await h.engine.rerunStartChecks(false);
+  await h.engine.reviewRepositories.settled();
+  expect(card().paused?.detail).toContain("local");
+  chrome ??= await launchChrome();
+  const page = await chrome.open(server!.address);
+  await page.waitFor(`document.querySelector("[data-paused]")`);
+  await page.click("#tab-settings");
+  await page.waitFor(`document.querySelector("[data-setting=branch] .changed")`);
+  expect(await page.evaluate("document.querySelector('[data-setting=branch] .changed').textContent")).toBe(BRANCH);
+  expect(await page.evaluate(`document.querySelector("${tick}").checked`)).toBe(false);
+  await page.click(tick);
+  await waitFor(() => h.engine.record.start?.bringUpToDate === true);
+  await page.close();
+  expect(await post("build/start")).toMatchObject({ status: 200 });
+  const head = (name: string) => git(h.sandbox, worktree(name), "rev-parse", "HEAD").trim();
+  expect(head("local")).toBe(local.onOrigin("main"));
+  expect(head("remote")).toBe(git(h.sandbox, worktree("remote"), "rev-parse", "origin/main").trim());
+  expect(h.engine.record.branchCatchUps).toMatchObject([{ repository: "remote", commits: 1 }]);
+  expect(head("fresh")).toBe(git(h.sandbox, worktree("fresh"), "rev-parse", "origin/main").trim());
+  expect(h.engine.record.repositories.find(one => one.name === "dirty")).toMatchObject({ adoptedWorktree: true, worktreePath: outside });
+  expect(git(h.sandbox, outside, "status", "--porcelain")).toContain("?? mine");
+  await h.engine.settled();
+  expect(h.claudeCalls().at(-1)!.prompt).toContain(`This build uses a worktree that already existed, and ${displayPath(outside)} has 1 uncommitted file`);
+}, 120_000);
+
+it("settles the final review from the terminal, keeps the other grants, and reports saved choices offline", async () => {
+  const feedback = signals()("terminal");
+  await atFinalReview([requirements("acme-shop, acme/api, acme/web"), feedbackSession("m-1", feedback, {})], {}, () => { repository("api"); repository("web", false); });
+  const post = await serve();
+  await checked();
+  const lock = join(h.stateDirectory, "instance.lock");
+  writeJsonAtomically(lock, { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server!.address) });
+  const path = join(h.repository, h.engine.record.origin!.path);
+  const cli = (args: string[], json = true) => new Promise<string>((resolve, reject) => {
+    execFile(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args, ...(json ? ["--json"] : [])], { cwd: h.sandbox.root, env: h.env }, (error, stdout, stderr) => {
+      if (stderr || !stdout) reject(new Error(stderr || String(error)));
+      else resolve(stdout);
+    });
+  });
+  const read = async (...args: string[]) => JSON.parse(await cli(args)) as { status_token: string; review_repositories: NonNullable<ReturnType<typeof import("../control/review-repositories.js").reviewFacts>>; controls: { name: string; available: boolean }[]; operation: { state: string; ended: string[] }; errors: { code: string }[] };
+  const status = () => read("status", path);
+  const command = (name: string, ...args: string[]) => [name, path, ...args, "--only-if-status-matches", h.engine.controlView().token, "--command-id", randomUUID()];
+  const first = await status();
+  expect(first.controls.find(c => c.name === "settings")).toMatchObject({ required_inputs: ["PRD-path", "[--repository <address path> --base-branch <branch>]", "--only-if-status-matches", "--command-id"] });
+  expect(first.review_repositories.repositories.slice(0, 2)).toMatchObject([
+    { holds_prd: true, base_branch: "develop", base_can_change: false, base_set: "run_start", checkout_folder: h.repository, needs: [] },
+    { address_path: "acme/api", phases: ["1"], base_branch: "develop", base_can_change: true, base_set: null, checkout_folder: join(h.sandbox.root, "api"), needs: [] },
+  ]);
+  const web = first.review_repositories.repositories[2]!;
+  expect(web).toMatchObject({ label: "web", phases: ["1"], needs: [{ kind: "where", clone_folder: join(h.sandbox.root, "web"), git_command: expect.stringContaining("git clone") }] });
+  expect(await cli(["status", path], false)).toContain(web.needs![0]!.git_command);
+  expect((await read(...command("start-build"))).operation).toMatchObject({ state: "refused", reason: "Tell Kiln where acme/web is, or clone it." });
+  expect(runInTerminal(terminalShells(process.env)[0]!, web.needs![0]!.git_command!, h.sandbox.root, h.env).ok).toBe(true);
+  expect((await read(...web.needs![0]!.next_argv!.slice(1, -1), randomUUID())).operation.state).toBe("completed");
+  expect((await read(...command("check-again"))).operation.state).toBe("completed");
+  expect((await status()).review_repositories.repositories[2]).toMatchObject({ located_by: "answer", needs: [] });
+  const choose = (base: string) => command("settings", "--repository", "acme/api", "--base-branch", base);
+  expect((await read(...choose("gone"))).errors).toMatchObject([{ code: "invalid_input", message: expect.stringMatching(/develop.*main/) }]);
+  expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!), autoMerge: true })).toMatchObject({ ok: true });
+  expect((await read(...choose("develop"))).operation.ended).toEqual([]);
+  const change = choose("main");
+  change[change.indexOf("--only-if-status-matches") + 1] = (await status()).status_token;
+  await h.engine.rerunStartChecks(false);
+  await h.engine.reviewRepositories.settled();
+  const switched = await read(...change);
+  expect(switched.operation).toMatchObject({ state: "completed", ended: ["merge_automatically", "early_merges"] });
+  expect(await cli(change, false)).toContain("Give permission again in the browser");
+  expect((await read(...change.slice(0, -1), randomUUID())).errors).toMatchObject([{ code: "stale_status_token" }]);
+  expect(h.engine.record.settings.autoMerge).toBe(false);
+  expect(h.engine.mergeBranches().map(one => [one.target?.baseBranch, one.covered])).toEqual([["develop", true], ["main", false], ["develop", true]]);
+  chrome ??= await launchChrome();
+  const page = await chrome.open(server!.address);
+  await page.waitFor(`document.querySelector("#tab-settings")`);
+  await page.click("#tab-settings");
+  await page.waitFor(`document.querySelector("[data-early-uncovered]")`);
+  expect(await page.evaluate("document.body.innerText")).toContain("api now merges into main");
+  expect(await page.evaluate("document.querySelector('[data-early-uncovered]').textContent")).toContain("main in api");
+  expect(await page.evaluate(`document.querySelector('[data-setting=pull_request] [aria-pressed=true]').textContent`)).toBe("Wait for me");
+  await page.click('[data-setting=pull_request] [data-value="true"]');
+  await page.waitFor(`document.querySelector("[data-settings-tab] [role=alertdialog]")`);
+  expect(await page.evaluate("document.querySelector('[data-settings-tab] [role=alertdialog]').innerText")).toContain("main in api");
+  await page.click("[data-settings-tab] [role=alertdialog] button:last-child");
+  expect(h.engine.record.settings.autoMerge).toBe(false);
+  await page.click("[data-early-uncovered] button");
+  await page.waitFor(`document.querySelector("[data-settings-tab] [role=alertdialog]")`);
+  expect(await page.evaluate("document.querySelector('[data-settings-tab] [role=alertdialog]').innerText")).toContain("main in api");
+  await page.close();
+  expect((await post("feedback", { text: "Check the plan." })).status).toBe(202);
+  await waitFor(() => existsSync(feedback.working));
+  const working = await status();
+  expect(working.controls.find(c => c.name === "check-again")?.available).toBe(false);
+  expect(working.review_repositories.repositories[2]).toMatchObject({ label: "web", located_by: "answer", base_can_change: true });
+  const moved = join(h.sandbox.root, "another-web");
+  renameSync(web.needs![0]!.clone_folder!, moved);
+  expect((await read(...command("locate-repository", "acme/web", moved))).operation).toMatchObject({ state: "completed", outcome: "located" });
+  expect((await read(...command("settings", "--repository", "acme/web", "--base-branch", "main"))).operation).toMatchObject({ state: "completed", ended: ["early_merges"] });
+  expect((await status()).review_repositories.repositories[2]).toMatchObject({ checkout_folder: moved, base_branch: "main", needs: [] });
+  writeFileSync(feedback.go, "");
+  await h.engine.settled();
+  await checked();
+  await server!.close(); server = undefined; rmSync(lock);
+  expect((await status()).review_repositories.repositories[1]).toMatchObject({ address_path: "acme/api", phases: ["1"], base_branch: "main", needs: null });
+  // A missing folder has no saved address. The plan still identifies it while the controller is closed.
+  writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop, missing"));
+  await h.engine.rerunStartChecks(true);
+  expect((await status()).review_repositories.repositories.find(one => one.label === "missing")).toMatchObject({ address_path: null, phases: ["1"], needs: null });
 }, 120_000);

@@ -656,7 +656,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview", "steps", "phasesRun"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && !change.steps && !change.phasesRun && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.steps ?? {}), ...(change.phasesRun?.choice === undefined ? {} : { phases_run: change.phasesRun.choice }), ...(change.phasesRun?.atMost === undefined ? {} : { at_most: change.phasesRun.atMost }), ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
-    return result.ok ? c.json(settingsAnswer()) : commandRefused(c, result);
+    return result.ok ? c.json({ ...settingsAnswer(), ended: result.ended ?? [] }) : commandRefused(c, result);
   });
 
   /**

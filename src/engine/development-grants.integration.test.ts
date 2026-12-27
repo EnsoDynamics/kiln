@@ -41,6 +41,28 @@ describe("PRD-scoped early-merge choices", () => {
     expect(reopened.record.settings.developmentDeployments).toEqual(accepted);
     expect(existsSync(path)).toBe(false);
   });
+  it("ends both permissions on a saved base change even when combined with a grant, without reviving either on a change back", async () => {
+    h = await createHarness({ sessions: [] });
+    const { engine } = h;
+    git(h.sandbox, h.repository, "push", "-q", "origin", "develop:release");
+    expect(await engine.changeSettings({ autoMerge: true, developmentDeployments: { enabled: true, targets: [] } })).toMatchObject({ ok: true });
+    expect(await engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
+    expect(engine.mergeBranches()[0]!.covered).toBe(true);
+    expect(await engine.changeSettings({ baseBranch: "release" })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
+    const notices = () => buildSnapshot(engine).settingsRows.rows.filter(row => row.endedBy).map(row => [row.key, row.endedBy]);
+    expect(notices()).toEqual([["pull_request", { branch: "release" }], ["early_merges", { branch: "release" }]]);
+    expect(await engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
+    expect(engine.mergeBranches()[0]!.covered).toBe(false);
+    expect(engine.record.settings.autoMerge).toBe(false);
+    expect(await engine.changeSettings({ baseBranch: "release", autoMerge: true, earlyMerges: true })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
+    expect(await engine.changeSettings({ earlyMerges: true, autoMerge: true })).toMatchObject({ ok: true });
+    expect(notices()).toEqual([]);
+    expect(engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "release" }, covered: true }]);
+    const legacy = { enabled: true, targets: [] };
+    expect(await engine.changeSettings({ baseBranch: "develop", autoMerge: true, developmentDeployments: legacy })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
+    expect(engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "develop" }, covered: false }]);
+  });
+
   it("preserves a legacy repository subset and every environment on its branch", async () => {
     const named: { name: string; mainCheckoutPath: string; github: string }[] = [];
     h = await createHarness({ sessions: [{ actions: [] }], engineOptions: { namedRepositories: named } });

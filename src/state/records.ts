@@ -502,7 +502,7 @@ export interface PrdRecord {
   controlEpoch?: string;
   controlRevision?: number;
   controlFingerprint?: string;
-  controlApplied?: { operationId: string; outcome: string; settings?: ControlSettingsEcho };
+  controlApplied?: { ended?: string[]; operationId: string; outcome: string; settings?: ControlSettingsEcho };
   /**
    * Stop waiting for a held instruction leaves the run in a restart review until a person lets it go
    * on (Kiln Run It Again, "Stop waiting and check the run"). Saved before that instruction is
@@ -571,6 +571,8 @@ export interface PrdRecord {
   savingSettingsOver?: string;
   /** Merge automatically was turned on while this finished run offered new phases: it is for the run they start, never for this one's pull requests (schema 36; Kiln Follow Your Run UI AC-SETTINGS-01). */
   autoMergeNextRun?: true;
+  autoMergeEndedBy?: { address: string; branch: string; at: string };
+  earlyMergesEndedBy?: { address: string; branch: string; at: string };
   /** Before Start, how much of the requirements the last save found done by hand: 0 none that closes a row, 1 the design, which closes the early review, 2 all of them (Kiln Follow Your Run UI AC-DEFAULTS-03). */
   overBeforeStart?: 0 | 1 | 2;
   /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */

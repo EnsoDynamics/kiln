@@ -174,6 +174,11 @@ describe("kiln run on a plan that names repositories by their address path", () 
       ["returns-api", "returns-api", "acme/returns-api", displayPath(join(f.home, "code", "acme", "returns-api")), "beside", undefined],
       ["storefront", "storefront", "acme-labs/storefront", undefined, undefined, "where"],
     ]);
+    await connectOnce(address, token);
+    await waitFor(async () => (snapshot = await snapshotOf(address, token)).settings.baseCheck === "ok");
+    expect(snapshot.start!.repositories).toEqual({ line: "3, and Kiln can’t find 1 of them", checking: false });
+    expect(snapshot.start!.holds).toContainEqual(expect.objectContaining({ repository: "storefront", text: "Tell Kiln where acme-labs/storefront is, or clone it." }));
+    expect(snapshot.repositories[2]!.question!.clone).toMatchObject({ command: expect.stringContaining("git clone"), folder: expect.stringContaining("storefront") });
     expect(snapshot.repositories[2]!.question).toMatchObject({ repository: "acme-labs/storefront", searchedFrom: displayPath(join(f.home, "code", "acme")), checkouts: [], found: 0 });
     expect(snapshot.documents!.checks.find((check) => check.locate)).toEqual({ name: "1 repository to locate", passed: true, locate: true });
     expect(snapshot.settings.startBlockedBy).toBe("Tell Kiln where acme-labs/storefront is to start.");
@@ -384,6 +389,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
     // The questions that let Kiln merge name it all the same (Kiln Follow Your Run UI AC-SETTINGS-04).
     expect(snapshot.settingsRows.mergeBranches.map((one) => one.label)).toContain("billing");
+    expect(snapshot.start!.holds.filter(one => one.text.includes("names billing"))).toMatchObject([{ repository: "billing" }]);
     // The start card says which check failed (Kiln Follow Your Run UI AC-START-07).
     expect(snapshot.settings.startCheckFailures).toEqual([expect.stringMatching(/^phase-3-returns-dashboard\.md names billing, which isn’t in /)]);
     kiln.signals.emit("SIGINT");

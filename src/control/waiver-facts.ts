@@ -357,13 +357,14 @@ const CHANGE_WORDS = { newly_failing: "now fails", newly_passing: "now passes", 
  * for every other receipt, whose text output is unchanged.
  */
 export function receiptLines(answer: Record<string, unknown>, record?: PrdRecord, waiveCommand = false): string[] | undefined {
-  const op = answer.operation as { id: string; action?: string; state: string; outcome: string | null; reason: string | null; updated_at: string; waiver_id?: string; located?: { repository: string; folder: string; label?: string; phase?: string; facts?: string[] }; changes?: { check: string; subject: string; change: keyof typeof CHANGE_WORDS; before?: string; after?: string }[]; instruction?: unknown; target?: string } | undefined;
+  const op = answer.operation as { id: string; action?: string; ended?: string[]; state: string; outcome: string | null; reason: string | null; updated_at: string; waiver_id?: string; located?: { repository: string; folder: string; label?: string; phase?: string; facts?: string[] }; changes?: { check: string; subject: string; change: keyof typeof CHANGE_WORDS; before?: string; after?: string }[]; instruction?: unknown; target?: string } | undefined;
   const preview = answer.mark_complete as Record<string, unknown> | undefined;
   const errors = (answer.errors ?? []) as { code: string; message: string }[];
   if (!op) {
     const refusal = errors[0];
     return refusal && waiveCommand ? [refusalLine(refusal.code, refusal.message)] : undefined;
   }
+  if (op.ended?.length) return [`${op.ended.map(one => one === "early_merges" ? "Allow early merges" : "Merge automatically").join(" and ")} ended. Give permission again in the browser.`];
   if (op.action !== "waive-and-advance" && op.action !== "locate-repository" && !preview && !waiveCommand) return undefined;
   if (op.state === "refused") return [refusalLine(op.outcome ?? "refused", op.reason ?? "Kiln refused this instruction.")];
   if (op.state === "accepted" || op.state === "in_progress") return [`Operation ${op.id} accepted.`];

@@ -165,7 +165,7 @@ One tab holds every model a PRD uses, before the run and during it.
 Every setting of a PRD stands in a row of its own on one tab.
 
 - [ ] **AC-SETTINGS-01 — Every setting has its own row, and none is folded away.** Each row has a name and one line saying what it does. A change made during a run applies to what hasn't started. A row that can't be changed stays in its place and says why, as in **Done**, **Set when the run started** or **Waiting for you now** (mockups 1.3, 2.2, 3.2, 6.6 and 7.8).
-  - Superseded in part by: AC-LIST-01 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review and while its feedback is worked in, the **Branch** row's list holds every repository the plan names, and the person can still change a base branch not yet fixed; the rest remains).
+  - Superseded in part by: AC-LIST-01 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review and while its feedback is worked in, the **Branch** row's list holds every repository the plan names, and the person can still change a base branch not yet fixed and the offer to bring an existing branch up to date; the rest remains).
 
   | Row | Choices | Can be changed until |
   |---|---|---|

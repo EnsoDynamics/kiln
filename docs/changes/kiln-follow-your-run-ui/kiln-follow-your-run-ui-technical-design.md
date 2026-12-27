@@ -263,7 +263,7 @@ Feedback sent from the card or with `kiln feedback` meanwhile is worked in next,
 
 ### Rows and When They Can Change (AC-SETTINGS-01)
 
-Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §What the Person Can Change (base branches stay open at the final review and while its feedback is worked in).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §What the Person Can Change (base branches and the offer to bring an existing branch up to date stay open at the final review and while its feedback is worked in).
 
 The settings function returns the rows in the PRD's order. Each has a key, a value, its choices, whether it can change and the reason it can't. It uses these moments, each read from the record:
 
@@ -300,6 +300,8 @@ While a delivered PRD offers new phases, the rows are judged as for the run it w
 A change to a fixed row is refused with `setting_fixed` and the row's reason, whether it comes from a page or from a script. An audit limit below the loops already run is refused with its field's error, as today. A change that is accepted is an instruction in the journal, as today.
 
 ### Letting Kiln Merge (AC-SETTINGS-04)
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Permissions to Merge (the questions name the chosen base branches, and at the final review the check above takes the place of the read every 30 seconds).
 
 Both switches ask in place, under their row, and nothing is saved until the person agrees. The question's repositories and base branches come from the engine.
 

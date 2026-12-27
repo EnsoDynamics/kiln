@@ -213,7 +213,7 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
     const base = baseFor(repository, settings, input.workspaceFixed);
     const origin = input.origins.get(repository.name);
     let message: string | undefined;
-    if (base === "") message = "Choose a base branch.";
+    if (base === "" && (!input.multiRepository || origin?.ok)) message = "Choose a base branch.";
     else if (!origin || !origin.ok) message = `Couldn’t reach origin: ${origin?.ok === false ? origin.error : "not read"}`;
     else {
       const tip = origin.value.branches.get(base);

@@ -572,7 +572,8 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   expect(buildSnapshot(engine).estimates.basis).toBe("remaining");
   // A Kiln opened again here names the plan's repositories too, from the plan (AC-SETTINGS-04).
   engine = h.reopen();
-  await waitFor(() => merges().length === 2);
+  // Until the reopened review checks origin, the saved names can be shown without a confirmed branch.
+  await waitFor(() => engine.checkingRepositories === undefined && merges().length === 2);
   expect(merges()).toEqual(both);
   // The requirements' rows stay open here, since feedback runs on them.
   expect(saysNow()).toEqual({ final: "Waiting for you now", requirements: "open", refining: "open" });

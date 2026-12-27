@@ -238,6 +238,12 @@ describe("the README's guide to the requirements stages (Kiln Requirements Stage
     expect(source).toContain("**The early review**");
     expect(source).toContain("**The final review**, always");
     expect(source).toContain("only **Start the build** begins it");
+    expect(source).toContain("the final review lists them under **Settings → Branch**. Choose each repository’s base branch there");
+    const repositories = guide.split("## Repositories at the final review")[1]!.split("\n## ")[0]!;
+    expect(repositories).toContain("`review_repositories`");
+    for (const example of ['locate-repository "$prd" acme/api "$HOME/code/api"', 'settings "$prd" --repository acme/api --base-branch main', 'check-again "$prd"', 'start-build "$prd"']) {
+      expect(repositories).toContain(`kiln ${example} --only-if-status-matches "$token" --command-id "$id"`);
+    }
     expect(source).toContain("**Giving feedback.** Say it whenever it comes to mind");
     expect(source).toContain("**A PRD started by hand** continues from where it stands.");
     expect(section("Quick start")).toContain("kiln run source-material/<name>");

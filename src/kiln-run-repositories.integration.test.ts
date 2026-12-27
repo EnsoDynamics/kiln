@@ -430,8 +430,13 @@ describe("kiln run on a PRD across repositories", () => {
         },
       },
     });
-    expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/returns", workspaceFolder: join(f.code["returns-api"]!.checkout, "work"), bases: { storefront: "trunk" } })).toMatchObject({ status: 200 });
+    expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, earlyMerges: true })).toMatchObject({ status: 200 });
+    expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/returns", workspaceFolder: join(f.code["returns-api"]!.checkout, "work"), bases: { storefront: "trunk" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+    expect((await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.covered)).toEqual([true, true, false]);
     const snapshot = await snapshotOf(address, token);
+    expect(snapshot.start!.checked!.passed).toBe(false);
+    expect(snapshot.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(snapshot.start!.holds.filter(hold => hold.repository)).toMatchObject([{ repository: "storefront" }]);
     expect(snapshot.settings.fieldErrors).toEqual({ workspaceFolder: "That folder is inside a checkout of returns-api. Choose one outside it." });
     expect(snapshot.repositories.map((row) => [row.name, row.fieldErrors])).toEqual([
       ["product", {}],
@@ -851,6 +856,14 @@ describe("starting several repositories on a branch that already exists (run res
     const token = await tokenOf(address);
     expect((await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } })).status).toBe(200);
     const snapshot = await snapshotWithModelsRead(address, token);
+    const origin = git(f.sandbox, f.product, "remote", "get-url", "origin").trim();
+    git(f.sandbox, f.product, "remote", "set-url", "origin", "git@github.com:acme/missing.git");
+    await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } });
+    const failed = await snapshotOf(address, token);
+    expect(failed.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(failed.start!.holds.filter(hold => hold.repository)).toMatchObject([{ repository: "product", text: expect.stringContaining("reach origin") }]);
+    git(f.sandbox, f.product, "remote", "set-url", "origin", origin);
+    await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } });
     const start = snapshot.documents!.start!;
     expect(start).toMatchObject({ from: "existing", workspaceFolder: displayPath(workspace), planSource: { kind: "branch", branch: BRANCH, sha: productTip }, startAt: { id: "2b" } });
     expect(start.repositories.map(repository => [repository.name, repository.hasBranch])).toEqual([["product", true], ["returns-api", true], ["storefront", false]]);

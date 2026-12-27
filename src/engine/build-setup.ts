@@ -3,6 +3,7 @@
 // what a setup that stops leaves behind stays usable, and one Kiln stopped during is settled when
 // it opens again.
 
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PrdRecord, RepositoryEntry } from "../state/records.js";
 import { listWorktrees, type GitContext } from "./git-reads.js";
@@ -17,6 +18,7 @@ export interface BuildSetupHost {
   now: () => Date;
   save: () => void;
   changed: () => void;
+  setUpExisting?: (entry: RepositoryEntry, branch: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   labelOf: (entry: RepositoryEntry) => string;
 }
 
@@ -55,15 +57,24 @@ export async function setUpForBuild(host: BuildSetupHost, rows: readonly ReviewR
   const branch = record.settings.featureBranch;
   const adding = rows.filter((row) => !row.setUp).map((row): RepositoryEntry => {
     if (row.addressPath === undefined || row.mainCheckoutPath === undefined || row.startCommit === undefined) throw new Error(`Kiln has no commit to start ${row.label}’s branch from.`);
+    const read = row.preview;
     const known = record.repositories.find((entry) => entry.name === row.name);
     return {
       name: row.name, ...(row.shortName === undefined ? {} : { shortName: row.shortName }), kind: "named",
       mainCheckoutPath: row.mainCheckoutPath, github: row.addressPath, baseBranch: row.baseBranch,
-      worktreePath: worktreePathFor(row.name, "named", record.settings, true), baseCommit: row.startCommit,
+      ...(read?.hasBranch ? {
+        runStartCommit: read.tip!, ...(read.worktree ? { adoptedWorktree: true } : {}),
+        ...(record.start?.bringUpToDate && read.qualifies ? { catchUp: { from: read.tip!, to: read.baseTip! } } : {}),
+      } : {}),
+      worktreePath: read?.worktree?.path ?? worktreePathFor(row.name, "named", record.settings, true), baseCommit: row.startCommit,
       ...(known?.createdBranch ? { createdBranch: known.createdBranch } : {}),
     };
   });
   if (!adding.length) return { ok: true };
+  if (adding.every(entry => entry.adoptedWorktree)) {
+    try { mkdirSync(expandHome(record.settings.workspaceFolder), { recursive: true }); }
+    catch (error) { return { ok: false, reason: stop(host, { label: "the workspace folder", branchMade: false, error: (error as Error).message, gitSaid: false }) }; }
+  }
   const listed = rows.flatMap((row) => adding.find((entry) => entry.name === row.name) ?? record.repositories.find((entry) => entry.name === row.name) ?? []);
   const before = record.repositories;
   record.repositories = [...listed, ...before.filter((entry) => !listed.some((one) => one.name === entry.name))];
@@ -71,12 +82,13 @@ export async function setUpForBuild(host: BuildSetupHost, rows: readonly ReviewR
   try { host.save(); } catch (error) { record.repositories = before; throw error; }
   for (const entry of adding) {
     const label = rows.find((row) => row.name === entry.name)!.label;
-    const outcome = await addEntryWorktree(git, entry, branch, "then press Start the build again.", true, label);
+    const outcome = entry.runStartCommit ? await host.setUpExisting!(entry, branch) : await addEntryWorktree(git, entry, branch, "then press Start the build again.", true, label);
     if (host.stopping()) return { ok: false };
     if (!outcome.ok) {
-      await undoEntry(git, entry, branch);
+      if (entry.runStartCommit) delete entry.baseCommit;
+      else await undoEntry(git, entry, branch);
       for (const later of adding.slice(adding.indexOf(entry) + 1)) delete later.baseCommit;
-      return { ok: false, reason: stop(host, { label, branchMade: entry.createdBranch !== undefined, error: outcome.error, gitSaid: outcome.gitSaid === true }) };
+      return { ok: false, reason: stop(host, { label, branchMade: entry.createdBranch !== undefined, error: outcome.error, gitSaid: "gitSaid" in outcome && outcome.gitSaid === true }) };
     }
     finish(host, entry);
     host.save();
@@ -94,8 +106,8 @@ function finish(host: BuildSetupHost, entry: RepositoryEntry): void {
 const unfinished = (entry: RepositoryEntry): boolean => entry.setupCompletedAt === undefined && entry.baseCommit !== undefined && entry.kind === "named";
 
 /**
- * Settles a setup Kiln stopped during, before anything is checked: a worktree git finished making,
- * on the feature branch, is set up, and any other repository is left as a failure leaves it. False
+ * On a new branch a finished worktree counts as set up. On an existing branch even that
+ * worktree may still need catching up, so the next press must check and adopt it again. False
  * when Kiln is stopping again, so it still has to be done.
  */
 export async function settleUnfinishedSetup(host: BuildSetupHost): Promise<boolean> {
@@ -104,6 +116,7 @@ export async function settleUnfinishedSetup(host: BuildSetupHost): Promise<boole
   const left = record.repositories.filter(unfinished);
   if (!left.length) return true;
   for (const entry of left) {
+    if (record.start?.from === "existing") { delete entry.baseCommit; continue; }
     const read = await listWorktrees(git, expandHome(entry.mainCheckoutPath));
     if (host.stopping()) return false;
     const path = comparable(realPathOfNearestAncestor(resolve(expandHome(entry.worktreePath))));

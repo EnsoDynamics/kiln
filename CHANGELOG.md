@@ -107,19 +107,26 @@ section to the new version.
   conversation can be reopened, its card offers **Resume** as before.
 - `kiln run-audit-again` does the same from the command line, with an optional note and
   `--agent`, `--model` and `--effort`.
-- At the final review of a run from source material, the Settings tab lists every repository the
-  phase plan names. Choose the branch each one starts from and its pull request merges into. The
+- At the final review or before starting from finished documents, Settings lists every repository
+  the phase plan names. Choose the branch each one starts from and its pull request merges into. The
   card beside **Start the build** says in one line where they stand, such as "3 from develop, 1 from
   main", and lists everything any of them still needs, each linked to its row. **Start the build**
   waits until nothing is needed.
-- There, a repository Kiln can't find on your computer comes with the command that clones it, the
-  folder that makes and **Check again**.
+- At either start, when Kiln can't find a repository, it gives you a clone command, the folder
+  that command creates and **Check again**.
+- At the final review, `kiln status` lists the repositories and the commands to settle each need.
+  You can choose a base branch or checkout from the terminal.
 - When a repository already has a branch with the feature branch's name, its row says where the
   branch is, how many commits it has and when the last one was made, and gives one command that
   renames it to a free name, on origin too, without losing a commit. If the branch belongs to
   another PRD that Kiln has started, the row says so.
 
 ### Changed
+
+- Changing a saved base branch turns off automatic merging for the PRD and ends early merges
+  for that repository. You can give permission again in Settings.
+- On an existing branch, **Start the build** uses the worktree that already holds it, even outside
+  the workspace. If the branch or worktree changed since your last check, Kiln asks before going on.
 
 - **Start the build** makes the branch and worktree of every repository the phase plan names, from
   the base branches you chose, instead of adding each one just before its first phase. If one can't

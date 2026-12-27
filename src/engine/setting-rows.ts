@@ -75,6 +75,7 @@ export interface SettingMoments {
 }
 
 export interface SettingRowView {
+  endedBy?: { label?: string; branch: string };
   key: SettingRowKey;
   /** `true` and `false` for a switch or a review's wait, a number for an audit limit, the phases at once as 1, 2 or 3, the steps that are off for the extra steps; none for Branch and the final review. */
   value?: boolean | number | readonly OptionalStep[];

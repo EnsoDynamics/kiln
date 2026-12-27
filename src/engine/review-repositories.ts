@@ -6,6 +6,7 @@
 import { sameAddressPath } from "../plan/repository-names.js";
 import type { PrdRecord } from "../state/records.js";
 import type { PlanRepositories } from "./plan-repositories.js";
+import { digestPreview, startPause, type StartPause, type StartPreview } from "./start-from.js";
 import type { BaseSet } from "./setting-rows.js";
 import { baseSetAt, basesAfter, listedRepositories, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
 
@@ -46,6 +47,36 @@ export class ReviewRepositories {
   readonly answerErrors = new Map<string, string>();
   /** The branches last read from each origin since Kiln opened, by lower-cased address path. */
   private readonly branchesRead = new Map<string, string[]>();
+  private lastSeen: StartPreview | undefined;
+  paused: StartPause | undefined;
+
+  get preview(): StartPreview | undefined {
+    const { start, settings } = this.host.record;
+    if (start?.from !== "existing" || this.rows.length < 2) return undefined;
+    const branch = settings.featureBranch;
+    const repositories = this.rows.flatMap(row => row.preview ?? []);
+    const qualifying = repositories.filter(one => one.qualifies);
+    const preview = {
+      from: "existing" as const, branch, bringUpToDate: start.bringUpToDate, repositories, closedCount: 0,
+      ...(qualifying.length ? { catchUp: { repositories: qualifying.map(one => ({ name: one.name, branch, base: one.baseBranch, behind: one.behind! })) } } : {}),
+    };
+    return { ...preview, previewId: digestPreview(preview) };
+  }
+
+  /** Compare only repositories still to set up that the person has already seen. */
+  private remember(kind: CheckKind): void {
+    if (kind === "background") return;
+    const now = this.preview;
+    const previous = this.lastSeen;
+    this.lastSeen = now;
+    if (kind !== "press" || !previous || !now || this.needs.length) return;
+    const repositories = now.repositories.map(one => {
+      const before = previous.repositories.find(old => sameAddressPath(old.github, one.github));
+      return before ? { ...before, name: one.name } : one;
+    });
+    this.paused = startPause({ ...now, repositories }, now, name => this.rows.find(row => row.name === name)!.label, true);
+  }
+
   private running: Running | undefined;
 
   constructor(private readonly host: ReviewRepositoriesHost) {}
@@ -65,6 +96,7 @@ export class ReviewRepositories {
     const running = this.running;
     if (running && (kind === "background" || running.kind === "press")) return kind === "background" ? undefined : this.settled();
     running?.abort.abort();
+    if (kind !== "background") this.paused = undefined;
     const abort = new AbortController();
     const run: Running = { kind, abort, done: Promise.resolve() };
     this.running = run;
@@ -85,7 +117,7 @@ export class ReviewRepositories {
     this.finished = true;
     this.count++;
     // What it found may not be saved: nobody waits for a check that starts by itself, so the review says so.
-    try { take(); } catch (error) { this.host.failed(error as Error); }
+    try { take(); this.remember(run.kind); } catch (error) { this.host.failed(error as Error); }
     this.host.changed();
   }
 

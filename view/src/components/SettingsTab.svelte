@@ -134,7 +134,7 @@
     {@render section("Phases", phases)}
     {@render section("Audits, after the last phase", audits)}
     {@render section("While it runs", whileItRuns)}
-    <BranchSettings {snapshot} {saves} changed={changed ?? []} {onchange} />
+    <BranchSettings {snapshot} {saves} changed={(snapshot.start?.from === "final_review" ? snapshot.start.paused?.changed : changed) ?? []} {onchange} />
   </fieldset>
 </section>
 
@@ -148,6 +148,10 @@
   <SettingRow row={row("pull_request")} keeps={showsChoice(row("pull_request"))} help={pullRequestHelp({ auto, left: outcome === "held" || outcome === "refused" ? outcome : undefined, branches, audits: !!(canRun.delivery || canRun.test), merge })} problem={saves.reason("pull_request")}>
     <Segments label="At the final pull request" options={[{ value: false, name: "Wait for me" }, { value: true, name: "Merge automatically" }]} value={auto} disabled={!row("pull_request").canChange} onpick={(on) => { if (on === true) asking = "automatic"; else void save("pull_request", false, { autoMerge: false }); }} />
   </SettingRow>
+  {#if row("pull_request").endedBy}
+    {@const change = row("pull_request").endedBy!}
+    <p class="note amber">{change.label ?? "This PRD"} now merges into {change.branch}, so Kiln is back to waiting for you. Choose Merge automatically again if it may merge there too.</p>
+  {/if}
   {#if asking === "automatic" && row("pull_request").canChange}<AskFirst {...mergeQuestion("automatic", branches)} onyes={() => void save("pull_request", true, { autoMerge: true })} onno={() => (asking = undefined)} />{/if}
 {/snippet}
 
@@ -175,6 +179,10 @@
     <Switch label="Allow early merges" on={early} disabled={!row("early_merges").canChange || asking === "early"} onflip={flipEarly} />
   </SettingRow>
   {#if pendingLine}<p class="note" data-early-pending>{pendingLine}</p>{/if}
+  {#if row("early_merges").endedBy}
+    {@const change = row("early_merges").endedBy!}
+    <p class="note amber">{change.label ?? "This PRD"} now merges into {change.branch}, so early merges are off. Turn them on again if Kiln may merge there during the build.</p>
+  {/if}
   {#if early && uncovered.length && row("early_merges").canChange && asking !== "early"}
     <p class="note amber" data-early-uncovered>{joinAnd(uncovered.map(one => one.target ? `${one.target.baseBranch} in ${one.label}` : `${one.label}, whose base branch Kiln can’t read yet,`))} {uncovered.length === 1 ? "isn’t" : "aren’t"} covered.{#if uncovered.some(one => one.target)}{" "}<button type="button" class="link" onclick={() => (asking = "early")}>Allow early merges there too</button>{/if}</p>
   {/if}

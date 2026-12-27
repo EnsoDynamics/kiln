@@ -96,7 +96,7 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
     expect(h.engine.mergeBranches().map(one => one.target?.baseBranch)).toEqual(["develop"]);
     expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
     expect(h.engine.mergeBranches()).toMatchObject([{ covered: true }]);
-    expect(await h.engine.changeSettings({ baseBranch: "release" })).toEqual({ ok: true });
+    expect(await h.engine.changeSettings({ baseBranch: "release" })).toEqual({ ok: true, ended: ["early_merges"] });
     expect(h.engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "release" }, covered: false }]);
     expect(h.engine.record.settings.developmentDeployments).toEqual({ enabled: false, targets: [] });
     expect(await h.engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
@@ -428,7 +428,9 @@ describe("a repository that has an unavailable branch (AC-FROM-05, several repos
     expect(preview.fieldError).toMatch(/^In acme-api: Its local copy is behind or diverged from origin's/);
     expect(preview.repositories.map(one => ({ name: one.name, hasBranch: one.hasBranch }))).toEqual([{ name: "acme-shop", hasBranch: false }, { name: "acme-api", hasBranch: true }, { name: "acme-web", hasBranch: false }, { name: "acme-old", hasBranch: false }]);
     // Each problem is said at once, whichever repository it is in (Kiln Follow Your Run UI AC-START-07).
-    expect(preview.fieldErrors).toEqual([preview.fieldError, expect.stringContaining("phase-2-refunds.md lists 2b, which has no file."), "In acme-web: develop isn’t on origin."]);
+    expect(preview.fieldErrors).toEqual([preview.fieldError, expect.stringContaining("phase-2-refunds.md lists 2b, which has no file.")]);
+    // The fixed repository's base problem belongs to its own row. The uncertain one waits for the plan.
+    expect(preview.repositories.map(one => one.baseProblem)).toEqual([undefined, undefined, "develop isn’t on origin.", undefined]);
   });
 });
 

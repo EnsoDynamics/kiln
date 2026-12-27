@@ -220,6 +220,8 @@ The resumed session isn't told either. It resumes its own conversation, which ho
 
 ### The command
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Command Line (`locate-repository` is accepted at the final review and while its feedback is worked in).
+
 Replaces in part: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Command grammar (adds `locate-repository`)
 
 ```

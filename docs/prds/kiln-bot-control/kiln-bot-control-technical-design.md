@@ -102,6 +102,8 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 
 ### Command grammar
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Command Line (the two settings flags and `locate-repository` at the final review and while its feedback is worked in, and `check-again` at the final review).
+
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln stop-waiting`, and `kiln check-again` for a run that couldn’t be read after it; `kiln status` adds `held_instruction` and `check_failed`; `exit` and `cancel-exit` are never refused for another instruction).
 
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln status` counts in `working_sessions` only the sessions whose process it has confirmed, and adds `unconfirmed_sessions` and the state `unconfirmed`).
@@ -241,6 +243,8 @@ Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-ru
 Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-run-restart/kiln-run-restart-technical-design.md), §Reset, The receipt (a reset's receipt survives the discard of the journal it belongs to).
 
 ### Status-token semantics
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Command Line (at a final review of several repositories, `start-build` and `locate-repository` count by name alone).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Design Decisions, Status tokens (while more than one phase holds a place, each has a token of its own beside the run's).
 

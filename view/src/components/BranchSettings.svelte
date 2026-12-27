@@ -122,7 +122,7 @@
   <div class="fields">
     <div class="field">
       <label for="{uid}-branch">Feature branch</label>
-      {#if !branchOpen}<span class="value mono" id="{uid}-branch">{settings.featureBranch}</span>
+      {#if !branchOpen}<span class="value mono" class:changed={changed.includes("branch")} id="{uid}-branch">{settings.featureBranch}</span>
       {:else if existing}
         <!-- Every name, available or not; an unavailable name's reason is the field's message (run restart "The branch list"). -->
         {@const branches = planned!.branches}
@@ -156,7 +156,7 @@
     {:else if several}<span class="help">Used in every repository.</span>
     {:else}<span class="help">{inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} {setOnce("These three are")}</span>{/if}
   {/if}
-  {#if offer}<CatchUpOffer {offer} where="start" button={snapshot.start?.button ?? "Start the build"} ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
+  {#if offer}<CatchUpOffer {offer} nameRepositories={underway && several} where="start" button={snapshot.start?.button ?? "Start the build"} ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
 
   {#if several}
     <div class="repositories" data-repositories>
@@ -190,9 +190,13 @@
       {#if open && !settings.fixed.workspaceFolder && !adoptedFolder}
         <input id="{uid}-folder" type="text" class="mono" class:changed={changed.includes("worktree")} value={drafts.workspaceFolder ?? withSlash(settings.workspaceFolder)} oninput={(event) => typed("workspaceFolder", event.currentTarget.value)} onblur={() => committed("workspaceFolder")} />
       {:else if adoptedFolder}<span class="value mono" class:changed={changed.includes("worktree")} id="{uid}-folder">{withSlash(adoptedFolder)}</span>
-      {:else}<span class="value mono" id="{uid}-folder">{folder[0]}<wbr /><span class="end">{folder[1]}</span></span>{/if}
+      {:else}<span class="value mono" class:changed={changed.includes("worktree")} id="{uid}-folder">{folder[0]}<wbr /><span class="end">{folder[1]}</span></span>{/if}
       {@render message(settings.fieldErrors.workspaceFolder)}
-      {#if adoptedFolder}<span class="help">The branch’s worktrees are in this folder, so Kiln works here: {planned!.repositories.filter(one => one.worktree).map(one => `${repositoryLabel(snapshot, one.name)} with ${files(one.worktree!.uncommittedFiles)}`).join(", ")}. {setOnce("These are")}</span>
+      {#if underway && existing && planned?.repositories.some(one => one.worktree)}
+        {#each planned.repositories as one}
+          {#if one.worktree}<span class="help">{repositoryLabel(snapshot, one.name)} at <span class="mono">{one.worktree.path}</span> with {files(one.worktree.uncommittedFiles)}</span>{/if}
+        {/each}
+      {:else if adoptedFolder}<span class="help">The branch’s worktrees are in this folder, so Kiln works here: {planned!.repositories.filter(one => one.worktree).map(one => `${repositoryLabel(snapshot, one.name)} with ${files(one.worktree!.uncommittedFiles)}`).join(", ")}. {setOnce("These are")}</span>
       {:else if made}<span class="help" data-folder-fixed>{made}</span>
       {:else if finished}<span class="help">{repositoriesLine(snapshot.repositories)}. Kiln keeps the folder and its worktrees until you remove them.</span>
       {:else if !open}<span class="help">{repositoriesLine(snapshot.repositories)}</span>

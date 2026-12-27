@@ -56,6 +56,7 @@
         "compatibility": "Agent compatibility notices from the saved record, present with the controller stopped: [{feature (live_messages, takeover, codex_history or antigravity_commands), agent, agent_version, detail, attempt_id, observed_at}], at most one per feature; empty when none. A listed feature is unavailable on that agent version; the rest of the run keeps working.",
         "live_control": "Exact live target, activity label/audit round, observedAt, input availability/reason, message receipts and reviewRequired IDs, takeover checkpoint/release progress. state current/stale; disconnected actions disabled. pause_status distinguishes takeover from an independent deferred pause.",
         "audit_loops": "Audit loop limits: settings {deliveryLimit, testLimit}, the limits saved in the run's settings; delivery and test {used, limit, closed, floor, skipped}, each kind's runs against its limit in force, whether no further audit of that kind runs, the lowest value kiln settings accepts, and whether its limit in force is 0, which skips that audit; frozen {at} once the first pull request session launched or the run completed, after which a change applies only to a continuation; position {audit delivery | test, loop, limit, fixing, batch {number, of}} naming the audit loop running, the latest test loop while a session of test fixes runs with batch k of the plan's current count when that session is a planned batch, or the latest loop at a Needs you stop. A loop is one audit plus the work it finds, and each limit is the most loops of that audit a run makes; Kiln never stops at a limit.",
+        "review_repositories": "At a final review in several repositories and while feedback is worked in, the card line, choices, needs and commands. Null elsewhere. Null needs mean unchecked or closed.",
         "optional_steps": "Extra steps in each phase: deliverable_review, test_hardening and refactor_pass, each on or off, as the PRD's settings have them now. A change applies to each implementation phase Kiln starts afterwards.",
         "steps": "The current activity's progress steps as its card shows them: [{name, state finished | current | unreached | observed | unobserved | skipped, started_at, asked_to_skip}]. skipped is a step the phase was asked to skip; asked_to_skip marks a step that started though the phase was asked to skip it. null with no current activity.",
         "delivered": "On a finished run, null otherwise: loops {delivery, test} each {used, limit, skipped}, the runs of each audit against its limit in force at delivery, skipped at a limit of 0; forYou {items, afterDelivery}, each item {id, kind, words, line, problem, action, waits_on, criterion, waived, waived_tag} in the order the finished page lists them, line word for word as each pull request's description has it, and the person actions the requirements place after delivery; pullRequests [{repository, number, url}].",
@@ -461,7 +462,7 @@
         "settings"
       ],
       "group": "inspect",
-      "purpose": "Read runtime settings, or explicitly change how many phases to build at once, keep-awake, automatic usage-limit recovery, the three optional implementation steps, the two audit loop limits and, for a PRD Kiln writes, the early stakeholder review; or save this PRD's settings as your defaults, or go back to them.",
+      "purpose": "At a final review or during feedback, choose a repository’s base branch. Read runtime settings, or explicitly change how many phases to build at once, keep-awake, automatic usage-limit recovery, the three optional implementation steps, the two audit loop limits and, for a PRD Kiln writes, the early stakeholder review; or save this PRD's settings as your defaults, or go back to them.",
       "side_effect": "read",
       "implemented": true,
       "availability": "executable",
@@ -481,6 +482,14 @@
         "help": {
           "value": null,
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
+        },
+        "repository": {
+          "value": "address-path",
+          "source": "The repository’s address path from review_repositories in kiln status. Use with --base-branch and no other setting at the final review or while feedback is worked in."
+        },
+        "base-branch": {
+          "value": "branch",
+          "source": "A branch listed on origin for --repository. Requires command ID and current status token. The receipt lists permissions that ended. Give them again in the browser."
         },
         "phases-run": {
           "value": "one-at-a-time|in-parallel",
@@ -550,7 +559,7 @@
       "limits": [
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
-        "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
+        "HTTP body 64 KiB; response wait 120 seconds for a repository base choice, otherwise 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "Without setting flags this is a read of every setting, both audit loop limits included, and requires no command ID/token. With any setting flag, both safety flags are required; requested values apply atomically. An audit loop limit that is not a whole number of 0 or more, or is below the runs of that audit already made, is invalid_input; nothing is clamped. 0 skips that audit: it can be set only while no run of that audit has started, and raising it from 0 before the pull request session starts brings that audit back. A step option or a limit of 0 sent to a controller without the optional steps is instance_incompatible. Raising a limit after that kind's last loop runs that audit again, once the work under way ends, when there is work it has not checked. --after-last-test-audit-loop was removed and is refused as removed_command.",
         "--save-as-defaults and --back-to-defaults settle nothing_to_save when no setting that counts differs from your defaults, and are instance_incompatible on a controller without settings_defaults among its features. The models have their own: kiln model-defaults save-as-defaults and use-defaults, each with --prd."
       ],
@@ -576,6 +585,7 @@
         "operation.session_id": "Kiln session selector when an attempt is correlated; optional, distinct from provider conversation ID.",
         "operation.phase_key": "Recorded phase/audit/delivery storage key when correlated; optional.",
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
+        "operation.ended": "On a base change, the permissions that ended (merge_automatically, early_merges). Grant them again in the browser.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans, and the audit loop settings, for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."
@@ -2404,7 +2414,7 @@
       "limits": [
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
-        "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying."
+        "HTTP body 64 KiB; response wait 120 seconds. Lost response is operation_indeterminate; inspect command-status before retrying."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -3873,7 +3883,7 @@
         "check-again"
       ],
       "group": "answer",
-      "purpose": "Recheck the dedicated browser recovery state; phase completion uses verify-and-advance. When the run couldn't be read again after kiln stop-waiting, it reads the whole run again and starts nothing.",
+      "purpose": "At the final review, repeat the start checks, including every repository. At a stop, recheck the dedicated browser recovery state. Phase completion uses verify-and-advance. When the run couldn't be read again after kiln stop-waiting, it reads the whole run again and starts nothing.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -3911,7 +3921,7 @@
       "limits": [
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
-        "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying."
+        "HTTP body 64 KiB; response wait 120 seconds. Lost response is operation_indeterminate; inspect command-status before retrying."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -4294,7 +4304,7 @@
         "locate-repository"
       ],
       "group": "answer",
-      "purpose": "Tell Kiln where a repository is on this computer, answering a question an open Needs you stop asks.",
+      "purpose": "Tell Kiln where a repository is on this computer, answering a question an open Needs you stop asks. At the final review and during feedback, answer a repository question or change a remembered answer without --phase.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -4342,7 +4352,7 @@
       "limits": [
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
-        "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
+        "HTTP body 64 KiB; response wait 120 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "Accepted only while a stop open on a running Kiln asks about that repository (status.stop.locate). Before Start the question is answered only on the start page, in the browser.",
         "Kiln checks the folder as the start page checks an answer: it exists, is not a link, is a repository's own checkout (not a worktree, submodule or folder inside a checkout), and its origin has the named path on GitHub. An accepted folder is remembered on this computer only and used by every PRD that names the repository; nothing is written to any repository.",
         "At the stop before a phase, an accepted answer is checked as Check again checks the stop: the repository is added and the phase starts once nothing else holds the stop. At any other stop it answers a session's request, and the session's next request for the repository succeeds once the phase resumes."
@@ -5593,6 +5603,7 @@
         "operation.session_id": "Kiln session selector when an attempt is correlated; optional, distinct from provider conversation ID.",
         "operation.phase_key": "Recorded phase/audit/delivery storage key when correlated; optional.",
         "operation.attempt_id": "Stable correlated attempt ID when dispatch exists; optional.",
+        "operation.ended": "On a base change, the permissions that ended (merge_automatically, early_merges). Grant them again in the browser.",
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID."

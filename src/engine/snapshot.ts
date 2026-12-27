@@ -88,6 +88,7 @@ import { baseSetAt, isNamed, type RepositoryNeed, type ReviewRepository } from "
 import type { BaseSet } from "./setting-rows.js";
 import type { OwnStep, RefusedAction, SavedQuestion } from "../state/records.js";
 import type { HomeView } from "../home/home-link.js";
+import { sameAddressPath } from "../plan/repository-names.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
@@ -1219,7 +1220,7 @@ export function requirementsView(engine: Engine): RequirementsView {
     ...(onStartPage ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...optional("startError", engine.startError) } : {}),
     // Start the build sets up every repository of a PRD in several before the review closes (Kiln Start the Build Repositories AC-SETUP-01).
     ...(engine.settingUp && (onStartPage || engine.reviewStop === "final") ? { starting: true as const } : {}),
-    ...(onStartPage && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
+    ...(onStartPage && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : engine.reviewRepositories?.preview && engine.buildRepositories.length ? { start: startView(engine, engine.reviewRepositories.preview, false) } : {}),
     ...(!onStartPage && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
     ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
   const last = state.stages.at(-1);
@@ -1419,6 +1420,12 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     // Every screen of a started PRD ends with the reset line (run restart AC-RESET-01).
     ...(record.startedAt !== undefined ? { reset: engine.resetControl() } : {}),
   };
+  for (const row of snapshot.settingsRows.rows) {
+    const change = row.key === "pull_request" ? record.autoMergeEndedBy : row.key === "early_merges" ? record.earlyMergesEndedBy : undefined;
+    if (!change || row.value) continue;
+    const label = snapshot.repositories.find(one => one.addressPath && sameAddressPath(one.addressPath, change.address))?.label ?? change.address;
+    row.endedBy = { branch: change.branch, ...(snapshot.repositories.length > 1 ? { label } : {}) };
+  }
   if (state === "final_review" && engine.finalStartReport && record.prdDirectory) {
     snapshot.documents = startCheckDocuments(join(engine.worktreePath, record.prdDirectory), engine.paths.folderName,
       engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory,
@@ -2955,12 +2962,26 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
       worktreePath: displayPath(`${expandHome(settings.workspaceFolder)}/${row.name}`),
       fixed: true,
       fieldErrors: {},
-      ...(held ? {} : { question: questionView(question, label) }),
+      ...(held ? {} : { question: questionView({ ...question, ...optional("clone", engine.startClones.get(question.repository)) }, label) }),
     };
     if (!order.includes(row.name)) { rows.push(asking); continue; }
     const before = order.slice(0, order.indexOf(row.name)).reverse().find((name) => rows.some((one) => one.name === name));
     const at = before === undefined ? rows.findIndex((one) => one.kind !== "prd") : rows.findIndex((one) => one.name === before) + 1;
     rows.splice(at === -1 ? rows.length : at, 0, asking);
+  }
+  if (multi && !engine.requirementsOpen) {
+    for (const name of engine.missingStartRepositories) {
+      const text = engine.startCheckFailures.find(line => line.includes(name)) ?? `Kiln couldn’t find ${name}.`;
+      rows.push({ name, label: name, kind: "named", fixed: true, baseBranch: "", worktreePath: "", fieldErrors: {}, needs: [{ kind: "other", text, detail: text }] });
+    }
+    for (const row of rows) {
+      if (row.needs) continue;
+      const question = row.question;
+      const message = row.fieldErrors.baseBranch;
+      row.needs = question ? [{ kind: question.kind, text: question.kind === "which" ? `Choose which checkout of ${question.repository} Kiln uses.`
+        : `Tell Kiln where ${question.repository} is${question.clone ? ", or clone it" : ""}.` }]
+        : message ? [{ kind: message.startsWith("Couldn’t reach origin") ? "origin" : "base", text: `${row.label}’s base branch: ${message}` }] : [];
+    }
   }
   return rows;
 }
