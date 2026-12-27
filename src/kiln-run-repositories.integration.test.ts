@@ -558,7 +558,7 @@ describe("kiln run on a PRD across repositories", () => {
     // AC-CHECK-02: each failed fact names its repository.
     expect(snapshot.needsYou!.checks.map((check) => [check.name, check.passed, check.facts])).toEqual([
       ["Phase doc closed", true, ["Closed line in phase-1-return-intake.md"]],
-      ["Everything committed", false, ["returns-api: 1 file changed, not committed"]],
+      ["Everything committed", false, ["returns-api: 1 new file (src/intake.ts), not committed"]],
       ["Pushed", false, [expect.stringMatching(/^product: feature\/customer-returns isn't on origin yet$/)]],
     ]);
     // AC-SPACE-04: the resume command changes to the folder the session started in, the workspace.

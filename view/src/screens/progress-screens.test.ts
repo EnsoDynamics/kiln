@@ -78,7 +78,7 @@ describe("a stop's card (Kiln Follow Your Run UI AC-STOP-01)", () => {
   it("shows what is still missing under the session's question once the person's own check has looked, and only the question after Kiln's (AC-STOP-01)", () => {
     const question = "Should a refund give the shipping charge back?";
     const card = (checkRun: Partial<NonNullable<NonNullable<Snapshot["needsYou"]>["checkRun"]>>) => text(workCard(needsYou(stopped({ question, checkRun: { id: "run-1", at: "2026-10-17T15:52:00Z", origin: "recheck", finished: true, askedBy: "person", ...checkRun } }))));
-    const rows = "Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed";
+    const rows = "Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 new files in src/store-credit/, not committed";
     const reason = "origin can’t be reached";
     const inOrder = (words: string, parts: string[]) => { const at = parts.map(part => words.indexOf(part)); expect([parts, at.includes(-1), at]).toEqual([parts, false, [...at].sort((a, b) => a - b)]); };
     inOrder(card({}), ["The session ended with a question", question, `Still missing ${rows}`, "Resume"]);
@@ -178,7 +178,7 @@ describe("a stop's card says nothing of its own about why (AC-STOP-04, AC-STOP-0
   it("shows what is missing, then the session's own final message with its Markdown drawn", () => {
     const page = needsYou(needsYouMessageSnapshot());
     expect(found(page)).toBe(
-      "It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed Claude said last Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it. The store-credit tests pass here, but the migration won’t apply once this branch meets develop. Recommendation: rebase feature/customer-returns on develop and renumber this migration to 0043. Nothing for 2b is committed yet.",
+      "It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 new files in src/store-credit/, not committed Claude said last Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it. The store-credit tests pass here, but the migration won’t apply once this branch meets develop. Recommendation: rebase feature/customer-returns on develop and renumber this migration to 0043. Nothing for 2b is committed yet.",
     );
     expect(workCard(page)).toContain("<strong>Critical finding, stopping to surface:</strong>");
     // What passed isn't listed.
@@ -324,7 +324,7 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
   it("shows each check's facts one per line, each naming its repository (multi-repo AC-CHECK-02)", () => {
     const card = workCard(needsYou(needsYouRepositoriesSnapshot()));
     expect(card).toMatch(/Pushed<\/strong><span class="verdict[^"]*">Not yet<\/span><\/span><span class="fact[^"]*">product: 2f7b9e0 on origin<\/span><span class="fact[^"]*">storefront: 8d4a1c6 isn’t on origin yet<\/span>/);
-    expect(text(card)).toContain("Everything committed Not yet storefront: 3 files changed, not committed");
+    expect(text(card)).toContain("Everything committed Not yet storefront: 3 changed files (README.md, src/email.ts and src/receipt.ts), not committed");
   });
 });
 

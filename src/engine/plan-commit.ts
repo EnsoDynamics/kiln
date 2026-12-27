@@ -7,7 +7,7 @@ import { readPhaseFiles } from "./completed-plan-sources.js";
 import { ensureObjects, gitError, isAncestor, localBranchCommit, shortSha } from "./git-reads.js";
 import { divergedProblem, originProblem, type BranchProblem, type WorkspaceContext } from "./phase-workspace.js";
 import { planFromFiles } from "./plan-reading.js";
-import { uncommittedFiles } from "./start-from.js";
+import { uncommittedFact } from "./uncommitted-files.js";
 import { expandHome, SETUP_TIMEOUT_MS } from "./worktree-setup.js";
 
 /** `origin` is origin's feature tip, absent while origin has no such branch. */
@@ -55,11 +55,11 @@ export async function proveClosedOutside(context: WorkspaceContext, input: { pha
   const facts: string[] = [];
   for (const entry of input.repositories) {
     const named = (fact: string) => input.repositories.length > 1 ? `${context.labelOf(entry.name)}: ${fact}` : fact;
-    const dirty = await uncommittedFiles(git, expandHome(entry.worktreePath));
-    if (dirty === undefined) facts.push(named("Kiln couldn't read whether anything is uncommitted"));
-    else if (dirty.length > 0) facts.push(named(`${dirty.length} ${dirty.length === 1 ? "file" : "files"} changed, not committed`));
-    if (entry === prd) continue;
     const checkout = expandHome(entry.mainCheckoutPath);
+    const uncommitted = await uncommittedFact(git, checkout, expandHome(entry.worktreePath));
+    if ("error" in uncommitted) facts.push(named("Kiln couldn't read whether anything is uncommitted"));
+    else if (uncommitted.fact !== undefined) facts.push(named(uncommitted.fact));
+    if (entry === prd) continue;
     const read = await readOriginWithRetry(context, { mainCheckoutPath: checkout, worktreePath: checkout });
     if (!read.ok) { facts.push(named(`Couldn't reach origin: ${read.error}`)); continue; }
     const tip = read.commit ?? await localBranchCommit(git, checkout, branch);

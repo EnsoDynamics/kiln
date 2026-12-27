@@ -12,6 +12,16 @@ section to the new version.
 
 ## [Unreleased]
 
+### Highlights
+
+- When a phase stops because files are not committed, Kiln names the files.
+
+### Changed
+
+- A failed **Everything committed** check on a phase names what is uncommitted and tells new files
+  from changed ones, with a folder of new files as one item, such as "18 new files in .remotion/,
+  not committed". It gave only a count.
+
 ## [1.8.0] - 2026-12-26
 
 ### Highlights

@@ -312,7 +312,7 @@ export function needsYouMessageSnapshot(): Snapshot {
       lastSkill: { name: "deliverable-review", at: "2026-10-17T15:44:00Z" },
       checks: [
         { name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-2b-store-credit.md"] },
-        { name: "Everything committed", passed: false, facts: ["12 files changed, not committed"] },
+        { name: "Everything committed", passed: false, facts: ["12 new files in src/store-credit/, not committed"] },
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T15:52:00Z",
@@ -584,7 +584,7 @@ export function needsYouRepositoriesSnapshot(): Snapshot {
       ...snapshot.needsYou!,
       checks: [
         { name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-3-returns-dashboard.md"] },
-        { name: "Everything committed", passed: false, facts: ["storefront: 3 files changed, not committed"] },
+        { name: "Everything committed", passed: false, facts: ["storefront: 3 changed files (README.md, src/email.ts and src/receipt.ts), not committed"] },
         { name: "Pushed", passed: false, facts: ["product: 2f7b9e0 on origin", "storefront: 8d4a1c6 isn’t on origin yet"] },
       ],
       repositories: [
@@ -723,7 +723,7 @@ export function needsYouUsageLimitSnapshot(): Snapshot {
       lastSkill: { name: "implement-from-requirements", at: "2026-10-17T18:25:00Z" },
       checks: [
         { name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-2b-store-credit.md"] },
-        { name: "Everything committed", passed: false, facts: ["3 files changed, not committed"] },
+        { name: "Everything committed", passed: false, facts: ["3 changed files (README.md, src/email.ts and src/receipt.ts), not committed"] },
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T18:28:00Z",

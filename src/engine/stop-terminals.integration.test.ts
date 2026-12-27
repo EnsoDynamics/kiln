@@ -103,7 +103,7 @@ describe("a phase that stopped", () => {
     expect(offer.told).not.toContain("not committed");
     writeFileSync(join(current.engine.worktreePath, "left-behind.txt"), "half\n");
     await recheck(current);
-    expect(terminalOffer(current.engine, "1")!.told).toContain("1 file changed, not committed");
+    expect(terminalOffer(current.engine, "1")!.told).toContain("1 new file (left-behind.txt), not committed");
 
     // A folder that can't be written withholds the command and says why.
     rmSync(dirname(offer.file!), { recursive: true });

@@ -101,7 +101,7 @@ const STOPS: { name: string; snapshot: () => Snapshot; clock?: number; says: str
   { name: "question", snapshot: () => stopping(needsYouMessageSnapshot(), { question: QUESTION }), not: /Not yet|\*\*|Still missing/,
     says: ["Needs you · phase 2b", "The session ended with a question", "original card", "Store credit, with", "Claude said last", "Resume", TERMINAL, "claude --resume", "Check again", "Read the session"] },
   { name: "ended-early", snapshot: needsYouMessageSnapshot, not: /Pushed|done anyway/,
-    says: ["It ended before the phase was done", "Phase document closed", "Not yet", "No Closed line", "Everything committed", "12 files", "Claude said last", "Critical finding", "Resume", TERMINAL, "claude --resume", "Check again"] },
+    says: ["It ended before the phase was done", "Phase document closed", "Not yet", "No Closed line", "Everything committed", "12 new files in src/store-credit/", "Claude said last", "Critical finding", "Resume", TERMINAL, "claude --resume", "Check again"] },
   { name: "crashed", snapshot: needsYouCrashedSnapshot, says: ["Needs you · phase 3", "Not yet", "last lines of the session", "Check again"] },
   { name: "delivery-audit", snapshot: auditStop, not: /before the phase was done/,
     says: ["Needs you · delivery audit", "It ended before the audit was done", "Audit result recorded", "Not yet", "Claude said last", "Resume", TERMINAL, "claude --resume", "Check again"] },

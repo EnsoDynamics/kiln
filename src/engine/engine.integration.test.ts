@@ -398,7 +398,7 @@ describe("a phase that doesn't land", () => {
     const checks = () => h.engine.record.phases["1"]!.stop!.checks;
     // Setup's --no-track: the branch has no upstream until a session pushes, so a bare `git push` never targets the base.
     expect(() => git(h.sandbox, h.repository, "rev-parse", "--abbrev-ref", "feature/customer-returns@{upstream}")).toThrow();
-    expect(checks().map((check) => check.facts[0])).toEqual(["No Closed line in phase-1-return-intake.md", "4 files changed, not committed", "feature/customer-returns isn't on origin yet"]);
+    expect(checks().map((check) => check.facts[0])).toEqual(["No Closed line in phase-1-return-intake.md", "1 changed file (README.md) and 3 new files (a.txt, b/c.txt and staged.txt), not committed", "feature/customer-returns isn't on origin yet"]);
     const snapshot = buildSnapshot(h.engine);
     // No final message: the last output lines show instead, ending with the exit.
     expect(snapshot.needsYou!.finalMessage).toBeUndefined();
