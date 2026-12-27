@@ -73,7 +73,7 @@ Most people never think about base branches. They see one more line on the start
 
 A problem with any repository shows at the final review, while the person is there, not hours later.
 
-- [ ] **AC-HOLD-01 — Start the build waits while any repository needs something.** That includes a repository only a later phase names. The start card says every need at once, each in one sentence with a link to the repository's row, and offers **Check again**; the row asks or gives the way out (mockups 2.1 to 2.3 and 3.1).
+- [ ] **AC-HOLD-01 — Start the build waits while any repository needs something.** That includes a repository only a later phase names. The start card says every need at once, each in one sentence with a link to the repository's row, and offers **Check again**; the row asks or gives the way out (mockups 2.1 to 2.3 and 3.1). At the final review, while Kiln can't read the origin of a repository not set up yet, that is all it says about the branches there, since how the feature branch and the base branch stand can't be judged without it.
 
   | What Kiln finds | The card says to | The row offers |
   |---|---|---|
