@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "executionId": "75377f24-a964-47c5-9a2e-7d686e29c0ac",
+  "activityId": "f8970bd1-22c2-4ea9-88d6-99a02b69b25e",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "The first of two batches of test fixes is done: all seven of its criteria now have tests that would catch a break. One batch of twelve criteria is left, none of them high risk. The full test run found one unrelated test that failed on timing; its helper is fixed, and every test that uses it passes.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [
+    {
+      "id": "item-1",
+      "how": "AC-CLI-02 now has terminal tests for choosing among checkouts, a first answer during feedback, changed and refused answers, refused base branches, Check again on a PRD in one repository, and each refusal of Start the build. The new and strengthened tests were each seen to fail with the behavior broken, and a fresh reviewer now grades it Adequate."
+    },
+    {
+      "id": "item-2",
+      "how": "AC-CLI-01 now has a terminal test that reads every kind of need word for word and settles each with the command the status gives. The new and strengthened tests were each seen to fail with the behavior broken, and a fresh reviewer now grades it Adequate."
+    },
+    {
+      "id": "item-3",
+      "how": "AC-SETUP-04 now has tests for where the branch is, a branch Kiln cut that someone then commits on, pushes or opens elsewhere, the pause on a changed worktree, and the offer while feedback is worked in. The new and strengthened tests were each seen to fail with the behavior broken, and a fresh reviewer now grades it Adequate."
+    },
+    {
+      "id": "item-4",
+      "how": "AC-SAME-01 now checks the start card on real starts from finished documents, for new and existing branches, with an origin that can’t be reached and a taken branch name. The new and strengthened tests were each seen to fail with the behavior broken, and a fresh reviewer now grades it Adequate."
+    },
+    {
+      "id": "item-5",
+      "how": "AC-SETUP-02 now checks the chosen base branches in Start again, Carry on, both audits, a phase built beside others, the merge and development finalization. The new and strengthened tests were each seen to fail with the behavior broken, and a fresh reviewer now grades it Adequate."
+    },
+    {
+      "id": "item-6",
+      "how": "AC-MERGE-03 now has a browser test that changes the last covered repository’s base branch and checks the switch, the reason and the new question. The new and strengthened tests were each seen to fail with the behavior broken, and a fresh reviewer now grades it Adequate."
+    },
+    {
+      "id": "item-7",
+      "how": "AC-MERGE-02 now follows a repository the plan named later into the automatic merge, without a second question. The new and strengthened tests were each seen to fail with the behavior broken, and a fresh reviewer now grades it Adequate."
+    }
+  ],
+  "changedImplementation": false,
+  "raised": [
+    "AC-CLI-02",
+    "AC-CLI-01",
+    "AC-SETUP-04",
+    "AC-SAME-01",
+    "AC-SETUP-02",
+    "AC-MERGE-03",
+    "AC-MERGE-02"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-HOLD-01",
+        "AC-HOLD-02",
+        "AC-GUIDE-01",
+        "AC-HOLD-04",
+        "AC-HOLD-03",
+        "AC-LIST-02",
+        "AC-TAKEN-01",
+        "AC-LIST-03",
+        "AC-LIST-04",
+        "AC-CARD-01",
+        "AC-CARD-02",
+        "AC-PLAN-01"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "If Kiln is still open after the upgrade, restart it to use the updated version."
+  ]
+}
