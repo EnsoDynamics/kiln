@@ -921,7 +921,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, controlToken: engine.controlView().token };
-      if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "control_unavailable", reason: op.reason, ...extra }, op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
+      // An answer git couldn't check is settled, so giving the same one again is a new instruction and checks it again (Kiln Start the Build Repositories AC-HOLD-02).
+      if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "control_unavailable", reason: op.reason, ...extra, ...(op.state === "failed" && op.outcome === "check_unavailable" ? { retryWithNewCommand: true } : {}) }, op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
       if (op.outcome === "folder_not_accepted") return c.json({ ok: false, code: "folder_not_accepted", reason: op.reason, ...extra }, 422);
       return c.json({ repository, folder: op.located?.folder ?? folder, outcome: op.outcome, ...extra });
     } catch (error) {

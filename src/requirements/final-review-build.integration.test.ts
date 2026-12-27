@@ -6,13 +6,15 @@
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { processStartTime } from "../platform/process-start-time.js";
+import { writePrdRecord } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { reviewFacts, reviewText } from "../control/review-repositories.js";
+import { discardResetState, freshResetRecord } from "../engine/reset.js";
 import { runFacts } from "../engine/run-facts.js";
 import { withRunView } from "../engine/run-view.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -309,6 +311,18 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   await checked();
   expect([card().refused, holds().length]).toEqual([why, 1]);
 
+  // Opened again with the PRD's worktree away, nothing can be read; put back, the review comes back checked (AC-HOLD-04).
+  renameSync(h.engine.worktreePath, `${h.engine.worktreePath}-away`);
+  await server!.close(); h.reopenFromDisk(); post = await serve();
+  await h.engine.folderGuard({ gather: true });
+  await h.engine.reviewRepositories.settled();
+  expect(h.engine.folderMissing).toBeDefined();
+  renameSync(`${h.engine.worktreePath}-away`, h.engine.worktreePath);
+  await h.engine.folderGuard();
+  await checked();
+  expect([h.engine.folderMissing, h.engine.reviewStop, snapshot().requirements!.build!.checksFailed ?? [], holds()]).toEqual([undefined, "final", [], [["loyalty-api", "Tell Kiln where acme/loyalty-api is, or clone it."]]]);
+  expect(snapshot().repositories[1]!.baseBranches).toEqual(expect.arrayContaining(["develop", "main"]));
+
   // An answer is checked and remembered as before a start from finished documents, and can be changed (AC-HOLD-02).
   const outside = mkdtempSync(join(tmpdir(), "kiln-outside-")); onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
   const loyalty = createGithubOrigin(h.sandbox, "acme", "loyalty-api");
@@ -317,6 +331,19 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   const locate = (at: string) => post("repository-location", { repository: "acme/loyalty-api", folder: at });
   expect(await locate(notifications.checkout)).toMatchObject({ status: 422, body: { code: "folder_not_accepted" } });
   expect(row("loyalty-api").question!.fieldError).toContain("acme/notifications");
+  // Git couldn't check it: nothing is remembered, and the page's next try with the same folder is a new instruction.
+  const config = join(outside, "loyalty", ".git", "config"), sound = readFileSync(config, "utf8");
+  writeFileSync(config, "[core\n");
+  expect(await locate(join(outside, "loyalty"))).toMatchObject({ status: 503, body: { code: "check_unavailable", retryWithNewCommand: true } });
+  writeFileSync(config, sound);
+  expect(await locate(join(outside, "loyalty"))).toMatchObject({ status: 200 });
+  await checked();
+  // An answer whose folder has gone is forgotten, and the terminal says why.
+  const said = () => h.events.flatMap(event => event.kind === "repository_line" ? [event.text] : []).filter(line => line.startsWith("Kiln no longer remembers acme/loyalty-api at "));
+  renameSync(join(outside, "loyalty"), join(outside, "moved"));
+  expect((await post("start/check")).status).toBe(200);
+  expect([said(), holds().length]).toEqual([[`Kiln no longer remembers acme/loyalty-api at ${displayPath(join(outside, "loyalty"))}. That folder doesn’t exist.`], 1]);
+  renameSync(join(outside, "moved"), join(outside, "loyalty"));
   expect(await locate(join(outside, "loyalty"))).toMatchObject({ status: 200 });
   await checked();
   expect([row("loyalty-api").located, holds(), card().refused, h.engine.record.requirements!.finalBuildNeeds]).toEqual(["answer", [], undefined, undefined]);
@@ -345,6 +372,13 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   // Feedback that takes them off the plan takes them off the list, and the first keeps its base branch.
   expect((await post("feedback", { text: "Leave those two out." })).status).toBe(202);
   await waitFor(() => existsSync(second.working));
+  // An answer lost meanwhile is said in the terminal too (AC-HOLD-02).
+  renameSync(join(outside, "loyalty"), join(outside, "moved"));
+  expect((await post("repository-location/change", { repository: "acme/loyalty-api" })).status).toBe(200);
+  expect([said().length, holds().map(([name]) => name)]).toEqual([2, ["loyalty-api"]]);
+  renameSync(join(outside, "moved"), join(outside, "loyalty"));
+  expect(await locate(join(outside, "loyalty"))).toMatchObject({ status: 200 });
+  await checked();
   // Meanwhile a checkout can still be changed, and answered again (AC-LIST-04, AC-HOLD-02).
   expect((await post("repository-location/change", { repository: "acme/loyalty-api" })).status).toBe(200);
   expect(holds().map(([name]) => name)).toEqual(["loyalty-api"]);
@@ -447,6 +481,12 @@ it("keeps the list and its phases while feedback is worked in, though Kiln was o
   // The refinement was the person's own, and nobody has confirmed it.
   state!.reachedByKiln = [];
   (h.engine as unknown as { save(): void }).save();
+  // A first check that fails has read nothing, so the list stays as the plan names it.
+  h.reopenFromDisk();
+  const failing = vi.spyOn(h.engine as unknown as { readReview: () => Promise<never> }, "readReview").mockRejectedValue(new Error("The disk is full."));
+  await h.engine.rerunStartChecks(false);
+  await h.engine.reviewRepositories.settled();
+  expect([failing.mock.calls.length > 0, h.engine.checkingRepositories, shown()]).toEqual([true, undefined, listed]);
   h.env.GIT_SSH_COMMAND = `sh '${slow.replaceAll("\\", "/")}'`; writeFileSync(gate, "");
   await server!.close(); h.reopenFromDisk(); let post = await serve();
   expect([shown(), h.engine.record.requirements!.repositories]).toEqual([listed, undefined]);
@@ -622,6 +662,17 @@ it("on an existing branch, finishes a setup Kiln was killed in or git stopped, w
   expect(await post("repository-location/change", { repository: "acme/fresh" })).toMatchObject({ status: 409 });
   inFresh("commit", "-q", "--allow-empty", "-m", "later"); inFresh("push", "-q", "origin", "develop");
 
+  // Someone's commit on the branch Kiln cut holds a press until it has been seen (AC-SETUP-04).
+  rmSync(earlier, { recursive: true });
+  const branch = `refs/heads/${BRANCH}`;
+  inFresh("update-ref", branch, inFresh("commit-tree", `${cut}^{tree}`, "-p", cut, "-m", "someone's"));
+  expect(await post("build/start")).toMatchObject({ status: 409, body: { code: "start_changed" } });
+  expect(card().paused?.detail).toContain("fresh");
+  inFresh("update-ref", branch, cut);
+  await ready();
+  expect((await post("start/check")).status).toBe(200);
+  await ready();
+
   // The next press makes only what is missing, and the build's first session is told of both branches Kiln moved.
   expect(await post("build/start")).toMatchObject({ status: 200 });
   expect(git(h.sandbox, worktree("fresh"), "rev-parse", "HEAD").trim()).toBe(cut);
@@ -629,6 +680,70 @@ it("on an existing branch, finishes a setup Kiln was killed in or git stopped, w
   const prompt = h.claudeCalls().at(-1)!.prompt;
   for (const [name, was] of [["moved", from], ["fetched", fetchedFrom]] as const) expect(prompt).toContain(`Kiln brought ${BRANCH} in ${name} up to date with its base before this session, moving it from ${was.slice(0, 7)}`);
 }, 120_000);
+
+it.each(["new", "existing"] as const)("keeps the Branch row's own actions usable once every base branch is fixed (%s branch)", async (from) => {
+  let docs!: ReturnType<typeof repository>;
+  await atFinalReview([requirements("acme-shop, docs"), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
+    docs = repository("docs");
+    if (from === "new") return;
+    git(h.sandbox, h.repository, "branch", BRANCH, "develop");
+    docs.git("push", "-q", "origin", `develop:refs/heads/${BRANCH}`);
+    expect(await h.engine.changeStart({ from, bringUpToDate: true })).toMatchObject({ ok: true });
+    expect(await h.engine.changeSettings({ featureBranch: BRANCH })).toMatchObject({ ok: true });
+  });
+  const post = await serve();
+  await checked();
+  expect(await post("settings", { bases: { docs: "main" } })).toMatchObject({ status: 200 });
+  await checked();
+  // Git makes the branch in docs, then can't write its files.
+  writeFileSync(join(docs.checkout, ".git", "info", "attributes"), "* filter=full-disk\n");
+  docs.git("config", "filter.full-disk.smudge", "exit 1"); docs.git("config", "filter.full-disk.required", "true");
+  expect((await post("build/start")).status).toBe(409);
+  rmSync(join(docs.checkout, ".git", "info", "attributes"));
+  await checked(); await waitFor(() => !h.engine.stepUnderWay);
+  const branchRow = () => snapshot().settingsRows.rows.find(one => one.key === "branch");
+  expect(snapshot().repositories.map(one => one.baseSet)).toEqual(["run_start", "build_start"]);
+  if (from === "new") {
+    expect([holds(), branchRow()]).toMatchObject([[], { canChange: false }]);
+    // Someone pushes the name: its row gives the rename, with Check again beside it (AC-TAKEN-02).
+    docs.git("push", "-q", "origin", BRANCH);
+    expect((await post("start/check")).status).toBe(200);
+    expect([holds(), branchRow()]).toMatchObject([[["docs", `Free the branch name ${BRANCH} in docs.`]], { canChange: true }]);
+    docs.git("push", "-q", "origin", `:${BRANCH}`);
+    expect((await post("start/check")).status).toBe(200);
+    expect(holds()).toEqual([]);
+  } else {
+    // The offer to bring the branch up to date can still be seen and unticked, and the next press does as it says (AC-SETUP-04).
+    expect([snapshot().requirements!.start, branchRow()]).toMatchObject([{ bringUpToDate: true, catchUp: { repositories: [{ name: "docs" }] } }, { canChange: true }]);
+    expect(await post("settings", { start: { from, bringUpToDate: false } })).toMatchObject({ status: 200 });
+    await checked();
+  }
+  expect(await post("build/start")).toMatchObject({ status: 200 });
+  expect(git(h.sandbox, worktree("docs"), "rev-parse", "HEAD").trim()).toBe(docs.onOrigin(from === "new" ? "main" : "develop"));
+  await h.engine.settled();
+}, 60_000);
+
+it("gives a way on that works when the run's own worktree is where the others would go (AC-HOLD-01)", async () => {
+  await atFinalReview([requirements("acme-shop, docs"), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
+    repository("docs");
+    expect(await h.engine.changeSettings({ worktreePath: join(h.sandbox.root, ".worktrees", folder) })).toMatchObject({ ok: true });
+  });
+  await serve(); await checked();
+  const [[name, said]] = holds() as [[string, string]];
+  const [, command] = /^docs: .+ is inside a worktree this run already works in\. Press Reset Kiln for this PRD, .+ Then remove that worktree with (git .+), and start again on /.exec(said)!;
+  expect(name).toBe("docs");
+  // What a reset leaves (src/kiln-run-reset.integration.test.ts proves the press itself).
+  await server!.close(); await h.engine.stop("sigterm");
+  writePrdRecord(h.stateDirectory, freshResetRecord(h.engine.record, randomUUID()));
+  discardResetState(h.stateDirectory);
+  expect(runInTerminal(terminalShells(process.env)[0]!, command!, h.sandbox.root, h.env)).toMatchObject({ ok: true });
+  h.reopenFromDisk(); await serve();
+  expect(await h.engine.changeStart({ from: "existing", bringUpToDate: false })).toMatchObject({ ok: true });
+  expect(await h.engine.changeSettings({ featureBranch: BRANCH })).toMatchObject({ ok: true });
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.record.repositories.map(one => [one.name, one.setupCompletedAt !== undefined])).toEqual([["acme-shop", true], ["docs", true]]);
+}, 60_000);
 
 it("settles the final review from the terminal, keeps the other grants, and reports saved choices offline", async () => {
   const feedback = signals()("terminal");

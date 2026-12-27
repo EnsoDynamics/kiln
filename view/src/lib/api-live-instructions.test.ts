@@ -2,7 +2,7 @@
 // pressed again after a Cancel is a new instruction (Kiln Pause Now, "Design Decisions").
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { LiveTarget } from "../../../src/live/target.js";
-import { cancelTakeOver, checkAgain, checkForNewPhases, chooseStartFrom, pause, takeOver, type PageConfig } from "./api.js";
+import { cancelTakeOver, checkAgain, checkForNewPhases, chooseStartFrom, locateRepository, pause, takeOver, type PageConfig } from "./api.js";
 import { Connection } from "./connection.svelte.js";
 
 const target: LiveTarget = { executionId: "e", activityId: "a", activityKey: "2b", sessionId: "s", providerSessionId: "s", attemptId: "t" };
@@ -46,6 +46,21 @@ describe("live instruction identity", () => {
     expect(sent.every(one => one.takeoverInstructionId === "pause-now-2b")).toBe(true);
     expect(sent[1]!.instructionId).not.toBe(sent[0]!.instructionId);
     expect(sent[2]!.instructionId).toBe(sent[1]!.instructionId);
+  });
+});
+
+describe("an answer to where a repository is", () => {
+  it("is a new instruction when given again after git couldn't check it, and the same one while its outcome isn't known (Kiln Start the Build Repositories AC-HOLD-02)", async () => {
+    const ids: string[] = [];
+    const answers = [{ code: "check_unavailable", reason: "Couldn't read it.", retryWithNewCommand: true }, { code: "operation_indeterminate", reason: "Not known." }, {}];
+    vi.stubGlobal("fetch", vi.fn(async (_path: string, init: RequestInit) => {
+      ids.push((init.headers as Record<string, string>)["X-Kiln-Command-Id"]!);
+      const answer = answers.shift()!;
+      return new Response(JSON.stringify(answer), { status: "code" in answer ? 503 : 200 });
+    }));
+    const page: PageConfig = { token: "token", base: "/customer-returns", controlToken: "e:before" };
+    for (let press = 0; press < 3; press++) await locateRepository(page, "acme/loyalty-api", "~/code/loyalty-api");
+    expect([ids[1] === ids[0], ids[2] === ids[1]]).toEqual([false, true]);
   });
 });
 

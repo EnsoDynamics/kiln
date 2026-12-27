@@ -7,7 +7,7 @@
 import { ensureObjects, gitError, localBranchCommit, runGit, type GitContext, type OriginBranches } from "./git-reads.js";
 import type { OtherPrdBranch } from "./start-from.js";
 import { renameBranchCommand } from "./terminal-commands.js";
-import { comparable, expandHome, realPathOfNearestAncestor, SETUP_TIMEOUT_MS } from "./worktree-setup.js";
+import { comparable, expandHome, isFolderAt, realPathOfNearestAncestor, SETUP_TIMEOUT_MS } from "./worktree-setup.js";
 
 export interface BranchNameInUse {
   branch: string;
@@ -53,7 +53,7 @@ export async function readBranchNameInUse(input: { git: GitContext; checkout: st
   const free = await freeName(git, checkout, branch, origin);
   if (typeof free !== "string") return free;
   const main = comparable(realPathOfNearestAncestor(checkout));
-  const other = input.others.find((one) => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
+  const other = input.others.find((one) => one.branch === branch && isFolderAt(one.mainCheckoutPath, main));
   return {
     branch,
     where: local === undefined ? "origin" : onOrigin === undefined ? "checkout" : "both",

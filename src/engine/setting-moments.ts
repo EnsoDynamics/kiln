@@ -29,8 +29,8 @@ export interface MomentFacts {
   cloud: boolean;
   /** A Start that failed partway fixed the branch and folders, or every base with them. */
   branchFixed?: "names" | "bases";
-  /** Some repository's base branch can still be chosen at the final review. */
-  basesOpen?: true;
+  /** At the final review, a repository's base branch, the check after freeing a branch name, or the offer to bring the branch up to date is still open. */
+  repositoriesOpen?: true;
   /** An earlier run of Kiln's on this PRD ran requirements stages. */
   requirementsByKiln?: boolean;
   /** The PRD's folder holds its technical design. */
@@ -143,7 +143,7 @@ export function settingMoments(record: PrdRecord, facts: MomentFacts): SettingMo
     ...(facts.launching ? { launching: facts.launching } : {}),
     ...(facts.newPhases ? { newPhases: facts.newPhases, ...(offerRead(record)?.startFrom ? { startFrom: true as const } : {}) } : {}),
     ...(facts.branchFixed ? { branchFixed: facts.branchFixed } : {}),
-    ...(facts.basesOpen ? { basesOpen: true as const } : {}),
+    ...(facts.repositoriesOpen ? { repositoriesOpen: true as const } : {}),
     ...(facts.settingUp ? { settingUp: true as const } : {}),
     ...(facts.cloud ? { cloud: true as const } : {}),
     loopFloor: { delivery: limitFloor(record, "delivery", released), test: limitFloor(record, "test", released) },

@@ -14,6 +14,14 @@ export interface BranchMaker { mark: string; made: (commit: string) => void }
 export const madeBranchMark = (executionId: string): string => `kiln: made for run ${executionId}`;
 
 /**
+ * What the first reflog line of the branch Kiln made for an entry says. A session's
+ * `kiln add-repository` has git make the branch with the worktree, and git then names the whole
+ * commit it was given, which is the one the entry holds.
+ */
+export const branchMarkOf = (entry: RepositoryEntry, mark: string): string =>
+  entry.kind === "added" && entry.createdBranch === undefined && entry.baseCommit !== undefined ? `branch: Created from ${entry.baseCommit}` : mark;
+
+/**
  * Makes a local branch at `commit`, marked. Git makes it only while the checkout has none of that
  * name, so one made a moment earlier is never moved. Returns git's error, or undefined once made.
  *

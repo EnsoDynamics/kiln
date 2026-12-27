@@ -17,7 +17,7 @@ import type { RepositoryEntry, RepositoryKind } from "../state/records.js";
 import { readGitPlan } from "./completed-plan-sources.js";
 import { checkFolder } from "./folder-check.js";
 import { ensureObjects, gitError, listWorktrees, originBranches, runGit, shortSha, type GitContext, type OriginBranches, type WorktreeEntry } from "./git-reads.js";
-import { comparable, defaultBaseBranch, displayPath, expandHome, halfMadeMessage, joinNames, realPathOfNearestAncestor, SETUP_TIMEOUT_MS, sourceCopyProblem, type SourceMaterial } from "./worktree-setup.js";
+import { comparable, defaultBaseBranch, displayPath, expandHome, halfMadeMessage, isFolderAt, joinNames, realPathOfNearestAncestor, SETUP_TIMEOUT_MS, sourceCopyProblem, type SourceMaterial } from "./worktree-setup.js";
 
 /** One of the PRD's repositories as the branch list and preview see it. */
 export interface StartRepository {
@@ -105,7 +105,7 @@ export function otherStartedBranches(stateDirectory: string): OtherPrdBranch[] {
 }
 
 export type Classification =
-  | { kind: "unavailable"; reason: string; originUnread?: true; /** Another PRD Kiln has started works on it. */ other?: OtherPrdBranch }
+  | { kind: "unavailable"; reason: string; originUnread?: true; /** Git or this computer couldn't answer, so the reason names nothing to do about it. */ failed?: true; /** Another PRD Kiln has started works on it. */ other?: OtherPrdBranch }
   /** The repository doesn't have the branch: it is cut from its base (AC-FROM-05). */
   | { kind: "absent" }
   /** Row 6: checked out in another worktree, which Kiln adopts. */
@@ -115,19 +115,19 @@ export type Classification =
 
 /** The first row of AC-FROM-03's table that fits the branch in one repository. */
 export async function classifyBranch(git: GitContext, repository: StartRepository, refs: RepositoryRefs, branch: string, others: OtherPrdBranch[], multi: boolean, predicates = new Map<string, Promise<Awaited<ReturnType<typeof checkFolder>>>>()): Promise<Classification> {
-  const say = (reason: string, originUnread = false): Extract<Classification, { kind: "unavailable" }> => ({ kind: "unavailable", ...(originUnread ? { originUnread: true } : {}), reason: multi ? `In ${repository.label ?? repository.name}: ${reason}` : reason });
+  const say = (reason: string, more: { originUnread?: true; failed?: true } = {}): Extract<Classification, { kind: "unavailable" }> => ({ kind: "unavailable", ...more, reason: multi ? `In ${repository.label ?? repository.name}: ${reason}` : reason });
   if (branch === repository.baseBranch) return say("That's the base branch. Choose A new branch to start from it.");
   const main = comparable(realPathOfNearestAncestor(expandHome(repository.mainCheckoutPath)));
   const local = refs.local.get(branch);
   const origin = refs.origin?.branches.get(branch);
   // A name git no longer has here is free, whatever an earlier PRD's record still says of it.
   const absent = !refs.localError && !refs.originError && local === undefined && origin === undefined;
-  const other = absent ? undefined : others.find(one => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
+  const other = absent ? undefined : others.find(one => one.branch === branch && isFolderAt(one.mainCheckoutPath, main));
   if (other?.phaseId !== undefined) return { other, ...say(`That is Kiln's branch for Phase ${other.phaseId} of ${other.featureName}. Choose another branch.`) };
   if (other) return { other, ...say(`That branch is the feature branch of ${other.featureName}, which Kiln has started. Choose another branch.`) };
-  if (refs.localError) return say(`Kiln couldn't read the local branches: ${refs.localError}`);
-  if (refs.originError) return say(`Kiln couldn't read origin's branches: ${refs.originError}`, true);
-  if (refs.worktreesError) return say(`Kiln couldn't list the worktrees: ${refs.worktreesError}`);
+  if (refs.localError) return say(`Kiln couldn't read the local branches: ${refs.localError}`, { failed: true });
+  if (refs.originError) return say(`Kiln couldn't read origin's branches: ${refs.originError}`, { originUnread: true });
+  if (refs.worktreesError) return say(`Kiln couldn't list the worktrees: ${refs.worktreesError}`, { failed: true });
   if (absent) return { kind: "absent" };
   const worktrees = refs.worktrees!;
   const entries = worktrees.filter(entry => entry.branch === branch);
@@ -150,13 +150,13 @@ export async function classifyBranch(git: GitContext, repository: StartRepositor
     return say(`Git still records this branch at ${folder}, which ${what}. Git won't add the branch anywhere else until that record is cleared: ${steps.join(", then ")}.`);
   }
   const unknown = judged.find(one => one.check.state === "unknown");
-  if (unknown) return say(`Kiln couldn't read ${displayPath(unknown.entry.path)}: ${unknown.check.unknown ?? "unknown"}.`);
+  if (unknown) return say(`Kiln couldn't read ${displayPath(unknown.entry.path)}: ${unknown.check.unknown ?? "unknown"}.`, { failed: true });
   if (local !== undefined && origin !== undefined && local !== origin) {
     const present = await runGit(git, repository.mainCheckoutPath, ["cat-file", "-e", `${origin}^{commit}`]);
     let ahead = false;
     if (present.exitCode === 0) {
       const ancestor = await runGit(git, repository.mainCheckoutPath, ["merge-base", "--is-ancestor", origin, local]);
-      if (ancestor.exitCode !== 0 && ancestor.exitCode !== 1) return say(`Kiln couldn't compare the local branch with origin's: ${gitError(ancestor)}`);
+      if (ancestor.exitCode !== 0 && ancestor.exitCode !== 1) return say(`Kiln couldn't compare the local branch with origin's: ${gitError(ancestor)}`, { failed: true });
       ahead = ancestor.exitCode === 0;
     }
     if (!ahead) return say("Its local copy is behind or diverged from origin's, so Kiln's first push would be rejected, and Kiln never resets or force-pushes. Bring the local branch level with origin first.");
@@ -306,7 +306,7 @@ export async function openPullRequest(gh: string, env: NodeJS.ProcessEnv, cwd: s
 }
 
 /** One repository's reads for the selected name (§The preview). */
-export async function readRepository(input: Pick<PreviewInput, "git" | "branch"> & Partial<Pick<PreviewInput, "gh" | "env" | "material" | "prdDirectoryFromRoot">>, repository: StartRepository, refs: RepositoryRefs, classified: Classification): Promise<{ repository: PreviewRepository; problem?: string; unread?: true }> {
+export async function readRepository(input: Pick<PreviewInput, "git" | "branch"> & Partial<Pick<PreviewInput, "gh" | "env" | "material" | "prdDirectoryFromRoot">>, repository: StartRepository, refs: RepositoryRefs, classified: Classification): Promise<{ repository: PreviewRepository; problem?: string; /** Origin couldn't be read. */ unread?: true; /** Git couldn't answer, so the problem names nothing to do about it. */ failed?: true; /** The branch shares no history with the base branch. */ unrelated?: true }> {
   const { git, branch } = input;
   const main = repository.mainCheckoutPath;
   const baseTip = refs.origin?.branches.get(repository.baseBranch);
@@ -324,13 +324,13 @@ export async function readRepository(input: Pick<PreviewInput, "git" | "branch">
     if (failed) return { repository: out, problem: `Couldn’t reach origin: ${gitError(failed)}`, unread: true };
   }
   const mergeBase = await runGit(git, main, ["merge-base", tip, baseTip]);
-  if (mergeBase.exitCode === 1) return { repository: out, problem: `${branch} shares no history with ${repository.baseBranch}, so Kiln can't start from it.` };
-  if (mergeBase.exitCode !== 0) return { repository: out, problem: `Kiln couldn't read the merge base: ${gitError(mergeBase)}` };
+  if (mergeBase.exitCode === 1) return { repository: out, problem: `${branch} shares no history with ${repository.baseBranch}, so Kiln can't start from it.`, unrelated: true };
+  if (mergeBase.exitCode !== 0) return { repository: out, problem: `Kiln couldn't read the merge base: ${gitError(mergeBase)}`, failed: true };
   out.mergeBase = mergeBase.stdout.trim();
   const own = await count(git, main, `${baseTip}..${tip}`);
   const behind = await count(git, main, `${tip}..${baseTip}`);
   const originBehind = origin && origin !== tip ? await count(git, main, `${origin}..${baseTip}`) : undefined;
-  if (own === undefined || behind === undefined) return { repository: out, problem: "Kiln couldn't count the branch's commits." };
+  if (own === undefined || behind === undefined) return { repository: out, problem: "Kiln couldn't count the branch's commits.", failed: true };
   out.ownCommits = own;
   const ahead = !local ? 0 : await commitsNotOnOrigin(git, main, local, origin, baseTip);
   if (ahead) out.aheadOfOrigin = ahead;
@@ -338,7 +338,7 @@ export async function readRepository(input: Pick<PreviewInput, "git" | "branch">
   let clean = true;
   if (classified.kind === "worktree") {
     const files = await uncommittedFiles(git, classified.path);
-    if (files === undefined) return { repository: out, problem: `Kiln couldn't read ${displayPath(classified.path)}'s uncommitted files.` };
+    if (files === undefined) return { repository: out, problem: `Kiln couldn't read ${displayPath(classified.path)}'s uncommitted files.`, failed: true };
     const folder = input.material?.folder ?? input.prdDirectoryFromRoot;
     const prdFiles = repository.kind === "prd" ? files.filter(file => file === folder || file.startsWith(`${folder}/`)) : [];
     out.worktree = { path: classified.path, adopted: true, uncommittedFiles: files.length, ...(prdFiles.length ? { prdFiles } : {}) };

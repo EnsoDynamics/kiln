@@ -120,6 +120,12 @@ export function cloneCommand(address: string, folder: string, platform: NodeJS.P
  */
 export const pruneWorktreesCommand = (checkout: string, platform: NodeJS.Platform = process.platform): string => `git -C ${folderArgument(checkout, platform)} worktree prune`;
 
+/** The command that lets git clear a worktree the person had it lock. */
+export const unlockWorktreeCommand = (checkout: string, worktree: string, platform: NodeJS.Platform = process.platform): string => `git -C ${folderArgument(checkout, platform)} worktree unlock ${folderArgument(worktree, platform)}`;
+
+/** The command that removes a worktree and keeps its branch. Git refuses while it holds files that aren't committed. */
+export const removeWorktreeCommand = (checkout: string, worktree: string, platform: NodeJS.Platform = process.platform): string => `git -C ${folderArgument(checkout, platform)} worktree remove ${folderArgument(worktree, platform)}`;
+
 /** A branch to rename out of the way of the one a build makes. */
 export interface BranchRename {
   /** The checkout the command runs in. */

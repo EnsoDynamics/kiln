@@ -417,12 +417,18 @@ export async function checkWorkspaceFolderPlacement(git: GitContext, repositorie
  * recovery, "Path checks with a stale record"); a record whose path holds anything still counts.
  */
 export async function insideCheckout(git: GitContext, mainCheckoutPath: string, path: string, staleAbsent: string[] = []): Promise<boolean | "error"> {
+  const holding = await checkoutHolding(git, mainCheckoutPath, path, staleAbsent);
+  return holding === "error" ? "error" : holding !== undefined;
+}
+
+/** The checkout or worktree of a repository that a path is inside, as git lists it: `insideCheckout`, with which one it is. */
+export async function checkoutHolding(git: GitContext, mainCheckoutPath: string, path: string, staleAbsent: string[] = []): Promise<WorktreeEntry | "error" | undefined> {
   const worktrees = await listWorktrees(git, mainCheckoutPath);
   if (!worktrees.ok) return "error";
   const candidate = comparable(realPathOfNearestAncestor(resolve(path)));
   const cleared = new Set(staleAbsent.map((stale) => comparable(realPathOfNearestAncestor(resolve(expandHome(stale))))));
-  const absent = (worktree: WorktreeEntry) => worktree.prunable !== undefined && (cleared.has(comparable(worktree.path)) || cleared.has(comparable(realPathOfNearestAncestor(resolve(worktree.path))))) && !pathPresent(worktree.path);
-  return worktrees.worktrees.some((worktree) => !absent(worktree) && isWithin(candidate, comparable(worktree.path)));
+  const absent = (worktree: WorktreeEntry) => worktree.prunable !== undefined && (cleared.has(comparable(worktree.path)) || [...cleared].some((stale) => isFolderAt(worktree.path, stale))) && !pathPresent(worktree.path);
+  return worktrees.worktrees.find((worktree) => !absent(worktree) && isWithin(candidate, comparable(worktree.path)));
 }
 
 /** A path a worktree can't be made at: a file, or a folder that isn't empty. */
@@ -471,6 +477,18 @@ export function realPathOfNearestAncestor(path: string): string {
       if (parent === existing || (code !== "ENOENT" && code !== "ENOTDIR")) throw error;
       existing = parent;
     }
+  }
+}
+
+/**
+ * Whether a path a record holds is the folder at `at`, given as `comparable` makes it. A folder
+ * this computer won't let Kiln read is some other one: the folder at `at` was just read.
+ */
+export function isFolderAt(path: string, at: string): boolean {
+  try { return comparable(realPathOfNearestAncestor(resolve(expandHome(path)))) === at; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === undefined) throw error;
+    return comparable(expandHome(path)) === at;
   }
 }
 
@@ -543,9 +561,9 @@ export function entryHoldsNothing(entry: RepositoryEntry): boolean {
   return entry.setupCompletedAt === undefined && entry.baseCommit === undefined && entry.createdBranch === undefined;
 }
 
-/** True when a press of Start the build began setting an entry up and what it made there hasn't been read since (Kiln Start the Build Repositories AC-SETUP-03). */
+/** True when a press of Start the build, or a session adding the repository, began setting an entry up and what it made there hasn't been read since (Kiln Start the Build Repositories AC-LIST-03, AC-SETUP-03). */
 export function isUnsettled(entry: RepositoryEntry): boolean {
-  return entry.kind === "named" && entry.setupCompletedAt === undefined && entry.baseCommit !== undefined;
+  return entry.kind !== "prd" && entry.setupCompletedAt === undefined && entry.baseCommit !== undefined;
 }
 
 /** The PRD directory's tree in the checkout, `git rev-parse HEAD:<PRD directory>`. */

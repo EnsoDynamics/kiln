@@ -7,7 +7,7 @@ import { sameAddressPath } from "../plan/repository-names.js";
 import type { ReviewedPhase } from "../requirements/stages.js";
 import type { PrdRecord } from "../state/records.js";
 import type { PlanRepositories } from "./plan-repositories.js";
-import { digestPreview, startPause, type StartPause, type StartPreview } from "./start-from.js";
+import { digestPreview, startPause, type PreviewRepository, type StartPause, type StartPreview } from "./start-from.js";
 import type { BaseSet } from "./setting-rows.js";
 import { baseIsFixed, baseSetAt, basesAfter, listedRepositories, questionNeed, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
 
@@ -39,9 +39,9 @@ export type ChoiceProblem =
 export class ReviewRepositories {
   /** Every repository, as the last check read it; empty before the first. */
   rows: ReviewRepository[] = [];
-  /** A check has finished since Kiln opened. */
+  /** A check has read the repositories since Kiln opened; one that failed, or couldn't read the plan, hasn't. */
   finished = false;
-  /** How many checks have finished, so a caller can tell whether one did. */
+  /** How many checks have ended, read or not, so a caller can tell whether one did. */
   count = 0;
   /** Address paths whose remembered answer Change is asking about again, lower-cased. */
   readonly changing = new Set<string>();
@@ -52,11 +52,14 @@ export class ReviewRepositories {
   private lastSeen: StartPreview | undefined;
   paused: StartPause | undefined;
 
-  get preview(): StartPreview | undefined {
+  /** What the person sees of the existing branch, in each repository not set up yet: one Kiln cut itself only once it has a worktree. */
+  get preview(): StartPreview | undefined { return this.previewOf(row => row.preview ?? (row.cut?.worktree ? row.cut : undefined)); }
+
+  private previewOf(branchIn: (row: ReviewRepository) => PreviewRepository | undefined): StartPreview | undefined {
     const { start, settings } = this.host.record;
     if (start?.from !== "existing" || this.rows.length < 2) return undefined;
     const branch = settings.featureBranch;
-    const repositories = this.rows.flatMap(row => row.preview ?? []);
+    const repositories = this.rows.flatMap(row => branchIn(row) ?? []);
     const qualifying = repositories.filter(one => one.qualifies);
     const preview = {
       from: "existing" as const, branch, bringUpToDate: start.bringUpToDate, repositories, closedCount: 0,
@@ -65,12 +68,13 @@ export class ReviewRepositories {
     return { ...preview, previewId: digestPreview(preview) };
   }
 
-  /** Compare only repositories still to set up that the person has already seen. */
+  /** Compares only repositories still to set up that the person has already seen. One this check couldn't read stays as it was last seen. */
   private remember(kind: CheckKind): void {
     if (kind === "background") return;
-    const now = this.preview;
+    const now = this.previewOf(row => row.preview ?? row.cut);
     const previous = this.lastSeen;
-    this.lastSeen = now;
+    const unread = previous?.repositories.filter(old => !now?.repositories.some(one => sameAddressPath(one.github, old.github)) && this.at(old.github)?.setUp === false) ?? [];
+    this.lastSeen = now && { ...now, repositories: [...now.repositories, ...unread] };
     if (kind !== "press" || !previous || !now || this.needs.length) return;
     const repositories = now.repositories.map(one => {
       const before = previous.repositories.find(old => sameAddressPath(old.github, one.github));
@@ -116,7 +120,6 @@ export class ReviewRepositories {
     if (this.running !== run) return;
     this.running = undefined;
     if (this.host.ended()) return;
-    this.finished = true;
     this.count++;
     // What it found may not be saved: nobody waits for a check that starts by itself, so the review says so.
     try { take(); this.remember(run.kind); } catch (error) { this.host.failed(error as Error); }
@@ -126,7 +129,7 @@ export class ReviewRepositories {
   /** Ends once no check is running. */
   async settled(): Promise<void> { while (this.running) await this.running.done; }
 
-  /** Ends once a check has finished since Kiln opened, starting one when none is running. */
+  /** Ends once a check has read the repositories since Kiln opened, or tried to: one starts when none is running. */
   async read(): Promise<void> {
     if (this.finished) return;
     if (this.running) await this.settled();
@@ -156,6 +159,7 @@ export class ReviewRepositories {
       if (row.question && error !== undefined) row.question.fieldError = error;
     }
     this.rows = rows;
+    this.finished = true;
     const { requirements, settings } = this.host.record;
     if (!requirements) return;
     const saved = () => JSON.stringify([requirements.repositories, requirements.reviewedPhases, settings.bases, requirements.finalBuildRefusal]);
@@ -181,7 +185,7 @@ export class ReviewRepositories {
   /** Why a base branch can't be chosen for the repository Kiln calls `name`, judged on what was last read; undefined when it can. */
   choiceProblem(name: string, base: string): ChoiceProblem | undefined {
     const row = this.rows.find((one) => one.name === name);
-    if (row?.addressPath === undefined) return { kind: "unknown" };
+    if (row?.addressPath === undefined) return this.finished ? { kind: "unknown" } : { kind: "unread", reason: "Kiln hasn’t read its branches yet." };
     if (row.baseFixed) return { kind: "fixed", set: baseSetAt(row) };
     if (row.question) return { kind: "asking", reason: questionNeed(row.question).text };
     if (row.baseBranches && !row.baseBranches.length) return { kind: "unread", reason: "Its origin has no branches." };
@@ -189,8 +193,11 @@ export class ReviewRepositories {
     return row.baseBranches.includes(base) ? undefined : { kind: "not_on_origin", base };
   }
 
-  /** Closes what a setup that stopped has fixed, until the check after it has read the repositories. */
+  /** Closes what a setup that stopped has fixed, until the check after it has read the repositories. What Kiln itself changed there is no change to pause on. */
   showSetUp(): void {
+    const { repositories, branchCatchUps } = this.host.record;
+    const changed = (one: PreviewRepository) => branchCatchUps?.some(row => row.repository === one.name) || repositories.some(entry => sameAddressPath(entry.github, one.github) && baseIsFixed(entry));
+    if (this.lastSeen) this.lastSeen = { ...this.lastSeen, repositories: this.lastSeen.repositories.filter(one => !changed(one)) };
     for (const row of this.rows) {
       const entry = row.addressPath === undefined ? undefined : this.host.record.repositories.find((one) => sameAddressPath(one.github, row.addressPath!));
       if (!entry || !baseIsFixed(entry)) continue;

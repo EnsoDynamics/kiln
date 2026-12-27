@@ -325,6 +325,9 @@ section to the new version.
   them as an item to settle, and **Check Preflight again** reported it again. The preflight is now
   told which repositories Kiln sets up before which phase, and which phase will stop on one Kiln
   can't find.
+- After a Start that set up only some of the plan's repositories, you can still tell Kiln where another
+  one is. The folder field and **Check again** were greyed out. A folder on this computer that Kiln
+  can't read no longer hides what the other repositories need.
 
 ## [1.7.1] - 2026-12-21
 

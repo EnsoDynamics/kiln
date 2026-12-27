@@ -46,7 +46,7 @@ function page(repositories: RepositoryRow[], { view = {}, facts = {}, connected 
   };
   if (view.refreshing) delete requirements.review;
   const snapshot: Snapshot = { ...base, requirements, repositories, feature: { ...base.feature, state: view.refreshing ? "implementing" : "final_review", multiRepository: true },
-    settingsRows: sampleSettingsRows({ runStarted: true, ...(canChange ? { basesOpen: true as const } : {}), requirements: { refined: true, early: "passed", final: "ahead" } }) };
+    settingsRows: sampleSettingsRows({ runStarted: true, ...(canChange ? { repositoriesOpen: true as const } : {}), requirements: { refined: true, early: "passed", final: "ahead" } }) };
   return renderPage({ snapshot, facts, connected, now: Date.parse("2026-12-26T17:00:00Z"), config: { token: "t", base: "/customer-returns" } }).body;
 }
 const branch = (markup: string) => settingRow(markup, "branch");

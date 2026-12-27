@@ -64,8 +64,8 @@ export interface SettingMoments {
   startFrom?: true;
   /** A Start that failed partway had already set a repository up: the branch and its folders are fixed, and with `bases` every base too. */
   branchFixed?: "names" | "bases";
-  /** At the final review, and while its feedback is worked in, some repository's base branch can still be chosen (Kiln Start the Build Repositories AC-LIST-02). */
-  basesOpen?: true;
+  /** At the final review, and while its feedback is worked in, something in the list of repositories is still open: a base branch, a branch name to free or the offer to bring the branch up to date (Kiln Start the Build Repositories AC-LIST-02, AC-TAKEN-02, AC-SETUP-04). */
+  repositoriesOpen?: true;
   /** Kiln is setting the run up: nothing changes until it is done. */
   settingUp?: boolean;
   /** Keep this computer awake isn't shown on a cloud server. */
@@ -158,7 +158,7 @@ export function settingRows(values: SettingValues, moments: SettingMoments): Set
     loop("test_audit_loops", values.auditLoops.testLimit, moments.loopFloor.test),
     { key: "resume_after_usage_limit", value: values.resumeAfterUsageLimit, choices: [true, false], ...running() },
     ...(moments.cloud ? [] : [{ key: "keep_awake" as const, value: values.keepAwake, choices: [true, false] as const, ...running() }]),
-    { key: "branch", ...(offer ? fixed(moments.startFrom ? BRANCH_BY_START_FROM : BRANCH_CUT_FROM_BASE) : moments.runStarted ? moments.basesOpen ? { canChange: true, reason: BASE_SET.run_start } : fixed(BASE_SET.run_start) : moments.branchFixed === "bases" ? fixed(BRANCH_MADE) : { canChange: true, ...(moments.branchFixed ? { reason: BRANCH_MADE } : {}) }) },
+    { key: "branch", ...(offer ? fixed(moments.startFrom ? BRANCH_BY_START_FROM : BRANCH_CUT_FROM_BASE) : moments.runStarted ? moments.repositoriesOpen ? { canChange: true, reason: BASE_SET.run_start } : fixed(BASE_SET.run_start) : moments.branchFixed === "bases" ? fixed(BRANCH_MADE) : { canChange: true, ...(moments.branchFixed ? { reason: BRANCH_MADE } : {}) }) },
   ];
   return moments.settingUp ? rows.map(row => row.canChange ? { ...row, ...fixed(SETTING_RUN_UP) } : row) : rows;
 }

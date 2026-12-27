@@ -474,8 +474,10 @@ describe("kiln run on a PRD across repositories", () => {
     await kiln.done;
   });
 
-  it("fixes the base of a repository whose branch Kiln made before its Start failed", async () => {
-    const f = createWorkspaceFeature([]);
+  it("fixes the base of a repository whose branch Kiln made before its Start failed, and keeps the question about another one open", async () => {
+    // notifications is the last to be set up, and is on main only.
+    const f = createWorkspaceFeature([], { ...DEFAULT_LINES, "phase-3-returns-dashboard.md": "**Repositories:** storefront, acme/notifications" });
+    f.env.HOME = f.sandbox.root; f.env.USERPROFILE = f.sandbox.root;
     // A post-checkout hook that fails: git makes storefront's branch, then fails the add.
     const hook = join(f.code.storefront!.checkout, ".git", "hooks", "post-checkout");
     writeFileSync(hook, "#!/bin/sh\nexit 1\n");
@@ -483,10 +485,17 @@ describe("kiln run on a PRD across repositories", () => {
     const kiln = startKiln(f);
     const address = await kiln.address;
     const token = await tokenOf(address);
-    expect((await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).status).toBe(409);
+    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("storefront") } });
     expect(recordOf(f).repositories.find((entry) => entry.name === "storefront")).toMatchObject({ createdBranch: { name: BRANCH, baseBranch: "develop" } });
     expect((await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")).toMatchObject({ fixed: true });
     expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" } })).toMatchObject({ status: 409 });
+    // Its checkout goes away: the Branch row holds the question's field and Check again, so it stays open though every base it lists is fixed (Kiln Start the Build Repositories AC-HOLD-03).
+    rmSync(f.code.notifications!.checkout, { recursive: true });
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    const asking = await snapshotOf(address, token);
+    expect(asking.repositories.find((row) => row.name === "notifications")).toMatchObject({ question: { kind: "where", repository: "acme/notifications" } });
+    expect(asking.repositories.filter((row) => !row.question).every((row) => row.fixed)).toBe(true);
+    expect(asking.settingsRows.rows.find((row) => row.key === "branch")).toMatchObject({ canChange: true });
     kiln.signals.emit("SIGINT");
     await kiln.done;
   });

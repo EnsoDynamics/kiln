@@ -7,7 +7,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PrdRecord, RepositoryEntry } from "../state/records.js";
 import { listWorktrees, originBranches, type GitContext } from "./git-reads.js";
-import { makeBranch, ownBranchTip, readLocalBranch, type BranchMaker } from "./made-branch.js";
+import { branchMarkOf, makeBranch, ownBranchTip, readLocalBranch, type BranchMaker } from "./made-branch.js";
 import type { ReviewRepository } from "./repository-check.js";
 import { addEntryWorktree, comparable, displayPath, entryHoldsNothing, expandHome, isUnsettled, joinNames, realPathOfNearestAncestor, worktreePathFor, type SetupOutcome } from "./worktree-setup.js";
 
@@ -18,6 +18,8 @@ export interface BuildSetupHost {
   mark: string;
   /** Kiln is stopping: what git answers now says nothing about a repository. */
   stopping: () => boolean;
+  /** A session's addition of a repository is under way. */
+  adding?: () => boolean;
   now: () => Date;
   save: () => void;
   changed: () => void;
@@ -166,8 +168,11 @@ function dropReading(entry: RepositoryEntry): void {
  * git can't say, and the entry then stays unsettled.
  */
 async function leave(host: BuildSetupHost, entry: RepositoryEntry, branch: string): Promise<boolean> {
-  const local = await readLocalBranch(host.git, entry.mainCheckoutPath, branch, host.mark);
+  const local = await readLocalBranch(host.git, entry.mainCheckoutPath, branch, branchMarkOf(entry, host.mark));
   if (!local.ok) return false;
+  // A session may have asked for this one again while git answered: that addition finishes it, or has.
+  if (!isUnsettled(entry)) return true;
+  if (entry.kind === "added" && host.adding?.()) return false;
   if (local.madeAt !== undefined) entry.createdBranch = { name: branch, commit: local.madeAt, baseBranch: entry.baseBranch };
   else if (local.tip === undefined) delete entry.createdBranch;
   if (entry.catchUp && local.tip !== undefined) {
@@ -190,8 +195,8 @@ async function worktreeFinished(host: BuildSetupHost, entry: RepositoryEntry, br
 }
 
 /**
- * Settles the entries a setup was begun for and never finished, because Kiln stopped. Where Kiln
- * cut the branch, a finished worktree counts as set up. Where the branch existed, even a finished
+ * Settles the entries a setup was begun for and never finished, because Kiln stopped, those a session was adding included. Where Kiln
+ * cut the branch, a finished worktree counts as set up; a session's stays for whoever asks for it next. Where the branch existed, even a finished
  * worktree may still need catching up, so the next press must check and adopt it again. False
  * when git couldn't answer for one, or Kiln is stopping again, so it still has to be done.
  *
@@ -200,18 +205,22 @@ async function worktreeFinished(host: BuildSetupHost, entry: RepositoryEntry, br
 export async function settleUnfinishedSetup(host: BuildSetupHost, press = false): Promise<boolean> {
   const { record } = host;
   const branch = record.settings.featureBranch;
-  const left = record.repositories.filter(isUnsettled);
-  if (!left.length) return true;
+  const unsettled = record.repositories.filter(isUnsettled);
+  // One a session is adding now is that addition's to finish.
+  const left = unsettled.filter((entry) => entry.kind !== "added" || !host.adding?.());
+  let settled = left.length === unsettled.length;
+  if (!left.length) return settled;
   const said = setupStopped(undefined, setUpLabels(host));
-  let settled = true;
+  // A session's addition that stopped is no setup of the build's, so the card says nothing of it.
+  const ofBuild = left.some((entry) => entry.kind === "named");
   for (const entry of left) {
-    if (entry.runStartCommit === undefined && await worktreeFinished(host, entry, branch)) finish(host, entry);
+    if (entry.kind === "named" && entry.runStartCommit === undefined && await worktreeFinished(host, entry, branch)) finish(host, entry);
     else if (!await leave(host, entry, branch)) settled = false;
     if (host.stopping()) return false;
   }
   const refusal = record.requirements!.finalBuildRefusal;
   // A press that failed has said more than that Kiln stopped.
-  if (!press && (refusal === undefined || refusal === said)) stop(host);
+  if (ofBuild && !press && (refusal === undefined || refusal === said)) stop(host);
   else { tidy(record); host.save(); }
   return settled;
 }

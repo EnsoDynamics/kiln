@@ -8590,8 +8590,8 @@ export class Engine {
       ...(launching(PR_PHASE_KEY) ? { launching: "pull_request" as const } : launching(MERGE_KEY) ? { launching: "merge" as const } : {}),
       ...(atReview ? { atReview } : {}), ...(newPhases ? { newPhases } : {}), ...(this.exitHold || this.exiting ? { exiting: true as const } : {}), settingUp: this.settingUp, cloud: this.keepAwakeNotNeeded === true,
       requirementsByKiln: this.earlierRuns().requirements !== undefined, designWritten: this.requirementsOpen && this.hasRequirementsDesign(),
-      ...(this.workspaceFixed && this.record.startedAt === undefined ? { branchFixed: this.plannedRepositories.every(repo => this.baseFixed(repo.name)) ? "bases" as const : "names" as const } : {}),
-      ...(this.buildRepositories.some(row => !row.baseFixed) ? { basesOpen: true as const } : {}),
+      ...(this.workspaceFixed && this.record.startedAt === undefined ? { branchFixed: this.plannedRepositories.every(repo => this.baseFixed(repo.name)) && !this.locatingRepositories.length ? "bases" as const : "names" as const } : {}),
+      ...(this.buildRepositories.some(row => !row.baseFixed || row.needs.some(need => need.kind === "taken")) || this.buildRepositories.length && this.reviewRepositories.preview?.catchUp ? { repositoriesOpen: true as const } : {}),
     });
   }
 
@@ -11121,6 +11121,8 @@ export class Engine {
       const prepared = await this.prepare();
       if (prepared.ok) await this.decide({ review: true });
     } finally { this.folderMissing = undefined; this.folderPanel = undefined; this.folderDraft = emptyDraft(); this.folderDraftSeeded = false; this.leavingFolderMissing = false; this.changed(); }
+    // Nothing could be read while the folder was gone, so the review that comes back is checked as one that opens is (Kiln Start the Build Repositories AC-HOLD-04).
+    if (this.reviewStop === "final" && !this.stopping) await this.checkOpeningReview();
   }
 
   /** Whether any lane has a session running, or work of its own under way. */
@@ -13268,13 +13270,13 @@ export class Engine {
     const changing = [...this.reviewRepositories.changing];
     const inputFor = (reached: PlanRepositories): RepositoryCheckInput => ({
       git, prd, entries: this.record.repositories, reached, settings: this.record.settings, chosenBase: this.reviewRepositories.chosenBase,
-      existingBranch: this.record.start?.from === "existing", others: otherStartedBranches(this.stateDirectory), mark: madeBranchMark(this.record.executionId!), ...(kind === "press" ? { press: true } : {}),
+      existingBranch: this.record.start?.from === "existing", others: otherStartedBranches(this.stateDirectory), mark: madeBranchMark(this.record.executionId!), adding: this.additionsUnderway.size > 0,
     });
     if (stage !== "review") {
       const kept = this.record.requirements?.reviewedPhases;
       if (!stage || !listed && !kept) return () => {};
       const phases: ReviewedPhase[] = kept ?? [{ id: "", fileName: "", repositories: listed!.map(({ name, address }) => name === prd.name || sameAddressPath(besideAddressPath(prd.mainCheckoutPath, name, this.options.env) ?? "", address) ? name : address) }];
-      const reached = await resolvePlanRepositories({ git, env: this.options.env, prd, entries: this.record.repositories, phases, changing, ...(listed ? { listed } : {}) });
+      const reached = await resolvePlanRepositories({ git, env: this.options.env, prd, entries: this.record.repositories, phases, changing, ...(listed ? { listed } : {}), say: line => this.repositoryLine(line), said: this.repositoryLinesSaid });
       if (reached.unnamed) return () => {};
       const rows = await checkRepositories(inputFor(reached));
       return () => this.reviewRepositories.take(rows, reached.kept, kept);
@@ -13283,7 +13285,9 @@ export class Engine {
     const location = await resolvePrdPath(join(this.worktreePath, dir), this.worktreePath, this.git.git, this.git.env);
     if ("problem" in location) return () => { this.finalStartReport = undefined; this.finalStartProblems = [location.problem]; };
     // The build carries on in this worktree, so any uncommitted file in it holds Start the build (AC-DIRTY-04).
-    const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree", entries: this.record.repositories, changing, ...(listed ? { listed } : {}), signal: git.signal! });
+    const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree", entries: this.record.repositories, changing, ...(listed ? { listed } : {}), said: this.repositoryLinesSaid, signal: git.signal! });
+    // Why a checkout wasn't found is said as before a start from finished documents, whichever check found it out (AC-HOLD-02).
+    for (const line of report.lines) this.repositoryLine(line);
     const { reached } = report;
     const input = reached && !reached.unnamed ? inputFor(reached) : undefined;
     const rows = input && listRepositories(input).length > 1 ? await checkRepositories(input) : undefined;
@@ -13312,7 +13316,7 @@ export class Engine {
 
   private get buildSetupHost(): BuildSetupHost {
     return {
-      git: this.git, record: this.record, mark: madeBranchMark(this.record.executionId!), stopping: () => !!this.stopping || this.closed || this.abort.signal.aborted, now: this.now, save: () => this.save(), changed: () => this.changed(),
+      git: this.git, record: this.record, mark: madeBranchMark(this.record.executionId!), stopping: () => !!this.stopping || this.closed || this.abort.signal.aborted, adding: () => this.additionsUnderway.size > 0, now: this.now, save: () => this.save(), changed: () => this.changed(),
       setUpExisting: (entry, branch, maker) => this.setUpExistingEntry(entry, branch, maker),
       settleCatchUp: (entry, branch) => this.settleCatchUp(entry, branch, undefined),
       labelOf: entry => this.reviewRepositories.at(entry.github)?.label ?? this.labelOf(entry.name),

@@ -60,7 +60,7 @@ The list holds the PRD's repository first, then every repository any phase docum
 
 | Moment | What the person sees |
 |---|---|
-| The final review opens or comes back, **Recheck the documents** included, Kiln is opened again at it, or a setup stops | The card says it is checking, and the button waits. When feedback's build stopped before its setup, that press's check serves and no other runs |
+| The final review opens or comes back, **Recheck the documents** and a missing PRD worktree put back included, Kiln is opened again at it, or a setup stops | The card says it is checking, and the button waits. When feedback's build stopped before its setup, that press's check serves and no other runs |
 | A base branch chosen, an answer given, **Change**, **Check again** | The same |
 | A page connects | The last result, until the new one replaces it. Neither the page nor **Start the build** waits for this check, and it doesn't start while another runs or a press is under way |
 | **Start the build** is pressed | Part of the press (§Starting the Build) |
@@ -71,6 +71,8 @@ The list holds the PRD's repository first, then every repository any phase docum
 - While feedback is worked in, which in this design includes the review being made again, a session may be rewriting the plan, so it isn't read. A choice, an answer or **Check again** then checks the repositories already listed, one named by a folder that isn't there included, from the names and phases the record keeps of the plan as it was last read (§Data Models), and the button doesn't wait for it (§The Start Card).
 - A choice or an answer that arrives before any check has finished since Kiln opened waits for one, which starts if none is running, and is judged on what it read.
 - After a check has read the plan, each repository still named keeps its base branch, matched by address. A new one gets the default (AC-LIST-02).
+- A check that fails, or can't find the PRD's folder, has read nothing, so the list stays as the plan or the last check names it.
+- Why a checkout wasn't found (a remembered answer Kiln dropped, a folder the search couldn't read) is said in the terminal once, as before a start from finished documents, by a check during feedback too.
 - A repository that left the plan loses its base branch, unless it is set up, but only at a check that resolved every name in the plan. Until then the record keeps the name, address, base branch and permission to merge early of every repository listed before, and gives its name to no other. So a folder that is missing at one check and back at the next changes nothing.
 - A branch Kiln had already made in a repository that left stays on record, as today, in case the plan names it again.
 
@@ -82,14 +84,15 @@ A repository can need several things at once, and each is its own entry. The wor
 |---|---|---|
 | `where` | No checkout found | "Tell Kiln where acme/loyalty-api is, or clone it." |
 | `which` | Several checkouts found | "Choose which checkout of acme/notifications Kiln uses." |
-| `origin` | Origin can't be read, with or without a base branch filled in | "acme-docs's base branch: Couldn't reach origin: …" with what git said |
+| `origin` | Origin can't be read, or lists its branches and the base branch can't be fetched from it, with or without a base branch filled in | "acme-docs's base branch: Couldn't reach origin: …" with what git said |
 | `base` | Origin is read, and the base branch isn't on it, or there is none to fill in | "acme-docs's base branch: develop isn't on origin." |
 | `taken` | The feature branch's name is in use (§A Branch Name Already in Use) | "Free the branch name prd/customer-returns in notifications." |
 | `other` | Any other reason such a start would refuse | The label, then the reason and what to do before checking again |
 
 - With origin unread, only that is said about the repository's branches, since none of them can be judged. Its folder is still checked, whatever else is wrong with the branch or the base branch, unless a worktree that has the branch already will be used.
 - A base branch that is fixed gives no `base` need: its branch is already cut. Where Kiln still has to read it, because the branch there isn't at the commit Kiln recorded or came from origin's copy, one that has since left origin is an `other` need: put it back on origin.
-- `other` covers the worktree's folder (it already holds something, or is inside a checkout), a worktree git left half made, and a folder name that isn't there. The workspace folder can't be changed by now, so the reason ends with moving or deleting what is in the way, not with choosing another folder. A file where the workspace folder goes, or above it, is said once, on the first repository still to be set up. A folder this computer won't let Kiln read is that repository's need, and the others are still checked.
+- `other` covers the worktree's folder (it already holds something, or is inside a checkout), a worktree git left half made, and a folder name that isn't there. The workspace folder can't be changed by now, so the reason ends with moving or deleting what is in the way, not with choosing another folder. A file where the workspace folder goes, or above it, is said once, on the first repository still to be set up. A folder this computer won't let Kiln read is that repository's need, and the others are still checked. One Kiln reads only to compare, such as another PRD's checkout, another worktree of the same repository or the folder a clone would go in, is nobody's need.
+- Every `other` reason ends with what to do before checking again. A folder inside a checkout says to move that checkout, with two exceptions. Inside a worktree this run already works in, nothing can be moved, so it says to press **Reset Kiln for this PRD**, remove that worktree with the command it gives, which keeps the branch, and start again on the branch that exists. When git still lists the worktree and its folder is gone, it gives the command that clears it, with the one that unlocks it first when it is locked.
 - In a PRD of several repositories, today's two checks of a set-up repository (its worktree is off the feature branch, or origin's copy is ahead) become `other` needs of its row. An origin that can't be read becomes its `origin` need.
 
 **When the run works on an existing branch**, each repository's branch is read as a start from finished documents reads it:
@@ -97,11 +100,11 @@ A repository can need several things at once, and each is its own entry. The wor
 | The branch in that repository | What happens |
 |---|---|
 | Isn't there | It will be cut from the chosen base branch, even when an earlier PRD's record still holds a branch of that name |
-| Was cut there by a setup that then stopped, and origin still doesn't have it | It is used as Kiln cut it, as on a run with a new branch |
+| Was cut there by a setup that then stopped, and origin still doesn't have it | It is used as Kiln cut it, as on a run with a new branch, and a worktree git finished for it is shown with its uncommitted files. Once someone has opened it in another worktree, or it has moved, it is read as any other branch |
 | Is in a worktree | Kiln will use that worktree, where it is |
 | Is checked out nowhere | It will get a worktree in the workspace folder |
-| Can't be used, for example because the person's own checkout is on it or the local copy is behind origin's | An `other` need, with that start's reason. For another PRD's branch it says to rename that branch where it is, since this run's own can't change now |
-| Is also the chosen base branch | A `base` need: choose another |
+| Can't be used, for example because the person's own checkout is on it or the local copy is behind origin's | An `other` need, with that start's reason. For another PRD's branch it says to rename that branch where it is, since this run's own can't change now. One that shares no history with the base branch says to choose another base branch or rename the branch, or only to rename it once the base is fixed. What git or this computer couldn't read says to fix that |
+| Is also the chosen base branch | A `base` need: choose another. Anything else wrong with the branch is said beside it |
 
 There is no `taken` need on such a run (AC-TAKEN-03).
 
@@ -122,11 +125,11 @@ The rows are open at the final review and while its feedback is worked in. They 
   - The **Workspace folder** line names each worktree Kiln will use, with its count of uncommitted files, and where it is when that is outside the folder.
   - One offer to bring the branch up to date names each repository where the branch qualifies and how many commits it is behind. The tick stands as it was left at the run's start, ticked unless the person unticked it, and can be changed while the rows are open.
 
-The Branch row stays in the Settings tab with its feature branch and folders fixed, as after a start that failed partway, with the reason "Set when the run started".
+The Branch row stays in the Settings tab with its feature branch and folders fixed, as after a start that failed partway, with the reason "Set when the run started". It stays usable while any base branch can be chosen, a branch name has to be freed or the offer to bring the branch up to date stands, even with every base branch fixed. Before a start from finished documents that an earlier Start left partly set up, it stays usable while Kiln asks where a repository is.
 
 ## A Branch Name Already in Use (AC-TAKEN-01 to 03)
 
-On a run with a new feature branch, the name is in use when the checkout or origin has a branch with it, unless that branch is one Kiln made there for this PRD. Kiln's own is known as today: the entry records the branch and its commit, the local branch is still at that commit and in no worktree, and origin doesn't have it. The entry records a branch only when Kiln made it (§Starting the Build): being at the commit Kiln meant to start from is never enough, since someone else's can be there too. Two cases are new, both with a worktree at the entry's own folder that already holds the branch, which is still Kiln's. When git left that worktree half made, the row gives only the `other` need, with today's command to remove it. When git finished it after Kiln had recorded a failure, as when a hook of the repository's own fails, the row needs nothing while the branch is at the recorded commit, and the next press uses that worktree.
+On a run with a new feature branch, the name is in use when the checkout or origin has a branch with it, unless that branch is one Kiln made there for this PRD. Kiln's own is known as today: the entry records the branch and its commit, the local branch is still at that commit, and origin doesn't have it. The entry records a branch only when Kiln made it (§Starting the Build): being at the commit Kiln meant to start from is never enough, since someone else's can be there too. Two cases are new, both with a worktree at the entry's own folder that already holds the branch, which is still Kiln's. When git left that worktree half made, the row gives only the `other` need, with today's command to remove it. When git finished it after Kiln had recorded a failure, as when a hook of the repository's own fails, the row needs nothing while the branch is at the recorded commit, and the next press uses that worktree. When the person's own checkout or another worktree has Kiln's branch open, it is still Kiln's, so the row never says to rename it: an `other` need says to switch that folder to another branch.
 
 The row says what has the name and where it is (AC-TAKEN-01). It then gives the commits that either copy holds and the chosen base branch on origin lacks: how many, and the date of the newest. With none, it says that the branch holds nothing the base branch doesn't. While no base branch can be compared with, it says only where the branch is. Reading origin's copy brings in its commits and changes no branch or remote-tracking name.
 
@@ -206,7 +209,7 @@ The reflog line stays in the person's clone, where git writes one for every bran
 
 **On an existing branch**, an entry records where the branch stands and the worktree it is in, if any, and is set up by that start's steps. The offer's tick, as it stands at the press, applies to each repository where the branch qualifies. If every worktree is outside the workspace folder, Kiln makes that folder, since the build's sessions start there.
 
-**When an existing branch changed.** In a repository that isn't set up yet, someone may be working on that branch. A press compares each such branch and its worktree with the last check the person waited for, or with the last press if that is later. A check a connecting page started never counts, so it can't hide a change. If the branch moved or its worktree changed, the press pauses after step 1 as that start does: nothing is set up, and the card says what changed, with **Start anyway**. That button, or a second `kiln start-build`, goes ahead unless something has changed again since the pause.
+**When an existing branch changed.** In a repository that isn't set up yet, someone may be working on that branch. A press compares each such branch and its worktree with the last check the person waited for, or with the last press if that is later. A check a connecting page started never counts, so it can't hide a change. A repository such a check couldn't read keeps what was last seen there. A branch Kiln cut in a setup that stopped is compared like any other. If the branch moved or its worktree changed, the press pauses after step 1 as that start does: nothing is set up, and the card says what changed, with **Start anyway**. That button, or a second `kiln start-build`, goes ahead unless something has changed again since the pause.
 
 - With nothing to compare with, a press doesn't pause: for a repository the plan newly names, or when Kiln was reopened while feedback was worked in.
 - A setup that stops ends with a new check, so what Kiln itself changed never pauses the next press.
@@ -222,6 +225,8 @@ The build's first session is told what a start from finished documents tells its
 - The next press runs every step again. A branch Kiln made is used at its recorded commit, and the others are cut from their base branches as they are then.
 
 **When Kiln stops during the setup**, the run is still at the final review. On opening again, before the first check, Kiln compares each unfinished entry with git. A branch counts as made by Kiln only on the evidence above, never because it is at the commit the entry was saved with. Where Kiln cut the branch, a worktree that git finished making at the entry's folder is marked set up, and anything else is treated as a failure is. Where the branch existed, every unfinished entry is treated as a failure is, because its worktree can be there before the branch was brought up to date. The next check finds that worktree and uses it.
+
+An entry a session was adding when Kiln stopped is settled the same way. `kiln add-repository` has git make the branch with the worktree, so the evidence there is git's own first reflog line, which names the whole commit the entry holds. The branch is recorded as Kiln's and the base branch is fixed, and whoever needs the repository next finishes it. One being added at that moment is left alone, and a check meanwhile says only to wait for the session that is adding it, and the card doesn't say that a setup of the build stopped.
 
 When git can't answer in a repository, its entry stays unfinished and says nothing about whose branch it is. Kiln asks again before each check and press. The card then says that Kiln stopped while setting up and what is set up already. Kiln makes nothing until the next press.
 
