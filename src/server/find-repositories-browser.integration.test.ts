@@ -226,3 +226,23 @@ describe("a field message and a checkout Kiln can't deliver to, as the mockup's 
     });
   }
 });
+
+it("the start card keeps one need per repository when two need the same thing, as another is settled and comes back (Kiln Start the Build Repositories AC-HOLD-01, AC-HOLD-02)", async () => {
+  const TEXT = "That folder isn’t a Git checkout.";
+  const needing = (...names: string[]) => {
+    const snapshot = findRepositoriesSnapshot(1);
+    snapshot.repositories = snapshot.repositories.map(row => ({ ...row, needs: names.includes(row.name) ? [{ kind: "other" as const, text: TEXT, detail: TEXT }] : [] }));
+    return snapshot;
+  };
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: needing("returns-api", "storefront") });
+  const page = await chrome.open(server.address, { width: 1400 });
+  const HOLDS = `[...document.querySelectorAll("[data-holds] [data-hold=repository]")]`;
+  try {
+    await page.waitFor(`${HOLDS}.length === 2`);
+    for (const names of [["product", "returns-api", "storefront"], ["storefront"], ["returns-api", "storefront"]]) {
+      server.send("snapshot", needing(...names));
+      await page.waitFor(`${HOLDS}.length === ${names.length}`);
+      expect(await page.evaluate<string[]>(`${HOLDS}.map(one => one.querySelector("p").textContent)`)).toEqual(names.map(() => TEXT));
+    }
+  } finally { await page.close(); await server.close(); }
+});

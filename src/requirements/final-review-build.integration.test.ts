@@ -195,6 +195,17 @@ it("keeps what a stopped setup made out of the feedback that follows, and finish
   const fixed = () => snapshot().repositories.map(one => [one.name, one.baseSet, one.baseBranches !== undefined]);
   expect(fixed()).toEqual([["acme-shop", "run_start", false], ["notifications", "build_start", false], ["docs", "build_start", false], ["web", undefined, true]]);
   expect(await post("settings", { bases: { docs: "main" } })).toMatchObject({ status: 409, body: { code: "setting_fixed", reason: "docs’s base branch can’t be changed now: Set when you pressed Start the build." } });
+  // Its checkout gone, it is asked for, also while the plan can't be read; put back, what was made there stands (AC-HOLD-03).
+  renameSync(docs.checkout, `${docs.checkout}-away`);
+  const second = join(h.engine.worktreePath, dir, "phase-1-again.md");
+  for (const unreadable of [false, true]) {
+    if (unreadable) writeFileSync(second, "# Phase 1: a second one\n");
+    expect((await post("start/check")).status).toBe(200);
+    expect([snapshot().requirements!.build!.checksFailed?.length ?? 0, holds()], String(unreadable)).toEqual([unreadable ? expect.any(Number) : 0, [["docs", expect.stringMatching(/Put its checkout there, then check again\.$/)]]]);
+  }
+  rmSync(second); renameSync(`${docs.checkout}-away`, docs.checkout);
+  expect((await post("start/check")).status).toBe(200);
+  expect([holds(), fixed()[2]]).toEqual([[], ["docs", "build_start", false]]);
 
   // The same, had Kiln been killed as it made docs: opened again, it settles that before it checks anything (AC-SETUP-03).
   const { record } = h.engine;
@@ -301,12 +312,12 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   await server!.close(); h.reopenFromDisk(); post = await serve();
   await waitFor(() => h.engine.checkingRepositories === undefined && holds().length === 1);
   expect([card().refused, listed()[1]]).toEqual([why, ["acme/notifications", "main", ["1"]]]);
-  // Opened again on a plan that can't be read, it still lists them as they were, and only the plan's problem is said.
+  // Opened again on a plan that can't be read, it still lists them as they were and says what each needs, beside the plan's problem (AC-LIST-04, AC-HOLD-01).
   const broken = join(h.engine.worktreePath, dir, "phase-1-again.md");
   writeFileSync(broken, "# Phase 1: a second one\n");
   await server!.close(); h.reopenFromDisk(); post = await serve();
   await waitFor(() => h.engine.checkingRepositories === undefined && !!snapshot().requirements?.build?.checksFailed?.length);
-  expect([snapshot().repositories.map(one => [one.addressPath, one.baseBranch]), holds()]).toEqual([[["acme/acme-shop", "develop"], ["acme/notifications", "main"], ["acme-labs/notifications", "develop"], ["acme/loyalty-api", ""]], []]);
+  expect([snapshot().repositories.map(one => [one.addressPath, one.baseBranch]), holds()]).toEqual([[["acme/acme-shop", "develop"], ["acme/notifications", "main"], ["acme-labs/notifications", "develop"], ["acme/loyalty-api", ""]], [["loyalty-api", "Tell Kiln where acme/loyalty-api is, or clone it."]]]);
   rmSync(broken);
   expect((await post("start/check")).status).toBe(200);
   await checked();
@@ -348,7 +359,10 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect(await locate(join(outside, "loyalty"))).toMatchObject({ status: 200 });
   await checked();
   expect([row("loyalty-api").located, holds(), card().refused, h.engine.record.requirements!.finalBuildNeeds]).toEqual(["answer", [], undefined, undefined]);
+  // A folder refused while nothing was asked isn't said beside the question Change opens.
+  expect(await locate(notifications.checkout)).toMatchObject({ status: 422, body: { code: "folder_not_accepted" } });
   expect((await post("repository-location/change", { repository: "acme/loyalty-api" })).status).toBe(200);
+  expect(row("loyalty-api").question!.fieldError).toBeUndefined();
   expect([holds(), row("loyalty-api").question!.clone]).toEqual([[["loyalty-api", expect.stringMatching(/^(Tell Kiln where|Choose which checkout of) acme\/loyalty-api/)]], undefined]);
   // It is on this computer, so the card doesn't say Kiln can't find it (AC-CARD-01), and nothing offers a base branch until it is answered (AC-CLI-01, AC-CLI-02).
   expect(card().repositories!.line).toBe("4, and 1 needs an answer");
@@ -360,6 +374,31 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect(targets().map(one => one.baseBranch)).toEqual(["develop", "main", "develop", "develop"]);
   expect((await post("start/check")).status).toBe(200);
   expect(holds()).toEqual([]);
+  // While the plan can't be read, a checkout can still be changed and answered, beside the plan's own problem (AC-LIST-04).
+  writeFileSync(broken, "# Phase 1: a second one\n");
+  expect((await post("repository-location/change", { repository: "acme/loyalty-api" })).status).toBe(200);
+  expect([holds().map(([name]) => name), snapshot().requirements!.build!.checksFailed!.length > 0, listed().length]).toEqual([["loyalty-api"], true, 4]);
+  // While the check after the answer waits on an origin, a base branch is still taken, and the newer check reads both (AC-HOLD-02).
+  writeFileSync(gate, "");
+  const answering = locate(join(outside, "loyalty"));
+  await waitFor(() => row("loyalty-api").located === "answer" && h.engine.checkingRepositories !== undefined);
+  // Its name while another on the list is called the same.
+  const { name } = snapshot().repositories[1]!;
+  const choosing = post("settings", { bases: { [name]: "develop" } });
+  await waitFor(() => h.engine.record.settings.bases[name] === "develop");
+  // So are Change and another answer.
+  const changing = post("repository-location/change", { repository: "acme/loyalty-api" });
+  await waitFor(() => h.engine.reviewRepositories.changing.size > 0);
+  const again = locate(join(outside, "loyalty"));
+  await waitFor(() => h.engine.reviewRepositories.changing.size === 0);
+  expect(existsSync(gate)).toBe(true);
+  rmSync(gate);
+  expect(await Promise.all([answering, choosing, changing, again])).toMatchObject([200, 200, 200, 200].map(status => ({ status })));
+  await checked();
+  expect([holds(), row("loyalty-api").baseBranch, row(name).baseBranch]).toEqual([[], "develop", "develop"]);
+  rmSync(broken);
+  expect(await post("settings", { bases: { [name]: "main" } })).toMatchObject({ status: 200 });
+  await checked();
   // With no branch on its origin there is none to choose, so what's next is to check again.
   const tip = git(h.sandbox, loyalty.bare, "rev-parse", "refs/heads/develop").trim();
   git(h.sandbox, loyalty.bare, "update-ref", "-d", "refs/heads/develop");
@@ -399,6 +438,68 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   await checked();
   expect([h.engine.reviewStop, listed()]).toEqual(["final", [["acme-shop", "develop", ["1"]], ["notifications", "main", ["1", "2"]], ["loyalty-api", "develop", ["2"]]]]);
 }, 120_000);
+
+it("lists what the plan comes to name before a check has read it, through a failed check and the feedback that follows, and checks the review a set up folder brings back", async () => {
+  const mark = signals()("feedback");
+  await atFinalReview([requirements("acme-shop"), feedbackSession("m-1", mark, {})], {}, () => { repository("docs"); });
+  const post = await serve();
+  await checked();
+  const names = () => snapshot().repositories.map(one => one.name);
+  expect([names(), card().repositories]).toEqual([["acme-shop"], undefined]);
+  // One repository came to be two, and the check that would have read them failed.
+  writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop, docs"));
+  const failing = vi.spyOn(h.engine as unknown as { readReview: () => Promise<never> }, "readReview").mockRejectedValue(new Error("The disk is full."));
+  await h.engine.rerunStartChecks(false);
+  await h.engine.reviewRepositories.settled();
+  expect([names(), card().repositories]).toEqual([["acme-shop", "docs"], { line: "2, and Kiln hasn’t checked them yet", checking: false }]);
+  expect(reviewFacts(h.engine.record, dir, h.engine)!.repositories.map(one => one.needs)).toEqual([null, null]);
+  failing.mockRestore();
+  // Feedback before any check has read the plan as it is: what it names is read while the session works.
+  expect((await post("feedback", { text: "One more change." })).status).toBe(202);
+  await waitFor(() => existsSync(mark.working));
+  await waitFor(() => row("docs")?.baseBranches !== undefined);
+  expect([names(), card().repositories]).toEqual([["acme-shop", "docs"], { line: "Both start from develop", checking: false }]);
+  writeFileSync(mark.go, "");
+  await h.engine.settled();
+  await checked();
+  expect(h.engine.reviewStop).toBe("final");
+
+  // The run's folder set up again from its Folder missing page brings the review back checked, with nothing left of the folder's absence (AC-HOLD-04).
+  git(h.sandbox, h.engine.worktreePath, "push", "-q", "origin", "HEAD:develop");
+  rmSync(h.engine.worktreePath, { recursive: true });
+  await h.engine.rerunStartChecks(true);
+  await h.engine.reviewRepositories.settled();
+  expect(h.engine.finalStartProblems).not.toEqual([]);
+  await h.engine.folderGuard({ gather: true });
+  await h.engine.changeFolderPanel({ start: "branch", fields: {} });
+  const panel = h.engine.folderPanel;
+  if (!panel || !("previewId" in panel)) throw new Error(`No setup panel: ${JSON.stringify(panel)}`);
+  expect(await h.engine.folderSetupStartCommand({ commandId: randomUUID(), factsId: h.engine.folderMissing!.factsId, previewId: panel.previewId, start: panel.selected, fields: {} })).toMatchObject({ ok: true });
+  await h.engine.settled();
+  await checked();
+  expect([h.engine.folderMissing, h.engine.reviewStop, h.engine.finalStartProblems, names(), holds()]).toEqual([undefined, "final", [], ["acme-shop", "docs"], []]);
+}, 120_000);
+
+it("takes one answer for a repository both a feedback session's stop and the list ask about (AC-HOLD-02, AC-HOLD-04)", async () => {
+  const mark = signals()("feedback");
+  await atFinalReview([requirements("acme-shop, acme/loyalty-api"), { actions: [{ touch: mark.working }, { waitForFile: mark.go }, { result: "I need the loyalty API." }, { exit: 0 }] }], {}, () => {});
+  const post = await serve();
+  await checked();
+  expect((await post("feedback", { text: "One more change." })).status).toBe(202);
+  await waitFor(() => existsSync(mark.working));
+  expect(await h.engine.addRepository("acme/loyalty-api")).toMatchObject({ ok: false });
+  writeFileSync(mark.go, "");
+  await h.engine.settled();
+  const asked = () => snapshot().needsYou?.locate?.map(one => one.repository) ?? [];
+  await waitFor(() => asked().length > 0);
+  expect([asked(), holds().map(([name]) => name)]).toEqual([["acme/loyalty-api"], ["loyalty-api"]]);
+  const { checkout } = repository("loyalty-api");
+  renameSync(checkout, join(h.sandbox.root, ".kept"));
+  expect(await post("repository-location", { repository: "acme/loyalty-api", folder: join(h.sandbox.root, ".kept") })).toMatchObject({ status: 200 });
+  await waitFor(() => row("loyalty-api").baseBranches !== undefined);
+  await checked();
+  expect([asked(), holds(), row("loyalty-api").located]).toEqual([[], [], "answer"]);
+}, 60_000);
 
 it("names each repository at the base branch chosen while feedback sends the work back to an earlier stage and the review is made again (AC-MERGE-01)", async () => {
   const marks = signals(); const [stage, making] = [marks("stage"), marks("making")];

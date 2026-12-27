@@ -299,6 +299,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
       entries: repositoryContext.entries ?? [],
       phases: plan.phases,
       say: (line) => lines.push(line),
+      lookAgain: true,
       ...(repositoryContext.said ? { said: repositoryContext.said } : {}),
       ...(repositoryContext.changing ? { changing: repositoryContext.changing } : {}),
       ...(repositoryContext.listed ? { listed: repositoryContext.listed } : {}),

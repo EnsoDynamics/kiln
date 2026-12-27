@@ -7,6 +7,8 @@ import { sameAddressPath } from "../plan/repository-names.js";
 import type { ReviewedPhase } from "../requirements/stages.js";
 import type { PrdRecord } from "../state/records.js";
 import type { PlanRepositories } from "./plan-repositories.js";
+import { lostCheckout } from "./repository-finding.js";
+import { comparable, expandHome } from "./worktree-setup.js";
 import { digestPreview, startPause, type PreviewRepository, type StartPause, type StartPreview } from "./start-from.js";
 import type { BaseSet } from "./setting-rows.js";
 import { baseIsFixed, baseSetAt, basesAfter, listedRepositories, questionNeed, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
@@ -162,6 +164,7 @@ export class ReviewRepositories {
     this.finished = true;
     const { requirements, settings } = this.host.record;
     if (!requirements) return;
+    const moved = this.followCheckouts(rows);
     const saved = () => JSON.stringify([requirements.repositories, requirements.reviewedPhases, settings.bases, requirements.finalBuildRefusal]);
     const before = saved();
     if (rows.length + kept.length > 1) {
@@ -176,7 +179,23 @@ export class ReviewRepositories {
     }
     // What feedback's build waited for is settled by the first check that finds nothing.
     if (requirements.finalBuildNeeds && !this.needs.length) { delete requirements.finalBuildNeeds; delete requirements.finalBuildRefusal; }
-    if (saved() !== before) this.host.save();
+    if (moved || saved() !== before) this.host.save();
+  }
+
+  /** Where a setup that stopped left something in a checkout found again elsewhere, its entry follows it there; a new clone holds nothing of it, so the entry goes. */
+  private followCheckouts(rows: readonly ReviewRepository[]): boolean {
+    const { record } = this.host;
+    let moved = false;
+    for (const { addressPath, mainCheckoutPath, setUp, baseFixed } of rows) {
+      if (setUp || addressPath === undefined || mainCheckoutPath === undefined) continue;
+      const entry = record.repositories.find((one) => one.setupCompletedAt === undefined && sameAddressPath(one.github, addressPath));
+      const elsewhere = !!entry && lostCheckout(entry) && comparable(expandHome(entry.mainCheckoutPath)) !== comparable(mainCheckoutPath);
+      if (!entry || !elsewhere && (baseFixed || entry.createdBranch === undefined)) continue;
+      if (baseFixed) entry.mainCheckoutPath = mainCheckoutPath;
+      else record.repositories = record.repositories.filter((one) => one !== entry);
+      moved = true;
+    }
+    return moved;
   }
 
   /** The row of a repository, by its address. */
@@ -222,6 +241,8 @@ export class ReviewRepositories {
     row.mainCheckoutPath = folder;
     row.located = "answer";
     row.needs = [];
+    // Nothing has read it yet, so the card doesn't count it as ready if the check that follows fails.
+    row.unread = true;
   }
 }
 

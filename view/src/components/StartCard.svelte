@@ -126,7 +126,7 @@
   {#if others.length}
     <div class="box" role="status" data-holds>
       <strong>{checks.length ? "Also to settle" : "To settle first"}</strong>
-      {#each others as hold (hold.key + hold.text)}<div class="hold" data-hold={hold.key}><p>{hold.text}</p>{@render settles(hold)}</div>{/each}
+      {#each others as hold (hold.key + (hold.repository ?? "") + hold.text)}<div class="hold" data-hold={hold.key}><p>{hold.text}</p>{@render settles(hold)}</div>{/each}
       {#if !checks.length && others.some(hold => hold.settle?.checkAgain)}{@render again()}{/if}
     </div>
   {/if}

@@ -2,7 +2,7 @@
 // Restart, Phase 2: AC-FROM-01 to 05, AC-CURRENT-01), through the engine and its command journal
 // against real Git with bare origins and the stand-in claude.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receipt } from "../control/commands.js";
@@ -13,6 +13,7 @@ import { createBareOrigin, createGithubOrigin, createRepository, git } from "../
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
+import { expandHome } from "./worktree-setup.js";
 import { repositoriesStand, startCard } from "./start-card.js";
 import { existingBranchPreview, readCatchUp, stoppedCatchUpOffer } from "./start-from.js";
 import { resolvePlanRepositories } from "./plan-repositories.js";
@@ -481,6 +482,89 @@ describe("the repositories the start commit's plan names, on the card (Kiln Star
     const found = buildSnapshot(h.engine).repositories;
     expect(found.map(row => [row.name, row.unread])).toEqual([["acme-shop", undefined], ["storefront", undefined], ["ledger", true]]);
     expect(repositoriesStand(found)).toBe("3, and Kiln hasn’t checked them yet");
+  });
+
+  it("on a branch whose own plan can't be read, or whose repository is gone at the press, still asks where each is and checks the folder the page shows", async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness;
+    const shop = createGithubOrigin(h.sandbox, "acme", "acme-shop");
+    git(h.sandbox, h.origin, "push", "-q", "--mirror", shop.bare); git(h.sandbox, h.repository, "remote", "set-url", "origin", shop.url);
+    const api = createRepository(h.sandbox, "labs/api", createGithubOrigin(h.sandbox, "acme-labs", "api").url);
+    Object.assign(h.env, h.sandbox.env, { HOME: h.sandbox.root, USERPROFILE: h.sandbox.root });
+    git(h.sandbox, api, "push", "-q", "origin", "develop");
+    const file = join(h.repository, DIRECTORY, "phase-3-returns-dashboard.md");
+    const [title, ...rest] = readFileSync(file, "utf8").split("\n");
+    writeFileSync(file, [title, "", "**Repositories:** acme-labs/api", ...rest].join("\n"));
+    git(h.sandbox, h.repository, "commit", "-q", "-am", "name api"); git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+    git(h.sandbox, h.repository, "branch", BRANCH); git(h.sandbox, h.repository, "push", "-q", "origin", BRANCH);
+    const read = readPlanAt(h.repository, DIRECTORY);
+    if (!read.ok) throw new Error(read.problem);
+    const inner = h.engine as unknown as { options: { startPlan: unknown }; runFieldChecks(): Promise<{ errors: Record<string, string> }> };
+    const check = () => inner.runFieldChecks();
+    inner.options.startPlan = read.plan;
+    h.engine.record.start = { from: "existing", bringUpToDate: false };
+    h.engine.record.settings.featureBranch = BRANCH;
+    await h.engine.resolveRepositoriesBeforeStart();
+    await check();
+    const rows = () => buildSnapshot(h.engine).repositories;
+    const shown = () => rows().map(row => [row.name, row.needs!.map(need => need.kind), row.question?.clone !== undefined]);
+    expect(rows().flatMap(row => row.needs!.map(need => need.text))).toEqual([]);
+    expect(shown()).toEqual([["acme-shop", [], false], ["api", [], false]]);
+
+    // Gone since the page was drawn: the press asks where it is, with the command that clones it, not a problem with the branch.
+    renameSync(api, join(h.sandbox.root, ".api"));
+    const pressed = await h.engine.start({ refinementConfirmed: true });
+    expect(pressed).toMatchObject({ ok: false });
+    expect(pressed).not.toHaveProperty("fieldErrors");
+    expect([shown(), h.engine.fieldErrors.featureBranch, h.engine.record.startedAt]).toEqual([[["acme-shop", [], false], ["api", ["where"], true]], undefined, undefined]);
+
+    // With only the PRD's repository found, the workspace folder is the one checked: the page shows no other.
+    const { settings } = h.engine.record;
+    const single = expandHome(settings.worktreePath), file2 = join(h.sandbox.root, "a-file");
+    mkdirSync(single, { recursive: true }); writeFileSync(join(single, "notes.txt"), "mine"); writeFileSync(file2, "mine");
+    const folder = settings.workspaceFolder;
+    settings.workspaceFolder = join(h.sandbox.root, "elsewhere");
+    expect((await check()).errors).toEqual({});
+    settings.workspaceFolder = file2;
+    expect(Object.keys((await check()).errors)).toEqual(["workspaceFolder"]);
+    settings.workspaceFolder = folder; rmSync(single, { recursive: true });
+
+    // The branch is in the person's own checkout, so its plan isn't read: the checkout's plan still says what the start uses.
+    git(h.sandbox, h.repository, "switch", "-q", BRANCH);
+    await check();
+    expect([shown(), repositoriesStand(rows())]).toEqual([[["acme-shop", [], false], ["api", ["where"], true]], "2, and Kiln can’t find 1 of them"]);
+    expect(h.engine.fieldErrors.featureBranch).toContain("your own checkout");
+    expect(h.engine.mergeBranches().map(one => one.label)).toEqual(["acme-shop", "api"]);
+    // Nor does one named by a folder that isn't there drop out, and it too makes the workspace folder the one checked.
+    const { plan } = read;
+    inner.options.startPlan = { ...plan, phases: plan.phases.map(phase => ({ ...phase, repositories: phase.repositories?.length ? ["ledger"] : phase.repositories })) };
+    await h.engine.resolveRepositoriesBeforeStart();
+    settings.workspaceFolder = file2;
+    expect(Object.keys((await check()).errors).sort()).toEqual(["featureBranch", "workspaceFolder"]);
+    expect([shown(), h.engine.mergeBranches().map(one => one.label)]).toEqual([[["acme-shop", [], false], ["ledger", ["other"], false]], ["acme-shop", "ledger"]]);
+    settings.workspaceFolder = folder; inner.options.startPlan = plan;
+    await h.engine.resolveRepositoriesBeforeStart();
+    git(h.sandbox, h.repository, "switch", "-q", "develop");
+
+    // Nor is it with no origin in reach, whose need is said beside the question. The branch's own worktree is still its own.
+    git(h.sandbox, h.repository, "worktree", "add", "-q", join(expandHome(folder), "acme-shop"), BRANCH);
+    git(h.sandbox, h.repository, "remote", "set-url", "origin", join(h.sandbox.root, "gone.git"));
+    const { errors } = await check();
+    expect([shown(), errors.workspaceFolder]).toEqual([[["acme-shop", ["origin"], false], ["api", ["where"], true]], undefined]);
+
+    // What an earlier Start left there goes with the checkout: a new clone without the branch starts afresh, and one that has it goes on from it (AC-HOLD-03).
+    git(h.sandbox, join(h.sandbox.root, ".api"), "branch", BRANCH);
+    const left = { name: "api", kind: "named" as const, mainCheckoutPath: api, github: "acme-labs/api", baseBranch: "develop", worktreePath: "", createdBranch: { name: BRANCH, commit: git(h.sandbox, join(h.sandbox.root, ".api"), "rev-parse", BRANCH).trim(), baseBranch: "develop" } };
+    const kept = async (checkout: string, before = api) => {
+      h.engine.record.repositories = [{ ...left, mainCheckoutPath: before }];
+      renameSync(checkout, join(h.repository, "..", "api"));
+      await h.engine.resolveRepositoriesBeforeStart();
+      renameSync(join(h.repository, "..", "api"), checkout);
+      return h.engine.record.repositories.length;
+    };
+    git(h.sandbox, h.sandbox.root, "clone", "-q", join(h.sandbox.root, ".api"), ".clone");
+    git(h.sandbox, join(h.sandbox.root, ".clone"), "remote", "set-url", "origin", git(h.sandbox, join(h.sandbox.root, ".api"), "remote", "get-url", "origin").trim());
+    expect([await kept(join(h.sandbox.root, ".api")), await kept(join(h.sandbox.root, ".clone")), await kept(join(h.sandbox.root, ".clone"), join(h.repository, "..", "api"))]).toEqual([1, 0, 0]);
   });
 });
 

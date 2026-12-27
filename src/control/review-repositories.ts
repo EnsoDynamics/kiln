@@ -58,7 +58,7 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
       checkout_folder: row.mainCheckoutPath ?? null, located_by: row.located ?? null,
       base_branch: row.baseBranch || null, base_branches: row.baseBranches ?? null,
       base_can_change: canChoose(row), base_set: row.baseFixed ? baseSetAt(row) : null,
-      needs: !finished ? null : row.needs.map(need => {
+      needs: !finished || row.unread ? null : row.needs.map(need => {
         const question = need.kind === "where" || need.kind === "which" ? row.question : undefined;
         const locate = (folder: string) => next("locate-repository", question!.repository, folder);
         const other = need.taken?.otherPrd;

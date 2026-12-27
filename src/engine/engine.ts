@@ -89,9 +89,9 @@ import { auditSentenceStart, recordedAuditName, type AuditName } from "../audit/
 import { AuditStore } from "../audit/storage.js";
 import { captureSnapshot } from "../audit/snapshots.js";
 import { setUpForBuild, settleUnfinishedSetup, type BuildSetupHost } from "./build-setup.js";
-import { madeBranchMark, type BranchMaker } from "./made-branch.js";
+import { madeBranchMark, readLocalBranch, type BranchMaker } from "./made-branch.js";
 import { cloneOffers } from "./repository-cloning.js";
-import { baseSetAt, checkRepositories, listRepositories, unreadRepositories, type RepositoryCheckInput, type ReviewRepository } from "./repository-check.js";
+import { baseSetAt, checkRepositories, listRepositories, savedBase, unreadRepositories, type RepositoryCheckInput, type ReviewRepository } from "./repository-check.js";
 import { feedbackWaits, reviewedPhases, ReviewRepositories, type CheckKind } from "./review-repositories.js";
 import { runTiming, type TimedRun, type Timing } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
@@ -258,7 +258,7 @@ import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, p
 import { closedLeaves, hasPhaseDocuments, judgedPhase, nextLeaf, phaseFilesIn, planFromFiles, readablePhaseFiles, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
 import { besideAddressPath, pendingRepositories, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories, type UnusableName } from "./plan-repositories.js";
-import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
+import { checkAnswer, lostCheckout, resolveNames, type Question } from "./repository-finding.js";
 import { planStopFact, requestRefusal, savedQuestion, stopNowAsks, withQuestion } from "./stop-questions.js";
 import type { OwnStep, SavedQuestion } from "../state/records.js";
 import { giveNames, labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
@@ -2002,7 +2002,11 @@ export class Engine {
         return !marked && asked && readRememberedLocation(this.options.env, String(inputs.repository)).kind === "none" ? notApplied("Kiln stopped before the folder was saved. The question is still open.") : undefined;
       }
       case "settings": {
-        if (inputs.repository) return marked ? undefined : notApplied("Kiln stopped before the base branch was saved.");
+        if (inputs.repository) {
+          // Its mark goes once another instruction is applied during its check, and the branch saved says the same.
+          const base = savedBase(persisted.requirements?.repositories, persisted.settings.bases, String(inputs.repository));
+          return marked ? undefined : base !== undefined && base === inputs.base_branch ? applied("completed") : notApplied("Kiln stopped before the base branch was saved.");
+        }
         // Earlier versions saved them in up to three writes, in this order, and marked each.
         const saved: Record<string, unknown> = this.runtimeControlSettings();
         const writes = [["phases_run", "at_most"], ["keep_awake", "resume_after_usage_limit", "delivery_audit_loops", "test_audit_loops", "wait_at_early_review"], [...OPTIONAL_STEPS]]
@@ -2207,8 +2211,12 @@ export class Engine {
           if (row.baseFixed) return { ok: false, code: "setting_fixed", reason: `${row.label}’s base branch can’t be changed now: ${BASE_SET[baseSetAt(row)]}.` };
           answer = await this.changeSettings({ bases: { [row.name]: String(inputs.base_branch) } });
           if (!answer.ok && answer.status === 422) return { ok: false, code: "invalid_input", reason: `${answer.reason} Choose from ${row.baseBranches?.join(", ")}.` };
-          if (answer.ok) await this.reviewRepositories.settled();
-          break;
+          if (!answer.ok) break;
+          receipt.settings = this.runtimeControlSettings();
+          // Saved as applied with the choice; another instruction may be applied while its check runs.
+          this.letOthersIn(receipt);
+          await this.reviewRepositories.settled();
+          return { ok: true, outcome: "completed" };
         }
         answer = await this.changeSettings(...settingsNamed(inputs));
         // A limit below its floor says which, as the page's field error does (AC-CHOICE-02).
@@ -2255,8 +2263,11 @@ export class Engine {
       case "waive-and-advance": return this.markComplete(inputs, receipt);
       case "locate-repository": {
         const [repository, folder] = [String(inputs.repository), String(inputs.folder)];
-        const located = this.buildStage && !this.stopAsks(repository) ? await this.locateAtReview(repository, folder) : await this.locateAtStop(repository, folder);
-        if (!located.ok) return located;
+        const atReview = this.buildStage && !this.stopAsks(repository);
+        const located = atReview ? await this.locateAtReview(repository, folder, receipt) : await this.locateAtStop(repository, folder);
+        // At the review an accepted answer is saved as applied before its check, during which another instruction may have been.
+        if (!located.ok || atReview && located.outcome === "located") return located;
+        if (located.outcome !== "folder_not_accepted" && located.located) this.answerRowToo(located.located.repository, located.located.folder);
         this.record.controlApplied = { operationId: receipt.id, outcome: located.outcome }; this.save();
         return located;
       }
@@ -6466,10 +6477,13 @@ export class Engine {
     let repositoryCount: number;
     try {
       // The names are reached again at Start; a row that asks holds it (find repositories anywhere AC-ASK-01).
-      if (!(this.startPreview?.from === "existing" && this.startChoice.from === "existing") && planNames(this.options.startPlan?.phases ?? [], this.paths.repositoryName).length > 0) {
+      if (planNames(this.options.startPlan?.phases ?? [], this.paths.repositoryName).length > 0) {
         await this.resolveNamesNow();
-        if (this.startBlockedBy) return refuse(this.startBlockedBy);
-        if (this.repositoryProblems.length > 0) return refuse(this.repositoryProblems.join(" "));
+        // An existing branch's own plan says which it uses, which the field checks read.
+        if (!this.existingChosen) {
+          if (this.startBlockedBy) return refuse(this.startBlockedBy);
+          if (this.repositoryProblems.length > 0) return refuse(this.repositoryProblems.join(" "));
+        }
       }
       await this.refreshBilling(true);
       const freshModelProblem = this.modelsProblem;
@@ -6481,6 +6495,7 @@ export class Engine {
       const preview = this.startPreview;
       const existing = preview?.from === "existing";
       if (preview?.repositoryProblems?.length) return refuse(preview.repositoryProblems.join(" "));
+      if (existing && this.locatingRepositories.length && this.startBlockedBy) return refuse(this.startBlockedBy);
       const repositories: PlannedRepository[] = existing
         ? preview!.repositories.map(repository => { const entry = record.repositories.find(one => one.name === repository.name); return { name: repository.name, ...(repository.shortName === undefined ? {} : { shortName: repository.shortName }), kind: repository.kind, mainCheckoutPath: repository.mainCheckoutPath, github: repository.github, ...(entry ? { entry } : {}) }; })
         : this.plannedRepositories;
@@ -11596,6 +11611,8 @@ export class Engine {
     this.resumeWhenCleared = true;
     this.changed();
     this.kick();
+    // As a folder put back does (leaveFolderMissing): the review that comes back is checked as one that opens is (Kiln Start the Build Repositories AC-HOLD-04).
+    if (this.reviewStop === "final" && !this.stopping) await this.checkOpeningReview();
   }
 
   /** Rewrites this execution's Claude Code sessions recorded in the old folder to the new one, before the run's record is saved. */
@@ -13234,19 +13251,24 @@ export class Engine {
     return phases && this.otherNames(phases);
   }
   /** Keeps the plan's names as the final review ends, when no check has read it as it is now: a session may rewrite it before the next one (AC-LIST-01). */
-  private keepReviewedPhases(): void {
+  private keepReviewedPhases(): boolean {
     const { requirements } = this.record;
     const plan = this.requirementsBuildPlan;
-    if (!requirements || !plan?.ok) return;
+    if (!requirements || !plan?.ok) return false;
     const names = this.otherNames(plan.plan.phases);
-    if (JSON.stringify(names) === this.reviewNamesChecked || !names.length && !requirements.repositories) return;
+    if (JSON.stringify(names) === this.reviewNamesChecked || !names.length && !requirements.repositories) return false;
     requirements.reviewedPhases = reviewedPhases(plan.plan.phases);
+    return true;
   }
-  /** The stages go on from a review. A check still running began by reading the plan, which a session may now be rewriting, so one that reads only what was reviewed replaces it (AC-LIST-01). */
+  /**
+   * The stages go on from a review. Names no check has read yet are read now. A check still running
+   * began by reading the plan, which a session may now be rewriting, so one that reads only what was
+   * reviewed replaces it (AC-LIST-01).
+   */
   private leaveReview(state: { phase: string }): void {
-    this.keepReviewedPhases();
+    const unread = this.keepReviewedPhases();
     state.phase = "stages";
-    if (this.reviewRepositories.busy) void this.readFinalStartChecks();
+    if (unread || this.reviewRepositories.busy) void this.readFinalStartChecks();
   }
 
   /** The build uses more than the PRD's repository, as far as Kiln knows before reading them. */
@@ -13259,9 +13281,11 @@ export class Engine {
     if (!this.buildStage) return [];
     const { rows, finished, waiting } = this.reviewRepositories;
     if (rows.length > 1) return rows;
-    // A check that read the plan keeps on record what it lists, so with nothing kept there is one repository.
+    // A check that read these names keeps on record what it lists, so with nothing kept there is one repository.
     const listed = this.record.requirements?.repositories;
-    const unread = unreadRepositories(this.record.repositories, { listed, ...(finished && !waiting && !listed ? {} : { names: this.reviewNames ?? this.reviewedNames }) }, this.reviewRepositories.chosenBase);
+    const names = this.reviewNames ?? this.reviewedNames;
+    const one = finished && !waiting && !listed && (names === undefined || JSON.stringify(names) === this.reviewNamesChecked);
+    const unread = unreadRepositories(this.record.repositories, { listed, ...(one ? {} : { names }) }, this.reviewRepositories.chosenBase);
     return unread.length > 1 ? unread : [];
   }
 
@@ -13276,7 +13300,7 @@ export class Engine {
   /** While the person waits for a check, how many repositories it reads: the plan's, when it names others than those last read. */
   get checkingRepositories(): number | undefined {
     if (!this.reviewRepositories.waiting) return undefined;
-    const names = this.reviewNames;
+    const names = this.reviewNames ?? this.reviewedNames;
     if (!names?.length || JSON.stringify(names) === this.reviewNamesChecked) return this.buildRepositories.length;
     return unreadRepositories(this.record.repositories, { names }, () => undefined).length;
   }
@@ -13319,21 +13343,29 @@ export class Engine {
       git, prd, entries: this.record.repositories, reached, settings: this.record.settings, chosenBase: this.reviewRepositories.chosenBase,
       existingBranch: this.record.start?.from === "existing", others: otherStartedBranches(this.stateDirectory), mark: madeBranchMark(this.record.executionId!), adding: this.additionsUnderway.size > 0,
     });
-    if (stage !== "review") {
+    /** The repositories already listed, from the names and phases the record keeps of the plan as it was last read; undefined when there are none to read. */
+    const readListed = async (): Promise<(() => void) | undefined> => {
       const kept = this.record.requirements?.reviewedPhases;
-      if (!stage || !listed && !kept) return () => {};
+      if (!listed && !kept) return undefined;
       const phases: ReviewedPhase[] = kept ?? [{ id: "", fileName: "", repositories: listed!.map(({ name, address }) => name === prd.name || sameAddressPath(besideAddressPath(prd.mainCheckoutPath, name, this.options.env) ?? "", address) ? name : address) }];
-      const reached = await resolvePlanRepositories({ git, env: this.options.env, prd, entries: this.record.repositories, phases, changing, ...(listed ? { listed } : {}), say: line => this.repositoryLine(line), said: this.repositoryLinesSaid });
-      if (reached.unnamed) return () => {};
+      const reached = await resolvePlanRepositories({ git, env: this.options.env, prd, entries: this.record.repositories, phases, lookAgain: true, changing, ...(listed ? { listed } : {}), say: line => this.repositoryLine(line), said: this.repositoryLinesSaid });
+      if (reached.unnamed) return undefined;
       const rows = await checkRepositories(inputFor(reached));
       return () => {
+        if (kept) this.reviewNamesChecked = JSON.stringify(this.otherNames(kept));
         if (this.rememberReached(rows.flatMap(row => row.addressPath === undefined ? [] : [{ written: row.written, name: row.name, address: row.addressPath }]))) this.save();
         this.reviewRepositories.take(rows, reached.kept, kept);
       };
-    }
+    };
+    if (stage !== "review") return stage && await readListed() || (() => {});
+    // The rows shown can still be answered and changed while the plan can't be read, so they are read without it (AC-LIST-04).
+    const withoutPlan = async () => this.buildUsesSeveral && existsSync(this.worktreePath) ? await readListed() : undefined;
     const dir = this.record.prdDirectory!;
     const location = await resolvePrdPath(join(this.worktreePath, dir), this.worktreePath, this.git.git, this.git.env);
-    if ("problem" in location) return () => { this.finalStartReport = undefined; this.finalStartProblems = [location.problem]; };
+    if ("problem" in location) {
+      const readRows = await withoutPlan();
+      return () => { this.finalStartReport = undefined; this.finalStartProblems = [location.problem]; readRows?.(); };
+    }
     // The build carries on in this worktree, so any uncommitted file in it holds Start the build (AC-DIRTY-04).
     const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree", entries: this.record.repositories, changing, ...(listed ? { listed } : {}), said: this.repositoryLinesSaid, signal: git.signal! });
     // Why a checkout wasn't found is said as before a start from finished documents, whichever check found it out (AC-HOLD-02).
@@ -13341,8 +13373,9 @@ export class Engine {
     const { reached } = report;
     const input = reached && !reached.unnamed ? inputFor(reached) : undefined;
     const rows = input && listRepositories(input).length > 1 ? await checkRepositories(input) : undefined;
-    // Each repository's own row says these for a PRD in several; while the plan's repositories can't be read, the rows stay as they were.
-    const ownRows = rows !== undefined || !input && this.reviewRepositories.rows.length > 1;
+    const readRows = input ? undefined : await withoutPlan();
+    // Each repository's own row says these for a PRD in several, also while the plan's repositories can't be read.
+    const ownRows = rows !== undefined || readRows !== undefined || !input && this.reviewRepositories.rows.length > 1;
     const problems = [...missingDocumentLines(report, dir), ...report.problems.filter(problem => !rows || !reached!.problems.includes(problem)),
       ...(ownRows ? [] : [...(await Promise.all(this.setUpRepositories.map(entry => this.offFeatureBranch(entry)))).filter(one => one !== undefined), ...await this.branchesBehindOrigin()])];
     const stale = await this.stalePages(dir);
@@ -13360,7 +13393,8 @@ export class Engine {
         this.reviewRepositories.take(rows ?? [], input.reached.kept, report.plan!.phases);
         this.namedNotSetUp = this.notSetUp(rows ?? []);
         this.readUnreadBasesLater();
-      } else if (reached && !ownRows) this.namedNotSetUp = reached.unusable.map(({ name }) => this.unreachedBase(name));
+      } else if (readRows) readRows();
+      else if (reached && !ownRows) this.namedNotSetUp = reached.unusable.map(({ name }) => this.unreachedBase(name));
       this.readMissingBilling();
     };
   }
@@ -13400,12 +13434,13 @@ export class Engine {
     if (!this.buildRepositoriesOpen || !row || row.located !== "answer") return refuse(`Kiln isn’t using a remembered answer for ${repository}.`);
     if (row.baseFixed) return refuse("A repository's checkout is fixed once Kiln has made its branch.");
     this.reviewRepositories.changing.add(row.addressPath!.toLowerCase());
+    this.reviewRepositories.answerErrors.delete(row.addressPath!.toLowerCase());
     await this.reviewRepositories.check("waited");
     return { ok: true };
   }
 
   /** An answer to a question a repository's row asks at the final review: checked and remembered as before Start (AC-HOLD-02). */
-  private async locateAtReview(repository: string, folder: string): Promise<LocateAnswer> {
+  private async locateAtReview(repository: string, folder: string, receipt: Receipt): Promise<LocateAnswer> {
     await this.reviewRepositories.read();
     const asking = () => this.buildRepositoriesOpen ? this.reviewRepositories.rows.find(row => (row.question || row.located === "answer" && !row.baseFixed) && row.addressPath !== undefined && sameAddressPath(row.addressPath, repository)) : undefined;
     const refused: LocateAnswer = { ok: false, code: "control_unavailable", reason: this.settingUp ? ALREADY_SETTING_UP : `The final review isn’t asking where ${repository} is.`, status: 409 };
@@ -13418,8 +13453,8 @@ export class Engine {
     if (!check.ok && "unavailable" in check) return { ok: false, code: "check_unavailable", reason: `Couldn't read ${folder}'s checkout: ${check.unavailable}`, status: 503 };
     const key = address.toLowerCase();
     if (!check.ok) {
-      this.reviewRepositories.answerErrors.set(key, check.message);
-      if (row.question) row.question.fieldError = check.message;
+      // Only a question has a field to show it beside.
+      if (row.question) { this.reviewRepositories.answerErrors.set(key, check.message); row.question.fieldError = check.message; }
       this.changed();
       return { ok: true, outcome: "folder_not_accepted", reason: check.message, located: { repository: address, folder } };
     }
@@ -13428,8 +13463,30 @@ export class Engine {
     this.reviewRepositories.changing.delete(key);
     this.repositoryLine(`Located ${address}`, ` at ${displayPath(check.folder)}. Kiln will remember that on this computer.`);
     this.reviewRepositories.showAnswer(row, check.folder);
-    await this.reviewRepositories.check("waited");
+    const checked = this.reviewRepositories.check("waited");
+    this.saveApplied("locate-repository", "located");
+    this.letOthersIn(receipt);
+    await checked;
     return { ok: true, outcome: "located", located: { repository: address, folder: check.folder } };
+  }
+
+  /** An instruction whose change is saved gives up control while it waits for the check of the repositories, which whatever the person does next replaces (AC-HOLD-02). */
+  private letOthersIn(receipt: Receipt): void {
+    this.commands.defer(receipt);
+    if (this.applyingTo?.receipt === receipt) this.applyingTo = undefined;
+    this.changed();
+    queueMicrotask(() => this.takeHeldKicks());
+  }
+
+  /** An answer a session's own stop took answers the list's question about the same repository too, and that repository is checked with it (AC-HOLD-02, AC-HOLD-04). */
+  private answerRowToo(repository: string, folder: string): void {
+    const { reviewRepositories: review } = this;
+    const row = review.at(repository);
+    if (!this.buildStage || !this.buildUsesSeveral || !row?.question && !review.busy) return;
+    review.changing.delete(repository.toLowerCase());
+    review.answerErrors.delete(repository.toLowerCase());
+    if (row?.question) review.showAnswer(row, folder);
+    void review.check("waited");
   }
 
   /**
@@ -19879,15 +19936,29 @@ export class Engine {
       prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github },
       entries: this.record.repositories,
       phases: this.options.startPlan.phases,
+      lookAgain: true,
       say: (line) => this.repositoryLine(line),
       said: this.repositoryLinesSaid,
       changing: [...this.changingLocations],
     });
     if (run !== this.resolveRun) return;
+    await this.forgetLostEntries(result.named);
     // With an existing branch chosen the questions are its own plan's, whose commands are read with its preview.
     if (!this.existingChosen) await this.readStartClones(result.named);
     if (run !== this.resolveRun) return;
     this.setNamedRows(result.named, result.problems, result.unusable);
+  }
+
+  /** What an earlier Start left is forgotten once the checkout found doesn't have the branch: a clone made since, in the same folder or another, holds nothing of it, so its base branch can be chosen (AC-HOLD-03). */
+  private async forgetLostEntries(named: readonly NamedRepositoryRow[]): Promise<void> {
+    for (const { found } of named) {
+      const entry = found && this.record.repositories.find(one => sameAddressPath(one.github, found.github));
+      if (!entry?.createdBranch || entry.setupCompletedAt !== undefined) continue;
+      const branch = await readLocalBranch(this.git, found!.mainCheckoutPath, entry.createdBranch.name, madeBranchMark(this.record.executionId ?? ""));
+      if (!branch.ok || branch.tip !== undefined && (branch.tip === entry.createdBranch.commit || !lostCheckout(entry)) || this.record.startedAt !== undefined) continue;
+      this.record.repositories = this.record.repositories.filter(one => one !== entry);
+      this.save();
+    }
   }
 
   /** The named rows the start checks or a resolution gave, with any field message a refused answer left. */
@@ -20364,7 +20435,12 @@ export class Engine {
       preview = await existingBranchPreview({
         git: this.git, gh: this.options.tools.gh, env: this.options.env, prdDirectoryFromRoot: this.paths.prdDirectoryFromRoot, ...(this.requirementsOpen ? { requirements: true } : {}), ...(this.startsFromSource ? { sourceMaterial: true } : {}), ...(this.startsFromSource && this.sourceMaterial ? { material: this.sourceMaterial } : {}),
         branch: this.record.settings.featureBranch, bringUpToDate: choice.bringUpToDate, repositories, refs, others,
-        resolve: (phases) => resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, say: (line) => this.repositoryLine(line), said: this.repositoryLinesSaid, changing: [...this.changingLocations] }),
+        resolve: async (phases) => {
+          const reached = await resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, lookAgain: true, say: (line) => this.repositoryLine(line), said: this.repositoryLinesSaid, changing: [...this.changingLocations] });
+          await this.forgetLostEntries(reached.named);
+          return reached;
+        },
+        ...(this.options.named && !this.requirementsOpen ? { checkout: { named: this.options.named, problems: this.repositoryProblems, unusable: this.unusableRepositories } } : {}),
         baseOf: name => this.record.settings.bases[name] ?? "",
         label: name => this.labelOf(name),
       });
@@ -20463,7 +20539,8 @@ export class Engine {
     const errors: FieldErrors = {};
     const baseErrors: Record<string, string> = {};
     const startCommits: Record<string, string> = {};
-    const multi = preview.repositories.length > 1;
+    // One asked about, or whose folder is gone, makes it several as well, and the page then shows the workspace folder.
+    const multi = preview.repositories.length + (preview.asking?.length ?? 0) + (preview.unusable?.length ?? 0) > 1;
     if (!multi) {
       const prd = preview.repositories[0]!;
       if (!prd.worktree) { const error = await checkWorktreePath(this.git, prd.mainCheckoutPath, settings.worktreePath); if (error) errors.worktreePath = error; }

@@ -5,6 +5,7 @@
 import { expect, it } from "vitest";
 import type { PrdRecord } from "../state/records.js";
 import type { RepositoryNeed, ReviewRepository } from "./repository-check.js";
+import { repositoriesStand } from "./start-card.js";
 import { feedbackWaits, ReviewRepositories } from "./review-repositories.js";
 
 const row = (label: string, ...needs: Partial<RepositoryNeed>[]): ReviewRepository => ({ name: label, label, kind: "named", written: [label], addressPath: `acme/${label}`, setUp: false, baseFixed: false, baseBranch: "develop", needs: needs as RepositoryNeed[] });
@@ -50,6 +51,26 @@ it("has read nothing after a check that failed, so the plan's names stay and a b
   state.rows = [row("acme-shop")];
   await review.check("waited");
   expect([review.finished, review.choiceProblem("docs", "main")]).toEqual([true, { kind: "unknown" }]);
+});
+
+it("doesn't count a repository an answer has just placed as ready when the check after it fails (AC-CARD-01)", async () => {
+  const { state, record, review } = reviewOf();
+  state.rows = [row("acme-shop"), row("docs", { kind: "where" })];
+  await review.check("waited");
+  state.rows = undefined;
+  review.showAnswer(review.at("acme/docs")!, "/acme/docs");
+  await review.check("waited");
+  expect(review.rows.map(one => [one.label, one.unread])).toEqual([["acme-shop", undefined], ["docs", true]]);
+  expect(repositoriesStand(review.rows.map(({ baseBranch, needs, unread }) => ({ baseBranch, needs, ...(unread ? { unread } : {}) })))).toBe("2, and Kiln hasn’t checked them yet");
+  expect(record.repositories).toEqual([]);
+});
+
+it("moves what a stopped setup recorded to the checkout found again, and forgets it for a new clone that holds none of it (AC-HOLD-03)", async () => {
+  const stopped = (name: string) => ({ name, github: `acme/${name}`, kind: "named" as const, mainCheckoutPath: `/gone/${name}`, createdBranch: { name: "prd/customer-returns", commit: "a".repeat(40), baseBranch: "develop" } });
+  const { state, record, review } = reviewOf([stopped("docs"), stopped("web"), { ...stopped("api"), mainCheckoutPath: "/same/api" }]);
+  state.rows = [row("acme-shop"), { ...row("docs"), baseFixed: true, mainCheckoutPath: "/found/docs" }, { ...row("web"), mainCheckoutPath: "/cloned/web" }, { ...row("api"), mainCheckoutPath: "/same/api" }];
+  await review.check("waited");
+  expect(record.repositories.map(one => [one.name, one.mainCheckoutPath])).toEqual([["docs", "/found/docs"]]);
 });
 
 it.each(["preview", "cut"] as const)("pauses a press on a branch that moved since the person last saw it, over a check that couldn't read it (%s)", async (as) => {

@@ -50,7 +50,7 @@ function workspace(folder = "") {
   /** Checks the repositories the plan names, as the final review does. */
   const check = async (named: string[], options: { adding?: boolean; changing?: string[]; existingBranch?: boolean; others?: OtherPrdBranch[] } = {}): Promise<ReviewRepository[]> => {
     const prd = { name: "shop", mainCheckoutPath: shop.checkout, github: shop.address };
-    const reached = await resolvePlanRepositories({ git: context, env: { ...sandbox.env, XDG_STATE_HOME: join(root, ".state") }, prd, entries: record.repositories, phases: [{ fileName: "phase-1-intake.md", repositories: named }], home: sandbox.root, ...(options.changing ? { changing: options.changing } : {}) });
+    const reached = await resolvePlanRepositories({ git: context, env: { ...sandbox.env, XDG_STATE_HOME: join(root, ".state") }, prd, entries: record.repositories, phases: [{ fileName: "phase-1-intake.md", repositories: named }], home: sandbox.root, lookAgain: true, ...(options.changing ? { changing: options.changing } : {}) });
     return checkRepositories({ git: context, prd, entries: record.repositories, reached, settings, chosenBase: address => bases[address], existingBranch: options.existingBranch ?? false, others: options.others ?? [], mark, adding: options.adding ?? false });
   };
   let saves = 0;
@@ -140,6 +140,17 @@ describe("what a repository needs before the build can start (AC-HOLD-01)", () =
       git(sandbox, w.root, "clone", "-q", api.git("remote", "get-url", "origin"), "two/api");
       return { named: [api.address], needs: { api: [["which", `Choose which checkout of ${api.address} Kiln uses.`]] }, settle: () => rmSync(join(w.root, "two"), { recursive: true }) };
     }],
+    ["no checkout, and something in the folder of its worktree", w => {
+      const folder = join(w.workspaceFolder, "gone");
+      mkdirSync(folder); writeFileSync(join(folder, "notes.txt"), "mine");
+      return { named: [`${w.owner}/gone`], needs: { gone: [["where", expect.any(String)], ["other", expect.stringMatching(/^gone: .*already exists and isn’t empty\. Move or delete it, then check again\.$/)]] }, settle: () => { rmSync(folder, { recursive: true }); w.repository("gone"); } };
+    }],
+    ["several checkouts, and something in the folder of its worktree", w => {
+      const api = w.repository("api", "one/api"), folder = join(w.workspaceFolder, "api");
+      git(sandbox, w.root, "clone", "-q", api.git("remote", "get-url", "origin"), "two/api");
+      mkdirSync(folder); writeFileSync(join(folder, "notes.txt"), "mine");
+      return { named: [api.address], needs: { api: [["which", expect.any(String)], ["other", expect.stringContaining("isn’t empty")]] }, settle: () => { rmSync(folder, { recursive: true }); rmSync(join(w.root, "two"), { recursive: true }); } };
+    }],
     ["an origin that can't be reached", w => {
       const docs = w.repository("docs");
       renameSync(docs.bare, `${docs.bare}.away`);
@@ -173,6 +184,20 @@ describe("what a repository needs before the build can start (AC-HOLD-01)", () =
       const folder = join(w.workspaceFolder, "docs");
       docs.git("worktree", "add", "-q", "--detach", folder); rmSync(folder, { recursive: true });
       return { named: ["docs"], needs: { docs: [["other", expect.stringMatching(/^docs: git still lists a worktree at .+, though that folder is gone\. Clear it with git .+ worktree prune, then check again\.$/)]] }, settle: () => { docs.git("worktree", "prune"); } };
+    }],
+    ["a worktree git still lists though its folder is a plain one now", w => {
+      const docs = w.repository("docs");
+      const folder = join(w.workspaceFolder, "docs");
+      docs.git("worktree", "add", "-q", "--detach", folder); rmSync(folder, { recursive: true });
+      mkdirSync(folder); writeFileSync(join(folder, "notes.txt"), "mine");
+      return { named: ["docs"], needs: { docs: [["other", expect.stringMatching(/^docs: git still lists a worktree at .+, though that folder is no longer one\. Move or delete what is there, then clear the worktree with git .+ worktree prune, then check again\.$/)]] }, settle: () => { rmSync(folder, { recursive: true }); docs.git("worktree", "prune"); } };
+    }],
+    ["a locked worktree git still lists though its folder is a plain one now", w => {
+      const docs = w.repository("docs");
+      const folder = join(w.workspaceFolder, "docs");
+      docs.git("worktree", "add", "-q", "--detach", folder); docs.git("worktree", "lock", folder); rmSync(folder, { recursive: true });
+      mkdirSync(folder); writeFileSync(join(folder, "notes.txt"), "mine");
+      return { named: ["docs"], needs: { docs: [["other", expect.stringMatching(/^docs: git still lists a worktree at .+ Move or delete what is there, then clear the worktree with git .+ worktree unlock .+, then git .+ worktree prune, then check again\.$/)]] }, settle: () => { rmSync(folder, { recursive: true }); docs.git("worktree", "unlock", folder); docs.git("worktree", "prune"); } };
     }],
     ["an origin that answers but can't be fetched from", w => {
       const docs = w.repository("docs");
@@ -345,6 +370,72 @@ describe("what a repository needs before the build can start (AC-HOLD-01)", () =
     expect(await said()).toEqual({ docs: [["other", `${start} Choose another base branch, or rename that branch in its checkout and on its origin, then check again.`]] });
     w.record.repositories.push({ name: "docs", kind: "named", mainCheckoutPath: docs.checkout, github: docs.address, baseBranch: "develop", worktreePath: join(w.workspaceFolder, "docs"), createdBranch: { name: BRANCH, commit: docs.git("rev-parse", "develop"), baseBranch: "develop" } });
     expect(await said()).toEqual({ docs: [["other", `${start} Rename that branch in its checkout and on its origin, then check again.`]] });
+  });
+
+  const unusable: [string, (w: ReturnType<typeof workspace>, docs: ReturnType<ReturnType<typeof workspace>["repository"]>, elsewhere: string) => OtherPrdBranch[] | void, RegExp][] = [
+    ["is another PRD's", (_w, docs) => [{ mainCheckoutPath: docs.checkout, branch: BRANCH, featureName: "Gift cards" }], /Gift cards/],
+    ["was left half made", (_w, docs) => { writeFileSync(join(docs.checkout, ".git", "worktrees", "elsewhere", "locked"), "initializing"); }, /elsewhere/],
+    ["holds something else now", (_w, _docs, elsewhere) => { rmSync(elsewhere, { recursive: true }); mkdirSync(elsewhere); writeFileSync(join(elsewhere, "notes.txt"), "mine"); }, /Git still records this branch at /],
+  ];
+  it.each(unusable)("on an existing branch whose worktree elsewhere %s, says at once what is in the folder a new one needs", async (_what, arrange, said) => {
+    const w = workspace();
+    const docs = w.repository("docs"), elsewhere = join(w.root, "elsewhere");
+    docs.git("worktree", "add", "-q", "-b", BRANCH, elsewhere);
+    const others = arrange(w, docs, elsewhere) ?? [];
+    mkdirSync(join(w.workspaceFolder, "docs")); writeFileSync(join(w.workspaceFolder, "docs", "notes.txt"), "mine");
+    expect(needs(await w.check(["docs"], { existingBranch: true, others }))).toEqual({ docs: [["other", expect.stringMatching(said)], ["other", expect.stringContaining("isn’t empty")]] });
+  });
+
+  it("on an existing branch whose worktree was in that very folder, which is a plain one now, says so once with everything to do", async () => {
+    const w = workspace();
+    const docs = w.repository("docs"), folder = join(w.workspaceFolder, "docs");
+    docs.git("worktree", "add", "-q", "-b", BRANCH, folder); rmSync(folder, { recursive: true });
+    mkdirSync(folder); writeFileSync(join(folder, "notes.txt"), "mine");
+    expect(needs(await w.check(["docs"], { existingBranch: true }))).toEqual({ docs: [["other", expect.stringMatching(/though that folder is no longer one\. Move or delete what is there, then clear the worktree with git .+ worktree prune, then check again\.$/)]] });
+    rmSync(folder, { recursive: true }); docs.git("worktree", "prune");
+    expect(needs(await w.check(["docs"], { existingBranch: true }))).toEqual({});
+  });
+
+  it.each([["isn't on origin", "release/2.4"], ["is the feature branch", BRANCH]])("on an existing branch, says its worktree's files can't be read beside a base branch that %s", async (_what, base) => {
+    const w = workspace();
+    const docs = w.repository("docs");
+    docs.git("worktree", "add", "-q", "-b", BRANCH, join(w.root, "adopted")); docs.git("push", "-q", "origin", BRANCH);
+    writeFileSync(join(docs.checkout, ".git", "worktrees", "adopted", "index"), "not an index");
+    w.bases[docs.address] = base;
+    expect(needs(await w.check(["docs"], { existingBranch: true }))).toMatchObject({ docs: [["base", expect.any(String)], ["other", expect.stringMatching(/uncommitted files\. Fix that, then check again\.$/)]] });
+  });
+
+  it.each([["its address", (address: string) => address], ["its folder's name", () => "api"]])("asks where a repository is, with its clone command, when a setup that stopped made its branch and its checkout is gone, named by %s (AC-HOLD-03)", async (_how, name) => {
+    const w = workspace();
+    const api = w.repository("api");
+    w.bases[api.address] = "main";
+    failsToCheckOut(api.checkout);
+    expect(await setUpForBuild(w.host(), await w.check([api.address]))).toMatchObject({ ok: false });
+    expect(w.entry("api")).toMatchObject({ createdBranch: { name: BRANCH }, baseBranch: "main" });
+    // Only its origin is said while that can't be read, never a guess at whose the branch is.
+    renameSync(api.bare, `${api.bare}.away`);
+    expect((await w.check([api.address]))[1]!.needs.map(need => need.kind)).toEqual(["origin"]);
+    renameSync(`${api.bare}.away`, api.bare);
+    // Where the search doesn't look.
+    const away = join(w.root, ".moved"); renameSync(api.checkout, away);
+    if (name(api.address) === "api") {
+      // A folder's name reaches nothing once the folder is gone.
+      expect(needs(await w.check(["api"]))).toEqual({ api: [["other", expect.stringMatching(/Put its checkout there, then check again\.$/)]] });
+    } else {
+      const [, row] = await w.check([api.address]);
+      expect(row).toMatchObject({ name: "api", baseFixed: true, baseBranch: "main", needs: [{ kind: "where", text: `Tell Kiln where ${api.address} is, or clone it.` }], question: { clone: { folder: api.checkout } } });
+    }
+    // Put back, it goes on from what was made there.
+    renameSync(away, api.checkout); rmSync(join(api.checkout, ".git", "info", "attributes"));
+    expect((await w.check([name(api.address)]))[1]).toMatchObject({ needs: [], baseFixed: true, baseBranch: "main", mainCheckoutPath: api.checkout });
+    // A new clone holds nothing of it, so its base branch can be chosen again.
+    rmSync(api.checkout, { recursive: true });
+    git(sandbox, w.root, "clone", "-q", `${api.bare}`, "api"); git(sandbox, join(w.root, "api"), "remote", "set-url", "origin", w.shop.git("remote", "get-url", "origin").replace("shop", "api"));
+    expect((await w.check([name(api.address)]))[1]).toMatchObject({ needs: [], baseFixed: false, mainCheckoutPath: join(w.root, "api") });
+    // Nor does one in another folder where someone made a branch of the name.
+    w.entry("api")!.mainCheckoutPath = join(w.root, "before", "api");
+    api.git("commit", "-q", "--allow-empty", "-m", "someone's"); api.git("branch", BRANCH);
+    expect((await w.check([name(api.address)]))[1]).toMatchObject({ needs: [{ kind: "taken" }], baseFixed: false });
   });
 
   it("on an existing branch, says to fix what git couldn't read", async () => {

@@ -171,6 +171,10 @@ describe("only a repository's own checkout counts (AC-FIND-02)", () => {
     await resolveNames({ ...context, said: memory });
     await resolveNames({ ...context, said: memory });
     expect(said).toEqual([`Kiln couldn’t read ${broken} while searching for checkouts (fatal: bad object HEAD).`]);
+    // A search stopped because a newer check replaced its own says nothing: it read nothing (Kiln Start the Build Repositories AC-HOLD-02).
+    said.length = 0;
+    await resolveNames({ ...context, git: { ...context.git, signal: AbortSignal.abort() } }).catch(() => undefined);
+    expect(said).toEqual([]);
   });
 });
 

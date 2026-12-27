@@ -39,6 +39,8 @@ export interface PlanRepositoriesInput {
   say?: (line: string) => void;
   said?: Set<string>;
   changing?: string[];
+  /** Whether an entry a stopped setup left, whose checkout is gone, is looked for again: the two starts ask about it, a build under way reports it as it is. */
+  lookAgain?: boolean;
   home?: string;
   /**
    * Weigh only the repositories found, for a reader after Start that leaves out one whose finding
@@ -101,10 +103,13 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     ...(input.say ? { say: input.say } : {}),
     ...(input.said ? { said: input.said } : {}),
     ...(input.changing ? { changing: input.changing } : {}),
+    ...(input.lookAgain ? { lookAgain: true } : {}),
     ...(input.home ? { home: input.home } : {}),
   });
   const written = input.entries.filter((entry) => entry.name !== input.prd.name);
-  const weighed = resolution.repositories.filter((repository) => !input.foundOnly || repository.found);
+  // One looked for again keeps the name its entry has.
+  const entryOf = (repository: NamedRepository) => written.find((entry) => sameAddressPath(entry.github, repository.addressPath));
+  const weighed = resolution.repositories.filter((repository) => (!input.foundOnly || repository.found) && !entryOf(repository));
   const unreached = [...resolution.byName.values()].some((reached) => reached.kind === "problem");
   const kept = !unreached ? [] : (input.listed ?? []).filter(({ address }) =>
     ![input.prd.github, ...input.entries.map((entry) => entry.github), ...resolution.repositories.map((repository) => repository.addressPath)].some((one) => sameAddressPath(one, address)));
@@ -122,9 +127,10 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
   const rows = resolution.repositories.map((repository): NamedRepositoryRow => {
     // One left out is not named here: it is named when it is set up, before the phase that names it.
     const index = weighed.indexOf(repository);
-    const name = index < 0 ? repository.shortName : given.names[index + 1]!;
-    const { found, ...rest } = repository;
-    return { ...rest, name, ...(found ? { found: { ...found, name, ...(name !== repository.shortName ? { shortName: repository.shortName } : {}) } } : {}) };
+    const entry = entryOf(repository);
+    const name = entry?.name ?? (index < 0 ? repository.shortName : given.names[index + 1]!);
+    const { found, ...rest } = entry ? { ...repository, shortName: shortNameOf(entry) } : repository;
+    return { ...rest, name, ...(found ? { found: { ...found, name, ...(name !== rest.shortName ? { shortName: rest.shortName } : {}) } } : {}) };
   });
   // In plan order: each repository not set up, an entry whose setup an earlier Start left unfinished included, with its own checkout.
   const named: NamedRepositoryRow[] = [];

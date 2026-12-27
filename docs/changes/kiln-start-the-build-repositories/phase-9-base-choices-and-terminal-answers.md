@@ -30,6 +30,14 @@ AC-LIST-02 (completes it; owned by phase 1), AC-LIST-03 (completes it; owned by 
 - **AC-CLI-02** When a base change ends early merges for one repository, the terminal prints “Allow early merges ended.” though they stay on for the others, and doesn't name the repository (`src/control/waiver-facts.ts::receiptLines`).
 - **AC-CLI-02** While the home screen is exiting after the current step, the refusal of `kiln start-build` leaves that out, though the start card lists it beside what each repository needs. `engine.ts::controlsNow` builds the refusal without `exitHoldReason`.
 
+## Carried forward from Phase 8
+
+- **AC-CLI-01, already built:** `reviewFacts` now gives `needs` as null for a row marked `unread`, also after an earlier check has finished. `final-review-build.integration.test.ts` proves it in "lists what the plan comes to name before a check has read it".
+- **AC-CLI-01, partly built:** `engine.ts::runBranchStart` now checks when the final review comes back. Neither it nor `leaveFolderMissing` checks during feedback yet.
+- A base choice from the terminal and an accepted answer now give up control before their check (`engine.ts::letOthersIn`), so the outcome is saved first. Any line added to such a receipt has to be there before that save.
+- An entry a stopped setup left is dropped once the checkout found lacks its branch (`review-repositories.ts::followCheckouts` at the final review, `engine.ts::forgetLostEntries` before a start). A change to when a base branch is fixed has to keep that.
+- **Known failures, verified 2026-12-27:** two "a held instruction" tests in `stop-waiting.integration.test.ts` can fail with a `busy` refusal. They fail the same way on the code this phase started from.
+
 ## Phase dependencies
 
 6 (stopped setups and what was last seen), 7 (the merge lines and the terminal's facts), 8 (the `unread` mark on an answered row, and the check when a missing folder comes back)
