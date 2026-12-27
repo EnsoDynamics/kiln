@@ -403,3 +403,24 @@ it("keeps the saved events of a session free of unparsed lines for a clean run",
   expect(events.some(saved => saved.event.unparsed !== undefined)).toBe(false);
   expect(events.map(saved => saved.event.type)).toEqual(["system", "assistant", "user", "assistant", "result"]);
 });
+
+describe("Antigravity's own quota message (AC-LIMIT-04)", () => {
+  const QUOTA = "⚠️ Individual quota reached. Resets in 4h7m34s.";
+  it("is no response and nothing the agent said when it is all a run wrote", async () => {
+    const f = fixture([{ turns: [[{ text: QUOTA }]] }]);
+    const run = await f.run();
+    expect(run.antigravity!.quotaNotice).toEqual({ at: expect.any(String), resetsAt: expect.any(String) });
+    expect(f.session.firstResponseAt).toBeUndefined();
+    expect(f.lines()).toContain(`stderr: ${QUOTA}`);
+  });
+  it("is parted from what the agent said before it, and forgotten once the agent goes on", async () => {
+    const f = fixture([{ turns: [[{ text: `Reading the plan. ${QUOTA}` }]] }]);
+    const run = await f.run();
+    expect(run.antigravity!.quotaNotice).toBeDefined();
+    expect(f.session.firstResponseAt).toBeDefined();
+    expect(f.lines()).toEqual(expect.arrayContaining(["antigravity: Reading the plan.", `stderr: ${QUOTA}`]));
+    expect(agentMessage({ ...run, limitRefusal: { label: "5-hour · Gemini", at: run.endedAt! } })).toBe("Reading the plan.");
+    const other = fixture([{ turns: [[{ text: QUOTA }, { text: "Usage is back, so I carried on." }]] }]);
+    expect((await other.run()).antigravity!.quotaNotice).toBeUndefined();
+  });
+});

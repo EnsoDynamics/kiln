@@ -61,7 +61,7 @@ The installed `agy` program, **1.5.32 or later**, found on `PATH`. It is the fir
 | Model choice saved | A family and an effort, such as `gemini-neon` and `high` | Families run on the newest version the account offers (AC-CHOOSE-02), so a saved choice can't name a version. |
 | Model confirmed | Set and read back before every first prompt, on start and on resume | *Measured:* a resumed conversation comes back on Antigravity's own default model and mode, not the ones it last used. |
 | Which models draw on which limits | The model names in the usage report's own groups | Antigravity states the grouping, so a new model is placed without a Kiln release. One it doesn't name is under **Limits unknown**. |
-| What proves a limit stopped a session | A fresh usage reading, never the error's wording | The wording for a used-up limit has not been seen (LIMIT-001), and the reading names the limit and its reset. |
+| What proves a limit stopped a session | Antigravity's own quota message at the end of the turn; without one, a fresh usage reading | *Measured:* it refuses work while the reading still shows a little left, so the reading alone misses the stop (§Reaching a Limit During Work). The reading names the limit and its exact reset |
 | Skills a session can use | Antigravity's own list, from its `/skills` command | It names exactly what loads. A file in a skills folder that Antigravity can't parse doesn't, and the folders alone don't show that. |
 | API-key credential | The kind only, never a digest of the key | AC-RUN-04 forbids reading Antigravity's sign-in credentials. The gap this leaves (a key swapped across a restart in one run) is narrow and bills the same person's key. |
 | Plan name and tier | Read from a short ACP session in a private folder, with no prompt sent; when that returns authentication required (`-32000`), retry without `--gemini-dir` and clean up the empty conversation | It is the only supported source of the plan name. The private folder keeps the empty conversation out of the person's history when credentials live in an OS keyring (macOS). Where `agy` uses file-based token storage inside `--gemini-dir` (Linux over SSH or without a Secret Service keyring), the private folder hides the token, so Kiln retries on `agy`'s default folder (with `--log-file` in Kiln's private folder), closes the session, and deletes the empty conversation via `agy conversations clean --yes <id>` without ever reading or copying credentials (AC-RUN-04). |
@@ -234,15 +234,19 @@ The first three were *measured*, and the fourth for a hook. A subagent's request
 
 **AC-LIMIT-02 (the wait after a limit) · AC-LIMIT-04**
 
-A session records its group at launch. While none is recorded, because usage couldn't be read or the report placed no model, the first later reading that places the session's base model in a group records it, and the reading taken when a turn ends does so before Kiln decides why the turn ended. Once recorded, the group is kept. Detecting a limit and the wait that follows both count the two limits of that group, so a resumed conversation keeps its limits even when the report no longer lists its model. A session with no group recorded has no counted limit, so a model no reading ever places never makes a limit stop.
+A session records its group at launch. While none is recorded, because usage couldn't be read or the report placed no model, the first later reading that places the session's base model in a group records it, and the reading taken when a turn ends does so before Kiln decides why the turn ended. Once recorded, the group is kept. Detecting a limit and the wait that follows both count the two limits of that group, so a resumed conversation keeps its limits even when the report no longer lists its model. A session with no group recorded has no counted limit, so a model no reading ever places never makes a limit stop from a reading alone.
 
-When a turn ends in an error, or ends normally with the activity not done, Kiln takes a fresh usage reading before deciding why. If one of the session's counted limits is at 100%, the stop is a usage-limit stop: it carries that limit's reset, and the later reset when both are used up, and none when either has no reset time. The stop and the waiting screen name the limit by its card name, and a sentence names it as "the 5-hour Gemini usage limit". From there the existing recovery applies (AC-LIMIT-04).
+When a turn ends in an error, or ends normally with the activity not done, Kiln takes a fresh usage reading before deciding why.
 
-With AI credits on or unknown, a session carries on past a used-up limit, so a normal end is then never read as a limit stop; only an error is. If the fresh reading fails, the stop is handled as an ordinary failed session and the error text is shown.
+**Antigravity's own message decides first.** *Measured* on `agy` with a Google AI plan, 2026-12-27: a session that used up its 5-hour Gemini limit ended with the text "⚠️ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h7m34s.", while `agy usage` still showed 0.58% of that limit left, with the same reset. So a refused limit can read under 100% until it resets. A run whose last text ends with that message (individual, third-party or model quota) is a usage-limit stop however the turn ended and whatever the reading's percentages and the AI credits setting. It names the counted limit at 100%, or else the one whose reset is within 5 minutes of the message's. When the reading fails or no limit has that reset, the stop says "a usage limit" and carries the message's reset. The message is saved as Claude Code's usage-limit notice is, so it is neither a model response nor something the agent said.
 
-**The wait.** Antigravity's wait has its own reading rule; Claude Code's, Codex's and Cursor CLI's are unchanged. Readings come from Antigravity's account every 5 minutes, as for the other agents, and once more at the latest reset among the counted limits at 100%, plus 60 seconds, while that time is still ahead. A limit at 100% with no reset time, as the Claude and GPT limits report, counts as the latest, so that wait has no reset reading and runs on the 5-minute readings alone. A reset that has passed while its limit still reads 100% isn't read again; the 5-minute readings carry on. The wait resumes at the first reading taken after the stop that shows neither counted limit at 100%. A failed reading follows the Usage Limit Recovery rules for one that can't decide. With no reset time, the waiting screen uses Usage Limit Recovery's wording for a limit with no reset.
+**Without the message, the reading decides.** If one of the session's counted limits is at 100%, the stop is a usage-limit stop: it carries that limit's reset, and the later reset when both are used up, and none when either has no reset time. The stop and the waiting screen name the limit by its card name, and a sentence names it as "the 5-hour Gemini usage limit". From there the existing recovery applies (AC-LIMIT-04).
 
-Replaces in part: [Usage Limit Recovery, §Recognizing a Usage Limit and §The Wait](../kiln-usage-limit-recovery/technical-design.md) (for Antigravity, a reading decides instead of the session's own report, and the wait reads Antigravity's account by its own rule).
+With AI credits on or unknown, a session carries on past a used-up limit, so a normal end without the message is then never read as a limit stop; only an error is. If the fresh reading fails and there was no message, the stop is handled as an ordinary failed session and the error text is shown.
+
+**The wait.** Antigravity's wait has its own reading rule; Claude Code's, Codex's and Cursor CLI's are unchanged. Readings come from Antigravity's account every 5 minutes, as for the other agents, and once more at the latest reset among the counted limits at 100%, plus 60 seconds, while that time is still ahead; for a limit the message named, or one that couldn't be named, that is the stop's own reset. A limit at 100% with no reset time, as the Claude and GPT limits report, counts as the latest, so that wait has no reset reading and runs on the 5-minute readings alone. A reset that has passed while its limit still reads 100% isn't read again; the 5-minute readings carry on. The wait resumes at the first reading taken after the stop that shows neither counted limit used up. A limit is used up at 100%, and so is the one Antigravity's message named, until a minute after its reset, while it reads as it did at the stop: with the same reset and no more than a point lower, on the same account. The waiting screen shows such a limit at 100%. After a stop whose limit couldn't be named, no reading before a minute past the message's reset can decide. A failed reading follows the Usage Limit Recovery rules for one that can't decide. With no reset time, the waiting screen uses Usage Limit Recovery's wording for a limit with no reset.
+
+Replaces in part: [Usage Limit Recovery, §Recognizing a Usage Limit and §The Wait](../kiln-usage-limit-recovery/technical-design.md) (for Antigravity, its quota message decides, or a reading when there is none, and the wait reads Antigravity's account by its own rule).
 
 ## Live Controls
 
@@ -359,7 +363,7 @@ SessionRun:         gains antigravity: { version, confirmed: { model, effort, mo
                                          refusals[]: { tool, action, at }, followUps: number,
                                          commands[], processOwner: string,
                                          ownedProcesses?: { pid, startTime }[],
-                                         promptedAt?, question?: true, limitRead?: true, turnError?: string,
+                                         promptedAt?, question?: true, limitRead?: true, quotaNotice?: { at, resetsAt? }, turnError?: string,
                                          failure?: { kind: "not_signed_in" | "refused_setting" | "conversation" | "terminal" | "protocol", message },
                                          messages?: { id, writtenAt, receivedAt? }[] }
                     promptedAt is when the run's first session/prompt was written: a conversation began, and a prompt Kiln sent was delivered
@@ -369,7 +373,7 @@ SessionRun:         gains antigravity: { version, confirmed: { model, effort, mo
                     "terminal" is a conversation found open in a terminal, or a check for one that couldn't decide, at a launch with no hold (§Live Controls, "Two controllers")
                     messages[] is each of the person's messages written to the attempt, and when it read Received (§Live Controls, "Send a message")
                     cleanupFailure?: string names a process Kiln couldn't stop when the attempt ended (§Running a Session, "After Kiln restarts")
-                    turnError is a turn's error text; limitRead marks that the reading deciding why the turn ended was taken, once for a run
+                    turnError is a turn's error text; limitRead marks that the reading deciding why the turn ended was taken, once for a run; quotaNotice that the run ended on Antigravity's quota message, with its reset
                     commands[] in the existing command-evidence shape, as Cursor CLI's runs have; `callId` unique within the session (§Running a Session, "Command record IDs")
                     processOwner and ownedProcesses as Cursor CLI's and Codex's runs
                     version is the agy version initialize reported
@@ -445,7 +449,6 @@ Live message:       gains waiting?: true, accepted and not yet written behind an
 
 ## Open Questions
 
-Two facts research couldn't reach. The design takes the safe side of each, and none blocks the build:
+One fact research couldn't reach. The design takes the safe side of it, and it doesn't block the build:
 
 - **ACCT-001:** what the other kinds of account report (§How the account pays).
-- **LIMIT-001:** how a session stopped by a used-up limit reports it (§Reaching a Limit During Work).

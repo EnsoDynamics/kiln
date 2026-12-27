@@ -25,6 +25,7 @@ import type { OptionalStep } from "../state/optional-steps.js";
 import { writeSessionRecord, type AccountIdentity, type AntigravityRunFacts, type LiveRunFacts, type RefusedAction, type SessionRecord, type SessionRun } from "../state/records.js";
 import type { CommandEvidence } from "../state/development-delivery.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
+import { mayBeQuotaNotice, quotaNotice, withoutQuotaNotice } from "./antigravity-quota.js";
 import { childEnd } from "./child-end.js";
 import { isCommandProcess, parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pause.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
@@ -427,7 +428,14 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const flushText = (at: string) => {
     if (!unsaved?.text.trim()) { unsaved = undefined; return; }
     const text = unsaved.text; unsaved = undefined;
-    assistant([{ type: "text", text }], at);
+    // Its quota message is saved as Claude Code's usage-limit notice is: nothing the agent said, and no model response.
+    const notice = quotaNotice(text, at);
+    const said = notice ? withoutQuotaNotice(text) : text;
+    if (said.trim()) { responded(at); assistant([{ type: "text", text: said }], at); }
+    if (notice) emit({ type: "assistant", session_id: session.sessionId, parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: notice.text }] } }, at);
+    // Only the last thing a run said can be why it ended.
+    if (notice) facts.quotaNotice = { at, ...(notice.resetsAt ? { resetsAt: notice.resetsAt } : {}) };
+    else delete facts.quotaNotice;
   };
   /** A model response starts the activity and survives a sleep ("A model response"). */
   const responded = (at: string) => {
@@ -575,11 +583,11 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (kind === "agent_message_chunk") {
       const text = textOf(one.content);
       if (!text) return;
-      responded(at);
       const messageId = typeof one.messageId === "string" ? one.messageId : undefined;
       if (unsaved && unsaved.messageId !== messageId) flushText(at);
       unsaved ??= { ...(messageId ? { messageId } : {}), text: "" };
       unsaved.text += text;
+      if (!mayBeQuotaNotice(unsaved.text)) responded(at);
       turn.message(text);
     } else if (kind === "agent_thought_chunk" || kind === "plan") {
       responded(at);
@@ -588,7 +596,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       if (thoughtMessage !== messageId) { thoughtMessage = messageId; appendJsonLine(files.events, { at, event: { type: "assistant", session_id: session.sessionId, parent_tool_use_id: null, message: { content: [] }, antigravity: kind } }); }
     } else if (kind === "tool_call") {
       responded(at);
-      flushText(at); turn.action(); thoughtMessage = undefined;
+      flushText(at); turn.action(); thoughtMessage = undefined; delete facts.quotaNotice;
       const toolCall = one as ToolCall;
       if (toolCall.name === "run_command") announceCommand(toolCall, at);
       if (toolCall.name === "ask_question") openQuestions.set(String(toolCall.toolCallId ?? ""), toolCall.rawInput);

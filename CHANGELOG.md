@@ -14,6 +14,8 @@ section to the new version.
 
 ### Highlights
 
+- When Antigravity CLI reaches its usage limit, Kiln says so and resumes the work by itself once the
+  limit resets.
 - When a phase stops because files are not committed, Kiln names the files.
 
 ### Changed
@@ -21,6 +23,13 @@ section to the new version.
 - A failed **Everything committed** check on a phase names what is uncommitted and tells new files
   from changed ones, with a folder of new files as one item, such as "18 new files in .remotion/,
   not committed". It gave only a count.
+
+### Fixed
+
+- Work on Antigravity CLI that stops with "Individual quota reached" now waits for the limit and
+  resumes by itself, as it does on the other agents. Antigravity can refuse work while its usage
+  report still shows a little left, so Kiln took the stop for unfinished work and asked you to
+  resume it.
 
 ## [1.8.0] - 2026-12-26
 

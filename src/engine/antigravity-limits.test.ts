@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentAccount } from "../agents/metadata.js";
 import { limitSentence } from "../session/usage-limit.js";
-import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, stoppingAndBlocking, waitVerdict } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, reportedRefusalOf, stoppingAndBlocking, waitVerdict } from "./antigravity-limits.js";
 
 type Limit = AgentAccount["limits"][number];
 const GEMINI = ["gemini-4-neon", "gemini-4-hydrogen"]; const OTHER = ["claude-opus-5-5"];
@@ -86,5 +86,47 @@ describe("a reading during the wait (AC-LIMIT-02)", () => {
     expect(both.row).toMatchObject({ label: "5-hour · Gemini", percent: 100 });
     expect(both.blocking).toMatchObject({ label: "Weekly · Gemini", resetsAt: "2026-12-21T00:00:00Z" });
     expect(stoppingAndBlocking(reading([30, 40, 100, 100]), stop, "gemini")).toEqual({ row: expect.objectContaining({ percent: 30 }) });
+  });
+});
+
+describe("a stop Antigravity's own quota message made (AC-LIMIT-02, AC-LIMIT-04)", () => {
+  const FIVE_HOUR = "2026-12-17T18:00:00Z", WEEKLY = "2026-12-21T00:00:00Z";
+  const notice = { resetsAt: "2026-12-17T18:00:04.000Z" };
+  const at = (r: ReturnType<typeof reading>, startedAt = "2026-12-17T15:05:00Z") => ({ ...r, startedAt });
+  const stop = reportedRefusalOf(notice, reading([99, 40, 0, 0]), "gemini", AT);
+  it("names the limit whose reset the message gives, though it reads under 100%", () => {
+    expect(stop).toEqual({ agentId: "antigravity", rateLimitType: "antigravity_gemini_5h", label: "5-hour · Gemini", resetsAt: FIVE_HOUR, at: AT, reported: { percent: 99 } });
+    expect(reportedRefusalOf({ resetsAt: WEEKLY }, reading([40, 99, 0, 0]), "gemini", AT)).toMatchObject({ label: "Weekly · Gemini", resetsAt: WEEKLY });
+  });
+  it("is the limit at 100% when the reading shows one", () => {
+    expect(reportedRefusalOf(notice, reading([99, 100, 0, 0]), "gemini", AT)).toEqual({ agentId: "antigravity", rateLimitType: "antigravity_gemini_weekly", label: "Weekly · Gemini", resetsAt: WEEKLY, at: AT });
+    // The Claude and GPT limits report no reset: the message's own is kept.
+    expect(reportedRefusalOf(notice, reading([0, 0, 100, 0]), "claude_gpt", AT)).toMatchObject({ label: "5-hour · Claude and GPT", resetsAt: notice.resetsAt });
+  });
+  it("names no limit when none has that reset or there is no reading, and keeps the message's reset", () => {
+    const unnamed = { agentId: "antigravity", label: "A usage limit", resetsAt: notice.resetsAt, at: AT, reported: {} };
+    expect(reportedRefusalOf(notice, undefined, "gemini", AT)).toEqual(unnamed);
+    expect(reportedRefusalOf(notice, reading([99, 40, 0, 0]), null, AT)).toEqual(unnamed);
+    expect(reportedRefusalOf({}, reading([99, 40, 0, 0]), "gemini", AT)).toEqual({ agentId: "antigravity", label: "A usage limit", at: AT, reported: {} });
+  });
+  it("holds the wait while the named limit still reads as it did, and schedules a reading a minute after its reset", () => {
+    expect(waitVerdict(at(reading([99, 40, 0, 0])), "gemini", stop)).toBe("no_usage_left");
+    expect(antigravityWaitSchedule(stop, at(reading([99, 40, 0, 0])), "gemini")).toEqual({ label: "5-hour · Gemini", at: "2026-12-17T18:01:00.000Z" });
+  });
+  it("ends at a reading after the reset, one that shows a new window, more usage left, or another account", () => {
+    expect(waitVerdict(at(reading([99, 40, 0, 0]), "2026-12-17T18:01:00Z"), "gemini", stop)).toBe("usage_left");
+    expect(waitVerdict(at(reading([99, 40, 0, 0]), "2026-12-17T18:00:30Z"), "gemini", stop)).toBe("no_usage_left");
+    expect(waitVerdict(at(reading([99, 40, 0, 0], ["2026-12-17T23:00:00Z", WEEKLY])), "gemini", stop)).toBe("usage_left");
+    expect(waitVerdict(at(reading([50, 40, 0, 0])), "gemini", stop)).toBe("usage_left");
+    expect(waitVerdict(at(reading([99, 40, 0, 0], undefined, { email: "robin@example.com" })), "gemini", { ...stop, account: { email: "sam@example.com" } })).toBe("usage_left");
+  });
+  it("goes on for the other limit of the pair at 100% after its own reset", () => {
+    expect(waitVerdict(at(reading([0, 100, 0, 0]), "2026-12-17T18:01:00Z"), "gemini", stop)).toBe("no_usage_left");
+  });
+  it("can't be decided before the reset when no limit was named, and keeps the message's reset", () => {
+    const unnamed = reportedRefusalOf(notice, undefined, "gemini", AT);
+    expect(waitVerdict(at(reading([99, 40, 0, 0])), "gemini", unnamed)).toBe("undecided");
+    expect(antigravityWaitSchedule(unnamed, at(reading([99, 40, 0, 0])), "gemini")).toEqual({ label: "A usage limit", at: "2026-12-17T18:01:04.000Z" });
+    expect(waitVerdict(at(reading([99, 40, 0, 0]), "2026-12-17T18:01:04Z"), "gemini", unnamed)).toBe("usage_left");
   });
 });

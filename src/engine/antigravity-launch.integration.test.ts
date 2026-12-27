@@ -251,6 +251,61 @@ describe("a phase on Antigravity CLI", () => {
     expect(h!.claudeCalls()).toEqual([]);
   }, 180_000);
 
+  it("waits when Antigravity says its quota is reached while its report still shows a little left, whatever AI credits read, and resumes by itself once the limit resets (AC-LIMIT-04)", async () => {
+    const config = { useG1Credits: undefined, toolPermission: "request-review" };
+    const engine = await onAntigravity([], { config });
+    const flag = join(h!.sandbox.root, "turn-ends");
+    // The 5-hour limit resets in four hours, as the message says; the report rounds down to 99% used until then.
+    const reset = new Date(Date.now() + 4 * 3_600_000);
+    const usage = (remaining: number, resetsAt: Date) => {
+      const report = usageWith({ "gemini-5h": remaining }) as { groups: { buckets: { id: string; reset_time?: string }[] }[] };
+      report.groups[0]!.buckets.find(bucket => bucket.id === "gemini-5h")!.reset_time = resetsAt.toISOString();
+      return report;
+    };
+    const quota = "⚠️ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h59m58s.";
+    agy.setSessions([{ turns: [[...unfinishedUntil(flag), { text: quota }], finishing] }]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => agy.prompts().length === 1, 60_000);
+    agy.setFacts(facts({ config, usage: usage(0.0057645, reset) }));
+    writeFileSync(flag, "");
+    await waitFor(() => engine.waitingPhaseKey() === "1", 60_000);
+    expect(session(engine).runs[0]!.limitRefusal).toMatchObject({ rateLimitType: "antigravity_gemini_5h", label: "5-hour · Gemini", resetsAt: reset.toISOString(), reported: { percent: expect.closeTo(99.42, 1) } });
+    // Another reading of the same 99% keeps waiting, and the screen shows the limit as used up until its reset.
+    await engine.readers.antigravity.refresh();
+    expect(engine.waitingPhaseKey()).toBe("1");
+    expect(agy.prompts()).toHaveLength(1);
+    const shown = buildSnapshot(engine);
+    expect(shown.waiting!.limit).toMatchObject({ label: "5-hour · Gemini", account: { percent: 100, atLimitUntil: reset.toISOString() }, automaticResume: { label: "5-hour · Gemini", at: new Date(reset.getTime() + 60_000).toISOString() } });
+    // Kiln says the limit is used up; Antigravity's message isn't shown as something the agent said.
+    expect(shown.work!.find(card => card.key === "1")!.said?.text ?? "").not.toContain("quota reached");
+    expect(engine.outputLines(session(engine)).find(line => line.text === quota)?.source).toBe("stderr");
+    // The limit's next window has begun: Kiln resumes the same conversation by itself.
+    agy.setFacts(facts({ config, usage: usage(1, new Date(reset.getTime() + 5 * 3_600_000)) }));
+    await engine.readers.antigravity.refresh();
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(session(engine).runs[1]).toMatchObject({ cause: "limit_resume" });
+    expect(agy.prompts()[1]).toMatchObject({ resumed: true });
+    expect(agy.prompts()[1]!.text).toContain("the 5-hour Gemini usage limit");
+  }, 180_000);
+
+  it("waits for the message's own reset when the quota message comes before an error and no limit has that reset, and resumes at once on another account (AC-LIMIT-04)", async () => {
+    const engine = await onAntigravity([], { usage: usageWith({ "gemini-5h": 0.0057645 }) });
+    agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { text: "⚠️ Individual quota reached. Resets in 2h." }, { error: { code: -32603, message: "stream closed" } }], finishing] }]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => engine.waitingPhaseKey() === "1", 60_000);
+    const refusal = session(engine).runs[0]!.limitRefusal!;
+    expect(refusal).toMatchObject({ label: "A usage limit", resetsAt: expect.any(String), reported: {} });
+    await engine.readers.antigravity.refresh();
+    expect(engine.waitingPhaseKey()).toBe("1");
+    expect(agy.prompts()).toHaveLength(1);
+    expect(buildSnapshot(engine).waiting!.limit.automaticResume).toEqual({ label: "A usage limit", at: new Date(Date.parse(refusal.resetsAt!) + 60_000).toISOString() });
+    // The message was about the account signed in then: one with usage left ends the wait.
+    agy.setFacts(facts({ signIn: { email: "robin@example.com", authMethod: "consumer" } }));
+    await engine.readers.antigravity.refresh();
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(session(engine).runs[1]).toMatchObject({ cause: "limit_resume" });
+  }, 120_000);
+
   it("names the other Gemini limit still at 100% on the waiting screen once the stopping limit's reset has passed (AC-LIMIT-04)", async () => {
     // The 5-hour limit's reset time has already passed while it still reads 100%, as a reading late after a reset can.
     const passed = (remaining: Parameters<typeof usageWith>[0]) => {
@@ -280,7 +335,8 @@ describe("a phase on Antigravity CLI", () => {
     const engine = await onAntigravity([]);
     const [flag, second, third] = ["turn-ends", "second-ends", "third-ends"].map(name => join(h!.sandbox.root, name));
     const refused = (until: string) => [{ waitForFile: until }, { error: { code: -32603, message: "RESOURCE_EXHAUSTED: quota" } }];
-    agy.setSessions([{ turns: [unfinishedUntil(flag!), refused(second!), refused(third!)] }]);
+    // The last refusal comes as Antigravity's own message, which is no response: it counts as refused again too.
+    agy.setSessions([{ turns: [unfinishedUntil(flag!), refused(second!), [{ waitForFile: third! }, { text: "⚠️ Individual quota reached. Resets in 4h7m34s." }]] }]);
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await waitFor(() => agy.prompts().length === 1, 60_000);
     agy.setFacts(facts({ usage: usageWith({ "gemini-5h": 0 }) }));

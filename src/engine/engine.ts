@@ -196,6 +196,7 @@ import {
   type AuditRecoveryTask,
   type PromptRepository,
 } from "../session/prompts.js";
+import { quotaNotice } from "../session/antigravity-quota.js";
 import { agentMessage, isModelResponse } from "../session/run-verdict.js";
 import type { OutputLine, PartialText, SessionOutputReader } from "../session/session-output.js";
 import { AgentActivity, type AgentActivityFacts } from "../session/agent-activity.js";
@@ -242,7 +243,7 @@ import { compareToMinimum } from "../agents/tooling-minimums.js";
 import { ANTIGRAVITY_ENV, readSkills, removeLeftoverReadings } from "../agents/antigravity.js";
 import { antigravityConversationExists, antigravityFolder, requireNoAntigravityTerminal } from "../agents/antigravity-conversation.js";
 import { antigravityInputEvidence, closeAntigravityGate, runAntigravitySession, SAVED_CONVERSATION_UNOPENED } from "../session/antigravity-session.js";
-import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, reportedRefusalOf, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
 import { commitsIn, firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
@@ -15315,6 +15316,7 @@ export class Engine {
     } catch (error) {
       if (this.commands.fault) throw error;
       state.reason = (error as Error).message;
+      if (session.agentId === "antigravity") await this.readAntigravityLimit(session, session.runs.length - 1, "not_done");
       if (!this.stopping) this.recordStop(key, "done_check", [{ name: "Prerequisite preparation", passed: false, facts: [state.reason] }], undefined, this.endedAtLimit(key));
       return { kind: "stopped" };
     } finally { this.lane.endedRun = undefined; this.checking = false; this.current = undefined; this.changed(); }
@@ -19047,11 +19049,12 @@ export class Engine {
   }
 
   /**
-   * Antigravity CLI reports no limit in its session, so a fresh usage reading decides why a turn
-   * ended (Kiln Antigravity CLI AC-LIMIT-04, "Reaching a Limit During Work"): taken when the turn
-   * ended in an error (`ended`), or ended normally with the activity not done (`not_done`), once
-   * for a run. A counted limit at 100% makes the run a usage-limit stop. With AI credits on or
-   * unknown a normal end is never one, and a reading that fails leaves an ordinary failed session.
+   * Decides whether a used-up limit ended an Antigravity CLI turn (Kiln Antigravity CLI AC-LIMIT-04,
+   * "Reaching a Limit During Work"), with a fresh usage reading: taken when the turn ended in an
+   * error (`ended`), or ended normally with the activity not done (`not_done`), once for a run.
+   * Antigravity's own quota message makes the run a usage-limit stop whatever the reading says.
+   * Without one, a counted limit at 100% does; with AI credits on or unknown a normal end is then
+   * never one, and a reading that fails leaves an ordinary failed session.
    */
   private async readAntigravityLimit(session: SessionRecord, runIndex: number, when: "ended" | "not_done"): Promise<void> {
     const run = session.runs[runIndex];
@@ -19064,20 +19067,22 @@ export class Engine {
     await reader.refresh();
     // A reading already under way when the turn ended says nothing about it: one taken after it is read.
     if (reader.accountAttempt && Date.parse(reader.accountAttempt.account.startedAt) < Date.parse(run.endedAt)) await reader.refresh();
-    const reading = reader.accountAttempt?.account;
+    const latest = reader.accountAttempt?.account;
     if (this.stopping) { delete facts.limitRead; return; }
-    if (reading && Date.parse(reading.startedAt) >= Date.parse(run.endedAt)) {
-      this.recordAntigravityGroup(session, reading);
-      const refusal = when === "ended" || normalEndCanBeLimit(reading) ? limitRefusalOf(reading, session.antigravity?.group, run.endedAt) : undefined;
-      if (refusal) run.limitRefusal = { ...refusal, ...(reading.email ? { account: { email: reading.email } } : {}) };
-    }
+    const reading = latest && Date.parse(latest.startedAt) >= Date.parse(run.endedAt) ? latest : undefined;
+    if (reading) this.recordAntigravityGroup(session, reading);
+    const group = session.antigravity?.group;
+    const notice = facts.quotaNotice ?? quotaNotice(run.result?.text, run.endedAt);
+    const refusal = notice ? reportedRefusalOf(notice, reading, group, run.endedAt)
+      : reading && (when === "ended" || normalEndCanBeLimit(reading)) ? limitRefusalOf(reading, group, run.endedAt) : undefined;
+    if (refusal) run.limitRefusal = { ...refusal, ...(reading?.email ? { account: { email: reading.email } } : {}) };
     writeSessionRecord(this.stateDirectory, session);
   }
 
   /**
    * A reading of Antigravity CLI's account during a wait or a usage-limit stop ("The wait"): the
-   * wait resumes at the first reading taken after the stop that shows neither counted limit at
-   * 100%. One that fails can't decide, and follows the rule for the other agents' readings: it
+   * wait resumes at the first reading taken after the stop that shows usage left on both counted
+   * limits (`waitVerdict`). One that fails can't decide, and follows the rule for the other agents' readings: it
    * resumes past the reset, and goes to Needs you when there is no reset and it is the wait's first.
    */
   private antigravityReadingArrived(reading: AgentAccount): void {
@@ -19098,7 +19103,7 @@ export class Engine {
     const first = watch.readings === 0;
     watch.readings++;
     this.armResetReading();
-    const verdict = waitVerdict(reading, found.session.antigravity?.group);
+    const verdict = waitVerdict(reading, found.session.antigravity?.group, found.refusal);
     if (verdict === "no_usage_left") return;
     const reset = found.refusal.resetsAt;
     const resetPassed = reset !== undefined && this.now().getTime() >= Date.parse(reset) + RESET_BUFFER_MS;

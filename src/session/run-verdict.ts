@@ -4,6 +4,7 @@
 // detected. Both facts belong to the one run, never to the session as a whole.
 
 import type { SessionRecord, SessionRun } from "../state/records.js";
+import { withoutQuotaNotice } from "./antigravity-quota.js";
 import { UNREAD_QUESTION } from "./session-question.js";
 import type { StreamEvent } from "./session-output.js";
 
@@ -59,9 +60,11 @@ const KILN_WORDED = new Set(["cursor_stop", "antigravity_stop"]);
 export function agentMessage(run: Pick<SessionRun, "result" | "limitRefusal" | "codex" | "cursor" | "antigravity"> | undefined): string | undefined {
   const { result } = run ?? {};
   if (!run || !result) return undefined;
-  if (KILN_WORDED.has(result.subtype)) return result.agentText?.trim() ? result.agentText : undefined;
+  // Antigravity's quota message is nothing the agent said once the run is a usage-limit stop: Kiln's own words say it.
+  const own = (text: string) => run.antigravity && run.limitRefusal ? withoutQuotaNotice(text) : text;
+  if (KILN_WORDED.has(result.subtype)) return result.agentText?.trim() && own(result.agentText).trim() ? own(result.agentText) : undefined;
   if (!result.text?.trim()) return undefined;
   if ((run.limitRefusal || result.subtype === "success") && result.isError && !run.codex && !run.cursor && !run.antigravity) return undefined;
   if (run.antigravity && (result.isError && result.text === run.antigravity.turnError || result.text === UNREAD_QUESTION)) return undefined;
-  return result.text;
+  return own(result.text).trim() ? own(result.text) : undefined;
 }

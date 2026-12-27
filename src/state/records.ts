@@ -255,6 +255,11 @@ export interface LimitRefusal {
   resetsAt?: string;
   at: string;
   account?: AccountIdentity;
+  /**
+   * Antigravity CLI's own quota message made this stop, while its usage report still showed a little
+   * left; `percent` is what the named limit read then (Kiln Antigravity CLI, "Reaching a Limit During Work").
+   */
+  reported?: { percent?: number };
 }
 
 /** A phase's facts in one repository: where its commits start, and what its Done recorded. */
@@ -664,6 +669,8 @@ export interface AntigravityRunFacts {
   question?: true;
   /** The usage reading that decides why the turn ended was taken ("Reaching a Limit During Work"); once for a run. */
   limitRead?: true;
+  /** The run ended on Antigravity's own message that a limit is used up, with the reset it gave ("Reaching a Limit During Work"). */
+  quotaNotice?: { at: string; resetsAt?: string };
   /** A turn ended in an error, or normally: what the fresh usage reading decides a limit stop from ("Reaching a Limit During Work"). */
   turnError?: string;
   /**
