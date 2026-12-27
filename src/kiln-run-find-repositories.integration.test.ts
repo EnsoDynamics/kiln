@@ -7,7 +7,7 @@ import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // Real git throughout, a temporary home folder, origins reached as github.com through an SSH stand-in.
 
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Snapshot } from "./engine/snapshot.js";
@@ -121,7 +121,7 @@ async function connectOnce(address: string, token: string): Promise<Snapshot> {
 
 const snapshotOf = async (address: string, token: string) => (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
 /**
- * Waits until no field check runs. A reload starts none while one runs, and the running one shows what it read
+ * Waits until no field check runs. A reload starts none while one reads the same repositories, and the running one shows what it read
  * when it began, so a test changes what Kiln will find, or reads what a reload found, only once the page has settled.
  * It can be awaited straight after a reload: the server marks that reload's check as running before it sends the first snapshot.
  */
@@ -257,6 +257,20 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(readRememberedLocation(f.env, "acme-labs/storefront")).toMatchObject({ kind: "remembered", location: { folder: copy } });
     expect((readRememberedLocation(f.env, "acme-labs/storefront") as { location: { answeredAt: string } }).location.answeredAt >= answeredBefore).toBe(true);
     expect((await snapshotOf(address, token)).repositories[2]).toMatchObject({ checkoutFolder: displayPath(copy), located: "answer" });
+    // Its folder gone, neither Change nor a press of Start waits for a check to give the command that clones it (Kiln Start the Build Repositories AC-SAME-01).
+    await checksSettled(address, token);
+    const cloned = async () => (await snapshotOf(address, token)).repositories[2]!.question?.clone?.command;
+    renameSync(copy, `${copy}-away`);
+    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { reason: "Tell Kiln where acme-labs/storefront is to start." } });
+    expect(await cloned()).toMatch(/^git clone .*acme-labs\/storefront/);
+    renameSync(`${copy}-away`, copy);
+    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: copy })).toMatchObject({ status: 200 });
+    await checksSettled(address, token);
+    renameSync(copy, `${copy}-away`);
+    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toMatchObject({ status: 200 });
+    expect(await cloned()).toMatch(/^git clone .*acme-labs\/storefront/);
+    renameSync(`${copy}-away`, copy);
+    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: copy })).toMatchObject({ status: 200 });
     // Changed back to the first folder for the rest of the run.
     expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toMatchObject({ status: 200 });
     expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toMatchObject({ status: 200 });
@@ -456,7 +470,8 @@ describe("kiln run on a plan that names repositories by their address path", () 
     await connectOnce(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")!.checkoutFolder === undefined, 30_000);
 
-    // The failed check is reported, and nothing about the repository Kiln would ask about.
+    // The failed check is reported, and the question about the repository waits.
+    await checksSettled(address, token);
     let snapshot = await snapshotOf(address, token);
     expect(snapshot.feature.state).toBe("not_started");
     expect(snapshot.documents!.checksFailed).toBe(true);
@@ -464,6 +479,10 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.find((row) => row.name === "storefront")).toMatchObject({ addressPath: "acme-labs/storefront" });
     expect(snapshot.repositories.some((row) => row.question !== undefined)).toBe(false);
+    // It still counts on the card, whose link leads to a row that says when Kiln asks (Kiln Start the Build Repositories AC-SAME-01).
+    expect(snapshot.start!.repositories).toEqual({ line: "2, and Kiln can’t find 1 of them", checking: false });
+    expect(snapshot.start!.holds).toContainEqual(expect.objectContaining({ repository: "storefront", text: "Tell Kiln where acme-labs/storefront is, or clone it." }));
+    expect(snapshot.repositories.find((row) => row.name === "storefront")!.needs).toMatchObject([{ kind: "where", detail: "Kiln asks where its checkout is once the start checks pass." }]);
     expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
     expect(snapshot.settings.startCheckFailures).toEqual([expect.stringContaining("notes.md")]);
     // An answer waits too.

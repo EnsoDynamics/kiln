@@ -248,15 +248,16 @@ const listedRepositories = ({ repositories }: Snapshot): readonly RepositoryRow[
  *
  *   repositoriesStand(rows)  // "3 from develop, 1 from main"
  *   repositoriesStand(rows, { existingBranch: true })  // "All 4 merge into develop"
+ *   repositoriesStand(rows.map(row => ({ ...row, unread: true })))  // "4, and Kiln hasn’t checked them yet"
  */
-export function repositoriesStand(rows: readonly (Pick<RepositoryRow, "baseBranch" | "needs"> & { question?: { field?: string } })[], { checking, existingBranch = false }: { checking?: number; existingBranch?: boolean } = {}): string {
+export function repositoriesStand(rows: readonly (Pick<RepositoryRow, "baseBranch" | "needs" | "unread"> & { question?: { field?: string } })[], { checking, existingBranch = false }: { checking?: number; existingBranch?: boolean } = {}): string {
   const needing = rows.filter(row => row.needs?.length);
-  // One without a base branch, and with nothing said of that, hasn't been read yet.
-  if (checking !== undefined || rows.some(row => row.baseBranch === "" && !row.needs?.length)) return `Checking ${checking ?? rows.length} repositories…`;
+  if (checking !== undefined) return `Checking ${checking} repositories…`;
   if (needing.length) {
     return needing.every(row => row.question?.field === undefined && row.needs!.every(need => need.kind === "where")) ? `${rows.length}, and Kiln can’t find ${needing.length} of them`
       : `${rows.length}, and ${needing.length} ${needing.length === 1 ? "needs" : "need"} an answer`;
   }
+  if (rows.some(row => row.unread)) return `${rows.length}, and Kiln hasn’t checked them yet`;
   const bases = new Map<string, number>();
   for (const { baseBranch } of rows) bases.set(baseBranch, (bases.get(baseBranch) ?? 0) + 1);
   if (bases.size > 1) return [...bases].map(([base, number]) => `${number} ${existingBranch ? "into" : "from"} ${base}`).join(", ");
@@ -307,6 +308,8 @@ function builtLine(plan: NonNullable<NonNullable<Snapshot["documents"]>["plan"]>
 const FIELD_NAMES: Record<string, string> = { workspaceFolder: "Workspace folder", worktreePath: "Worktree", featureBranch: "Feature branch", baseBranch: "Base branch" };
 /** The start checks' line for the phase documents, which the missing phase plan already says. */
 const NO_PHASE_DOCUMENTS = "phase-*.md phase documents";
+/** Whether a check's line only says that there are no phase documents, as the plan's own reading does. */
+export const saysNoPhaseDocuments = (text: string): boolean => text.startsWith("No phase documents") || text.endsWith(NO_PHASE_DOCUMENTS);
 const NO_PHASE_PLAN = "The requirements finished without a phase plan. Kiln builds only from phase documents.";
 const ended = (text: string) => /[.!?…]$/.test(text) ? text : `${text}.`;
 const needed = (agent: AgentView) => agent.neededBy.activities.length > 0 || agent.neededBy.fallbackOnly;
@@ -318,7 +321,8 @@ const needed = (agent: AgentView) => agent.neededBy.activities.length > 0 || age
 export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   const { settings, settingsRows, documents, requirements, repositories, exit } = snapshot;
   const holds: StartHold[] = [];
-  const add = (hold: StartHold) => { if (!holds.some(one => one.text === hold.text)) holds.push(hold); };
+  // Two repositories can need the same thing, and each has a row of its own to settle it in.
+  const add = (hold: StartHold) => { if (!holds.some(one => one.text === hold.text && (hold.repository === undefined || one.repository === hold.repository))) holds.push(hold); };
   if (exit?.holds) add({ key: "exit", text: exit.holds });
   if (from === "early_review") {
     for (const text of requirements?.review?.branchProblems ?? []) add({ key: "branch", text, settle: { checkAgain: true } });
@@ -328,7 +332,7 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   if (from === "final_review") {
     const build = requirements?.build;
     if (build?.noPhasePlan) add({ key: "phase_plan", text: NO_PHASE_PLAN, settle: { tab: "review" } });
-    for (const text of build?.checksFailed ?? []) if (!build?.noPhasePlan || !text.startsWith("No phase documents") && !text.endsWith(NO_PHASE_DOCUMENTS)) add({ key: "check", text: ended(text), check: true, settle: { checkAgain: true } });
+    for (const text of build?.checksFailed ?? []) if (!build?.noPhasePlan || !saysNoPhaseDocuments(text)) add({ key: "check", text: ended(text), check: true, settle: { checkAgain: true } });
     for (const hold of repositoryHolds(listedRepositories(snapshot))) add(hold);
     if (build?.reviewStale) add({ key: "review", text: build.reviewStale, settle: { tab: "review" } });
     for (const text of [build?.routeHold, ...build?.otherHolds ?? []]) {

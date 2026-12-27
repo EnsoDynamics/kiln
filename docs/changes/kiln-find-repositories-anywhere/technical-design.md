@@ -136,7 +136,7 @@ No count or time limit is set beyond these. A count-only walk of one home folder
 ## Asking Before Start (AC-ASK-01, AC-ASK-02, AC-SEE-01, AC-SEE-02)
 
 Replaces in part: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Settings before Start (a repository's row can ask, and shows its address path and checkout); §Command line (the summary line)
-Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Repository Check (the final review asks too, and there the question gives the clone command).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Repository Check and §The Start Card (the final review asks too, and there the question gives the clone command; while another start check fails, the question is held, but the start card still counts it and links to its row).
 
 The start checks return, for each named repository, either its checkout or its question. When any other check fails, Kiln reports those failures as today, in the terminal or, after a reset, on Documents found, and says nothing about questions. Otherwise Kiln opens Documents found.
 

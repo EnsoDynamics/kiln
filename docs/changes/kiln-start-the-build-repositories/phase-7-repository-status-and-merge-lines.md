@@ -1,5 +1,7 @@
 # Phase 7: Keep the start card, merge settings and terminal status true in every state
 
+**Closed:** 2026-12-27
+
 **Added by delivery audit:** 2026-12-27, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md
 **Technical design:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md — “The Start Card”, “Permissions to Merge” and “Command Line”

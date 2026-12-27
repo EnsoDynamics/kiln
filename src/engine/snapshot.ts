@@ -88,7 +88,7 @@ import { baseSetAt, phasesNaming, questionNeed, unreachedName, type RepositoryNe
 import type { BaseSet } from "./setting-rows.js";
 import type { OwnStep, RefusedAction, SavedQuestion } from "../state/records.js";
 import type { HomeView } from "../home/home-link.js";
-import { sameAddressPath } from "../plan/repository-names.js";
+import { lastPart, sameAddressPath } from "../plan/repository-names.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
@@ -455,6 +455,8 @@ export interface RepositoryRow {
   phases?: string[];
   /** At the final review: everything it needs before the build can start (Kiln Start the Build Repositories AC-HOLD-01). */
   needs?: RepositoryNeed[];
+  /** No check has read it yet, so nothing says whether it needs anything. */
+  unread?: true;
   /** At the final review, once its base branch is fixed: when that was (Kiln Start the Build Repositories AC-LIST-03). */
   baseSet?: BaseSet;
 }
@@ -1423,8 +1425,14 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   for (const row of snapshot.settingsRows.rows) {
     const change = row.key === "pull_request" ? record.autoMergeEndedBy : row.key === "early_merges" ? record.earlyMergesEndedBy : undefined;
     if (!change || row.value) continue;
-    const label = snapshot.repositories.find(one => one.addressPath && sameAddressPath(one.addressPath, change.address))?.label ?? change.address;
-    row.endedBy = { branch: change.branch, ...(snapshot.repositories.length > 1 ? { label } : {}) };
+    const { address, branch } = change;
+    const { mergeBranches } = snapshot.settingsRows;
+    // Only a PRD in one repository is named as itself: the one whose base changed may have left the plan since, or not be listed for now.
+    const own = sameAddressPath(address, record.repository.github) && snapshot.repositories.length < 2 && mergeBranches.length < 2;
+    const label = snapshot.repositories.find(one => one.addressPath && sameAddressPath(one.addressPath, address))?.label
+      ?? mergeBranches.find(one => one.target?.repository === `github.com/${address}`.toLowerCase())?.label
+      ?? (address.includes("/") ? labelAmong({ shortName: lastPart(address), addressPath: address }, engine.labelSet()) : address);
+    row.endedBy = { branch, ...(own ? {} : { label }) };
   }
   if (state === "final_review" && engine.finalStartReport && record.prdDirectory) {
     snapshot.documents = startCheckDocuments(join(engine.worktreePath, record.prdDirectory), engine.paths.folderName,
@@ -2910,6 +2918,9 @@ function repositoryDetails(engine: Engine, key: string, facts: { repositories: R
   return rows;
 }
 
+/** Under a repository Kiln would ask about, while a start check fails on a page a reset built. */
+const QUESTION_HELD = "Kiln asks where its checkout is once the start checks pass.";
+
 /** The PRD's repositories as rows: before Start the planned list with its bases and messages, and each row that asks; after it the set-up entries. */
 function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
   if (engine.buildRepositories.length > 1) return engine.buildRepositories.map((row) => buildRepositoryRow(engine, row));
@@ -2970,16 +2981,20 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
     rows.splice(at === -1 ? rows.length : at, 0, asking);
   }
   if (multi && !engine.requirementsOpen) {
-    for (const name of engine.missingStartRepositories) {
-      const text = engine.startCheckFailures.find(line => line.includes(name)) ?? `Kiln couldn’t find ${name}.`;
+    for (const { name, problem: text } of engine.missingStartRepositories) {
       rows.push({ name: unreachedName(name, rows), label: name, kind: "named", fixed: true, baseBranch: "", worktreePath: "", fieldErrors: {}, needs: [{ kind: "other", text, detail: text }] });
     }
+    const checkouts = new Map(repositories.map(one => [one.name, one.mainCheckoutPath]));
     for (const row of rows) {
       if (row.needs) continue;
-      const question = row.question;
+      const asking = engine.locatingRepositories.find(one => one.name === row.name)?.question;
       const message = row.fieldErrors.baseBranch;
-      row.needs = question ? [questionNeed(question)]
-        : message ? [{ kind: message.startsWith("Couldn’t reach origin") ? "origin" : "base", text: `${row.label}${row.fixed ? "" : "’s base branch"}: ${message}` }] : [];
+      const unread = row.kind === "prd" ? engine.prdOriginUnread : undefined;
+      // What a held question asks still counts, and its row says when it is asked (Kiln Start the Build Repositories AC-SAME-01).
+      row.needs = asking ? [{ ...questionNeed(asking), ...(held ? { detail: QUESTION_HELD } : {}) }]
+        : [...(message ? [{ kind: message.startsWith("Couldn’t reach origin") ? "origin" as const : "base" as const, text: `${row.label}${row.fixed ? "" : "’s base branch"}: ${message}` }] : []),
+          ...(unread ? [{ kind: "origin" as const, text: `${row.label}: ${unread}`, detail: unread }] : [])];
+      if (!row.needs.length && !engine.startRepositoriesRead.has(checkouts.get(row.name)!)) row.unread = true;
     }
   }
   return rows;
@@ -3004,6 +3019,7 @@ function buildRepositoryRow(engine: Engine, row: ReviewRepository): RepositoryRo
     fieldErrors: {},
     phases: phasesNaming(engine.buildPhases, row),
     needs: row.needs,
+    ...(row.unread ? { unread: true as const } : {}),
   };
 }
 

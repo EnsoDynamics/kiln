@@ -64,7 +64,7 @@ import { branchAcceptanceProblem, notOfferedLine, offerPreview, pressedOffer, re
 import { setUpExistingBranch } from "./existing-branch-setup.js";
 import { addCountedAudits, captureCountedAudits, countedWithin, handRunAt, type CapturedAudit, type CountedByHand } from "./counted-audits.js";
 import { openPullRequest } from "./start-from.js";
-import { startButtonOf } from "./start-card.js";
+import { saysNoPhaseDocuments, startButtonOf } from "./start-card.js";
 import { ControlFailure } from "../control/result.js";
 import { checkFolders, checkedEntries, type FolderCheck } from "./folder-check.js";
 import { gatherFolderFacts, type FolderMissingView } from "./folder-facts.js";
@@ -77,7 +77,7 @@ import { resolve } from "node:path";
 import { heldBy, heldIn, instructionWords, settlesItself, type HeldBy, type InstructionOrigin } from "../control/held-instruction.js";
 import { CommandJournal, ACTIONS, ONE_PHASE_ACTIONS, instructionPhase, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView, type InstructionScope, type ResumedPhases } from "../control/commands.js";
 import { earlierRequirements, finishedRun, newPhasesStanding, worksAgain, requirementsStanding, settingMoments } from "./setting-moments.js";
-import { SettingsTab, rowsNamed } from "./settings-tab.js";
+import { SettingsTab, rowsNamed, settingValues } from "./settings-tab.js";
 import { BASE_SET, type SettingMoments, type SettingRowKey } from "./setting-rows.js";
 import { SETTINGS_DEFAULTS_FILE } from "../state/settings-defaults.js";
 import { CompletionCheckUnavailable, RecoveryStateWriteFailed, sameRecoveryTarget, validRecoveryTarget, type PhaseRecoveryTarget, type PhaseRecoveryView, type PhaseRecoveryOutcome, type PhaseRecoveryCode } from "./phase-recovery.js";
@@ -257,7 +257,7 @@ import { addToWorkspace, bringCurrent, makeWorkspace, readWorkspaceState, refusa
 import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, completedScopeSource, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
 import { closedLeaves, hasPhaseDocuments, judgedPhase, nextLeaf, phaseFilesIn, planFromFiles, readablePhaseFiles, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
-import { besideAddressPath, pendingRepositories, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories } from "./plan-repositories.js";
+import { besideAddressPath, pendingRepositories, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories, type UnusableName } from "./plan-repositories.js";
 import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
 import { planStopFact, requestRefusal, savedQuestion, stopNowAsks, withQuestion } from "./stop-questions.js";
 import type { OwnStep, SavedQuestion } from "../state/records.js";
@@ -1128,6 +1128,7 @@ export class Engine {
     this.settingsTab.follow();
     this.stopsNameOwnModels();
     this.record.controlEpoch = this.controlEpoch;
+    if (this.record.startedAt === undefined) this.rememberReached(options.named ?? []);
     this.save();
     if (this.record.liveControl) this.watchTakeover();
     if (this.antigravityInstalled) removeLeftoverReadings();
@@ -1136,8 +1137,8 @@ export class Engine {
     void this.refreshBilling().catch(() => this.changed());
     // The plan read starts when `kiln run` starts (AC-PLAN-03); Start never waits for it (AC-PLAN-05).
     this.followNamedRepositories();
-    // Opened again at the final review, Kiln reads the build's repositories before the person can start it (Kiln Start the Build Repositories AC-HOLD-04).
-    if (this.buildStage === "review" && this.buildUsesSeveral) void this.readFinalStartChecks();
+    // Opened again at the final review, Kiln reads the build's repositories before the person can start it (Kiln Start the Build Repositories AC-HOLD-04); while feedback is worked in too, so the terminal's status can say what each needs with no page open (AC-CLI-01).
+    if (this.buildUsesSeveral) void this.readFinalStartChecks();
     if (this.requirementsOpen) { this.watchRequirementsPlan(); queueMicrotask(() => void this.refreshRequirementsPlan().catch(() => this.changed())); }
     else if (this.record.startedAt === undefined) { this.watchRequirementsPlan(); queueMicrotask(() => void this.readFinishedRequirementsPlan().catch(() => this.changed())); }
   }
@@ -1731,7 +1732,12 @@ export class Engine {
         const problem = plan && !plan.ok ? plan.problem : undefined;
         const repositories = this.repositoriesHold();
         // What a repository needs is said beside whatever else holds the start, as the card says both (Kiln Start the Build Repositories AC-CLI-02).
-        if (repositories !== undefined) return this.reviewRepositories.waiting ? problem ?? repositories : [...(problem === undefined ? this.finalStartProblems : [problem]), repositories, ...(this.finalPagesStale ? [this.finalPagesStale] : []), ...this.buildRouteHolds()].join("\n");
+        if (this.reviewRepositories.waiting && repositories !== undefined) return problem ?? repositories;
+        if (this.buildUsesSeveral) {
+          const failed = this.finalStartProblems.filter(text => problem === undefined || !saysNoPhaseDocuments(problem) || !saysNoPhaseDocuments(text));
+          const holding = [problem, ...failed, repositories, this.finalPagesStale, ...this.buildRouteHolds()].filter(one => one !== undefined);
+          if (holding.length) return [...new Set(holding)].join("\n");
+        }
         return problem ?? this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once the run has started." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
       "take-over": this.liveView()?.reason ?? (this.sessionOpening ? SESSION_OPENING : preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit."),
@@ -8788,7 +8794,7 @@ export class Engine {
       // A page drawn before Kiln asked about a repository's checkout, or lost its folder, can still change its base; one with no address goes by its name.
       const address = this.buildStage ? this.reviewRepositories.rows.find(row => row.name === name)?.addressPath
         : this.plannedRepositories.find(one => one.name === name)?.github ?? this.locatingRepositories.find(row => row.name === name)?.addressPath;
-      add(address ?? name, settings.bases[name], branch);
+      add(address ?? Object.values(this.record.reachedNames ?? {}).find(one => one.name === name)?.address ?? name, settings.bases[name], branch);
     }
     return changed;
   }
@@ -8806,7 +8812,8 @@ export class Engine {
       }
       if (this.withdrawEarlyMerges(target => change.address.includes("/") ? target.repository === `github.com/${change.address}`.toLowerCase() : !listed.has(target.repository))) {
         ended.add("early_merges");
-        record.earlyMergesEndedBy = change;
+        // While other repositories keep theirs the setting is still on, so this change didn't turn it off.
+        if (!settingValues(record).earlyMerges) record.earlyMergesEndedBy = change;
       } else if (record.earlyMergesEndedBy) record.earlyMergesEndedBy = change;
     }
     return [...ended];
@@ -8957,7 +8964,13 @@ export class Engine {
       return { label, ...(target ? { target } : {}), covered: !!target && (every || allowed.some(one => mergeTargetKey(one) === mergeTargetKey(target))), setUp };
     };
     const review = this.buildRepositories;
-    if (review.length) return review.map(row => branch(row.label, row.addressPath ?? "", row.baseBranch, row.setUp));
+    if (review.length) {
+      const listed = review.flatMap(row => row.addressPath ?? []);
+      return review.map(row => {
+        const last = row.addressPath === undefined ? this.lastReached(row.written[0]!, listed) : undefined;
+        return branch(row.label, row.addressPath ?? last?.github ?? "", last?.baseBranch ?? row.baseBranch, row.setUp);
+      });
+    }
     // While Start sets the run up, every repository it is adding is one, set up already or not.
     const own = record.setupCompletedAt === undefined ? record.repositories.filter(entry => entry.setupCompletedAt !== undefined || entry.baseCommit !== undefined) : this.everySetUpRepository;
     if (started) {
@@ -8987,13 +9000,41 @@ export class Engine {
       ...this.plannedRepositories.map(repo => branch(this.labelOf(repo.name), repo.github, baseFor(repo, record.settings, this.workspaceFixed) || (existing?.repositories.find(one => one.name === repo.name)?.baseBranch ?? ""), false)),
       // One whose checkout is being changed keeps its saved base; one never found has none.
       ...this.locatingRepositories.map(row => branch(labelAmong({ shortName: row.shortName, addressPath: row.addressPath }, this.labelSet()), row.addressPath, record.settings.bases[row.name] ?? "", false)),
-      ...(existing ? existing.unusable ?? [] : this.unusableRepositories).map(name => branch(name, name, "", false)),
+      ...this.missingStartRepositories.map(({ name }) => { const last = this.unreachedBase(name, [...this.plannedRepositories.map(one => one.github), ...this.locatingRepositories.map(one => one.addressPath)]); return branch(name, last.github, last.baseBranch, false); }),
     ];
   }
 
+  /** Keeps which repository each name reached, for a later read in which the name reaches nothing. */
+  private rememberReached(rows: readonly { written: readonly string[]; name: string; address: string }[] | readonly NamedRepositoryRow[]): boolean {
+    const before = JSON.stringify(this.record.reachedNames);
+    for (const row of rows) {
+      const address = "address" in row ? row.address : row.found?.github ?? row.addressPath;
+      for (const written of row.written) if (written !== this.paths.repositoryName) (this.record.reachedNames ??= {})[written] = { name: row.name, address };
+    }
+    return JSON.stringify(this.record.reachedNames) !== before;
+  }
+
+  /**
+   * The repository a name on the plan last reached, while it reaches nothing, with the base branch
+   * still saved for it: once its folder is back, that is the branch a merge there goes into (Kiln
+   * Start the Build Repositories AC-MERGE-01). None where one of `listed`, by address, is it already.
+   *
+   *   this.lastReached("returns-api", [])  // { github: "acme/returns-api", baseBranch: "main" }
+   */
+  private lastReached(written: string, listed: readonly string[]): { github: string; baseBranch: string } | undefined {
+    const known = this.record.reachedNames?.[written];
+    if (!known || listed.some(address => sameAddressPath(address, known.address))) return undefined;
+    const { bases } = this.record.settings;
+    const baseBranch = this.record.startedAt !== undefined ? this.reviewRepositories.chosenBase(known.address)
+      : [...this.plannedRepositories, ...this.locatingRepositories].some(one => one.name === known.name) ? undefined : bases[known.name];
+    return baseBranch ? { github: known.address, baseBranch } : undefined;
+  }
+  /** The same as the merge questions name it: by the name alone, with no branch, where Kiln has none saved. */
+  private unreachedBase(name: string, listed: readonly string[] = []): NamedBase { return { label: name, ...(this.lastReached(name, listed) ?? { github: name, baseBranch: "" }) }; }
+
   /** From the moment the phases are planned until all are built: each repository the plan names that isn't set up yet, with the base branch Kiln would add it on, empty when its checkout or origin can't be read. */
   private namedNotSetUp: NamedBase[] = [];
-  private async readNamedNotSetUp(rows: readonly NamedRepositoryRow[], unusable: readonly string[], from?: string): Promise<void> {
+  private async readNamedNotSetUp(rows: readonly NamedRepositoryRow[], unusable: readonly UnusableName[], from?: string): Promise<void> {
     const rest = rows.filter(row => !this.everySetUpRepository.some(entry => sameAddressPath(entry.github, row.found?.github ?? row.addressPath)));
     const named = await Promise.all(rest.map(async row => {
       const origin = row.found ? await originBranches(this.git, row.found.mainCheckoutPath) : undefined;
@@ -9001,7 +9042,7 @@ export class Engine {
     }));
     // The plan changed again while this was read: the later read is the one that counts.
     if (from !== undefined && from !== this.namedReadFrom) return;
-    this.namedNotSetUp = [...named, ...unusable.map(name => ({ label: name, github: name, baseBranch: "" }))];
+    this.namedNotSetUp = [...named, ...unusable.map(({ name }) => this.unreachedBase(name))];
     this.readUnreadBasesLater();
   }
 
@@ -9075,13 +9116,13 @@ export class Engine {
     void resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, say: line => this.repositoryLine(line) })
       .then(result => this.readNamedNotSetUp(result.named, result.unusable, from))
       // Where they can't be looked up, the questions still name them, without a base.
-      .catch(() => { if (from === this.namedReadFrom) { this.namedNotSetUp = names.map(({ name }) => ({ label: name, github: name, baseBranch: "" })); this.lookUpNamedLater(); } })
+      .catch(() => { if (from === this.namedReadFrom) { this.namedNotSetUp = names.map(({ name }) => this.unreachedBase(name)); this.lookUpNamedLater(); } })
       .then(() => this.changed());
   }
 
   /** The final review's rows not set up yet, as the merge questions name them. */
   private notSetUp(rows: readonly ReviewRepository[]): NamedBase[] {
-    return rows.filter(row => !row.setUp).map((row): NamedBase => row.addressPath === undefined ? { label: row.label, github: row.label, baseBranch: "" }
+    return rows.filter(row => !row.setUp).map((row): NamedBase => row.addressPath === undefined ? { ...this.unreachedBase(row.written[0]!, rows.flatMap(one => one.addressPath ?? [])), label: row.label }
       : { label: shortNameOf(row), shortName: shortNameOf(row), github: row.addressPath, baseBranch: row.baseBranch });
   }
 
@@ -13201,6 +13242,12 @@ export class Engine {
     if (JSON.stringify(names) === this.reviewNamesChecked || !names.length && !requirements.repositories) return;
     requirements.reviewedPhases = reviewedPhases(plan.plan.phases);
   }
+  /** The stages go on from a review. A check still running began by reading the plan, which a session may now be rewriting, so one that reads only what was reviewed replaces it (AC-LIST-01). */
+  private leaveReview(state: { phase: string }): void {
+    this.keepReviewedPhases();
+    state.phase = "stages";
+    if (this.reviewRepositories.busy) void this.readFinalStartChecks();
+  }
 
   /** The build uses more than the PRD's repository, as far as Kiln knows before reading them. */
   private get buildUsesSeveral(): boolean {
@@ -13279,7 +13326,10 @@ export class Engine {
       const reached = await resolvePlanRepositories({ git, env: this.options.env, prd, entries: this.record.repositories, phases, changing, ...(listed ? { listed } : {}), say: line => this.repositoryLine(line), said: this.repositoryLinesSaid });
       if (reached.unnamed) return () => {};
       const rows = await checkRepositories(inputFor(reached));
-      return () => this.reviewRepositories.take(rows, reached.kept, kept);
+      return () => {
+        if (this.rememberReached(rows.flatMap(row => row.addressPath === undefined ? [] : [{ written: row.written, name: row.name, address: row.addressPath }]))) this.save();
+        this.reviewRepositories.take(rows, reached.kept, kept);
+      };
     }
     const dir = this.record.prdDirectory!;
     const location = await resolvePrdPath(join(this.worktreePath, dir), this.worktreePath, this.git.git, this.git.env);
@@ -13306,10 +13356,11 @@ export class Engine {
           const present = new Set([prd.github, ...(rows ?? []).flatMap(row => row.addressPath ?? [])].map(address => `github.com/${address}`.toLowerCase()));
           if (this.withdrawEarlyMerges(target => !present.has(target.repository))) this.save();
         }
+        if (this.rememberReached((rows ?? []).flatMap(row => row.addressPath === undefined ? [] : [{ written: row.written, name: row.name, address: row.addressPath }]))) this.save();
         this.reviewRepositories.take(rows ?? [], input.reached.kept, report.plan!.phases);
         this.namedNotSetUp = this.notSetUp(rows ?? []);
         this.readUnreadBasesLater();
-      } else if (reached && !ownRows) this.namedNotSetUp = reached.unusable.map(name => ({ label: name, github: name, baseBranch: "" }));
+      } else if (reached && !ownRows) this.namedNotSetUp = reached.unusable.map(({ name }) => this.unreachedBase(name));
       this.readMissingBilling();
     };
   }
@@ -13559,8 +13610,7 @@ export class Engine {
       const unpushed = await this.pushLeavingReview();
       if (unpushed) return unpushed;
     }
-    this.keepReviewedPhases();
-    state.phase = "stages";
+    this.leaveReview(state);
     this.saveApplied("continue", "advanced");
     this.kick();
     return { ok: true, outcome: "advanced" };
@@ -14411,8 +14461,7 @@ export class Engine {
       }
     }
     if (this.reviewStop) {
-      this.keepReviewedPhases();
-      state.phase = "stages";
+      this.leaveReview(state);
       this.save();
       this.changed();
       this.kick();
@@ -19785,14 +19834,22 @@ export class Engine {
   private readonly locationErrors = new Map<string, string>();
   /** Problems the latest resolution before Start found: a remembered folder Kiln couldn't check, a folder name gone. */
   repositoryProblems: string[] = [];
-  /** The names, as the start plan writes them, of the repositories those problems are about. */
-  private unusableRepositories: string[] = [];
-  startClones = new Map<string, { command: string; folder: string }>();
-  get missingStartRepositories(): string[] {
+  /** The repositories those problems are about, by the names the start plan writes, each with its own. */
+  private unusableRepositories: UnusableName[] = [];
+  readonly startClones = new Map<string, { command: string; folder: string }>();
+  /** The clone command for each question about a repository Kiln can't find, read whenever the questions are: a press of Start and Change ask without the field checks. */
+  private async readStartClones(rows: readonly NamedRepositoryRow[]): Promise<void> {
+    // Added, not replaced: a check and a press can ask at once, each for the questions it knows of.
+    const clones = await cloneOffers(this.git, this.paths.mainCheckoutPath, rows.flatMap(row => row.question?.kind === "where" && row.question.field === undefined ? [row.question.repository] : []));
+    for (const [repository, clone] of clones) this.startClones.set(repository, clone);
+  }
+  get missingStartRepositories(): UnusableName[] {
     return this.existingChosen ? this.startPreview?.unusable ?? [] : this.unusableRepositories;
   }
   /** Every problem with the chosen existing branch, when there is more than its field says. */
   branchProblems: string[] | undefined;
+  /** Why the PRD's repository's origin couldn't be read, while its base field says something else. */
+  prdOriginUnread: string | undefined;
   private resolveRun = 0;
 
   /** One line about finding a repository, in the terminal. */
@@ -19827,11 +19884,14 @@ export class Engine {
       changing: [...this.changingLocations],
     });
     if (run !== this.resolveRun) return;
+    // With an existing branch chosen the questions are its own plan's, whose commands are read with its preview.
+    if (!this.existingChosen) await this.readStartClones(result.named);
+    if (run !== this.resolveRun) return;
     this.setNamedRows(result.named, result.problems, result.unusable);
   }
 
   /** The named rows the start checks or a resolution gave, with any field message a refused answer left. */
-  setNamedRows(named: NamedRepositoryRow[], problems: string[] = [], unusable: string[] = []): void {
+  setNamedRows(named: NamedRepositoryRow[], problems: string[] = [], unusable: UnusableName[] = []): void {
     for (const row of named) {
       const error = row.question ? this.locationErrors.get(row.question.repository.toLowerCase()) : undefined;
       if (row.question && error !== undefined) row.question.fieldError = error;
@@ -19840,6 +19900,7 @@ export class Engine {
     this.options.namedRepositories = named.flatMap((row) => (row.found ? [row.found] : []));
     this.repositoryProblems = problems;
     this.unusableRepositories = unusable;
+    if (this.record.startedAt === undefined && this.rememberReached(named)) this.save();
     this.changed();
   }
 
@@ -19872,7 +19933,8 @@ export class Engine {
     this.repositoryLine(`Located ${question.repository}`, ` at ${displayPath(check.folder)}. Kiln will remember that on this computer.`);
     await this.resolveRepositoriesBeforeStart();
     if (this.startPreview?.from === "existing") await this.refreshStartPreview();
-    this.checkBase();
+    // A check already running took its list before this answer, so another reads the repository just found.
+    if (this.record.startedAt === undefined && !this.settingUp && !this.stopping) void this.runFieldChecks(true);
     return { ok: true, repository: question.repository, folder: check.folder };
   }
 
@@ -19885,7 +19947,11 @@ export class Engine {
     if (!row) return refuse(`Kiln isn’t using a remembered answer for ${repository}.`);
     this.changingLocations.add(row.addressPath.toLowerCase());
     await this.resolveRepositoriesBeforeStart();
-    if (this.startPreview?.from === "existing") await this.refreshStartPreview();
+    if (this.startPreview?.from === "existing") {
+      await this.refreshStartPreview();
+      await this.readStartClones(this.locatingRepositories);
+      this.changed();
+    }
     return { ok: true };
   }
 
@@ -19972,16 +20038,28 @@ export class Engine {
     return true;
   }
 
+  /** The checkouts the last finished field checks read: a repository found since has been read by none. */
+  startRepositoriesRead: ReadonlySet<string> = new Set();
+  /** The repositories the running field checks read, so a list that has changed since is read again. */
+  private fieldChecksRead = "";
+  private get startRepositoryList(): string {
+    return JSON.stringify([this.plannedRepositories.map(({ name, mainCheckoutPath }) => [name, mainCheckoutPath]), this.locatingRepositories.map(row => row.name), this.missingStartRepositories.map(one => one.name)]);
+  }
+
   checkBase(): void {
-    if (this.record.startedAt !== undefined || this.settingUp || this.fieldChecksRunning > 0 || this.stopping) return;
+    if (this.record.startedAt !== undefined || this.settingUp || this.fieldChecksRunning > 0 && this.fieldChecksRead === this.startRepositoryList || this.stopping) return;
     void this.runFieldChecks(true);
   }
 
   /**
    * The field checks, the base check among them, asking each repository's origin directly, in
-   * parallel. Only the latest run's result is shown; while any runs, Start is unavailable.
+   * parallel. Only the latest run's result is shown; while any runs, Start is unavailable. One
+   * that a newer run has replaced ends at its next read, and gives that run's result: the
+   * repositories it began with may be on no list any more.
    */
-  private async runFieldChecks(announce = true) {
+  private runFieldChecks(announce = true): Promise<FieldCheckOutcome> { return this.fieldCheck = this.readFields(announce); }
+  private fieldCheck: Promise<FieldCheckOutcome> | undefined;
+  private async readFields(announce: boolean): Promise<FieldCheckOutcome> {
     const run = ++this.fieldCheckRun;
     this.fieldChecksRunning++;
     if (announce) {
@@ -19992,37 +20070,38 @@ export class Engine {
       if (this.record.startedAt === undefined && this.startsFromSource) await this.readSource();
       const { settings } = this.record;
       const repositories = this.plannedRepositories;
+      if (run === this.fieldCheckRun) this.fieldChecksRead = this.startRepositoryList;
       const reads = await Promise.all(repositories.map((repository) => originBranches(this.git, repository.mainCheckoutPath)));
+      if (run !== this.fieldCheckRun) return this.fieldCheck!;
       const origins = new Map<string, OriginRead>(repositories.map((repository, index) => [repository.name, reads[index]!]));
-      if (run === this.fieldCheckRun) {
-        if (reads[0]?.ok) this.sharedBranch = defaultBaseBranch(reads[0].value);
-        repositories.forEach((repository, index) => {
-          const origin = reads[index]!;
-          const isPrd = repository.kind === "prd";
-          const current = isPrd ? settings.baseBranch : (settings.bases[repository.name] ?? "");
-          const choices = origin.ok ? baseBranchChoices(origin.value) : current === "" ? [] : [current];
-          if (isPrd) this.baseBranches = choices;
-          else this.repositoryBaseBranches[repository.name] = choices;
-          // A base left empty, because origin couldn't be read when it was first shown, is chosen now.
-          if (!origin.ok || current !== "" || this.record.startedAt !== undefined || repository.entry?.setupCompletedAt !== undefined) return;
-          const base = defaultBaseBranch(origin.value);
-          if (base === "") return;
-          if (isPrd) settings.baseBranch = base;
-          else settings.bases[repository.name] = base;
-          this.save();
-        });
-      }
+      if (reads[0]?.ok) this.sharedBranch = defaultBaseBranch(reads[0].value);
+      repositories.forEach((repository, index) => {
+        const origin = reads[index]!;
+        const isPrd = repository.kind === "prd";
+        const current = isPrd ? settings.baseBranch : (settings.bases[repository.name] ?? "");
+        const choices = origin.ok ? baseBranchChoices(origin.value) : current === "" ? [] : [current];
+        if (isPrd) this.baseBranches = choices;
+        else this.repositoryBaseBranches[repository.name] = choices;
+        // A base left empty, because origin couldn't be read when it was first shown, is chosen now.
+        if (!origin.ok || current !== "" || this.record.startedAt !== undefined || repository.entry?.setupCompletedAt !== undefined) return;
+        const base = defaultBaseBranch(origin.value);
+        if (base === "") return;
+        if (isPrd) settings.baseBranch = base;
+        else settings.bases[repository.name] = base;
+        this.save();
+      });
       // Documents found is computed for the starting point (run restart "The preview").
       const preview = await this.refreshStartPreview();
-      const missing = this.locatingRepositories.flatMap(row => row.question?.kind === "where" && row.question.field === undefined ? [row.question.repository] : []);
-      const clones = await cloneOffers(this.git, this.paths.mainCheckoutPath, missing);
-      if (run === this.fieldCheckRun) this.startClones = clones;
+      // An existing branch's own plan can name others than the checkout's, and its preview has just read them.
+      if (run === this.fieldCheckRun && preview?.from === "existing") this.fieldChecksRead = this.startRepositoryList;
+      await this.readStartClones(this.locatingRepositories);
       // A repository the preview found through the start commit's plan gets its base list now, not at the next check.
       if (preview?.from === "existing") {
         const found = preview.repositories.filter(repository => repository.kind === "named" && !repositories.some(one => one.name === repository.name));
         const lists = await Promise.all(found.map(repository => originBranches(this.git, repository.mainCheckoutPath)));
         found.forEach((repository, index) => { const origin = lists[index]!; if (origin.ok) this.repositoryBaseBranches[repository.name] = baseBranchChoices(origin.value); });
       }
+      if (run !== this.fieldCheckRun) return this.fieldCheck!;
       const outcome = preview?.from === "existing" ? await this.existingBranchFields(preview) : await checkFields({
         git: this.git,
         paths: this.paths,
@@ -20038,8 +20117,10 @@ export class Engine {
       if (run === this.fieldCheckRun) {
         this.passOverMergedDefault(outcome, preview?.from);
         this.fieldErrors = outcome.errors;
+        this.startRepositoriesRead = new Set((preview?.from === "existing" ? preview.repositories : repositories).map(one => one.mainCheckoutPath));
         this.takenBranch = (outcome as FieldCheckOutcome).takenBranch;
         this.baseErrors = outcome.baseErrors;
+        this.prdOriginUnread = (outcome as FieldCheckOutcome).prdOriginUnread;
         this.branchProblems = (outcome as FieldCheckOutcome).branchProblems;
         // A PRD repository already set up is checked against its feature branch, not the base, so that match doesn't count.
         const prdSetUp = this.record.repositories.some(entry => entry.kind === "prd" && entry.setupCompletedAt !== undefined);
@@ -20304,6 +20385,7 @@ export class Engine {
     if (run !== this.previewRun) return this.startPreview;
     if (stands && setWhereItStands(this.record.requirements!, stands.files, this.paths.folderName, stands.cancelled)) this.save();
     this.startPreview = preview;
+    const learned = this.rememberReached(preview.named ?? []);
     this.shownPreviews.delete(preview.previewId);
     this.shownPreviews.set(preview.previewId, preview);
     for (const id of [...this.shownPreviews.keys()].slice(0, -8)) this.shownPreviews.delete(id);
@@ -20312,7 +20394,7 @@ export class Engine {
     for (const repository of preview.repositories) {
       if (repository.kind === "named" && !this.record.settings.bases[repository.name] && repository.baseBranch !== "") { this.record.settings.bases[repository.name] = repository.baseBranch; based = true; }
     }
-    if (based) this.save();
+    if (based || learned) this.save();
     this.changed();
     return preview;
   }

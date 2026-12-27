@@ -66,6 +66,8 @@ export interface ReviewRepository {
   /** On an existing branch: the branch Kiln itself cut here in a setup that stopped, which the next press goes on from. */
   cut?: PreviewRepository;
   needs: RepositoryNeed[];
+  /** No check has read it yet, so nothing here says it needs nothing. */
+  unread?: true;
 }
 
 export interface RepositoryCheckInput {
@@ -181,8 +183,8 @@ function finishRows(rows: ReviewRepository[]): ReviewRepository[] {
 
 /**
  * The list while no check has read it yet: the repositories the last check listed, with any other
- * name on the plan, in plan order. Each has the base branch saved for it, if any, and needs
- * nothing so far. `names` are the plan's, other than the PRD's repository's.
+ * name on the plan, in plan order. Each has the base branch saved for it, if any, and is marked
+ * unread, so its empty `needs` isn't taken for needing nothing. `names` are the plan's, other than the PRD's repository's.
  */
 export function unreadRepositories(entries: RepositoryEntry[], { listed = [], names = [] }: { listed?: readonly ListedRepository[] | undefined; names?: readonly string[] | undefined }, chosenBase: (addressPath: string) => string | undefined): ReviewRepository[] {
   const rows = entries.filter((entry) => entry.kind === "prd").map((entry) => ({ ...entryRow(entry), written: [entry.name] }));
@@ -210,7 +212,7 @@ export function unreadRepositories(entries: RepositoryEntry[], { listed = [], na
   const place = (row: ReviewRepository) => { const first = names.findIndex((name) => isNamed(row, name)); return row.kind === "prd" ? -1 : first < 0 ? names.length : first; };
   rows.sort((a, b) => place(a) - place(b));
   for (const entry of entries) if (entry.setupCompletedAt !== undefined && !rows.some((row) => isSameRepository(row, entryRow(entry)))) rows.push(entryRow(entry));
-  return finishRows(rows);
+  return finishRows(rows).map((row) => ({ ...row, unread: true as const }));
 }
 
 /** The entry whose own checkout is the folder of this name beside the PRD's repository, which is all a folder name reaches. */

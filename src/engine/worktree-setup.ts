@@ -134,6 +134,8 @@ export interface FieldCheckOutcome {
   startCommits: Record<string, string>;
   /** When the feature branch name is taken: the next free name, and whether the PRD repository's branch of that name is merged into its base (AC-BEGIN-06). */
   takenBranch?: TakenBranch;
+  /** Why the PRD's repository's origin couldn't be read, while its base message says something else. */
+  prdOriginUnread?: string;
   /** Every problem with a chosen existing branch, when there is more than the one its field says. */
   branchProblems?: string[];
 }
@@ -173,6 +175,7 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
   const errors: FieldErrors = {};
   const baseErrors: Record<string, string> = {};
   const startCommits: Record<string, string> = {};
+  let prdOriginUnread: string | undefined;
   const { settings, repositories, multiRepository } = input;
   const prd = repositories[0]!;
   const pending = repositories.filter((repository) => repository.entry?.setupCompletedAt === undefined);
@@ -213,7 +216,8 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
       if (multiRepository && read?.ok === false) {
         const unread = `Couldn’t reach origin: ${read.error}`;
         if (!isPrd) baseErrors[repository.name] = unread;
-        else errors.baseBranch ??= unread;
+        else if (errors.baseBranch === undefined) errors.baseBranch = unread;
+        else prdOriginUnread = unread;
       }
       continue;
     }
@@ -242,7 +246,7 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
     if (isPrd) errors.baseBranch = message;
     else baseErrors[repository.name] = message;
   }
-  return { errors, baseErrors, startCommits, ...(branch?.taken ? { takenBranch: branch.taken } : {}) };
+  return { errors, baseErrors, startCommits, ...(prdOriginUnread === undefined ? {} : { prdOriginUnread }), ...(branch?.taken ? { takenBranch: branch.taken } : {}) };
 }
 
 /** Why a base can't start a PRD begun by hand: it doesn't hold the PRD, or not the copy on the shared branch, which is the one the page shows. */

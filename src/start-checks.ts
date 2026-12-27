@@ -17,7 +17,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseGithubOrigin } from "./github-origin.js";
 import type { FoundRepository } from "./engine/repositories.js";
-import { resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories } from "./engine/plan-repositories.js";
+import { resolvePlanRepositories, type NamedRepositoryRow, type PlanRepositories, type UnusableName } from "./engine/plan-repositories.js";
 import { readPhasePlan, planStartProblems, phaseDocumentCount, type PhasePlan } from "./plan/phase-plan.js";
 import type { RepositoryEntry } from "./state/records.js";
 import { displayPath } from "./engine/worktree-setup.js";
@@ -58,8 +58,8 @@ export interface StartCheckReport {
   named: NamedRepositoryRow[];
   /** What is wrong with the repositories the phase documents name, also in `problems`: they are this checkout's plan's, so they give way to an existing branch's own. */
   repositoryProblems?: string[];
-  /** The names of those repositories, as the phase documents write them. */
-  unusableRepositories?: string[];
+  /** Those repositories, by the names the phase documents write, each with what is wrong. */
+  unusableRepositories?: UnusableName[];
   /** What each name on the plan reached; absent while the plan doesn't read. */
   reached?: PlanRepositories;
   /** Lines for the terminal the search and the remembered answers gave. */

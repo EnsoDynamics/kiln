@@ -1397,7 +1397,7 @@ it("keeps the choice of what comes next for feedback sent while the final review
   expect([holds().filter(one => one.includes("on origin has commits")), view().requirements!.build!.checksFailed]).toEqual([[], undefined]);
 
   // Repositories the plan named that aren't set up yet stay named while a check finds the plan unreadable (AC-SETTINGS-04).
-  const inner = h.engine as unknown as { readNamedNotSetUp(rows: unknown[], unusable: string[]): Promise<void> };
+  const inner = h.engine as unknown as { readNamedNotSetUp(rows: unknown[], unusable: unknown[]): Promise<void> };
   await inner.readNamedNotSetUp([{ shortName: "billing", addressPath: "acme/billing", name: "acme/billing" }], []);
   const branches = () => h.engine.mergeBranches().map(one => one.label);
   const namedBefore = branches();

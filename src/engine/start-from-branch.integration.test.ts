@@ -2,7 +2,7 @@
 // Restart, Phase 2: AC-FROM-01 to 05, AC-CURRENT-01), through the engine and its command journal
 // against real Git with bare origins and the stand-in claude.
 
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receipt } from "../control/commands.js";
@@ -13,7 +13,7 @@ import { createBareOrigin, createGithubOrigin, createRepository, git } from "../
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot, documentsFound } from "./snapshot.js";
-import { startCard } from "./start-card.js";
+import { repositoriesStand, startCard } from "./start-card.js";
 import { existingBranchPreview, readCatchUp, stoppedCatchUpOffer } from "./start-from.js";
 import { resolvePlanRepositories } from "./plan-repositories.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
@@ -401,7 +401,7 @@ describe("a repository the start commit's plan names that Kiln can't place (find
     expect(preview.repositories.map((one) => one.name)).toEqual(["acme-shop"]);
     // One it can't use at all is given by name, for the questions that let Kiln merge (Kiln Follow Your Run UI AC-SETTINGS-04).
     expect(preview.unusable).toBeUndefined();
-    expect((await previewNaming(["lending-api"])).unusable).toEqual(["lending-api"]);
+    expect((await previewNaming(["lending-api"])).unusable).toEqual([{ name: "lending-api", problem: expect.stringContaining("lending-api") }]);
   });
 });
 
@@ -426,6 +426,61 @@ describe("the repositories the start commit's plan names, on the card (Kiln Star
     expect(rows.map(row => [row.name, row.addressPath, row.baseBranch])).toEqual([["acme-shop", "acme/acme-shop", "develop"], ["billing", "acme-labs/billing", "develop"], ["billing (not found)", undefined, ""]]);
     expect(rows[2]!.needs).toMatchObject([{ kind: "other", text: expect.stringContaining("billing") }]);
     expect(h.engine.record.settings.bases).toEqual({ billing: "develop" });
+
+    // The checkout's plan names billing too. With no origin in reach the branch's own plan can't be read, and each repository still says so in its row.
+    h.engine.setNamedRows(h.engine.startPreview!.named!.filter(row => row.found));
+    git(h.sandbox, h.repository, "remote", "set-url", "origin", join(h.sandbox.root, "gone.git"));
+    git(h.sandbox, billing, "remote", "set-url", "origin", join(h.sandbox.root, "gone.git"));
+    h.engine.record.settings.bases = {};
+    h.engine.checkBase();
+    await waitFor(() => h.engine.baseCheck === "error");
+    const unreached = buildSnapshot(h.engine).repositories;
+    expect(repositoriesStand(unreached)).toBe("2, and 2 need an answer");
+    expect(unreached.map(row => [row.name, row.needs!.map(need => need.kind)])).toEqual([["acme-shop", ["origin"]], ["billing", ["origin"]]]);
+  });
+
+  it("reads a repository found by an answer given while a check of the others runs", async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness;
+    const { url } = createGithubOrigin(h.sandbox, "acme-labs", "storefront");
+    Object.assign(h.env, h.sandbox.env, { HOME: h.sandbox.root, USERPROFILE: h.sandbox.root });
+    // Two checkouts of it, so Kiln asks which.
+    const [storefront] = ["one", "two"].map(folder => createRepository(h.sandbox, `${folder}/storefront`, url)) as [string, string];
+    git(h.sandbox, storefront, "push", "-q", "origin", "develop");
+    const shop = createGithubOrigin(h.sandbox, "acme", "acme-shop");
+    git(h.sandbox, h.origin, "push", "-q", "--mirror", shop.bare); git(h.sandbox, h.repository, "remote", "set-url", "origin", shop.url);
+    const inner = h.engine as unknown as { options: { startPlan: unknown }; fieldChecksRunning: number };
+    const read = readPlanAt(h.repository, DIRECTORY);
+    if (!read.ok) throw new Error(read.problem);
+    inner.options.startPlan = { ...read.plan, phases: read.plan.phases.map((phase, at) => at ? phase : { ...phase, repositories: ["acme-labs/storefront", "acme-labs/ledger"] }) };
+    await h.engine.resolveRepositoriesBeforeStart();
+    expect(h.engine.locatingRepositories.map(row => row.name)).toEqual(["storefront", "ledger"]);
+    // One that isn't on this computer is asked about with the command that clones it, before any check of the others has run.
+    expect(h.engine.baseCheck).toBeUndefined();
+    expect(h.engine.startClones.get("acme-labs/ledger")).toMatchObject({ command: expect.stringContaining("git clone") });
+    // A check that took its list before the answer still waits on origin when the answer's own finishes.
+    const held = join(h.sandbox.root, "first-read"), gate = join(h.sandbox.root, "first-read-waits"), ssh = h.env.GIT_SSH_COMMAND!;
+    const slow = join(h.sandbox.root, "slow-ssh.sh"), sh = (path: string) => `'${path.replaceAll("\\", "/")}'`;
+    writeFileSync(gate, ""); writeFileSync(slow, `if mkdir ${sh(held)} 2>/dev/null; then while [ -e ${sh(gate)} ]; do sleep 0.05; done; fi\nexec ${ssh} "$@"\n`);
+    h.env.GIT_SSH_COMMAND = `sh ${sh(slow)}`;
+    h.engine.checkBase();
+    await waitFor(() => existsSync(held));
+    expect(await h.engine.locateRepository("acme-labs/storefront", storefront)).toMatchObject({ ok: true });
+    await waitFor(() => h.engine.baseCheck !== undefined && h.engine.baseCheck !== "checking");
+    expect(inner.fieldChecksRunning).toBe(1);
+    const storefrontRow = () => buildSnapshot(h.engine).repositories.find(row => row.name === "storefront");
+    expect(storefrontRow()).toMatchObject({ baseBranch: "develop", baseBranches: ["develop"], needs: [] });
+    rmSync(gate);
+    await waitFor(() => inner.fieldChecksRunning === 0);
+    expect(storefrontRow()).toMatchObject({ baseBranch: "develop", baseBranches: ["develop"], needs: [] });
+    expect(storefrontRow()!.unread).toBeUndefined();
+
+    // One found since that check has been read by none, so the card says so and names no base for it.
+    createRepository(h.sandbox, "ledger", createGithubOrigin(h.sandbox, "acme-labs", "ledger").url);
+    await h.engine.resolveRepositoriesBeforeStart(true);
+    const found = buildSnapshot(h.engine).repositories;
+    expect(found.map(row => [row.name, row.unread])).toEqual([["acme-shop", undefined], ["storefront", undefined], ["ledger", true]]);
+    expect(repositoriesStand(found)).toBe("3, and Kiln hasn’t checked them yet");
   });
 });
 
@@ -452,7 +507,7 @@ describe("a repository that has an unavailable branch (AC-FROM-05, several repos
         { name: "acme-shop", kind: "prd", mainCheckoutPath: h.repository, github: "acme/acme-shop", baseBranch: "develop" },
         { name: "acme-api", kind: "added", mainCheckoutPath: api, github: "acme/acme-api", baseBranch: "develop" },
         { name: "acme-web", kind: "added", mainCheckoutPath: web, github: "acme/acme-web", baseBranch: "develop" },
-        // One only the checkout's plan names says nothing: no plan of this start uses it.
+        // What is wrong with the branch in one only the checkout's plan names isn't said: no plan of this start is known to use it.
         { name: "acme-old", kind: "named", mainCheckoutPath: web, github: "acme/acme-old", baseBranch: "develop" },
       ],
       resolve: async () => ({ named: [], problems: [] }), baseOf: () => "", others: [],
@@ -461,8 +516,8 @@ describe("a repository that has an unavailable branch (AC-FROM-05, several repos
     expect(preview.repositories.map(one => ({ name: one.name, hasBranch: one.hasBranch }))).toEqual([{ name: "acme-shop", hasBranch: false }, { name: "acme-api", hasBranch: true }, { name: "acme-web", hasBranch: false }, { name: "acme-old", hasBranch: false }]);
     // Each problem is said at once, whichever repository it is in (Kiln Follow Your Run UI AC-START-07).
     expect(preview.fieldErrors).toEqual([preview.fieldError, expect.stringContaining("phase-2-refunds.md lists 2b, which has no file.")]);
-    // The fixed repository's base problem belongs to its own row. The uncertain one waits for the plan.
-    expect(preview.repositories.map(one => one.baseProblem)).toEqual([undefined, undefined, "develop isn’t on origin.", undefined]);
+    // Each base problem belongs to its own row, one only the checkout's plan names too (Kiln Start the Build Repositories AC-SAME-01).
+    expect(preview.repositories.map(one => one.baseProblem)).toEqual([undefined, undefined, "develop isn’t on origin.", "develop isn’t on origin."]);
   });
 });
 

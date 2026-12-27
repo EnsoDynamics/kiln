@@ -42,7 +42,9 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
   // As the page's list of branches: none while Kiln asks about the checkout, or with no branch to choose. Closed, Kiln has read no origin, so it says only what is fixed.
   const canChoose = (row: (typeof rows)[number]) => !row.baseFixed && (engine ? engine.buildRepositoriesOpen && !row.question && !!row.baseBranches?.length : row.addressPath !== undefined);
   function next(name: string, ...args: string[]) {
-    const argv = control?.controls.some(one => one.name === name && one.available)
+    // While feedback is worked in, check-again reads again what stopped its session, never the repositories.
+    const offered = name !== "check-again" || engine?.reviewStop === "final";
+    const argv = offered && control?.controls.some(one => one.name === name && one.available)
       ? ["kiln", name, canonical, ...args, "--only-if-status-matches", control.token, "--command-id", NEW_COMMAND_ID] : null;
     return { next_argv: argv, next_command: argv && commandText(argv) };
   }

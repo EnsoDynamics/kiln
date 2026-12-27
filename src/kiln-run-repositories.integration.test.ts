@@ -35,6 +35,8 @@ const BRANCH = "feature/customer-returns";
 interface Feature {
   sandbox: Sandbox;
   product: string;
+  /** Its bare origin. */
+  productBare: string;
   env: NodeJS.ProcessEnv;
   scenarioPath: string;
   ghStatePath: string;
@@ -99,7 +101,7 @@ function createWorkspaceFeature(sessions: ScenarioSession[], lines: Record<strin
     KILN_PORT_RANGE: PORTS,
     KILN_NO_BROWSER: "1",
   };
-  feature = { sandbox, product, env, scenarioPath, ghStatePath, code };
+  feature = { sandbox, product, productBare: productOrigin.bare, env, scenarioPath, ghStatePath, code };
   return feature;
 }
 
@@ -438,7 +440,18 @@ describe("kiln run on a PRD across repositories", () => {
     const folder = f.code.storefront!.checkout;
     renameSync(folder, `${folder}-away`);
     expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    // Meanwhile both questions name the base branch still saved for it, which a Yes covers once the folder is back (AC-MERGE-01).
+    const away = await snapshotOf(address, token);
+    expect(away.repositories.find(one => one.name === "storefront")).toMatchObject({ baseBranch: "", needs: [{ kind: "other", text: expect.stringContaining("storefront") }] });
+    expect(away.settingsRows.mergeBranches.map(one => one.target)).toEqual(named);
     expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "trunk" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+    // The others keep their early merges, so that setting is still on; turned off by hand, it blames no base change (AC-MERGE-03).
+    const ended = async () => (await snapshotOf(address, token)).settingsRows.rows.flatMap(one => one.endedBy ? [[one.key, one.endedBy]] : []);
+    expect(await ended()).toEqual([["pull_request", { label: "storefront", branch: "trunk" }]]);
+    expect(await api(address, token, "POST", "/api/settings", { earlyMerges: false })).toMatchObject({ status: 200 });
+    expect(await ended()).toEqual([["pull_request", { label: "storefront", branch: "trunk" }]]);
+    const kept = named.filter(one => !one.repository.endsWith("/storefront"));
+    expect(await api(address, token, "POST", "/api/settings", { earlyMerges: true, earlyMergeTargets: kept })).toMatchObject({ status: 200 });
     expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" } })).toMatchObject({ status: 200, body: { ended: [] } });
     renameSync(`${folder}-away`, folder);
     expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
@@ -564,6 +577,12 @@ describe("kiln run on a PRD across repositories", () => {
     // Start runs the field checks, as a view connecting does.
     expect(await api(address2, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { fieldErrors: { baseBranch: message } } });
     expect((await snapshotOf(address2, token)).repositories[0]!.fieldErrors).toEqual({ baseBranch: message });
+    // Its origin out of reach is said beside that (Kiln Start the Build Repositories AC-SAME-01).
+    renameSync(f.productBare, `${f.productBare}-away`);
+    expect((await api(address2, token, "POST", "/api/start/check")).status).toBe(200);
+    const unreached = await snapshotOf(address2, token);
+    expect(unreached.repositories[0]!.needs).toEqual([{ kind: "base", text: `product: ${message}` }, { kind: "origin", text: expect.stringMatching(/^product: Couldn’t reach origin: /), detail: expect.stringMatching(/^Couldn’t reach origin: /) }]);
+    expect(unreached.start!.holds.filter(hold => hold.repository === "product")).toHaveLength(2);
     again.signals.emit("SIGINT");
     await again.done;
   });

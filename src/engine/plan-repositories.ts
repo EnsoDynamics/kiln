@@ -54,14 +54,17 @@ export interface PlanRepositoriesInput {
   listed?: { name: string; address: string }[];
 }
 
+/** A name on the plan, as written, whose repository Kiln can't use, and why. */
+export interface UnusableName { name: string; problem: string }
+
 /** What the plan's names reached, as {@link resolvePlanRepositories} reads them. */
 export interface PlanRepositories {
   named: NamedRepositoryRow[];
   problems: string[];
   entries: string[];
   byName: Map<string, PlanReach>;
-  /** The names, as written, whose repository Kiln can't use, each with a line in `problems`. */
-  unusable: string[];
+  /** The names, as written, whose repository Kiln can't use, each with its own line in `problems`. */
+  unusable: UnusableName[];
   /** The repositories can't be given names apart, so none has one here. */
   unnamed?: true;
   /** Those of `listed` that keep their names because a name on the plan reaches nothing. */
@@ -110,7 +113,11 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     ...weighed.map((repository) => ({ shortName: repository.shortName, addressPath: repository.addressPath })),
   ]);
   // Where no name could be given, whatever isn't the PRD's or an entry can't be used.
-  const unusable = names.filter(({ name }) => { const kind = resolution.byName.get(name)?.kind; return kind === "problem" || !given.ok && kind === "repository"; }).map(({ name }) => name);
+  const unusable = names.flatMap(({ name }): UnusableName[] => {
+    const reached = resolution.byName.get(name);
+    if (reached?.kind === "problem") return [{ name, problem: reached.problem }];
+    return !given.ok && reached?.kind === "repository" ? [{ name, problem: given.problem }] : [];
+  });
   if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map(), unusable, unnamed: true, kept };
   const rows = resolution.repositories.map((repository): NamedRepositoryRow => {
     // One left out is not named here: it is named when it is set up, before the phase that names it.

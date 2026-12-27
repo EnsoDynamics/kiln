@@ -96,6 +96,7 @@ const row = (name: string) => snapshot().repositories.find(one => one.name === n
 const card = () => snapshot().start!;
 const holds = () => card().holds.filter(hold => hold.repository !== undefined).map(hold => [hold.repository, hold.text]);
 const checked = () => waitFor(() => h.engine.checkingRepositories === undefined);
+const endedBy = (key = "pull_request") => snapshot().settingsRows.rows.find(one => one.key === key)!.endedBy;
 const worktree = (name: string) => join(h.engine.worktreePath, "..", name);
 const signals = () => { const at = mkdtempSync(join(tmpdir(), "kiln-final-build-")); onTestFinished(() => rmSync(at, { recursive: true, force: true })); return (name: string) => ({ working: join(at, `${name}-working`), go: join(at, `${name}-go`) }); };
 
@@ -408,18 +409,31 @@ it("names each repository at the base branch chosen while feedback sends the wor
   ], {}, () => { repository("notifications"); });
   let post = await serve();
   await checked();
-  expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200 });
+  const early = h.engine.mergeBranches().map(one => one.target!).filter(one => one.repository.endsWith("notifications"));
+  expect(await post("settings", { autoMerge: true, autoMergeTargets: h.engine.mergeBranches().map(one => one.target!), earlyMerges: true, earlyMergeTargets: early })).toMatchObject({ status: 200 });
+  expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
   await checked();
   const asked = h.engine.mergeBranches().map(one => one.target!);
   expect(asked.map(one => one.baseBranch)).toEqual(["develop", "main"]);
+  // Its folder moved away, the question still names the branch saved for it, which a Yes covers once it is back.
+  const checkout = join(h.sandbox.root, "notifications");
+  renameSync(checkout, `${checkout}-away`);
+  await h.engine.rerunStartChecks(true);
+  expect([row("notifications").addressPath, h.engine.mergeBranches().map(one => one.target)]).toEqual([undefined, asked]);
+  await server!.close(); h.reopenFromDisk(); post = await serve();
+  await checked();
+  expect([row("notifications").addressPath, h.engine.mergeBranches().map(one => one.target)]).toEqual([undefined, asked]);
   expect((await post("feedback", { text: "Cut the plan again." })).status).toBe(202);
   for (const { working, go } of [stage, making]) {
     await waitFor(() => existsSync(working), 30_000);
     await waitFor(() => h.engine.atReview() === undefined);
-    // The plan being read again changes nothing about them, so the question never leaves one out.
+    // Neither the plan being read again nor the folder still being away changes anything about them, so the question never leaves one out.
     expect(h.engine.mergeBranches().map(one => one.target)).toEqual(asked);
+    // The line that says what ended a permission still names whose base branch it was, with one repository listed (AC-MERGE-02, AC-MERGE-03).
+    expect([snapshot().repositories.length, endedBy(), endedBy("early_merges")]).toEqual([1, { label: "notifications", branch: "main" }, { label: "notifications", branch: "main" }]);
     writeFileSync(go, "");
   }
+  renameSync(`${checkout}-away`, checkout);
   // Opened again while no finished plan stands, Kiln still names them all, so a Yes that names one of them turns nothing on.
   await h.engine.settled();
   const { standing } = h.engine.record.requirements!;
@@ -452,6 +466,13 @@ it("on an existing branch, never calls its name taken elsewhere, and takes a bas
   expect(h.engine.record.settings.bases).toEqual({ notifications: "main" });
   renameSync(notifications.bare, `${notifications.bare}-away`);
   await open();
+  // Kiln reads the repositories though no page connects, so the terminal's status says what each needs. While feedback is worked in no command settles that, even where check-again would read its session's stop again (AC-CLI-01).
+  await waitFor(() => h.engine.reviewRepositories.finished);
+  const control = h.engine.controlView();
+  const offered = { ...control, controls: control.controls.map(one => one.name === "check-again" ? { ...one, available: true } : one) };
+  const facts = reviewFacts(h.engine.record, dir, h.engine, offered)!;
+  expect(facts).toMatchObject({ line: "2, and 1 needs an answer", repositories: [{ needs: [] }, { needs: [{ kind: "origin", next_argv: null, next_command: null }] }] });
+  expect(reviewText(facts)).toContain("Couldn’t reach origin: ");
   expect(await post("settings", { bases: { notifications: "develop" } })).toMatchObject({ status: 503, body: { reason: expect.stringMatching(/^notifications’s base branch can’t be changed yet\. Couldn’t reach origin: /) } });
   expect(h.engine.record.settings.bases).toEqual({ notifications: "main" });
   writeFileSync(mark.go, "");
@@ -487,6 +508,9 @@ it("keeps the list and its phases while feedback is worked in, though Kiln was o
   await h.engine.rerunStartChecks(false);
   await h.engine.reviewRepositories.settled();
   expect([failing.mock.calls.length > 0, h.engine.checkingRepositories, shown()]).toEqual([true, undefined, listed]);
+  // Nothing was read, so nothing says where they start from, and nothing says a check runs (AC-CARD-01).
+  expect(card().repositories).toEqual({ line: "3, and Kiln hasn’t checked them yet", checking: false });
+  expect(reviewFacts(h.engine.record, dir, h.engine)).toMatchObject({ checking: false, line: "3, and Kiln hasn’t checked them yet", repositories: [{ needs: null }, { needs: null }, { needs: null }] });
   h.env.GIT_SSH_COMMAND = `sh '${slow.replaceAll("\\", "/")}'`; writeFileSync(gate, "");
   await server!.close(); h.reopenFromDisk(); let post = await serve();
   expect([shown(), h.engine.record.requirements!.repositories]).toEqual([listed, undefined]);
@@ -497,6 +521,9 @@ it("keeps the list and its phases while feedback is worked in, though Kiln was o
 
   // The feedback goes on to the build, which nobody confirmed: what the repository needs is still said as feedback's build says it (AC-PLAN-02).
   rmSync(gate);
+  // The check that was running when the feedback was sent takes nothing from the plan as the session has left it (AC-LIST-01).
+  await h.engine.reviewRepositories.settled();
+  expect([shown(), facts()]).toEqual([listed, listed]);
   writeFileSync(mark.go, "");
   await h.engine.settled();
   expect(h.engine.needsRefinementConfirmation).toBe(true);
@@ -780,12 +807,28 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   h.engine.finalPagesStale = "The review page is older than its documents.";
   const { reason } = (await read(...command("start-build"))).operation as unknown as { reason: string };
   expect(reason.split("\n")).toEqual([expect.stringContaining("uncommitted"), "Tell Kiln where acme/web is, or clone it.", "The review page is older than its documents."]);
-  rmSync(stray);
+  // A plan Kiln can't read is one reason among them: the refusal says all the card does.
+  const twin = join(h.engine.worktreePath, dir, "phase-1-twin.md"); writeFileSync(twin, phaseDoc(1));
+  const unended = (text: string) => text.replace(/\.$/, "");
+  const refusedAsHeld = async (reasons: number) => {
+    expect((await read(...command("check-again"))).operation.state).toBe("completed");
+    const refused = ((await read(...command("start-build"))).operation as unknown as { reason: string }).reason.split("\n").map(unended);
+    expect(refused.length).toBeGreaterThanOrEqual(reasons);
+    expect(refused.sort()).toEqual(card().holds.map(hold => unended(hold.text)).sort());
+  };
+  await refusedAsHeld(3);
+  rmSync(twin); rmSync(stray);
   expect((await read(...command("check-again"))).operation.state).toBe("completed");
   expect(runInTerminal(terminalShells(process.env)[0]!, web.needs![0]!.git_command!, h.sandbox.root, h.env).ok).toBe(true);
   expect((await read(...web.needs![0]!.next_argv!.slice(1, -1), randomUUID())).operation.state).toBe("completed");
   expect((await read(...command("check-again"))).operation.state).toBe("completed");
   expect((await status()).review_repositories.repositories[2]).toMatchObject({ located_by: "answer", needs: [] });
+  // And so it does when no repository needs anything.
+  writeFileSync(twin, phaseDoc(1)); writeFileSync(stray, "mine");
+  await refusedAsHeld(2);
+  expect(holds()).toEqual([]);
+  rmSync(twin); rmSync(stray);
+  expect((await read(...command("check-again"))).operation.state).toBe("completed");
   const choose = (base: string) => command("settings", "--repository", "acme/api", "--base-branch", base);
   expect((await read(...choose("gone"))).errors).toMatchObject([{ code: "invalid_input", message: expect.stringMatching(/develop.*main/) }]);
   expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!), autoMerge: true })).toMatchObject({ ok: true });
@@ -843,6 +886,8 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   h.reopenFromDisk();
   const single = () => [h.engine.buildRepositories, card().repositories, h.engine.checkingRepositories];
   expect(single()).toEqual([[], undefined, undefined]);
+  // Off the plan, the repository whose base branch changed is still the one named (AC-MERGE-02).
+  expect(endedBy()).toEqual({ label: "web", branch: "main" });
   expect(reviewFacts(h.engine.record, dir)).toBeNull();
   const checking = h.engine.rerunStartChecks(true);
   expect(single().slice(0, 2)).toEqual([[], undefined]);

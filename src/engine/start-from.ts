@@ -11,7 +11,7 @@ import { AuditRefusal } from "../audit/contracts.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { leavesOf, planStartProblems, readPhasePlan, type PhasePlan } from "../plan/phase-plan.js";
 import type { CountedByHand } from "./counted-audits.js";
-import type { NamedRepositoryRow } from "./plan-repositories.js";
+import type { NamedRepositoryRow, UnusableName } from "./plan-repositories.js";
 import { runHelper } from "../platform/helper-process.js";
 import type { RepositoryEntry, RepositoryKind } from "../state/records.js";
 import { readGitPlan } from "./completed-plan-sources.js";
@@ -238,8 +238,8 @@ export interface StartPreview {
   asking?: NamedRepositoryRow[];
   /** Every repository the start commit's plan names, found or asked about, with how each was found. */
   named?: NamedRepositoryRow[];
-  /** The names, as written there, of repositories whose checkout Kiln can't use. */
-  unusable?: string[];
+  /** The names, as written there, of repositories whose checkout Kiln can't use, each with why. */
+  unusable?: UnusableName[];
   repositoryProblems?: string[];
   /** The audits run by hand that cover the work at the start commit, whatever the loop limits (Kiln Pick Up Work Built by Hand AC-HAND-01). */
   handRun?: CountedByHand[];
@@ -256,7 +256,7 @@ export interface PreviewInput {
   /** Today's repositories, the PRD's first. */
   repositories: StartRepository[];
   /** Reaches the start commit's plan's names as the start checks do (find repositories anywhere "Names"). */
-  resolve: (phases: PhasePlan["phases"]) => Promise<{ named: NamedRepositoryRow[]; problems: string[]; unusable?: string[] }>;
+  resolve: (phases: PhasePlan["phases"]) => Promise<{ named: NamedRepositoryRow[]; problems: string[]; unusable?: UnusableName[] }>;
   /** The base a repository found from the start commit's plan uses. */
   baseOf: (name: string) => string;
   /** The label of a repository the start commit's plan names, given Kiln's name for it (AC-FOLDER-02). */
@@ -438,7 +438,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
   const selection: StartRepository[] = [...fixed];
   const asking: NamedRepositoryRow[] = [];
   let named: NamedRepositoryRow[] = [];
-  let unusable: string[] = [];
+  let unusable: UnusableName[] = [];
   let repositoryProblems: string[] = [];
   if (plan && plan.problems.length === 0) {
     const resolved = await input.resolve(plan.phases);
@@ -474,11 +474,11 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
   }
   const prdFiles = prdRead.worktree?.prdFiles;
   if (prdFiles?.length) problems.push({ message: uncommittedPrdProblem(prdRead.worktree!.path, prdFiles, input.material?.folder) });
-  // While the start commit's plan can't be read, nothing says it uses a repository the checkout's plan names, so its problems wait.
+  // While the start commit's plan can't be read, nothing says it uses a repository the checkout's plan names, so what is wrong with the branch there waits. Its own origin and base are its row's, as every listed repository's are.
   const unsure = new Set(!plan || plan.problems.length ? input.requirements || input.sourceMaterial || input.material ? [] : selection.filter(one => one.kind === "named" && !one.setUp).map(one => one.label ?? one.name) : []);
   // In a list, a repository’s own origin and base are settled in its row.
   const listed = multi || asking.length > 0 || unusable.length > 0;
-  for (const repository of repositories) if (!listed || unsure.has(repository.label ?? repository.name)) delete repository.baseProblem;
+  if (!listed) for (const repository of repositories) delete repository.baseProblem;
   const fieldErrors = [...new Set(problems.filter(one => !(listed && one.atRow) && (!one.repository || !unsure.has(one.repository))).map(one => one.repository && multi ? `In ${one.repository}: ${one.message}` : one.message))];
   const qualifying = repositories.filter(repository => repository.qualifies);
   const catchUp: CatchUpOffer | undefined = qualifying.length ? { repositories: qualifying.map(repository => ({ name: repository.name, branch, base: repository.baseBranch, behind: repository.behind! })) } : undefined;

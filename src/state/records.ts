@@ -573,6 +573,8 @@ export interface PrdRecord {
   autoMergeNextRun?: true;
   autoMergeEndedBy?: { address: string; branch: string; at: string };
   earlyMergesEndedBy?: { address: string; branch: string; at: string };
+  /** Each name a phase document writes for another repository, with the repository it last reached: Kiln's name for it and its address. A name that reaches nothing for now still has the base branch saved for that one (schema 38; Kiln Start the Build Repositories AC-MERGE-01). */
+  reachedNames?: Record<string, { name: string; address: string }>;
   /** Before Start, how much of the requirements the last save found done by hand: 0 none that closes a row, 1 the design, which closes the early review, 2 all of them (Kiln Follow Your Run UI AC-DEFAULTS-03). */
   overBeforeStart?: 0 | 1 | 2;
   /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */
