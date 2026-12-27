@@ -11,7 +11,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, expect, it, onTestFinished } from "vitest";
+import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { reviewFacts, reviewText } from "../control/review-repositories.js";
 import { runFacts } from "../engine/run-facts.js";
 import { withRunView } from "../engine/run-view.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -36,9 +37,9 @@ const BRANCH = `feature/${folder}`;
 const review = `${dir}/${folder}-stakeholder-review.html`;
 const phaseFile = (id: number) => `${dir}/phase-${id}-part.md`;
 const phaseDoc = (id: number, repositories?: string) => `# Phase ${id}: Part ${id}\n${repositories ? `\n**Repositories:** ${repositories}\n` : ""}\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${id === 1 ? "None" : id - 1}\n`;
-const report = (messages: string[] = []) => ({ result: "```kiln-report\n" + JSON.stringify({
+const report = (messages: string[] = [], by = "this_session") => ({ result: "```kiln-report\n" + JSON.stringify({
   kilnReport: 1, ran: [{ skill: "phase-split", title: "phase-split" }], finished: true, next: { kind: "build", skill: "build", title: "build", reaches: [] },
-  milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"].map(name => ({ name, by: "this_session" })), prdDirectory: dir,
+  milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"].map(name => ({ name, by })), prdDirectory: dir,
   ...(messages.length ? { messages: messages.map(id => ({ id, outcome: "worked_in" })), changes: ["The plan's repositories."] } : {}),
 }) + "\n```" });
 /** One session that writes everything up to the final review, over the repositories each phase names. */
@@ -47,9 +48,9 @@ const requirements = (...phases: (string | undefined)[]): ScenarioSession => ({ 
   ...phases.map((repositories, at) => ({ write: { path: phaseFile(at + 1), content: phaseDoc(at + 1, repositories) } })),
   { write: { path: review, content: "<h1>Final</h1>" } }, { commit: "requirements" }, report(), { exit: 0 }] });
 /** Feedback worked in: the phases' repositories as it leaves them, once `go` is there. */
-const feedbackSession = (message: string, marks: { working: string; go: string }, phases: Record<number, string>): ScenarioSession => ({ actions: [
+const feedbackSession = (message: string, marks: { working: string; go: string }, phases: Record<number, string>, by?: string): ScenarioSession => ({ actions: [
   { touch: marks.working }, { waitForFile: marks.go }, ...Object.entries(phases).map(([id, repositories]) => ({ write: { path: phaseFile(Number(id)), content: phaseDoc(Number(id), repositories) } })),
-  { write: { path: review, content: `<h1>Final after ${message}</h1>` } }, { commit: message }, report([message]), { exit: 0 }] });
+  { write: { path: review, content: `<h1>Final after ${message}</h1>` } }, { commit: message }, report([message], by), { exit: 0 }] });
 
 /** What a session says when the requirements go on after it, with the milestones reached so far. */
 const goesOn = (next: string, milestones: string[], messages: string[] = []) => ({ result: "```kiln-report\n" + JSON.stringify({
@@ -321,10 +322,25 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect([row("loyalty-api").located, holds(), card().refused, h.engine.record.requirements!.finalBuildNeeds]).toEqual(["answer", [], undefined, undefined]);
   expect((await post("repository-location/change", { repository: "acme/loyalty-api" })).status).toBe(200);
   expect([holds(), row("loyalty-api").question!.clone]).toEqual([[["loyalty-api", expect.stringMatching(/^(Tell Kiln where|Choose which checkout of) acme\/loyalty-api/)]], undefined]);
+  // It is on this computer, so the card doesn't say Kiln can't find it (AC-CARD-01), and nothing offers a base branch until it is answered (AC-CLI-01, AC-CLI-02).
+  expect(card().repositories!.line).toBe("4, and 1 needs an answer");
+  const fact = (path: string) => reviewFacts(h.engine.record, dir, h.engine, h.engine.controlView())!.repositories.find(one => one.address_path === path)!;
+  expect(fact("acme/loyalty-api")).toMatchObject({ base_can_change: false, base_set: null });
+  expect(reviewText(reviewFacts(h.engine.record, dir, h.engine))).toMatch(/acme\/loyalty-api .*\(can’t change now\)/);
+  expect(await post("settings", { bases: { "loyalty-api": "develop" } })).toMatchObject({ status: 409, body: { reason: expect.stringMatching(/^loyalty-api’s base branch can’t be changed yet\. /) } });
   // Meanwhile the merge questions still name it at its base branch (AC-MERGE-01).
   expect(targets().map(one => one.baseBranch)).toEqual(["develop", "main", "develop", "develop"]);
   expect((await post("start/check")).status).toBe(200);
   expect(holds()).toEqual([]);
+  // With no branch on its origin there is none to choose, so what's next is to check again.
+  const tip = git(h.sandbox, loyalty.bare, "rev-parse", "refs/heads/develop").trim();
+  git(h.sandbox, loyalty.bare, "update-ref", "-d", "refs/heads/develop");
+  expect((await post("start/check")).status).toBe(200);
+  expect(fact("acme/loyalty-api")).toMatchObject({ base_can_change: false, needs: [{ kind: "base", next_command: expect.stringMatching(/^kiln check-again /) }] });
+  expect(await post("settings", { bases: { "loyalty-api": "main" } })).toMatchObject({ status: 503, body: { reason: expect.stringContaining("Its origin has no branches.") } });
+  git(h.sandbox, loyalty.bare, "update-ref", "refs/heads/develop", tip);
+  expect((await post("start/check")).status).toBe(200);
+  expect([holds(), fact("acme/loyalty-api").base_can_change]).toEqual([[], true]);
 
   // Feedback that takes them off the plan takes them off the list, and the first keeps its base branch.
   expect((await post("feedback", { text: "Leave those two out." })).status).toBe(202);
@@ -405,6 +421,65 @@ it("on an existing branch, never calls its name taken elsewhere, and takes a bas
   expect(await post("settings", { bases: { notifications: "develop" } })).toMatchObject({ status: 503, body: { reason: expect.stringMatching(/^notifications’s base branch can’t be changed yet\. Couldn’t reach origin: /) } });
   expect(h.engine.record.settings.bases).toEqual({ notifications: "main" });
   writeFileSync(mark.go, "");
+}, 120_000);
+
+it("keeps the list and its phases while feedback is worked in, though Kiln was opened again before its first check and the plan is half written, and says what its build waits for", async () => {
+  const marks = signals(); const [mark, more] = [marks("feedback"), marks("more")];
+  const first = requirements("acme-shop, notifications, missing");
+  (first as { actions: unknown[] }).actions.unshift(
+    { write: { path: `${dir}/phase-2-part.md`, content: `# Phase 2: Part 2 — split into 2a\n\n**Repositories:** notifications\n\n## Split into\n\n| Phase | Document | Covers |\n|---|---|---|\n| [2a](phase-2a-part.md) | Part 2a | AC-RET-01 |\n\n## Phase dependencies\n1\n` } },
+    { write: { path: `${dir}/phase-2a-part.md`, content: phaseDoc(2).replace("Phase 2: Part 2", "Phase 2a: Part 2a") } });
+  let notifications!: ReturnType<typeof repository>;
+  await atFinalReview([first, feedbackSession("m-1", mark, { 1: "acme-shop, notifications, missing" }, "earlier"), feedbackSession("m-2", more, {})], { engineOptions: { stopWaitMs: 200 } }, () => { notifications = repository("notifications"); });
+  await serve();
+  await checked();
+  // A split phase that names a repository itself is one of its phases (AC-LIST-01, AC-CLI-01).
+  const listed = [["acme-shop", ["1", "2a"]], ["notifications", ["1", "2"]], ["missing", ["1"]]];
+  const shown = () => snapshot().repositories.map(one => [one.label, one.phases]);
+  const facts = () => reviewFacts(h.engine.record, dir)!.repositories.map(one => [one.label, one.phases]);
+  expect([shown(), facts()]).toEqual([listed, listed]);
+
+  // Opened again as it was before any check had been saved, with one that can't finish.
+  const gate = join(h.sandbox.root, "origin-waits"), slow = join(h.sandbox.root, "slow-ssh.sh");
+  writeFileSync(slow, `while [ -e '${gate.replaceAll("\\", "/")}' ]; do sleep 0.05; done\nexec ${h.sandbox.env.GIT_SSH_COMMAND} "$@"\n`);
+  const { requirements: state } = h.engine.record;
+  delete state!.repositories; delete state!.reviewedPhases;
+  // The refinement was the person's own, and nobody has confirmed it.
+  state!.reachedByKiln = [];
+  (h.engine as unknown as { save(): void }).save();
+  h.env.GIT_SSH_COMMAND = `sh '${slow.replaceAll("\\", "/")}'`; writeFileSync(gate, "");
+  await server!.close(); h.reopenFromDisk(); let post = await serve();
+  expect([shown(), h.engine.record.requirements!.repositories]).toEqual([listed, undefined]);
+  expect((await post("feedback", { text: "One more change.", startBuild: true })).status).toBe(202);
+  await waitFor(() => existsSync(mark.working), 30_000);
+  writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop"));
+  expect([shown(), facts()]).toEqual([listed, listed]);
+
+  // The feedback goes on to the build, which nobody confirmed: what the repository needs is still said as feedback's build says it (AC-PLAN-02).
+  rmSync(gate);
+  writeFileSync(mark.go, "");
+  await h.engine.settled();
+  expect(h.engine.needsRefinementConfirmation).toBe(true);
+  expect([h.engine.reviewStop, card().refused, holds().map(([name]) => name)]).toEqual(["final", "Your feedback is in. Kiln needs missing’s problem fixed first.", ["missing"]]);
+  expect(notifications.git("branch", "--list", BRANCH)).toBe("");
+
+  // One the last feedback added is kept, though Kiln was opened again before a check had read the plan that names it.
+  const { requirements: older } = h.engine.record;
+  older!.reviewedPhases = older!.reviewedPhases!.map(phase => ({ ...phase, repositories: phase.repositories.filter(name => name !== "missing") }));
+  (h.engine as unknown as { save(): void }).save();
+  writeFileSync(gate, "");
+  await server!.close(); h.reopenFromDisk(); post = await serve();
+
+  // Kiln stopped in the middle of more feedback, and opened again: a check reads the names the review had, not the plan as it was left.
+  expect((await post("feedback", { text: "And another." })).status).toBe(202);
+  await waitFor(() => existsSync(more.working), 30_000);
+  writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop"));
+  await server!.close(); await h.engine.stop("sigint"); h.reopenFromDisk(); post = await serve();
+  expect([shown(), facts()]).toEqual([listed, listed]);
+  rmSync(gate);
+  expect((await post("start/check")).status).toBe(200);
+  await checked();
+  expect([shown(), facts(), row("missing").needs!.map(need => need.kind)]).toEqual([listed, listed, ["other"]]);
 }, 120_000);
 
 it("adopts dirty worktrees, starts absent and remote branches and pauses on a change even through a background check", async () => {
@@ -582,6 +657,16 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   expect(web).toMatchObject({ label: "web", phases: ["1"], needs: [{ kind: "where", clone_folder: join(h.sandbox.root, "web"), git_command: expect.stringContaining("git clone") }] });
   expect(await cli(["status", path], false)).toContain(web.needs![0]!.git_command);
   expect((await read(...command("start-build"))).operation).toMatchObject({ state: "refused", reason: "Tell Kiln where acme/web is, or clone it." });
+  // Another problem with the start doesn't hide what the repository needs, and Check again reads the agents again too, as the page's does (AC-CLI-02).
+  const stray = join(h.engine.worktreePath, "stray.txt"); writeFileSync(stray, "mine");
+  const refreshed = vi.spyOn(h.engine, "refreshAgents");
+  expect((await read(...command("check-again"))).operation.state).toBe("completed");
+  expect(refreshed).toHaveBeenCalledOnce();
+  h.engine.finalPagesStale = "The review page is older than its documents.";
+  const { reason } = (await read(...command("start-build"))).operation as unknown as { reason: string };
+  expect(reason.split("\n")).toEqual([expect.stringContaining("uncommitted"), "Tell Kiln where acme/web is, or clone it.", "The review page is older than its documents."]);
+  rmSync(stray);
+  expect((await read(...command("check-again"))).operation.state).toBe("completed");
   expect(runInTerminal(terminalShells(process.env)[0]!, web.needs![0]!.git_command!, h.sandbox.root, h.env).ok).toBe(true);
   expect((await read(...web.needs![0]!.next_argv!.slice(1, -1), randomUUID())).operation.state).toBe("completed");
   expect((await read(...command("check-again"))).operation.state).toBe("completed");
@@ -635,5 +720,17 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   // A missing folder has no saved address. The plan still identifies it while the controller is closed.
   writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop, missing"));
   await h.engine.rerunStartChecks(true);
-  expect((await status()).review_repositories.repositories.find(one => one.label === "missing")).toMatchObject({ address_path: null, phases: ["1"], needs: null });
+  expect((await status()).review_repositories.repositories.find(one => one.label === "missing")).toMatchObject({ address_path: null, phases: ["1"], base_can_change: false, base_set: null, needs: null });
+  // A folder that holds another checkout of the PRD's repository is no other repository, also before the check has read it (AC-CARD-02).
+  git(h.sandbox, h.sandbox.root, "clone", "-q", git(h.sandbox, h.repository, "remote", "get-url", "origin").trim(), "shop-again");
+  writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop, shop-again"));
+  await h.engine.rerunStartChecks(true);
+  h.reopenFromDisk();
+  const single = () => [h.engine.buildRepositories, card().repositories, h.engine.checkingRepositories];
+  expect(single()).toEqual([[], undefined, undefined]);
+  expect(reviewFacts(h.engine.record, dir)).toBeNull();
+  const checking = h.engine.rerunStartChecks(true);
+  expect(single().slice(0, 2)).toEqual([[], undefined]);
+  await checking;
+  expect(single()).toEqual([[], undefined, undefined]);
 }, 120_000);

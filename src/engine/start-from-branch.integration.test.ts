@@ -405,6 +405,30 @@ describe("a repository the start commit's plan names that Kiln can't place (find
   });
 });
 
+describe("the repositories the start commit's plan names, on the card (Kiln Start the Build Repositories AC-SAME-01)", () => {
+  it("keeps a folder that isn't there apart from a repository of the same name, and fills in a base branch saved blank", async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness;
+    const billing = createRepository(h.sandbox, "labs/billing", createGithubOrigin(h.sandbox, "acme-labs", "billing").url);
+    Object.assign(h.env, h.sandbox.env, { HOME: h.sandbox.root, USERPROFILE: h.sandbox.root });
+    git(h.sandbox, billing, "push", "-q", "origin", "develop");
+    git(h.sandbox, h.repository, "checkout", "-q", "-b", BRANCH);
+    const file = join(h.repository, DIRECTORY, "phase-3-returns-dashboard.md");
+    const [title, ...rest] = readFileSync(file, "utf8").split("\n");
+    writeFileSync(file, [title, "", "**Repositories:** billing, acme-labs/billing", ...rest].join("\n"));
+    git(h.sandbox, h.repository, "commit", "-q", "-am", "name both"); git(h.sandbox, h.repository, "push", "-q", "origin", BRANCH);
+    git(h.sandbox, h.repository, "checkout", "-q", "develop");
+    h.engine.record.start = { from: "existing", bringUpToDate: false };
+    h.engine.record.settings.featureBranch = BRANCH;
+    h.engine.record.settings.bases = { billing: "" };
+    await h.engine.refreshStartPreview();
+    const rows = buildSnapshot(h.engine).repositories;
+    expect(rows.map(row => [row.name, row.addressPath, row.baseBranch])).toEqual([["acme-shop", "acme/acme-shop", "develop"], ["billing", "acme-labs/billing", "develop"], ["billing (not found)", undefined, ""]]);
+    expect(rows[2]!.needs).toMatchObject([{ kind: "other", text: expect.stringContaining("billing") }]);
+    expect(h.engine.record.settings.bases).toEqual({ billing: "develop" });
+  });
+});
+
 describe("a repository that has an unavailable branch (AC-FROM-05, several repositories)", () => {
   it("still has the branch, so its row reads PR into, while the branch is unavailable naming that repository", async () => {
     harness = await createHarness({ sessions: [] });

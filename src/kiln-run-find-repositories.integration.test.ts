@@ -227,6 +227,10 @@ describe("kiln run on a plan that names repositories by their address path", () 
     snapshot = await snapshotOf(address, token);
     expect(snapshot.repositories[2]!.question).toMatchObject({ kind: "where", field: displayPath(storefront) });
     expect(readRememberedLocation(f.env, "acme-labs/storefront").kind).toBe("remembered");
+    // It is on this computer, so the card neither offers a clone nor says Kiln can't find it (Kiln Start the Build Repositories AC-CARD-01, AC-SAME-01).
+    await checksSettled(address, token);
+    snapshot = await snapshotOf(address, token);
+    expect([snapshot.repositories[2]!.needs, snapshot.start!.repositories!.line]).toEqual([[{ kind: "where", text: "Tell Kiln where acme-labs/storefront is." }], "3, and 1 needs an answer"]);
     // While Kiln asks, both merge questions still name it at its base, and a base changed on a page drawn before Change ends what was agreed (Kiln Start the Build Repositories AC-MERGE-01, AC-MERGE-02).
     const merges = (rows = snapshot.settingsRows) => rows.mergeBranches.map((one) => [one.label, one.target?.baseBranch, one.covered]);
     expect(merges()).toEqual([["product", "develop", false], ["returns-api", "develop", false], ["storefront", "develop", false]]);

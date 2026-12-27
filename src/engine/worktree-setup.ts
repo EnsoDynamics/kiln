@@ -208,6 +208,13 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
         const differs = await checkSetUpPrdTree(input, repository);
         if (differs) errors.baseBranch = differs;
       }
+      // Every repository's origin is reached before Start, one an earlier Start set up too (Kiln Start the Build Repositories AC-SAME-01).
+      const read = input.origins.get(repository.name);
+      if (multiRepository && read?.ok === false) {
+        const unread = `Couldn’t reach origin: ${read.error}`;
+        if (!isPrd) baseErrors[repository.name] = unread;
+        else errors.baseBranch ??= unread;
+      }
       continue;
     }
     const base = baseFor(repository, settings, input.workspaceFixed);

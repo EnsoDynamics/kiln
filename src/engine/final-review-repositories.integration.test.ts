@@ -2,7 +2,7 @@
 // their own origins and without a run around them (Kiln Start the Build Repositories AC-LIST-01 to
 // 04, AC-HOLD-01 to 03, AC-SETUP-01, AC-SETUP-03; technical design, "The Repository Check",
 // "Starting the Build").
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrdRecord, RepositoryEntry, Settings } from "../state/records.js";
@@ -13,8 +13,11 @@ import { setUpExistingBranch } from "./existing-branch-setup.js";
 import type { GitContext } from "./git-reads.js";
 import { madeBranchMark, makeBranch } from "./made-branch.js";
 import { resolvePlanRepositories } from "./plan-repositories.js";
-import { baseSetAt, checkRepositories, type ReviewRepository } from "./repository-check.js";
+import { baseSetAt, basesAfter, checkRepositories, listedRepositories, phasesNaming, unreadRepositories, type ReviewRepository } from "./repository-check.js";
+import type { OtherPrdBranch } from "./start-from.js";
+import { cloneOffers } from "./repository-cloning.js";
 import { displayPath } from "./worktree-setup.js";
+import { wholePathForm } from "../plan/repository-names.js";
 
 const BRANCH = "prd/customer-returns";
 let sandbox: Sandbox;
@@ -44,10 +47,10 @@ function workspace(folder = "") {
   const context: GitContext = { git: "git", env: sandbox.env };
   const bases: Record<string, string> = {};
   /** Checks the repositories the plan names, as the final review does. */
-  const check = async (named: string[], options: { changing?: string[]; press?: boolean; existingBranch?: boolean } = {}): Promise<ReviewRepository[]> => {
+  const check = async (named: string[], options: { changing?: string[]; press?: boolean; existingBranch?: boolean; others?: OtherPrdBranch[] } = {}): Promise<ReviewRepository[]> => {
     const prd = { name: "shop", mainCheckoutPath: shop.checkout, github: shop.address };
     const reached = await resolvePlanRepositories({ git: context, env: { ...sandbox.env, XDG_STATE_HOME: join(root, ".state") }, prd, entries: record.repositories, phases: [{ fileName: "phase-1-intake.md", repositories: named }], home: sandbox.root, ...(options.changing ? { changing: options.changing } : {}) });
-    return checkRepositories({ git: context, prd, entries: record.repositories, reached, settings, chosenBase: address => bases[address], existingBranch: options.existingBranch ?? false, others: [], mark, ...(options.press ? { press: true } : {}) });
+    return checkRepositories({ git: context, prd, entries: record.repositories, reached, settings, chosenBase: address => bases[address], existingBranch: options.existingBranch ?? false, others: options.others ?? [], mark, ...(options.press ? { press: true } : {}) });
   };
   let saves = 0;
   const host = (over: Partial<BuildSetupHost> = {}): BuildSetupHost => ({ git: context, record, mark, stopping: () => false, now: () => new Date("2026-12-26T12:00:00Z"), save: () => { saves++; }, changed: () => {}, labelOf: entry => entry.name, ...over });
@@ -85,6 +88,28 @@ describe("the list (AC-LIST-01 to 04)", () => {
     expect(rows[1]!.baseBranches).toEqual(expect.arrayContaining(["develop", "main"]));
     // When a fixed one was set: at the start, by a session that asked for it, or by Start the build (AC-LIST-03).
     expect(rows.map(baseSetAt)).toEqual(["run_start", "build_start", "build_start", "session"]);
+  });
+
+  it.each([["before", true], ["after", false]])("keeps a repository apart from a folder of the same name that isn't there, named %s it, and one set up when the plan names only that folder", async (_order, first) => {
+    const w = workspace();
+    const api = w.repository("api", "one/api");
+    w.bases[api.address] = "main";
+    const named = first ? ["api", api.address] : [api.address, "api"];
+    const rows = await w.check(named);
+    const [found, folder] = [rows.find(row => row.addressPath === api.address)!, rows.find(row => row.addressPath === undefined)!];
+    expect([rows.length, found.name, folder.name]).toEqual([3, "api", "api (not found)"]);
+    expect([found.baseBranch, found.needs, folder.needs.map(need => need.kind)]).toEqual(["main", [], ["other"]]);
+    // Each phase goes to the one it names, whichever came first (AC-LIST-01).
+    const phases = [{ id: "1", repositories: ["api"] }, { id: "2", repositories: [api.address] }];
+    expect([phasesNaming(phases, found), phasesNaming(phases, folder)]).toEqual([["2"], ["1"]]);
+    // What the record keeps gives the same list and phases before the next check (AC-PLAN-01).
+    expect(basesAfter(rows, [], () => undefined)).toEqual({ api: "main" });
+    const unread = unreadRepositories(w.record.repositories, { listed: listedRepositories(rows, []), names: named }, address => w.bases[address]);
+    expect(unread.map(row => [row.name, row.addressPath, phasesNaming(phases, row)])).toEqual(rows.map(row => [row.name, row.addressPath, phasesNaming(phases, row)]));
+
+    api.git("worktree", "add", "-q", "--no-track", "-b", BRANCH, join(w.workspaceFolder, "api"), "develop");
+    w.record.repositories.push({ ...w.record.repositories[0]!, name: "api", kind: "named", github: api.address, mainCheckoutPath: api.checkout, worktreePath: join(w.workspaceFolder, "api") });
+    expect((await w.check(["api"])).map(row => [row.name, row.addressPath, row.setUp])).toEqual([["shop", w.shop.address, true], ["api (not found)", undefined, false], ["api", api.address, true]]);
   });
 
   it("fills in origin's default branch where there is no develop", async () => {
@@ -203,6 +228,56 @@ describe("what a repository needs before the build can start (AC-HOLD-01)", () =
     expect([(await set()).ok, api.git("rev-parse", "--abbrev-ref", `${BRANCH}@{upstream}`)]).toEqual([true, `origin/${BRANCH}`]);
   });
 
+  it("on an existing branch, says what is in the worktree's folder beside an origin that can't be reached", async () => {
+    const w = workspace();
+    const docs = w.repository("docs");
+    renameSync(docs.bare, `${docs.bare}.away`);
+    mkdirSync(join(w.workspaceFolder, "docs")); writeFileSync(join(w.workspaceFolder, "docs", "notes.txt"), "mine");
+    expect((await w.check(["docs"], { existingBranch: true }))[1]!.needs.map(need => need.kind)).toEqual(["origin", "other"]);
+  });
+
+  it("on an existing branch another PRD built, says to rename it there, never to choose another", async () => {
+    const w = workspace();
+    const docs = w.repository("docs");
+    docs.git("branch", BRANCH);
+    const others = [{ mainCheckoutPath: docs.checkout, branch: BRANCH, featureName: "Gift cards" }];
+    const [need, ...more] = (await w.check(["docs"], { existingBranch: true, others }))[1]!.needs;
+    expect([need?.kind, more]).toEqual(["other", []]);
+    expect(need!.text).toMatch(/^docs: .*Gift cards.*Rename it in that checkout and on its origin, then check again\.$/);
+    expect(need!.text).not.toContain("Choose another");
+    // What is in the folder is said beside it, and beside a base branch that can't be used.
+    mkdirSync(join(w.workspaceFolder, "docs")); writeFileSync(join(w.workspaceFolder, "docs", "notes.txt"), "mine");
+    expect((await w.check(["docs"], { existingBranch: true, others }))[1]!.needs.map(one => one.kind)).toEqual(["other", "other"]);
+    docs.git("push", "-q", "origin", BRANCH); w.bases[docs.address] = BRANCH;
+    expect((await w.check(["docs"], { existingBranch: true }))[1]!.needs.map(one => one.kind)).toEqual(["base", "other"]);
+  });
+
+  it("says once that a file stands where the workspace folder goes, or above it, when every worktree is adopted elsewhere too", async () => {
+    const w = workspace();
+    const docs = w.repository("docs"); w.repository("api");
+    const file = join(w.root, "a-file"); writeFileSync(file, "mine");
+    for (const folder of [file, join(file, "below")]) {
+      w.settings.workspaceFolder = folder;
+      const said = needs(await w.check(["docs", "api"]));
+      expect(Object.keys(said)).toEqual(["docs"]);
+      expect(said.docs!.filter(([, text]) => String(text).includes("isn’t a folder"))).toHaveLength(1);
+    }
+    w.settings.workspaceFolder = file;
+    docs.git("branch", BRANCH); docs.git("worktree", "add", "-q", join(w.root, "adopted"), BRANCH);
+    expect(needs(await w.check(["docs"], { existingBranch: true }))).toEqual({ docs: [["other", `docs: Kiln can’t use the workspace folder ${displayPath(file)}, because that isn’t a folder. Move or delete it, then check again.`]] });
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("keeps every other need when one worktree's folder can't be read", async () => {
+    const w = workspace();
+    w.repository("docs");
+    const folder = join(w.workspaceFolder, "docs"); mkdirSync(folder); chmodSync(folder, 0);
+    try {
+      expect(needs(await w.check(["docs", `${w.owner}/gone`]))).toEqual({
+        docs: [["other", expect.stringMatching(/^docs: Kiln couldn’t read .+ Fix that, then check again\.$/)]], gone: [["where", expect.any(String)]],
+      });
+    } finally { chmodSync(folder, 0o755); }
+  });
+
   it("says every need at once: two in one repository, and others in others", async () => {
     const w = workspace();
     const notifications = w.repository("notifications");
@@ -247,6 +322,19 @@ describe("the clone command (AC-HOLD-03)", () => {
     // Found with no answer from the person. Its origin is the person's own way in, which only their terminal has here.
     const found = (await w.check([missing]))[1]!;
     expect([found.mainCheckoutPath, found.question, found.needs.filter(need => need.kind !== "origin")]).toEqual([clone.folder, undefined, []]);
+  });
+
+  it.each([["is missing", undefined], ["leads outside GitHub", "https://gitlab.com/acme/shop.git"]])("is GitHub's own web address when the PRD's repository's origin %s", async (_what, url) => {
+    const w = workspace();
+    if (url) w.shop.git("remote", "set-url", "origin", url); else w.shop.git("remote", "remove", "origin");
+    expect(cloneOf((await w.check([`${w.owner}/loyalty-api`]))[1]!).command).toContain(`https://github.com/${w.owner}/loyalty-api.git`);
+  });
+
+  it("never goes to a folder of the home folder that the search passes over", async () => {
+    const w = workspace();
+    const offer = async (home: string) => (await cloneOffers({ git: "git", env: { ...sandbox.env, HOME: home, USERPROFILE: home } }, w.shop.checkout, ["acme/Music"], "darwin")).get("acme/Music")!.folder;
+    expect(await offer(w.root)).toBe(join(w.root, wholePathForm("acme/Music")));
+    expect(await offer(sandbox.root)).toBe(join(w.root, "Music"));
   });
 
   it.each(terminalShells(process.env))("goes to a folder of its own for each of two with one short name, a name already taken and a dotted name, under a path with a space, in %s", async terminal => {

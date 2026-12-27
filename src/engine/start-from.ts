@@ -105,7 +105,7 @@ export function otherStartedBranches(stateDirectory: string): OtherPrdBranch[] {
 }
 
 export type Classification =
-  | { kind: "unavailable"; reason: string; originUnread?: true }
+  | { kind: "unavailable"; reason: string; originUnread?: true; /** Another PRD Kiln has started works on it. */ other?: OtherPrdBranch }
   /** The repository doesn't have the branch: it is cut from its base (AC-FROM-05). */
   | { kind: "absent" }
   /** Row 6: checked out in another worktree, which Kiln adopts. */
@@ -115,7 +115,7 @@ export type Classification =
 
 /** The first row of AC-FROM-03's table that fits the branch in one repository. */
 export async function classifyBranch(git: GitContext, repository: StartRepository, refs: RepositoryRefs, branch: string, others: OtherPrdBranch[], multi: boolean, predicates = new Map<string, Promise<Awaited<ReturnType<typeof checkFolder>>>>()): Promise<Classification> {
-  const say = (reason: string, originUnread = false): Classification => ({ kind: "unavailable", ...(originUnread ? { originUnread: true } : {}), reason: multi ? `In ${repository.label ?? repository.name}: ${reason}` : reason });
+  const say = (reason: string, originUnread = false): Extract<Classification, { kind: "unavailable" }> => ({ kind: "unavailable", ...(originUnread ? { originUnread: true } : {}), reason: multi ? `In ${repository.label ?? repository.name}: ${reason}` : reason });
   if (branch === repository.baseBranch) return say("That's the base branch. Choose A new branch to start from it.");
   const main = comparable(realPathOfNearestAncestor(expandHome(repository.mainCheckoutPath)));
   const local = refs.local.get(branch);
@@ -123,8 +123,8 @@ export async function classifyBranch(git: GitContext, repository: StartRepositor
   // A name git no longer has here is free, whatever an earlier PRD's record still says of it.
   const absent = !refs.localError && !refs.originError && local === undefined && origin === undefined;
   const other = absent ? undefined : others.find(one => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
-  if (other?.phaseId !== undefined) return say(`That is Kiln's branch for Phase ${other.phaseId} of ${other.featureName}. Choose another branch.`);
-  if (other) return say(`That branch is the feature branch of ${other.featureName}, which Kiln has started. Choose another branch.`);
+  if (other?.phaseId !== undefined) return { other, ...say(`That is Kiln's branch for Phase ${other.phaseId} of ${other.featureName}. Choose another branch.`) };
+  if (other) return { other, ...say(`That branch is the feature branch of ${other.featureName}, which Kiln has started. Choose another branch.`) };
   if (refs.localError) return say(`Kiln couldn't read the local branches: ${refs.localError}`);
   if (refs.originError) return say(`Kiln couldn't read origin's branches: ${refs.originError}`, true);
   if (refs.worktreesError) return say(`Kiln couldn't list the worktrees: ${refs.worktreesError}`);

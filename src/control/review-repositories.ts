@@ -1,8 +1,9 @@
 // What the final review can tell a terminal, including while the controller is closed.
 import type { Engine } from "../engine/engine.js";
 import { readPlanAt } from "../engine/plan-reading.js";
-import { planNames } from "../engine/plan-repositories.js";
-import { baseSetAt, isNamed, savedBase, unreadRepositories } from "../engine/repository-check.js";
+import { besideAddressPath, planNames } from "../engine/plan-repositories.js";
+import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
+import { baseSetAt, phasesNaming, savedBase, unreadRepositories } from "../engine/repository-check.js";
 import { repositoriesStand } from "../engine/start-card.js";
 import { otherPrdWarning } from "../engine/taken-branch-words.js";
 import { expandHome } from "../engine/worktree-setup.js";
@@ -26,14 +27,20 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
   if (liveRows ? liveRows.length < 2 : !savedReview(record)) return null;
   const prd = record.repositories.find(row => row.kind === "prd");
   const read = !engine && record.prdDirectory && readPlanAt(expandHome(prd?.worktreePath ?? record.settings.worktreePath), record.prdDirectory);
-  const phases = engine?.buildPhases ?? (read && read.ok ? read.plan.phases : []);
   const saved = record.requirements?.repositories;
+  const reviewed = record.requirements?.reviewedPhases;
+  // While feedback is worked in, a session may have left the plan half written.
+  const planned = read && read.ok && (record.requirements?.phase === "final_review" || !reviewed) ? read.plan.phases : reviewed ?? [];
+  const phases = engine?.buildPhases ?? planned;
+  const holdsPrd = (name: string) => readRepositoryName(name).kind === "folder" && !!prd && sameAddressPath(besideAddressPath(prd.mainCheckoutPath, name) ?? "", prd.github);
   const rows = liveRows ?? unreadRepositories(record.repositories,
-    [...saved ?? [], ...planNames(phases, record.repository.name).map(one => one.name)], address => savedBase(saved, record.settings.bases, address));
+    { listed: saved, names: planNames(phases, record.repository.name).map(one => one.name).filter(name => !holdsPrd(name)) }, address => savedBase(saved, record.settings.bases, address));
   if (rows.length < 2) return null;
   const checking = engine?.checkingRepositories;
   const finished = engine?.reviewRepositories.finished;
   const pause = engine?.reviewRepositories.paused;
+  // As the page's list of branches: none while Kiln asks about the checkout, or with no branch to choose. Closed, Kiln has read no origin, so it says only what is fixed.
+  const canChoose = (row: (typeof rows)[number]) => !row.baseFixed && (engine ? engine.buildRepositoriesOpen && !row.question && !!row.baseBranches?.length : row.addressPath !== undefined);
   function next(name: string, ...args: string[]) {
     const argv = control?.controls.some(one => one.name === name && one.available)
       ? ["kiln", name, canonical, ...args, "--only-if-status-matches", control.token, "--command-id", NEW_COMMAND_ID] : null;
@@ -45,10 +52,10 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
     reason: pause ? `${pause.detail} ${pause.caution}` : record.requirements?.finalBuildRefusal ?? null,
     repositories: rows.map(row => ({
       address_path: row.addressPath ?? null, label: row.label, holds_prd: row.kind === "prd",
-      phases: phases.filter(phase => phase.splitInto === undefined && (phase.repositories.length ? phase.repositories.some(name => isNamed(row, name)) : row.kind === "prd")).map(phase => phase.id),
+      phases: phasesNaming(phases, row),
       checkout_folder: row.mainCheckoutPath ?? null, located_by: row.located ?? null,
       base_branch: row.baseBranch || null, base_branches: row.baseBranches ?? null,
-      base_can_change: !row.baseFixed && (!engine || engine.buildRepositoriesOpen), base_set: row.baseFixed ? baseSetAt(row) : null,
+      base_can_change: canChoose(row), base_set: row.baseFixed ? baseSetAt(row) : null,
       needs: !finished ? null : row.needs.map(need => {
         const question = need.kind === "where" || need.kind === "which" ? row.question : undefined;
         const locate = (folder: string) => next("locate-repository", question!.repository, folder);
@@ -57,8 +64,8 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
           kind: need.kind, text: need.text, other_prd: other?.feature ?? null, warning: other ? otherPrdWarning(other) : null,
           git_command: need.taken?.command ?? question?.clone?.command ?? null, clone_folder: question?.clone?.folder ?? null,
           checkouts: question?.checkouts.map(c => ({ ...c, remembered: !!c.remembered, ...(c.pickable ? locate(c.folder) : {}) })),
-          ...(question ? locate(question.clone?.folder ?? "<folder>") : need.kind === "base" && row.addressPath
-            ? next("settings", "--repository", row.addressPath, "--base-branch", "<branch>") : next("check-again")),
+          ...(question ? locate(question.clone?.folder ?? "<folder>") : need.kind === "base" && canChoose(row)
+            ? next("settings", "--repository", row.addressPath!, "--base-branch", "<branch>") : next("check-again")),
         };
       }),
     })),
@@ -71,7 +78,7 @@ export function reviewText(review: ReturnType<typeof reviewFacts> | undefined): 
   const lines = [`Repositories: ${review.line}`];
   if (review.reason) lines.push(review.reason);
   for (const row of review.repositories) {
-    lines.push(`  ${row.address_path ?? row.label} (${row.phases.length ? "phases " + row.phases.join(", ") : "no phases"}) — ${row.checkout_folder ?? "checkout unknown"} — ${row.base_branch ?? "base unknown"} (${row.base_can_change ? "can change" : "fixed"})`);
+    lines.push(`  ${row.address_path ?? row.label} (${row.phases.length ? "phases " + row.phases.join(", ") : "no phases"}) — ${row.checkout_folder ?? "checkout unknown"} — ${row.base_branch ?? "base unknown"} (${row.base_can_change ? "can change" : row.base_set ? "fixed" : "can’t change now"})`);
     for (const need of row.needs ?? []) {
       lines.push(`    ${need.text}`);
       for (const line of [need.warning, need.git_command, need.clone_folder, need.next_command]) if (line) lines.push(`    ${line}`);

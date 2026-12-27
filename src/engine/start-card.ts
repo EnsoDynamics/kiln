@@ -244,15 +244,17 @@ const listedRepositories = ({ repositories }: Snapshot): readonly RepositoryRow[
  * Where the PRD's repositories stand, in one line (Kiln Start the Build Repositories AC-CARD-01).
  * `checking`: how many a check the person waits for is reading.
  *
+ * One whose checkout Change asks about again is on this computer, so it isn't one Kiln can't find.
+ *
  *   repositoriesStand(rows)  // "3 from develop, 1 from main"
  *   repositoriesStand(rows, { existingBranch: true })  // "All 4 merge into develop"
  */
-export function repositoriesStand(rows: readonly Pick<RepositoryRow, "baseBranch" | "needs">[], { checking, existingBranch = false }: { checking?: number; existingBranch?: boolean } = {}): string {
+export function repositoriesStand(rows: readonly (Pick<RepositoryRow, "baseBranch" | "needs"> & { question?: { field?: string } })[], { checking, existingBranch = false }: { checking?: number; existingBranch?: boolean } = {}): string {
   const needing = rows.filter(row => row.needs?.length);
   // One without a base branch, and with nothing said of that, hasn't been read yet.
   if (checking !== undefined || rows.some(row => row.baseBranch === "" && !row.needs?.length)) return `Checking ${checking ?? rows.length} repositories…`;
   if (needing.length) {
-    return needing.every(row => row.needs!.every(need => need.kind === "where")) ? `${rows.length}, and Kiln can’t find ${needing.length} of them`
+    return needing.every(row => row.question?.field === undefined && row.needs!.every(need => need.kind === "where")) ? `${rows.length}, and Kiln can’t find ${needing.length} of them`
       : `${rows.length}, and ${needing.length} ${needing.length === 1 ? "needs" : "need"} an answer`;
   }
   const bases = new Map<string, number>();

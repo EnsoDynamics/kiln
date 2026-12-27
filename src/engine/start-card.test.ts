@@ -220,6 +220,7 @@ describe("where the PRD's repositories stand (Kiln Start the Build Repositories 
     ["on an existing branch", on("develop", "develop", "develop"), { existingBranch: true }, "All 3 merge into develop"],
     ["two on an existing branch", on("develop", "main"), { existingBranch: true }, "1 into develop, 1 into main"],
     ["none found", [...on("develop"), needing("where"), needing("where")], {}, "3, and Kiln can’t find 2 of them"],
+    ["a checkout Change asks about again", [...on("develop"), { ...needing("where"), question: { field: "~/acme/api" } }], {}, "2, and 1 needs an answer"],
     ["one need of another kind", [...on("develop"), needing("where", "base")], {}, "2, and 1 needs an answer"],
     ["needs of several kinds", [...on("develop"), needing("where"), needing("taken")], {}, "3, and 2 need an answer"],
     ["being checked", [...on("develop"), needing("where")], { checking: 3 }, "Checking 3 repositories…"],

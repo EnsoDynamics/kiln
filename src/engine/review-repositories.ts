@@ -4,11 +4,12 @@
 // a check finds; this decides whose reading counts and who waits for it.
 
 import { sameAddressPath } from "../plan/repository-names.js";
+import type { ReviewedPhase } from "../requirements/stages.js";
 import type { PrdRecord } from "../state/records.js";
 import type { PlanRepositories } from "./plan-repositories.js";
 import { digestPreview, startPause, type StartPause, type StartPreview } from "./start-from.js";
 import type { BaseSet } from "./setting-rows.js";
-import { baseIsFixed, baseSetAt, basesAfter, listedRepositories, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
+import { baseIsFixed, baseSetAt, basesAfter, listedRepositories, questionNeed, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
 
 /** `waited`: the person waits for it; `background`: a connecting page's; `press`: part of a press of Start the build. */
 export type CheckKind = "waited" | "background" | "press";
@@ -31,7 +32,8 @@ interface Running { kind: CheckKind; abort: AbortController; done: Promise<void>
 export type ChoiceProblem =
   | { kind: "unknown" }
   | { kind: "fixed"; set: BaseSet }
-  | { kind: "unread"; reason: string }
+  /** `asking`: Kiln asks about its checkout, so the page offers no branch either. */
+  | { kind: "asking" | "unread"; reason: string }
   | { kind: "not_on_origin"; base: string };
 
 export class ReviewRepositories {
@@ -140,9 +142,10 @@ export class ReviewRepositories {
   /**
    * Takes a check's rows over: what the record keeps of them is saved, and a base branch follows
    * its repository to whatever name it has now. A repository that left the plan is forgotten once
-   * every name on it was reached; until then `kept` holds those that may be back.
+   * every name on it was reached; until then `kept` holds those that may be back. `phases` are
+   * the ones the names were read from, or nothing when the record holds none to read.
    */
-  take(rows: ReviewRepository[], kept: PlanRepositories["kept"]): void {
+  take(rows: ReviewRepository[], kept: PlanRepositories["kept"], phases: readonly ReviewedPhase[] | undefined): void {
     for (const row of rows) {
       if (row.addressPath === undefined) continue;
       const key = row.addressPath.toLowerCase();
@@ -155,18 +158,21 @@ export class ReviewRepositories {
     this.rows = rows;
     const { requirements, settings } = this.host.record;
     if (!requirements) return;
-    const before = JSON.stringify([requirements.repositories, settings.bases, requirements.finalBuildRefusal]);
+    const saved = () => JSON.stringify([requirements.repositories, requirements.reviewedPhases, settings.bases, requirements.finalBuildRefusal]);
+    const before = saved();
     if (rows.length + kept.length > 1) {
       const bases = basesAfter(rows, kept, this.chosenBase);
       requirements.repositories = listedRepositories(rows, kept);
+      if (phases) requirements.reviewedPhases = reviewedPhases(phases);
       settings.bases = bases;
-    } else if (requirements.repositories) {
+    } else if (requirements.repositories || requirements.reviewedPhases) {
       delete requirements.repositories;
+      delete requirements.reviewedPhases;
       settings.bases = {};
     }
     // What feedback's build waited for is settled by the first check that finds nothing.
     if (requirements.finalBuildNeeds && !this.needs.length) { delete requirements.finalBuildNeeds; delete requirements.finalBuildRefusal; }
-    if (JSON.stringify([requirements.repositories, settings.bases, requirements.finalBuildRefusal]) !== before) this.host.save();
+    if (saved() !== before) this.host.save();
   }
 
   /** The row of a repository, by its address. */
@@ -177,6 +183,8 @@ export class ReviewRepositories {
     const row = this.rows.find((one) => one.name === name);
     if (row?.addressPath === undefined) return { kind: "unknown" };
     if (row.baseFixed) return { kind: "fixed", set: baseSetAt(row) };
+    if (row.question) return { kind: "asking", reason: questionNeed(row.question).text };
+    if (row.baseBranches && !row.baseBranches.length) return { kind: "unread", reason: "Its origin has no branches." };
     if (!row.baseBranches) return { kind: "unread", reason: row.needs.find((need) => need.kind === "origin")?.detail ?? row.needs[0]?.text ?? "Kiln hasn’t read its branches yet." };
     return row.baseBranches.includes(base) ? undefined : { kind: "not_on_origin", base };
   }
@@ -184,7 +192,7 @@ export class ReviewRepositories {
   /** Closes what a setup that stopped has fixed, until the check after it has read the repositories. */
   showSetUp(): void {
     for (const row of this.rows) {
-      const entry = this.host.record.repositories.find((one) => one.name === row.name);
+      const entry = row.addressPath === undefined ? undefined : this.host.record.repositories.find((one) => sameAddressPath(one.github, row.addressPath!));
       if (!entry || !baseIsFixed(entry)) continue;
       row.baseFixed = true;
       row.setUp = entry.setupCompletedAt !== undefined;
@@ -210,16 +218,21 @@ export class ReviewRepositories {
   }
 }
 
+/** What the record keeps of the phases a list was read from. */
+export const reviewedPhases = (phases: readonly ReviewedPhase[]): ReviewedPhase[] => phases.map(({ id, fileName, repositories, splitInto }) => ({ id, fileName, repositories, ...(splitInto ? { splitInto } : {}) }));
+
 /**
  * What the card says when feedback was to go on to the build and a repository needs something
- * (AC-PLAN-02): the first need, a newly named repository's before any other's.
+ * (AC-PLAN-02): the first need, a newly named repository's before any other's. `namesBefore`: the
+ * names the plan wrote before it, which is all there is to know a folder that isn't there by.
  *
  *   feedbackWaits(rows, [{ name: "acme-shop", address: "acme/acme-shop" }])
  *   // "Your feedback is in, and the plan now changes loyalty-api too. Kiln needs to know where it is first."
  */
-export function feedbackWaits(rows: readonly ReviewRepository[], listedBefore: readonly { address: string }[] | undefined): string {
+export function feedbackWaits(rows: readonly ReviewRepository[], listedBefore: readonly { address: string }[] | undefined, namesBefore?: readonly string[]): string {
   const needing = rows.filter((row) => row.needs.length);
-  const isNew = (row: ReviewRepository) => listedBefore !== undefined && row.addressPath !== undefined && !listedBefore.some((one) => sameAddressPath(one.address, row.addressPath!));
+  const isNew = ({ addressPath, written }: ReviewRepository) => addressPath === undefined ? namesBefore !== undefined && !written.some((name) => namesBefore.includes(name))
+    : listedBefore !== undefined && !listedBefore.some((one) => sameAddressPath(one.address, addressPath));
   const added = needing.find(isNew);
   const row = added ?? needing[0]!;
   const need = row.needs[0]!;

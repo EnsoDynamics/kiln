@@ -5,10 +5,11 @@
 
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { parseGithubOrigin } from "../github-origin.js";
 import { lastPart, wholePathForm } from "../plan/repository-names.js";
 import type { GitContext } from "./git-reads.js";
 import { repositoriesParent } from "./repositories.js";
-import { readOrigin } from "./repository-search.js";
+import { homeFolder, passesOver, readOrigin } from "./repository-search.js";
 import { cloneCommand } from "./terminal-commands.js";
 
 /** The command that clones a repository, and the folder it makes. */
@@ -33,28 +34,27 @@ export function cloneAddress(origin: string, addressPath: string): string | unde
 }
 
 /**
- * A clone offer for each address path, in order, or none for any while the PRD's repository's
- * `origin` can't be read. A folder already there, one an earlier offer makes, and a name that
- * starts with a dot, which the search passes over, give way to the whole-path form, then to that
- * with `-2` and so on.
+ * A clone offer for each address path, in order. Where the PRD's repository's `origin` can't be
+ * read, or no longer leads to GitHub, the address is GitHub's own over https. A folder already
+ * there, one an earlier offer makes, and a name the search passes over give way to the whole-path
+ * form, then to that with `-2` and so on.
  *
  *   await cloneOffers(git, "/home/me/acme/shop", ["acme/loyalty-api"])
  *   // Map { "acme/loyalty-api" => { command: "git clone git@github.com:acme/loyalty-api.git ~/acme/loyalty-api", folder: "/home/me/acme/loyalty-api" } }
  */
-export async function cloneOffers(git: GitContext, prdMainCheckoutPath: string, addressPaths: string[]): Promise<Map<string, CloneOffer>> {
+export async function cloneOffers(git: GitContext, prdMainCheckoutPath: string, addressPaths: string[], platform?: NodeJS.Platform): Promise<Map<string, CloneOffer>> {
   const offers = new Map<string, CloneOffer>();
   if (!addressPaths.length) return offers;
   const origin = await readOrigin(git, prdMainCheckoutPath);
-  if (origin.kind !== "url") return offers;
   const parent = repositoriesParent(prdMainCheckoutPath);
+  const where = { home: homeFolder(git.env), ...(platform ? { platform } : {}) };
   const taken = new Set(readdirSync(parent).map((name) => name.toLowerCase()));
   for (const addressPath of addressPaths) {
-    const address = cloneAddress(origin.url, addressPath);
-    if (address === undefined) continue;
+    const address = (origin.kind === "url" && parseGithubOrigin(origin.url) ? cloneAddress(origin.url, addressPath) : undefined) ?? `https://github.com/${addressPath}.git`;
     const short = lastPart(addressPath);
     const free = (name: string) => !taken.has(name.toLowerCase());
     let name = short;
-    if (short.startsWith(".") || !free(short)) {
+    if (passesOver(parent, short, where) || !free(short)) {
       const whole = wholePathForm(addressPath);
       name = whole;
       for (let n = 2; !free(name); n++) name = `${whole}-${n}`;

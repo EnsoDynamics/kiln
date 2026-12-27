@@ -84,7 +84,7 @@ import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-s
 import { labelAmong } from "./repository-labels.js";
 import type { Question } from "./repository-finding.js";
 import type { CloneOffer } from "./repository-cloning.js";
-import { baseSetAt, isNamed, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
+import { baseSetAt, phasesNaming, questionNeed, unreachedName, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
 import type { BaseSet } from "./setting-rows.js";
 import type { OwnStep, RefusedAction, SavedQuestion } from "../state/records.js";
 import type { HomeView } from "../home/home-link.js";
@@ -2962,7 +2962,7 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
       worktreePath: displayPath(`${expandHome(settings.workspaceFolder)}/${row.name}`),
       fixed: true,
       fieldErrors: {},
-      ...(held ? {} : { question: questionView({ ...question, ...optional("clone", engine.startClones.get(question.repository)) }, label) }),
+      ...(held ? {} : { question: questionView({ ...question, ...(question.kind === "where" && question.field === undefined ? optional("clone", engine.startClones.get(question.repository)) : {}) }, label) }),
     };
     if (!order.includes(row.name)) { rows.push(asking); continue; }
     const before = order.slice(0, order.indexOf(row.name)).reverse().find((name) => rows.some((one) => one.name === name));
@@ -2972,15 +2972,14 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
   if (multi && !engine.requirementsOpen) {
     for (const name of engine.missingStartRepositories) {
       const text = engine.startCheckFailures.find(line => line.includes(name)) ?? `Kiln couldn’t find ${name}.`;
-      rows.push({ name, label: name, kind: "named", fixed: true, baseBranch: "", worktreePath: "", fieldErrors: {}, needs: [{ kind: "other", text, detail: text }] });
+      rows.push({ name: unreachedName(name, rows), label: name, kind: "named", fixed: true, baseBranch: "", worktreePath: "", fieldErrors: {}, needs: [{ kind: "other", text, detail: text }] });
     }
     for (const row of rows) {
       if (row.needs) continue;
       const question = row.question;
       const message = row.fieldErrors.baseBranch;
-      row.needs = question ? [{ kind: question.kind, text: question.kind === "which" ? `Choose which checkout of ${question.repository} Kiln uses.`
-        : `Tell Kiln where ${question.repository} is${question.clone ? ", or clone it" : ""}.` }]
-        : message ? [{ kind: message.startsWith("Couldn’t reach origin") ? "origin" : "base", text: `${row.label}’s base branch: ${message}` }] : [];
+      row.needs = question ? [questionNeed(question)]
+        : message ? [{ kind: message.startsWith("Couldn’t reach origin") ? "origin" : "base", text: `${row.label}${row.fixed ? "" : "’s base branch"}: ${message}` }] : [];
     }
   }
   return rows;
@@ -2988,7 +2987,6 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
 
 /** A repository the build uses, as the final review lists it (Kiln Start the Build Repositories AC-LIST-01 to 04). */
 function buildRepositoryRow(engine: Engine, row: ReviewRepository): RepositoryRow {
-  const naming = engine.buildPhases.filter((phase) => phase.splitInto === undefined && (phase.repositories.length ? phase.repositories.some((name) => isNamed(row, name)) : row.kind === "prd"));
   const entry = engine.record.repositories.find((one) => one.name === row.name);
   return {
     name: row.name,
@@ -3004,7 +3002,7 @@ function buildRepositoryRow(engine: Engine, row: ReviewRepository): RepositoryRo
     worktreePath: displayPath(row.setUp && entry ? expandHome(entry.worktreePath) : `${expandHome(engine.record.settings.workspaceFolder)}/${row.name}`),
     fixed: row.baseFixed || !engine.buildRepositoriesOpen,
     fieldErrors: {},
-    phases: naming.map((phase) => phase.id),
+    phases: phasesNaming(engine.buildPhases, row),
     needs: row.needs,
   };
 }

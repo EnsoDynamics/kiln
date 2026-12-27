@@ -44,6 +44,10 @@ export interface RequirementsOrigin {
   commit: string;
   committedAt: string;
 }
+/** A repository the final review listed: Kiln's name for it, its address, and the names the plan writes for it; none of those on one the plan's names didn't reach at that check. */
+export interface ListedRepository { name: string; address: string; written?: string[] }
+/** What the final review's list needs of a phase it was read from. */
+export interface ReviewedPhase { id: string; fileName: string; repositories: string[]; splitInto?: string[] | undefined }
 export interface RequirementsStage {
   activityId: string;
   key: string;
@@ -81,7 +85,13 @@ export interface RequirementsState {
    * The repositories the final review's latest check listed, the PRD's among them, and any listed
    * before that it couldn't look for, each by Kiln's name for it. `settings.bases` goes by these names.
    */
-  repositories?: { name: string; address: string }[];
+  repositories?: ListedRepository[];
+  /**
+   * The phases that list was read from, with every name they write, one that reached nothing
+   * included: what the review lists while its feedback may be rewriting the plan (Kiln Start the
+   * Build Repositories AC-LIST-01, AC-PLAN-01).
+   */
+  reviewedPhases?: ReviewedPhase[];
   refreshAsked?: true;
   /** The review Kiln made before and makes again next, because what followed it left its pages out of date. */
   reviewAgain?: "early" | "final";

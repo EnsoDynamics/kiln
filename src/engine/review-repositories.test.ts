@@ -21,6 +21,12 @@ it.each<[string, Partial<RepositoryNeed>, string, string]>([
   expect(feedbackWaits([row("acme-shop"), row("notifications", need)], listed)).toBe(`Your feedback is in. Kiln needs ${before} first.`);
 });
 
+it("calls a folder that isn't there new when the plan didn't write its name before", () => {
+  const { addressPath: _none, ...missing } = row("missing", { kind: "other" }); void _none;
+  expect(feedbackWaits([missing], listed, ["docs"])).toBe("Your feedback is in, and the plan now changes missing too. Kiln needs its problem fixed first.");
+  expect(feedbackWaits([missing], listed, ["missing"])).toBe("Your feedback is in. Kiln needs missing’s problem fixed first.");
+});
+
 it("names a repository the feedback added before one that already needed something", () => {
   expect(feedbackWaits([row("notifications", { kind: "base" }, taken), row("docs", { kind: "which" })], listed)).toBe("Your feedback is in, and the plan now changes docs too. Kiln needs to know which checkout of it to use first.");
 });

@@ -109,6 +109,11 @@ export interface SearchOptions {
   platform?: NodeJS.Platform;
 }
 
+/** Whether the search passes over a folder for its name: one that starts with a dot, or, straight in the home folder, one the operating system guards. */
+export function passesOver(parent: string, name: string, { home, platform = process.platform }: Pick<SearchOptions, "home" | "platform">): boolean {
+  return name.startsWith(".") || samePath(parent, home) && GUARDED_FOLDERS[platform]?.includes(name.toLowerCase()) === true;
+}
+
 /**
  * Walks every root in full (ASK-004) and reads each candidate's `origin`.
  *
@@ -117,7 +122,6 @@ export interface SearchOptions {
  */
 export async function searchCheckouts(options: SearchOptions): Promise<SearchResult> {
   const where = searchRoots(options.prdMainCheckoutPath, options.home);
-  const guarded = new Set(GUARDED_FOLDERS[options.platform ?? process.platform] ?? []);
   const rootSet = where.roots.map((root) => comparable(root));
   const listed: string[] = [];
   const candidates: string[] = [];
@@ -127,13 +131,12 @@ export async function searchCheckouts(options: SearchOptions): Promise<SearchRes
     try { entries = readdirSync(folder); } catch { return; }
     listed.push(folder);
     for (const name of entries) {
-      if (name.startsWith(".")) continue;
+      if (passesOver(folder, name, options)) continue;
       const path = join(folder, name);
       let entry: Stats;
       try { entry = lstatSync(path); } catch { continue; }
       if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
       if (entry.dev !== folderStat.dev) continue;
-      if (samePath(folder, options.home) && guarded.has(name.toLowerCase())) continue;
       const git = gitEntry(path);
       if (git === "checkout") { candidates.push(path); continue; }
       if (git === "worktree") continue;
