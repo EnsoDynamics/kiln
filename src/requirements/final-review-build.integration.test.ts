@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { reviewFacts, reviewText } from "../control/review-repositories.js";
 import { discardResetState, freshResetRecord } from "../engine/reset.js";
+import { EXIT_HOLD_HOME_REASON } from "../engine/engine.js";
 import { runFacts } from "../engine/run-facts.js";
 import { withRunView } from "../engine/run-view.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -62,9 +63,9 @@ const goesOn = (next: string, milestones: string[], messages: string[] = []) => 
 }) + "\n```" });
 
 /** A repository on GitHub with `develop` and `main`, checked out beside the PRD's when `beside`. */
-function repository(name: string, beside = true) {
-  const origin = createGithubOrigin(h.sandbox, "acme", name);
-  const checkout = createRepository(h.sandbox, beside ? name : `.seed/${name}`, origin.url);
+function repository(name: string, beside = true, owner = "acme") {
+  const origin = createGithubOrigin(h.sandbox, owner, name);
+  const checkout = createRepository(h.sandbox, !beside ? `.seed/${name}` : owner === "acme" ? name : `${owner}-${name}`, origin.url);
   git(h.sandbox, checkout, "commit", "-q", "--allow-empty", "-m", "released"); git(h.sandbox, checkout, "push", "-q", "origin", "develop:refs/heads/main");
   git(h.sandbox, checkout, "reset", "-q", "--hard", "HEAD~"); git(h.sandbox, checkout, "push", "-q", "origin", "develop");
   if (!beside) rmSync(join(h.sandbox.root, ".seed"), { recursive: true });
@@ -459,6 +460,15 @@ it("lists what the plan comes to name before a check has read it, through a fail
   await waitFor(() => existsSync(mark.working));
   await waitFor(() => row("docs")?.baseBranches !== undefined);
   expect([names(), card().repositories]).toEqual([["acme-shop", "docs"], { line: "Both start from develop", checking: false }]);
+  // The PRD's folder goes while the session works and comes back: nothing read while it was gone is left (AC-CLI-01).
+  renameSync(h.engine.worktreePath, `${h.engine.worktreePath}-away`);
+  await h.engine.folderGuard({ gather: true });
+  await h.engine.reviewRepositories.check("background");
+  expect([h.engine.folderMissing !== undefined, holds()[0]?.[0]]).toEqual([true, "acme-shop"]);
+  renameSync(`${h.engine.worktreePath}-away`, h.engine.worktreePath);
+  expect(await h.engine.folderGuard({ gather: true })).toBe(true);
+  await h.engine.reviewRepositories.settled();
+  expect(reviewFacts(h.engine.record, dir, h.engine)!.repositories.map(one => one.needs)).toEqual([[], []]);
   writeFileSync(mark.go, "");
   await h.engine.settled();
   await checked();
@@ -479,6 +489,80 @@ it("lists what the plan comes to name before a check has read it, through a fail
   await checked();
   expect([h.engine.folderMissing, h.engine.reviewStop, h.engine.finalStartProblems, names(), holds()]).toEqual([undefined, "final", [], ["acme-shop", "docs"], []]);
 }, 120_000);
+
+it("gives a repository a session sets up during feedback the base branch chosen for it, and shows it at once (AC-LIST-02, AC-LIST-03, AC-SETUP-01)", async () => {
+  const mark = signals()("feedback");
+  let api!: ReturnType<typeof repository>, notifications!: ReturnType<typeof repository>, docs!: ReturnType<typeof repository>, extra!: ReturnType<typeof repository>;
+  await atFinalReview([requirements("acme-shop, api, notifications, docs"), feedbackSession("m-1", mark, {}), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, () => { api = repository("api"); notifications = repository("notifications"); docs = repository("docs"); extra = repository("extra"); });
+  const post = await serve();
+  await checked();
+  expect(await post("settings", { bases: { api: "main", notifications: "main", docs: "main" } })).toMatchObject({ status: 200 });
+  await checked();
+  const full = (one: typeof api) => { writeFileSync(join(one.checkout, ".git", "info", "attributes"), "* filter=full-disk\n"); one.git("config", "filter.full-disk.smudge", "exit 1"); one.git("config", "filter.full-disk.required", "true"); return () => rmSync(join(one.checkout, ".git", "info", "attributes")); };
+  // A press makes api's branch and stops there.
+  const space = full(api);
+  expect((await post("build/start")).status).toBe(409);
+  space();
+  await checked(); await waitFor(() => !h.engine.stepUnderWay);
+  expect((await post("feedback", { text: "One more change." })).status).toBe(202);
+  await waitFor(() => existsSync(mark.working));
+  const shown = (name: string) => { const { baseBranch, baseSet, baseBranches } = row(name); return [baseBranch, baseSet, baseBranches !== undefined]; };
+  const head = (name: string) => git(h.sandbox, worktree(name), "rev-parse", "HEAD").trim();
+
+  expect(await h.engine.addRepository("notifications")).toMatchObject({ ok: true });
+  // Fixed at once, before the check that follows has read anything.
+  expect([shown("notifications"), head("notifications")]).toEqual([["main", "session", false], notifications.onOrigin("main")]);
+  // One a press had made the branch of keeps when its base branch was set.
+  expect(await h.engine.addRepository("api")).toMatchObject({ ok: true });
+  expect([shown("api"), head("api")]).toEqual([["main", "build_start", false], api.onOrigin("main")]);
+  // One the plan doesn't name is listed too. The person chooses its base branch while the session's request is still reading origin: the choice counts.
+  const repositories = h.engine.reviewRepositories as { chosenBase: (address: string) => string | undefined }, { chosenBase } = repositories;
+  let asked = 0;
+  repositories.chosenBase = address => address === "acme/extra" ? asked++ ? "main" : "develop" : chosenBase(address);
+  expect(await h.engine.addRepository("extra")).toMatchObject({ ok: true, baseBranch: "main" });
+  repositories.chosenBase = chosenBase;
+  expect([shown("extra"), row("extra").phases, head("extra")]).toEqual([["main", "session", false], [], extra.onOrigin("main")]);
+
+  // The branch chosen has gone from origin: the session is told, and nothing else is used in its place.
+  const main = docs.onOrigin("main");
+  git(h.sandbox, docs.bare, "update-ref", "-d", "refs/heads/main");
+  expect(await h.engine.addRepository("docs")).toMatchObject({ ok: false, status: 422, reason: "docs's base branch, main, isn’t on origin. Choose another in Kiln's Settings tab, then ask again." });
+  expect([row("docs").baseSet, docs.git("branch", "--list", BRANCH)]).toEqual([undefined, ""]);
+  git(h.sandbox, docs.bare, "update-ref", "refs/heads/main", main);
+  // One that fails after git made the branch has fixed it too.
+  const room = full(docs);
+  expect(await h.engine.addRepository("docs")).toMatchObject({ ok: false });
+  expect([shown("docs"), docs.git("rev-parse", BRANCH)]).toEqual([["main", "session", false], main]);
+  room();
+  await checked();
+  const after = [["acme-shop", "run_start"], ["api", "build_start"], ["notifications", "session"], ["docs", "session"], ["extra", "session"]];
+  const set = () => snapshot().repositories.map(one => [one.name, one.baseSet]);
+  expect([set(), holds()]).toEqual([after, []]);
+  // Each addition has them read again, so none is left unread.
+  await h.engine.reviewRepositories.settled();
+  expect(reviewFacts(h.engine.record, dir, h.engine)!.repositories.map(one => one.needs)).toEqual([[], [], [], [], []]);
+  writeFileSync(mark.go, "");
+  await h.engine.settled(); await checked();
+  // Start the build makes only what is missing, and changes nothing about when each was set.
+  expect(await post("build/start")).toMatchObject({ status: 200 });
+  expect([head("docs"), h.engine.record.repositories.map(one => [one.name, one.baseBranch, one.setupCompletedAt !== undefined])]).toEqual([main, [["acme-shop", "develop", true], ["api", "main", true], ["notifications", "main", true], ["docs", "main", true], ["extra", "main", true]]]);
+  await h.engine.settled();
+}, 60_000);
+
+it("lists and reads a repository a session adds to a PRD whose plan names only its own (AC-LIST-03)", async () => {
+  const mark = signals()("feedback");
+  await atFinalReview([requirements("acme-shop"), feedbackSession("m-1", mark, {})], {}, () => { repository("docs"); });
+  const post = await serve();
+  await checked();
+  expect((await post("feedback", { text: "One more change." })).status).toBe(202);
+  await waitFor(() => existsSync(mark.working));
+  expect(await h.engine.addRepository("docs")).toMatchObject({ ok: true });
+  await h.engine.reviewRepositories.settled();
+  expect(snapshot().repositories.map(one => [one.name, one.baseSet])).toEqual([["acme-shop", "run_start"], ["docs", "session"]]);
+  expect(reviewFacts(h.engine.record, dir, h.engine)!.repositories.map(one => one.needs)).toEqual([[], []]);
+  writeFileSync(mark.go, "");
+  await h.engine.settled();
+}, 60_000);
 
 it("takes one answer for a repository both a feedback session's stop and the list ask about (AC-HOLD-02, AC-HOLD-04)", async () => {
   const mark = signals()("feedback");
@@ -503,45 +587,59 @@ it("takes one answer for a repository both a feedback session's stop and the lis
 
 it("names each repository at the base branch chosen while feedback sends the work back to an earlier stage and the review is made again (AC-MERGE-01)", async () => {
   const marks = signals(); const [stage, making] = [marks("stage"), marks("making")];
-  await atFinalReview([requirements("acme-shop, notifications"),
+  await atFinalReview([requirements("acme-shop, notifications, globex/notifications, globex-returns"),
     { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: `${PRD}\nNeeds another look.\n` } }, { commit: "m-1" }, goesOn("phase-split", ["prd_refined", "design_ready"], ["m-1"]), { exit: 0 }] },
     { actions: [{ touch: stage.working }, { waitForFile: stage.go }, goesOn("stakeholder-review-package", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
     { actions: [{ touch: making.working }, { waitForFile: making.go }, { exit: 0 }] },
-  ], {}, () => { repository("notifications"); });
+  ], {}, () => { repository("notifications"); repository("notifications", true, "globex"); repository("returns", true, "globex"); });
   let post = await serve();
   await checked();
-  const early = h.engine.mergeBranches().map(one => one.target!).filter(one => one.repository.endsWith("notifications"));
+  const early = h.engine.mergeBranches().map(one => one.target!).filter(one => one.repository.endsWith("acme/notifications"));
   expect(await post("settings", { autoMerge: true, autoMergeTargets: h.engine.mergeBranches().map(one => one.target!), earlyMerges: true, earlyMergeTargets: early })).toMatchObject({ status: 200 });
-  expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+  const { name } = h.engine.buildRepositories.find(one => one.addressPath === "acme/notifications")!;
+  expect(await post("settings", { bases: { [name]: "main" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
   await checked();
   const asked = h.engine.mergeBranches().map(one => one.target!);
-  expect(asked.map(one => one.baseBranch)).toEqual(["develop", "main"]);
+  expect(asked.map(one => one.baseBranch)).toEqual(["develop", "main", "develop", "develop"]);
+  // Two are called the same, so each is named with its owner, wherever the work is and with one of their folders gone; the last has its folder's name (AC-MERGE-01).
+  const labels = () => h.engine.mergeBranches().map(one => one.label).sort();
+  const targets = () => h.engine.mergeBranches().map(one => one.target!).sort((a, b) => a.repository < b.repository ? -1 : 1);
+  const named = ["acme-shop", "acme/notifications", "globex/notifications", "globex-returns"].sort();
+  expect(labels()).toEqual(named);
   // Its folder moved away, the question still names the branch saved for it, which a Yes covers once it is back.
-  const checkout = join(h.sandbox.root, "notifications");
-  renameSync(checkout, `${checkout}-away`);
+  const checkouts = ["notifications", "globex-returns"].map(one => join(h.sandbox.root, one));
+  for (const checkout of checkouts) renameSync(checkout, `${checkout}-away`);
   await h.engine.rerunStartChecks(true);
-  expect([row("notifications").addressPath, h.engine.mergeBranches().map(one => one.target)]).toEqual([undefined, asked]);
+  expect([row("notifications").addressPath, targets(), labels()]).toEqual([undefined, asked, named]);
   await server!.close(); h.reopenFromDisk(); post = await serve();
   await checked();
-  expect([row("notifications").addressPath, h.engine.mergeBranches().map(one => one.target)]).toEqual([undefined, asked]);
+  expect([row("notifications").addressPath, targets(), labels()]).toEqual([undefined, asked, named]);
   expect((await post("feedback", { text: "Cut the plan again." })).status).toBe(202);
   for (const { working, go } of [stage, making]) {
     await waitFor(() => existsSync(working), 30_000);
     await waitFor(() => h.engine.atReview() === undefined);
     // Neither the plan being read again nor the folder still being away changes anything about them, so the question never leaves one out.
-    expect(h.engine.mergeBranches().map(one => one.target)).toEqual(asked);
+    expect(targets()).toEqual(asked);
+    expect(labels()).toEqual(named);
     // The line that says what ended a permission still names whose base branch it was, with one repository listed (AC-MERGE-02, AC-MERGE-03).
-    expect([snapshot().repositories.length, endedBy(), endedBy("early_merges")]).toEqual([1, { label: "notifications", branch: "main" }, { label: "notifications", branch: "main" }]);
+    expect([snapshot().repositories.length, endedBy(), endedBy("early_merges")]).toEqual([1, { label: "acme/notifications", branch: "main" }, { label: "acme/notifications", branch: "main" }]);
+    if (go === stage.go) {
+      // Its base branch gone from origin, a session is told what can be done now: no base branch can be chosen before the final review.
+      const bare = join(h.sandbox.root, "github", "globex", "notifications.git"), tip = git(h.sandbox, bare, "rev-parse", "develop").trim();
+      git(h.sandbox, bare, "update-ref", "-d", "refs/heads/develop");
+      expect(await h.engine.addRepository("globex/notifications")).toMatchObject({ ok: false, status: 422, reason: expect.stringMatching(/base branch, develop, isn’t on origin\. Put it back there, or choose another at the final review, then ask again\.$/) });
+      git(h.sandbox, bare, "update-ref", "refs/heads/develop", tip);
+    }
     writeFileSync(go, "");
   }
-  renameSync(`${checkout}-away`, checkout);
+  for (const checkout of checkouts) renameSync(`${checkout}-away`, checkout);
   // Opened again while no finished plan stands, Kiln still names them all, so a Yes that names one of them turns nothing on.
   await h.engine.settled();
   const { standing } = h.engine.record.requirements!;
   if (standing && "milestones" in standing) standing.milestones = standing.milestones.filter(one => one.name !== "requirements_finished");
   (h.engine as unknown as { save(): void }).save();
   await server!.close(); h.reopenFromDisk(); post = await serve();
-  expect([h.engine.plannedPhases, h.engine.mergeBranches().map(one => one.target)]).toEqual([undefined, asked]);
+  expect([h.engine.plannedPhases, targets()]).toEqual([undefined, asked]);
   expect(await post("settings", { autoMerge: true, autoMergeTargets: asked.slice(0, 1) })).toMatchObject({ status: 409 });
   expect(await post("settings", { autoMerge: true, autoMergeTargets: asked })).toMatchObject({ status: 200 });
 }, 120_000);
@@ -565,6 +663,15 @@ it("on an existing branch, never calls its name taken elsewhere, and takes a bas
   await open();
   expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200 });
   expect(h.engine.record.settings.bases).toEqual({ notifications: "main" });
+  // A branch that shares nothing with its base is settled by choosing another, also while feedback is worked in (AC-CLI-01).
+  await checked();
+  const shared = notifications.git("rev-parse", BRANCH);
+  const alone = (at: string) => { notifications.git("update-ref", `refs/heads/${BRANCH}`, at); notifications.git("push", "-qf", "origin", BRANCH); };
+  alone(notifications.git("commit-tree", `${shared}^{tree}`, "-m", "alone"));
+  await h.engine.reviewRepositories.check("background");
+  const settles = ["kiln", "settings", dir, "--repository", "acme/notifications", "--base-branch", "<branch>"];
+  expect(reviewFacts(h.engine.record, dir, h.engine, h.engine.controlView())!.repositories[1]!.needs).toMatchObject([{ kind: "other", text: expect.stringContaining("shares no history with main"), next_argv: expect.arrayContaining(settles) }]);
+  alone(shared);
   renameSync(notifications.bare, `${notifications.bare}-away`);
   await open();
   // Kiln reads the repositories though no page connects, so the terminal's status says what each needs. While feedback is worked in no command settles that, even where check-again would read its session's stop again (AC-CLI-01).
@@ -717,8 +824,9 @@ it("adopts dirty worktrees, starts absent and remote branches and pauses on a ch
 }, 120_000);
 
 it("on an existing branch, finishes a setup Kiln was killed in or git stopped, with what it had made kept, pushed and told", async () => {
+  const mark = signals()("feedback"); writeFileSync(mark.go, "");
   let moved!: ReturnType<typeof repository>, fetched!: ReturnType<typeof repository>;
-  await atFinalReview([requirements("acme-shop, moved, fetched, acme/fresh"), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
+  await atFinalReview([requirements("acme-shop, moved, fetched, acme/fresh"), feedbackSession("m-1", mark, {}), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
     git(h.sandbox, h.repository, "branch", BRANCH, "develop");
     // Only its checkout has the branch, one commit behind main; only origin has the next one's; the last has none, and an earlier PRD's record still names one there.
     moved = repository("moved"); moved.git("branch", BRANCH);
@@ -762,6 +870,10 @@ it("on an existing branch, finishes a setup Kiln was killed in or git stopped, w
   expect(moved.git("rev-parse", BRANCH)).toBe(to);
   expect(h.engine.record.branchCatchUps).toMatchObject([{ repository: "moved", from, to, commits: 1 }]);
   expect([row("moved").worktreePath, entry("moved")]).toEqual([displayPath(worktree("moved")), undefined]);
+  // Feedback's session works in the PRD's repository alone, so that branch is left for the build's to be told of (AC-SETUP-04).
+  expect((await post("feedback", { text: "One more change." })).status).toBe(202);
+  await h.engine.settled(); await ready();
+  expect([h.engine.reviewStop, h.claudeCalls().at(-1)!.prompt.includes("up to date with its base")]).toEqual(["final", false]);
 
   // Killed once it had made the local branch from origin's: the branch follows origin's, and the repository's base branch is fixed (AC-LIST-02).
   await killedOnce(() => entry("fetched")?.createdBranch !== undefined);
@@ -876,10 +988,10 @@ it("gives a way on that works when the run's own worktree is where the others wo
 it("settles the final review from the terminal, keeps the other grants, and reports saved choices offline", async () => {
   const feedback = signals()("terminal");
   await atFinalReview([requirements("acme-shop, acme/api, acme/web"), feedbackSession("m-1", feedback, {})], {}, () => { repository("api"); repository("web", false); });
-  const post = await serve();
+  await serve();
   await checked();
   const lock = join(h.stateDirectory, "instance.lock");
-  writeJsonAtomically(lock, { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server!.address) });
+  const locked = async () => writeJsonAtomically(lock, { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server!.address) });
   const path = join(h.repository, h.engine.record.origin!.path);
   const cli = (args: string[], json = true) => new Promise<string>((resolve, reject) => {
     execFile(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args, ...(json ? ["--json"] : [])], { cwd: h.sandbox.root, env: h.env }, (error, stdout, stderr) => {
@@ -890,6 +1002,24 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   const read = async (...args: string[]) => JSON.parse(await cli(args)) as { status_token: string; review_repositories: NonNullable<ReturnType<typeof import("../control/review-repositories.js").reviewFacts>>; controls: { name: string; available: boolean }[]; operation: { state: string; ended: string[] }; errors: { code: string }[] };
   const status = () => read("status", path);
   const command = (name: string, ...args: string[]) => [name, path, ...args, "--only-if-status-matches", h.engine.controlView().token, "--command-id", randomUUID()];
+  // Opened again with a check that fails, Kiln has read no repository, which is not the plan naming none (AC-CLI-02).
+  await server!.close(); h.reopenFromDisk();
+  const failing = vi.spyOn(h.engine as unknown as { readReview: () => Promise<never> }, "readReview").mockRejectedValue(new Error("The disk is full."));
+  const post = await serve(); await locked(); await checked();
+  expect((await read(...command("settings", "--repository", "acme/api", "--base-branch", "main"))).errors).toMatchObject([{ code: "check_unavailable", message: "Kiln hasn’t read acme/api yet, so its base branch can’t be changed. Try again once Kiln has checked the repositories." }]);
+  failing.mockRestore();
+  expect((await post("start/check")).status).toBe(200);
+  await checked();
+  // So has one the plan has come to name since, while one it doesn't name is still said not to be there.
+  writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop, acme/api, acme/web, acme/extra"));
+  const again = vi.spyOn(h.engine as unknown as { readReview: () => Promise<never> }, "readReview").mockRejectedValue(new Error("The disk is full."));
+  await h.engine.rerunStartChecks(false);
+  await h.engine.reviewRepositories.settled();
+  for (const [name, code] of [["extra", "check_unavailable"], ["elsewhere", "invalid_input"]] as const) expect((await read(...command("settings", "--repository", `acme/${name}`, "--base-branch", "main"))).errors, name).toMatchObject([{ code }]);
+  again.mockRestore();
+  writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop, acme/api, acme/web"));
+  expect((await post("start/check")).status).toBe(200);
+  await checked();
   const first = await status();
   expect(first.controls.find(c => c.name === "settings")).toMatchObject({ required_inputs: ["PRD-path", "[--repository <address path> --base-branch <branch>]", "--only-if-status-matches", "--command-id"] });
   expect(first.review_repositories.repositories.slice(0, 2)).toMatchObject([
@@ -918,6 +1048,11 @@ it("settles the final review from the terminal, keeps the other grants, and repo
     expect(refused.sort()).toEqual(card().holds.map(hold => unended(hold.text)).sort());
   };
   await refusedAsHeld(3);
+  // So it does while the home screen waits to exit.
+  h.engine.holdForHomeExit();
+  await refusedAsHeld(4);
+  expect(h.engine.controlView().controls.find(one => one.name === "start-build")!.reason).toContain(EXIT_HOLD_HOME_REASON);
+  h.engine.liftExitHold("home");
   rmSync(twin); rmSync(stray);
   expect((await read(...command("check-again"))).operation.state).toBe("completed");
   expect(runInTerminal(terminalShells(process.env)[0]!, web.needs![0]!.git_command!, h.sandbox.root, h.env).ok).toBe(true);
@@ -930,6 +1065,10 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   expect(holds()).toEqual([]);
   rmSync(twin); rmSync(stray);
   expect((await read(...command("check-again"))).operation.state).toBe("completed");
+  // With nothing else in the way, the home screen's exit alone holds the start.
+  h.engine.holdForHomeExit();
+  expect(h.engine.controlView().controls.find(one => one.name === "start-build")).toMatchObject({ available: false, reason: EXIT_HOLD_HOME_REASON });
+  h.engine.liftExitHold("home");
   const choose = (base: string) => command("settings", "--repository", "acme/api", "--base-branch", base);
   expect((await read(...choose("gone"))).errors).toMatchObject([{ code: "invalid_input", message: expect.stringMatching(/develop.*main/) }]);
   expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!), autoMerge: true })).toMatchObject({ ok: true });
@@ -940,7 +1079,9 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   await h.engine.reviewRepositories.settled();
   const switched = await read(...change);
   expect(switched.operation).toMatchObject({ state: "completed", ended: ["merge_automatically", "early_merges"] });
-  expect(await cli(change, false)).toContain("Give permission again in the browser");
+  // Saved with the change, so a receipt settled after a restart says it too.
+  expect(h.engine.record.controlApplied).toMatchObject({ ended_by: { label: "api", base_branch: "main", early_merges_stay_on: true } });
+  expect(await cli(change, false)).toContain("api now merges into main, so Merge automatically ended. Allow early merges no longer covers it and stays on for the others. Give permission again in the browser.");
   expect((await read(...change.slice(0, -1), randomUUID())).errors).toMatchObject([{ code: "stale_status_token" }]);
   expect(h.engine.record.settings.autoMerge).toBe(false);
   expect(h.engine.mergeBranches().map(one => [one.target?.baseBranch, one.covered])).toEqual([["develop", true], ["main", false], ["develop", true]]);

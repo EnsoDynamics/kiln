@@ -11,7 +11,7 @@ import { lostCheckout } from "./repository-finding.js";
 import { comparable, expandHome } from "./worktree-setup.js";
 import { digestPreview, startPause, type PreviewRepository, type StartPause, type StartPreview } from "./start-from.js";
 import type { BaseSet } from "./setting-rows.js";
-import { baseIsFixed, baseSetAt, basesAfter, listedRepositories, questionNeed, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
+import { baseIsFixed, baseSetAt, basesAfter, entryRow, finishRows, listedRepositories, questionNeed, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
 
 /** `waited`: the person waits for it; `background`: a connecting page's; `press`: part of a press of Start the build. */
 export type CheckKind = "waited" | "background" | "press";
@@ -70,12 +70,16 @@ export class ReviewRepositories {
     return { ...preview, previewId: digestPreview(preview) };
   }
 
-  /** Compares only repositories still to set up that the person has already seen. One this check couldn't read stays as it was last seen. */
+  /** Compares only repositories still to set up that the person has already seen. One this check couldn't read stays as it was last seen, also while its name reaches nothing. */
   private remember(kind: CheckKind): void {
     if (kind === "background") return;
     const now = this.previewOf(row => row.preview ?? row.cut);
     const previous = this.lastSeen;
-    const unread = previous?.repositories.filter(old => !now?.repositories.some(one => sameAddressPath(one.github, old.github)) && this.at(old.github)?.setUp === false) ?? [];
+    const stillToSetUp = (address: string) => {
+      const row = this.at(address);
+      return row ? !row.setUp : this.host.record.requirements?.repositories?.some(one => sameAddressPath(one.address, address)) === true;
+    };
+    const unread = previous?.repositories.filter(old => !now?.repositories.some(one => sameAddressPath(one.github, old.github)) && stillToSetUp(old.github)) ?? [];
     this.lastSeen = now && { ...now, repositories: [...now.repositories, ...unread] };
     if (kind !== "press" || !previous || !now || this.needs.length) return;
     const repositories = now.repositories.map(one => {
@@ -111,6 +115,19 @@ export class ReviewRepositories {
     run.done = this.run(run);
     this.host.changed();
     await this.settled();
+  }
+
+  /**
+   * Reads the repositories again after a change of Kiln's own, such as a session's addition: in
+   * place of a check still running, whose reading may be from before it, or in the background, so
+   * it never hides a change from the next press.
+   */
+  async recheck(): Promise<void> {
+    const kind = this.running?.kind ?? "background";
+    if (kind === "press") return;
+    this.running?.abort.abort();
+    this.running = undefined;
+    await this.check(kind);
   }
 
   private async run(run: Running): Promise<void> {
@@ -162,9 +179,12 @@ export class ReviewRepositories {
     }
     this.rows = rows;
     this.finished = true;
-    const { requirements, settings } = this.host.record;
+    const { record } = this.host;
+    const { requirements, settings } = record;
     if (!requirements) return;
     const moved = this.followCheckouts(rows);
+    // A session may have begun adding one after this check read it.
+    for (const { addressPath, baseFixed } of rows) if (addressPath !== undefined && !baseFixed && record.repositories.some((one) => sameAddressPath(one.github, addressPath) && baseIsFixed(one))) this.showAddition(addressPath);
     const saved = () => JSON.stringify([requirements.repositories, requirements.reviewedPhases, settings.bases, requirements.finalBuildRefusal]);
     const before = saved();
     if (rows.length + kept.length > 1) {
@@ -223,6 +243,28 @@ export class ReviewRepositories {
       row.baseFixed = true;
       row.setUp = entry.setupCompletedAt !== undefined;
     }
+  }
+
+  /**
+   * Shows what a session's addition has fixed in one repository, or left open after all, until a
+   * check has read it. Set up, it is listed even when the plan doesn't name it (AC-LIST-03).
+   */
+  showAddition(addressPath: string): void {
+    const entry = this.host.record.repositories.find((one) => sameAddressPath(one.github, addressPath));
+    const setUp = entry?.setupCompletedAt !== undefined;
+    const row = this.at(addressPath);
+    if (!row) {
+      if (entry && setUp && this.rows.length) this.rows = finishRows([...this.rows, { ...entryRow(entry), unread: true }]);
+      return;
+    }
+    if (!entry || !baseIsFixed(entry)) { row.baseFixed = false; return; }
+    const { kind, baseSet, baseBranch, mainCheckoutPath } = entryRow(entry);
+    delete row.baseSet;
+    Object.assign(row, { kind, baseBranch, mainCheckoutPath, setUp, baseFixed: true, ...(baseSet && { baseSet }) });
+    if (!setUp) return;
+    for (const of of ["question", "preview", "cut", "located"] as const) delete row[of];
+    row.needs = [];
+    row.unread = true;
   }
 
   /** Shows a base branch just chosen, until the check after it has judged it. */

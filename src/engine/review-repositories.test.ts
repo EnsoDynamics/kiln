@@ -4,7 +4,7 @@
 // couldn't read one repository, leaves of the last one (AC-LIST-01, AC-SETUP-04).
 import { expect, it } from "vitest";
 import type { PrdRecord } from "../state/records.js";
-import type { RepositoryNeed, ReviewRepository } from "./repository-check.js";
+import { baseSetAt, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
 import { repositoriesStand } from "./start-card.js";
 import { feedbackWaits, ReviewRepositories } from "./review-repositories.js";
 
@@ -36,10 +36,10 @@ it("names a repository the feedback added before one that already needed somethi
 
 /** The review of a run on an existing branch, whose checks read `rows` as they are then; undefined: the check can't be made. */
 function reviewOf(repositories: Partial<PrdRecord["repositories"][number]>[] = []) {
-  const state: { rows: ReviewRepository[] | undefined; failures: string[] } = { rows: undefined, failures: [] };
+  const state: { rows: ReviewRepository[] | undefined; kept: { name: string; address: string }[]; failures: string[]; reads: number } = { rows: undefined, kept: [], failures: [], reads: 0 };
   const record = { repositories, settings: { featureBranch: "prd/customer-returns", bases: {} }, start: { from: "existing", bringUpToDate: false }, requirements: { phase: "final_review" } } as unknown as PrdRecord;
   const review: ReviewRepositories = new ReviewRepositories({ record, ended: () => false, save: () => {}, changed: () => {}, failed: (error) => { state.failures.push(error.message); },
-    read: () => state.rows ? Promise.resolve(() => review.take(structuredClone(state.rows!), [], undefined)) : Promise.reject(new Error("The disk is full.")) });
+    read: () => ++state.reads && state.rows ? Promise.resolve(() => review.take(structuredClone(state.rows!), state.kept, undefined)) : Promise.reject(new Error("The disk is full.")) });
   return { state, record, review };
 }
 const branchAt = (tip: string, name = "docs") => ({ name, kind: "named" as const, mainCheckoutPath: `/acme/${name}`, github: `acme/${name}`, baseBranch: "develop", hasBranch: true, tip, tipFrom: "local" as const, qualifies: false });
@@ -73,7 +73,8 @@ it("moves what a stopped setup recorded to the checkout found again, and forgets
   expect(record.repositories.map(one => [one.name, one.mainCheckoutPath])).toEqual([["docs", "/found/docs"]]);
 });
 
-it.each(["preview", "cut"] as const)("pauses a press on a branch that moved since the person last saw it, over a check that couldn't read it (%s)", async (as) => {
+const { addressPath: _reached, ...unreached } = row("docs", { kind: "other" }); void _reached;
+it.each([["preview", false], ["cut", false], ["preview", true]] as const)("pauses a press on a branch that moved since the person last saw it, over a check that couldn't read it (%s, its name reaching nothing: %s)", async (as, lost) => {
   const { state, review } = reviewOf();
   const at = (tip: string) => [row("acme-shop"), { ...row("docs"), [as]: branchAt(tip) }];
   state.rows = at("a".repeat(40));
@@ -86,8 +87,10 @@ it.each(["preview", "cut"] as const)("pauses a press on a branch that moved sinc
     await review.check("background");
     expect(review.preview!.repositories).toMatchObject([{ name: "docs", worktree }]);
   }
-  state.rows = [row("acme-shop"), row("docs", { kind: "origin" })];
+  state.rows = [row("acme-shop"), lost ? unreached : row("docs", { kind: "origin" })];
+  state.kept = lost ? [{ name: "docs", address: "acme/docs" }] : [];
   await review.check("waited");
+  state.kept = [];
   state.rows = at("b".repeat(40));
   await review.check("press");
   expect(review.paused).toBeDefined();
@@ -106,4 +109,41 @@ it("never pauses on what a setup that stopped changed itself", async () => {
   state.rows = [row("acme-shop"), { ...row("docs"), preview: branchAt("b".repeat(40)) }];
   await review.check("press");
   expect(review.paused).toBeUndefined();
+});
+
+it("shows what a session's addition fixed before a check has read it, and leaves the base open where nothing was kept (AC-LIST-03)", async () => {
+  const { state, record, review } = reviewOf();
+  state.rows = [row("acme-shop"), row("docs", { kind: "base" }), row("api")];
+  await review.check("waited");
+  const at = (name: string) => { const { baseBranch, baseFixed, baseSet, kind, needs, setUp, unread } = review.at(`acme/${name}`)!; return { base: baseBranch, fixed: baseFixed && baseSetAt({ kind, baseSet }), needs: needs.length, setUp, unread }; };
+  const added = (name: string, over = {}) => ({ name, github: `acme/${name}`, kind: "added" as const, mainCheckoutPath: `/acme/${name}`, baseBranch: "main", worktreePath: `/w/${name}`, baseCommit: "a".repeat(40), ...over });
+  const createdBranch = { name: "prd/customer-returns", commit: "a".repeat(40), baseBranch: "main" };
+  record.repositories.push(added("docs", { setupCompletedAt: "2026-12-27T12:00:00Z" }), added("api", { createdBranch, baseSet: "build_start" }));
+  // One the check that has just ended had read before.
+  await review.check("background");
+  expect([at("docs"), at("api")]).toEqual([{ base: "main", fixed: "session", needs: 0, setUp: true, unread: true }, { base: "main", fixed: "build_start", needs: 0, setUp: false, unread: undefined }]);
+  record.repositories.pop();
+  review.showAddition("acme/api");
+  expect(at("api").fixed).toBe(false);
+  // Listed though the plan doesn't name it, once it is set up.
+  record.repositories.push(added("extra"));
+  review.showAddition("acme/extra");
+  expect(review.rows.map(one => one.label)).toEqual(["acme-shop", "docs", "api"]);
+  record.repositories.at(-1)!.setupCompletedAt = "2026-12-27T12:00:00Z";
+  review.showAddition("acme/extra");
+  expect([review.rows.map(one => one.label), at("extra")]).toEqual([["acme-shop", "docs", "api", "extra"], { base: "main", fixed: "session", needs: 0, setUp: true, unread: true }]);
+});
+
+it("reads the repositories again in place of a check already running, never of a press's", async () => {
+  const { state, review } = reviewOf();
+  state.rows = [row("acme-shop"), row("docs")];
+  const first = review.check("waited");
+  const again = review.recheck();
+  expect(review.waiting).toBeTruthy();
+  await Promise.all([first, again, review.settled()]);
+  const read = state.reads;
+  const press = review.check("press");
+  await review.recheck();
+  await press;
+  expect([read, state.reads - read, state.failures]).toEqual([2, 1, []]);
 });

@@ -167,7 +167,10 @@ describe("Needs you execution grants", () => {
     expect(grant(h, { target: { ...target, repository: "github.com/acme/unassigned" } })).toMatchObject({ ok: false, status: 422 });
     expect(h.engine.record.developmentAuthorization).toEqual(before);
     const callCount = h.claudeCalls().length;
+    // What an earlier change of base branch ended is no longer what the setting says (Kiln Start the Build Repositories AC-MERGE-03).
+    h.engine.record.earlyMergesEndedBy = { address: "acme/acme-shop", branch: "main", at: "2026-12-27T12:00:00.000Z" };
     expect(grant(h)).toEqual({ ok: true });
+    expect(readPrdRecord(h.stateDirectory)).not.toHaveProperty("earlyMergesEndedBy");
     expect(h.claudeCalls()).toHaveLength(callCount); expect(h.engine.record.phases["1"]?.stop).toBeDefined();
     const saved = readPrdRecord(h.stateDirectory)!;
     expect(saved.developmentAuthorization).toMatchObject({ revision: 2, enabled: true, grants: [{ target, source: "needs_you" }], activationRecovery: { phaseIds: ["1"], stoppedPhaseId: "1" } });
@@ -177,7 +180,8 @@ describe("Needs you execution grants", () => {
     expect(await reopened.changeSettings({ developmentDeployments: { enabled: true, targets: candidates } })).toMatchObject({ ok: false, status: 409 });
   });
   it("rolls back a grant if the atomic record write fails", async () => {
-    const h = await stopped(); const before = structuredClone(h.engine.record); const path = join(h.stateDirectory, "prd.json");
+    const h = await stopped(); h.engine.record.earlyMergesEndedBy = { address: "acme/acme-shop", branch: "main", at: "2026-12-27T12:00:00.000Z" };
+    const before = structuredClone(h.engine.record); const path = join(h.stateDirectory, "prd.json");
     renameSync(path, `${path}.saved`); mkdirSync(path);
     try { expect(grant(h)).toMatchObject({ ok: false, reason: expect.stringContaining("could not be saved") }); expect(h.engine.record).toEqual(before); }
     finally { rmSync(path, { recursive: true }); renameSync(`${path}.saved`, path); }

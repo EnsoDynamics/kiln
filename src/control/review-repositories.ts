@@ -66,7 +66,7 @@ export function reviewFacts(record: PrdRecord, canonical: string, engine?: Engin
           kind: need.kind, text: need.text, other_prd: other?.feature ?? null, warning: other ? otherPrdWarning(other) : null,
           git_command: need.taken?.command ?? question?.clone?.command ?? null, clone_folder: question?.clone?.folder ?? null,
           checkouts: question?.checkouts.map(c => ({ ...c, remembered: !!c.remembered, ...(c.pickable ? locate(c.folder) : {}) })),
-          ...(question ? locate(question.clone?.folder ?? "<folder>") : need.kind === "base" && canChoose(row)
+          ...(question ? locate(question.clone?.folder ?? "<folder>") : (need.kind === "base" || need.anotherBase) && canChoose(row)
             ? next("settings", "--repository", row.addressPath!, "--base-branch", "<branch>") : next("check-again")),
         };
       }),

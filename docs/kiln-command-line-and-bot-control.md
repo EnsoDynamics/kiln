@@ -98,7 +98,7 @@ it needs before the build can start. With `--json`, `review_repositories` gives 
 or for a single repository. Use `address_path` to identify a row. A fixed base has `base_set`
 and `base_can_change: false`. With `base_set: null`, false means not now: Kiln is asking where the
 checkout is, hasn't read the origin's branches yet, or the origin has none. With Kiln closed you can read saved choices. Then, and until
-the first check finishes, `needs: null` means unchecked. An empty list means nothing is needed.
+a check has read the repository, `needs: null` means unchecked. An empty list means nothing is needed.
 
 Each need gives `next_argv` and `next_command` when an answer can run. Replace the placeholders.
 For `where`, you can first run `git_command` to clone into `clone_folder`, or supply an existing
@@ -112,12 +112,14 @@ kiln check-again "$prd" --only-if-status-matches "$token" --command-id "$id"
 kiln start-build "$prd" --only-if-status-matches "$token" --command-id "$id"
 ```
 
-Use a fresh status and a new ID for each instruction. Location and base choices can also
-change while Kiln works in feedback. The two settings flags go together, alone. Restart an
-older controller if it lacks `final_review_repositories`. A missing branch returns `invalid_input`
-with the available branches. An unreadable origin returns `check_unavailable`, and a repository
-whose checkout Kiln is asking about returns `control_unavailable`: answer that first. The receipt's
-`operation.ended` names permissions the change ended. Give them again in the browser.
+Use a fresh status and a new ID for each instruction. Location and base choices can also change
+while Kiln works in feedback. The two settings flags go together, alone. Restart an older
+controller if it lacks `final_review_repositories`. A missing branch returns `invalid_input`
+with the available branches. An unreadable origin, or a repository Kiln hasn't read yet, returns
+`check_unavailable`: try again once it has. A repository whose checkout Kiln is asking about
+returns `control_unavailable`: answer that first. The receipt's `operation.ended` names
+permissions the change ended, and `operation.ended_by` the repository, its new base branch and
+whether early merges stay on for others. Give them again in the browser.
 
 At the review itself, `check-again` also works in a single repository. Its completion means
 the check finished. Read status for any remaining needs. `start-build` waits for a clear review

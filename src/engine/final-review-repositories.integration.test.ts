@@ -365,11 +365,14 @@ describe("what a repository needs before the build can start (AC-HOLD-01)", () =
     const docs = w.repository("docs");
     const alone = docs.git("commit-tree", docs.git("rev-parse", "develop^{tree}"), "-m", "alone");
     docs.git("branch", BRANCH, alone);
-    const said = async () => needs(await w.check(["docs"], { existingBranch: true }));
+    let another: unknown;
+    const said = async () => { const rows = await w.check(["docs"], { existingBranch: true }); another = rows[1]!.needs[0]!.anotherBase; return needs(rows); };
     const start = `docs: ${BRANCH} shares no history with develop, so Kiln can't start from it.`;
     expect(await said()).toEqual({ docs: [["other", `${start} Choose another base branch, or rename that branch in its checkout and on its origin, then check again.`]] });
+    expect(another).toBe(true);
     w.record.repositories.push({ name: "docs", kind: "named", mainCheckoutPath: docs.checkout, github: docs.address, baseBranch: "develop", worktreePath: join(w.workspaceFolder, "docs"), createdBranch: { name: BRANCH, commit: docs.git("rev-parse", "develop"), baseBranch: "develop" } });
     expect(await said()).toEqual({ docs: [["other", `${start} Rename that branch in its checkout and on its origin, then check again.`]] });
+    expect(another).toBeUndefined();
   });
 
   const unusable: [string, (w: ReturnType<typeof workspace>, docs: ReturnType<ReturnType<typeof workspace>["repository"]>, elsewhere: string) => OtherPrdBranch[] | void, RegExp][] = [
@@ -630,7 +633,11 @@ describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
     expect(await setUpForBuild(w.host(), [alone])).toMatchObject({ ok: false });
     const path = join(w.workspaceFolder, "api");
     writeFileSync(join(path, "one.txt"), "1"); writeFileSync(join(path, "two.txt"), "2");
-    expect(await check()).toMatchObject({ needs: [], cut: { tip: made, worktree: { path, adopted: true, uncommittedFiles: 2 } } });
+    const finished = await check();
+    expect(finished).toMatchObject({ needs: [], cut: { tip: made, worktree: { path, adopted: true, uncommittedFiles: 2 } } });
+    // Set up, the build's first session is told of those files as of any adopted worktree's.
+    expect(await setUpForBuild(w.host(), [finished])).toEqual({ ok: true });
+    expect(w.entry("api")).toMatchObject({ kind: "named", adoptedWorktree: true });
   });
 
   it("says to switch the folder that has Kiln's own branch open, never to rename it, until the branch moves or its name is on origin (AC-TAKEN-03)", async () => {
@@ -781,6 +788,8 @@ describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
       expect(await row()).toMatchObject(kilns);
       expect(await setUpForBuild(w.host(), await w.check([api.address]))).toEqual({ ok: true });
       expect([w.entry("api")!.setupCompletedAt !== undefined, git(sandbox, path, "rev-parse", "HEAD").trim()]).toEqual([true, at]);
+      // The press finished it, but the session had fixed its base branch.
+      expect([w.entry("api")!.kind, baseSetAt(await row())]).toEqual(["named", "session"]);
     });
     it("while a session was adding one, and someone else made the branch: it is a name in use", async () => {
       const w = workspace();

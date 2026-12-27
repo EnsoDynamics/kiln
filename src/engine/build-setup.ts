@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import type { PrdRecord, RepositoryEntry } from "../state/records.js";
 import { listWorktrees, originBranches, type GitContext } from "./git-reads.js";
 import { branchMarkOf, makeBranch, ownBranchTip, readLocalBranch, type BranchMaker } from "./made-branch.js";
-import type { ReviewRepository } from "./repository-check.js";
+import { baseSetAt, type ReviewRepository } from "./repository-check.js";
 import { addEntryWorktree, comparable, displayPath, entryHoldsNothing, expandHome, isUnsettled, joinNames, realPathOfNearestAncestor, worktreePathFor, type SetupOutcome } from "./worktree-setup.js";
 
 export interface BuildSetupHost {
@@ -79,9 +79,10 @@ export async function setUpForBuild(host: BuildSetupHost, rows: readonly ReviewR
       ...(read?.hasBranch ? {
         runStartCommit: read.tip!, ...(read.worktree ? { adoptedWorktree: true } : {}),
         ...(record.start?.bringUpToDate && read.qualifies ? { catchUp: { from: read.tip!, to: read.baseTip! } } : {}),
-      } : {}),
+        // A worktree git finished for the branch Kiln cut, in a setup that then stopped: someone may have worked in it since.
+      } : row.cut?.worktree ? { adoptedWorktree: true } : {}),
       worktreePath: read?.worktree?.path ?? worktreePathFor(row.name, "named", record.settings, true), baseCommit: row.startCommit,
-      ...(known?.createdBranch ? { createdBranch: known.createdBranch } : {}),
+      ...(known?.createdBranch ? { createdBranch: known.createdBranch, ...(baseSetAt(known) === "session" ? { baseSet: "session" as const } : {}) } : {}),
     };
   });
   if (!adding.length) return { ok: true };
@@ -139,6 +140,7 @@ async function cutBranch(host: BuildSetupHost, entry: RepositoryEntry, branch: s
   if (local.tip === undefined) {
     // The one an earlier press made is gone, so nothing of Kiln's is there until this one is.
     delete entry.createdBranch;
+    delete entry.baseSet;
     const failed = await makeBranch(git, entry.mainCheckoutPath, branch, entry.baseCommit!, maker.mark);
     if (failed !== undefined) return { ok: false, error: failed, gitSaid: true };
     maker.made(entry.baseCommit!);

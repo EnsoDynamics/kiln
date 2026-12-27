@@ -1,5 +1,6 @@
 # Phase 9: Use the chosen base branch everywhere, and say the same in the terminal
 
+**Closed:** 2026-12-27
 **Added by delivery audit:** 2026-12-27, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md
 **Technical design:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md — “What the Person Can Change”, “Starting the Build”, “Permissions to Merge”, “Command Line” and “Integration Points”
@@ -36,7 +37,7 @@ AC-LIST-02 (completes it; owned by phase 1), AC-LIST-03 (completes it; owned by 
 - **AC-CLI-01, partly built:** `engine.ts::runBranchStart` now checks when the final review comes back. Neither it nor `leaveFolderMissing` checks during feedback yet.
 - A base choice from the terminal and an accepted answer now give up control before their check (`engine.ts::letOthersIn`), so the outcome is saved first. Any line added to such a receipt has to be there before that save.
 - An entry a stopped setup left is dropped once the checkout found lacks its branch (`review-repositories.ts::followCheckouts` at the final review, `engine.ts::forgetLostEntries` before a start). A change to when a base branch is fixed has to keep that.
-- **Known failures, verified 2026-12-27:** two "a held instruction" tests in `stop-waiting.integration.test.ts` can fail with a `busy` refusal. They fail the same way on the code this phase started from.
+- **Known failures, verified 2026-12-27:** two "a held instruction" tests in `stop-waiting.integration.test.ts` can fail with a `busy` refusal. They fail the same way on the code this phase started from. The first also does on the commit this branch was cut from (8c75b47c), 4 runs in 6, so they predate this PRD.
 
 ## Phase dependencies
 

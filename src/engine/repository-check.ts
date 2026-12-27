@@ -5,7 +5,7 @@
 
 import { existsSync, lstatSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { lastPart, readRepositoryName, sameAddressPath, wholePathForm } from "../plan/repository-names.js";
+import { readRepositoryName, sameAddressPath, shortNameIn } from "../plan/repository-names.js";
 import type { ListedRepository, ReviewedPhase } from "../requirements/stages.js";
 import type { RepositoryEntry, RepositoryKind, Settings } from "../state/records.js";
 import { readBranchNameInUse, type BranchNameInUse } from "./branch-name-in-use.js";
@@ -33,6 +33,8 @@ export interface RepositoryNeed {
   detail?: string;
   /** `taken` only. */
   taken?: BranchNameInUse;
+  /** Choosing another base branch settles it too, as it does every `base` need. */
+  anotherBase?: true;
 }
 
 /** One repository the build uses, as the last check read it. */
@@ -54,6 +56,8 @@ export interface ReviewRepository {
   setUp: boolean;
   /** Set up, or Kiln already made its branch, or git can't say yet whether it did. */
   baseFixed: boolean;
+  /** What fixed it, where `kind` says otherwise. */
+  baseSet?: RepositoryEntry["baseSet"];
   /** Empty while there is none to fill in. */
   baseBranch: string;
   /** The branches last read from its origin; absent while that couldn't be read. */
@@ -170,7 +174,7 @@ export function listRepositories(input: Pick<RepositoryCheckInput, "prd" | "entr
       add({
         name: row.name, ...(row.shortName === row.name ? {} : { shortName: row.shortName }), label: row.name, kind: begun?.kind ?? "named", written: [], addressPath: address,
         ...(row.found ? { mainCheckoutPath: expandHome(row.found.mainCheckoutPath), located: row.found.located } : {}), ...(row.question ? { question: row.question } : {}),
-        setUp: false, baseFixed: !!begun && baseIsFixed(begun), baseBranch: begun?.baseBranch || (input.chosenBase(row.addressPath) ?? ""), needs: row.question ? [questionNeed(row.question)] : [],
+        setUp: false, baseFixed: !!begun && baseIsFixed(begun), ...(begun?.baseSet === undefined ? {} : { baseSet: begun.baseSet }), baseBranch: begun?.baseBranch || (input.chosenBase(row.addressPath) ?? ""), needs: row.question ? [questionNeed(row.question)] : [],
       }, written);
     }
   }
@@ -183,7 +187,7 @@ const isSameRepository = (a: Pick<ReviewRepository, "addressPath">, b: Pick<Revi
 /** The name of a row whose name on the plan reaches nothing: another when a repository on the list is called the same, so each row keeps its own. */
 export const unreachedName = (written: string, others: readonly { name: string }[]): string => others.some((other) => other.name === written) ? `${written} (not found)` : written;
 
-function finishRows(rows: ReviewRepository[]): ReviewRepository[] {
+export function finishRows(rows: ReviewRepository[]): ReviewRepository[] {
   for (const row of rows) if (row.addressPath === undefined) row.name = unreachedName(row.name, rows.filter((other) => other !== row));
   giveLabels(rows);
   return rows;
@@ -204,7 +208,7 @@ export function unreadRepositories(entries: RepositoryEntry[], { listed = [], na
   const at = (name: string, addressPath: string, written: readonly string[]): ReviewRepository => {
     const entry = entries.find((candidate) => sameAddressPath(candidate.github, addressPath));
     if (entry) return { ...entryRow(entry), written: [...written] };
-    const short = name === addressPath || name === wholePathForm(addressPath) ? lastPart(addressPath) : name;
+    const short = shortNameIn(name, addressPath);
     return { name, ...(short === name ? {} : { shortName: short }), label: short, kind: "named", written: [...written], addressPath, setUp: false, baseFixed: false, baseBranch: chosenBase(addressPath) ?? "", needs: [] };
   };
   // One the last check couldn't look for is on the plan by a name that reached nothing, which has the row.
@@ -230,7 +234,7 @@ function besideEntry(entries: RepositoryEntry[], name: string): RepositoryEntry 
 }
 
 /** When a repository's base branch was fixed. */
-export const baseSetAt = (row: Pick<ReviewRepository, "kind">): BaseSet => row.kind === "prd" ? "run_start" : row.kind === "added" ? "session" : "build_start";
+export const baseSetAt = (row: Pick<ReviewRepository, "kind" | "baseSet">): BaseSet => row.kind === "prd" ? "run_start" : row.baseSet ?? (row.kind === "added" ? "session" : "build_start");
 
 /** Whether a name a phase document writes is this repository's. A folder name is only the one the check found there, never another Kiln calls the same. */
 export function isNamed(row: Pick<ReviewRepository, "written" | "addressPath">, written: string): boolean {
@@ -243,10 +247,10 @@ export function phasesNaming(phases: readonly Omit<ReviewedPhase, "fileName">[],
   return phases.filter((phase) => phase.repositories.length ? phase.repositories.some((name) => isNamed(row, name)) : row.kind === "prd" && phase.splitInto === undefined).map((phase) => phase.id);
 }
 
-const entryRow = (entry: RepositoryEntry): ReviewRepository => ({
+export const entryRow = (entry: RepositoryEntry): ReviewRepository => ({
   name: entry.name, ...(entry.shortName === undefined ? {} : { shortName: entry.shortName }), label: entry.name, kind: entry.kind, written: [],
   addressPath: entry.github, mainCheckoutPath: expandHome(entry.mainCheckoutPath), setUp: entry.setupCompletedAt !== undefined,
-  baseFixed: baseIsFixed(entry), baseBranch: entry.baseBranch, needs: [],
+  baseFixed: baseIsFixed(entry), ...(entry.baseSet === undefined ? {} : { baseSet: entry.baseSet }), baseBranch: entry.baseBranch, needs: [],
 });
 
 /** Whether a repository's base branch, and its checkout, can't change any more: it is set up, or Kiln has made its branch or may have. */
@@ -402,8 +406,8 @@ async function readExistingBranch(input: RepositoryCheckInput, row: ReviewReposi
   const read = await readRepository({ git, branch }, startRepository(row, row.baseBranch), refs, classified);
   if (read.filesUnread) row.needs.push(unreadFilesNeed(row, read.filesUnread));
   else if (read.problem) row.needs.push(read.unread ? originNeed(row, read.problem)
-    : other(row, read.unrelated ? `${read.problem} ${row.baseFixed ? "Rename" : "Choose another base branch, or rename"} that branch in its checkout and on its origin, ${again}`
-      : read.failed ? `${sentence(read.problem)} Fix that, ${again}` : read.problem));
+    : read.unrelated ? { ...other(row, `${read.problem} ${row.baseFixed ? "Rename" : "Choose another base branch, or rename"} that branch in its checkout and on its origin, ${again}`), ...(row.baseFixed ? {} : { anotherBase: true as const }) }
+    : other(row, read.failed ? `${sentence(read.problem)} Fix that, ${again}` : read.problem));
   else row.preview = read.repository;
   if (read.problem && !read.filesUnread) await unreadFiles();
 }

@@ -435,6 +435,8 @@ export interface RepositoryEntry {
    * before its first catch-up at a stop. An entry not yet set up that has it is an existing-branch entry.
    */
   runStartCommit?: string;
+  /** What fixed the base branch, where `kind` says otherwise: a press of Start the build went on from a branch a session's addition had made, or the other way round (Kiln Start the Build Repositories AC-LIST-03). */
+  baseSet?: "build_start" | "session";
   /** The worktree existed before Start, and Kiln adopted it. */
   adoptedWorktree?: true;
   /** A catch-up begun in this repository and not yet recorded (run restart "Catching a Branch Up"). */
@@ -502,7 +504,7 @@ export interface PrdRecord {
   controlEpoch?: string;
   controlRevision?: number;
   controlFingerprint?: string;
-  controlApplied?: { ended?: string[]; operationId: string; outcome: string; settings?: ControlSettingsEcho };
+  controlApplied?: { ended?: string[]; ended_by?: { label: string; base_branch: string; early_merges_stay_on: boolean }; operationId: string; outcome: string; settings?: ControlSettingsEcho };
   /**
    * Stop waiting for a held instruction leaves the run in a restart review until a person lets it go
    * on (Kiln Run It Again, "Stop waiting and check the run"). Saved before that instruction is

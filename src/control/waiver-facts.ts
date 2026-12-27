@@ -357,14 +357,14 @@ const CHANGE_WORDS = { newly_failing: "now fails", newly_passing: "now passes", 
  * for every other receipt, whose text output is unchanged.
  */
 export function receiptLines(answer: Record<string, unknown>, record?: PrdRecord, waiveCommand = false): string[] | undefined {
-  const op = answer.operation as { id: string; action?: string; ended?: string[]; state: string; outcome: string | null; reason: string | null; updated_at: string; waiver_id?: string; located?: { repository: string; folder: string; label?: string; phase?: string; facts?: string[] }; changes?: { check: string; subject: string; change: keyof typeof CHANGE_WORDS; before?: string; after?: string }[]; instruction?: unknown; target?: string } | undefined;
+  const op = answer.operation as { id: string; action?: string; ended?: string[]; ended_by?: { label: string; base_branch: string; early_merges_stay_on: boolean }; state: string; outcome: string | null; reason: string | null; updated_at: string; waiver_id?: string; located?: { repository: string; folder: string; label?: string; phase?: string; facts?: string[] }; changes?: { check: string; subject: string; change: keyof typeof CHANGE_WORDS; before?: string; after?: string }[]; instruction?: unknown; target?: string } | undefined;
   const preview = answer.mark_complete as Record<string, unknown> | undefined;
   const errors = (answer.errors ?? []) as { code: string; message: string }[];
   if (!op) {
     const refusal = errors[0];
     return refusal && waiveCommand ? [refusalLine(refusal.code, refusal.message)] : undefined;
   }
-  if (op.ended?.length) return [`${op.ended.map(one => one === "early_merges" ? "Allow early merges" : "Merge automatically").join(" and ")} ended. Give permission again in the browser.`];
+  if (op.ended?.length) return [endedLine(op.ended, op.ended_by)];
   if (op.action !== "waive-and-advance" && op.action !== "locate-repository" && !preview && !waiveCommand) return undefined;
   if (op.state === "refused") return [refusalLine(op.outcome ?? "refused", op.reason ?? "Kiln refused this instruction.")];
   if (op.state === "accepted" || op.state === "in_progress") return [`Operation ${op.id} accepted.`];
@@ -391,6 +391,19 @@ export function receiptLines(answer: Record<string, unknown>, record?: PrdRecord
     ];
     default: return [`Operation ${op.id} completed: ${op.outcome ?? "completed"}.`];
   }
+}
+
+/**
+ * What a base branch chosen from a terminal ended (Kiln Start the Build Repositories AC-CLI-02).
+ *
+ *   endedLine(["early_merges"], { label: "loyalty-api", base_branch: "main", early_merges_stay_on: true })
+ *   // "loyalty-api now merges into main, so Allow early merges no longer covers it and stays on for the others. Give permission again in the browser."
+ */
+function endedLine(ended: string[], by?: { label: string; base_branch: string; early_merges_stay_on: boolean }): string {
+  const early = ended.includes("early_merges"), staysOn = early && !!by?.early_merges_stay_on;
+  const off = [...(ended.includes("merge_automatically") ? ["Merge automatically"] : []), ...(early && !staysOn ? ["Allow early merges"] : [])];
+  const said = [...(off.length ? [`${off.join(" and ")} ended`] : []), ...(staysOn ? ["Allow early merges no longer covers it and stays on for the others"] : [])];
+  return `${by ? `${by.label} now merges into ${by.base_branch}, so ` : ""}${said.join(". ")}. Give permission again in the browser.`;
 }
 
 /**
