@@ -118,8 +118,9 @@ section to the new version.
   You can choose a base branch or checkout from the terminal.
 - When a repository already has a branch with the feature branch's name, its row says where the
   branch is, how many commits it has and when the last one was made, and gives one command that
-  renames it to a free name, on origin too, without losing a commit. If the branch belongs to
-  another PRD that Kiln has started, the row says so.
+  renames it to a free name, on origin too, without losing a commit. If that name has been taken
+  meanwhile, the command changes nothing. If the branch belongs to another PRD that Kiln has
+  started, the row says so.
 
 ### Changed
 
@@ -130,7 +131,8 @@ section to the new version.
 
 - **Start the build** makes the branch and worktree of every repository the phase plan names, from
   the base branches you chose, instead of adding each one just before its first phase. If one can't
-  be set up, Kiln says which and why, and the next press makes only what's missing.
+  be set up, or Kiln stops partway, Kiln says why, and the next press makes only what's missing. A
+  branch someone else made under that name meanwhile is left alone.
 - One start page with **Plan**, **Models** and **Settings** tabs replaces Documents found, the
   requirements plan and the review screens, and the run's page keeps the same three tabs. At a
   review a fourth, **Review**, holds the review and your feedback. Settings that can't change any
@@ -169,6 +171,9 @@ section to the new version.
 
 ### Fixed
 
+- When you start on an existing branch and one of the plan's repositories no longer has it, Kiln
+  makes it there from the base branch, even if an earlier PRD used the same name. It used to refuse
+  the start.
 - A long message you sent, such as a review reply pasted as feedback, no longer stretches the page. It
   scrolls in its own box, with all of its text there, and what your feedback changed still shows in
   full.

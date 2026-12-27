@@ -23,21 +23,26 @@ describe("the command that renames a branch (Kiln Start the Build Repositories A
   const at = "4c1d9e27ab305f86d1c2e90b7f4a6538d9e01b72";
   const rename = { folder: "/work/notifications", name: "prd/returns", free: "prd/returns-old" };
   const fetch = "git fetch origin prd/returns";
-  const push = `git push --atomic --force-with-lease=prd/returns:${at} origin ${at}:refs/heads/prd/returns-old :refs/heads/prd/returns`;
+  // Someone may have taken the free name since the check.
+  const notHere = "! git ls-remote --exit-code . refs/heads/prd/returns-old 'refs/heads/prd/returns-old/*'";
+  // An origin that cannot be reached would otherwise pass for one without the free name.
+  const reached = "git ls-remote origin HEAD";
+  const notOnOrigin = "! git ls-remote --exit-code origin refs/heads/prd/returns-old";
+  const push = `git push --atomic --force-with-lease=prd/returns:${at} --force-with-lease=prd/returns-old: origin ${at}:refs/heads/prd/returns-old :refs/heads/prd/returns`;
   const move = "git branch -m prd/returns prd/returns-old";
   const follow = "git branch -u origin/prd/returns-old prd/returns-old";
   it.each([
-    ["in the checkout", { local: true, follows: false }, [move]],
-    ["on origin", { local: false, originCommit: at, follows: false }, [fetch, push]],
-    ["in both", { local: true, originCommit: at, follows: false }, [fetch, push, move]],
-    ["in both, one following the other", { local: true, originCommit: at, follows: true }, [fetch, push, move, follow]],
+    ["in the checkout", { local: true, follows: false }, [reached, notOnOrigin, move]],
+    ["on origin", { local: false, originCommit: at, follows: false }, [fetch, notHere, notOnOrigin, push]],
+    ["in both", { local: true, originCommit: at, follows: false }, [fetch, notHere, notOnOrigin, push, move]],
+    ["in both, one following the other", { local: true, originCommit: at, follows: true }, [fetch, notHere, notOnOrigin, push, move, follow]],
     // Left alone, it would follow the branch Kiln pushes under the old name.
-    ["in the checkout, following a branch origin no longer has", { local: true, follows: true }, [move, "git branch --unset-upstream prd/returns-old"]],
+    ["in the checkout, following a branch origin no longer has", { local: true, follows: true }, [reached, notOnOrigin, move, "git branch --unset-upstream prd/returns-old"]],
   ])("%s", (_where, which, steps) => {
     expect(renameBranchCommand({ ...rename, ...which }, "linux")).toBe(["cd /work/notifications", ...steps].join(" && "));
   });
   it("runs each step in PowerShell only once the one before it worked, with every branch name quoted", () => {
     expect(renameBranchCommand({ ...rename, folder: "C:\\work\\acme notes", local: true, originCommit: at, follows: false }, "win32")).toBe(
-      `cd 'C:\\work\\acme notes'; if ($?) { git fetch origin 'prd/returns'; if ($LASTEXITCODE -eq 0) { git push --atomic '--force-with-lease=prd/returns:${at}' origin '${at}:refs/heads/prd/returns-old' ':refs/heads/prd/returns'; if ($LASTEXITCODE -eq 0) { git branch -m 'prd/returns' 'prd/returns-old' } } }`);
+      `cd 'C:\\work\\acme notes'; if ($?) { git fetch origin 'prd/returns'; if ($LASTEXITCODE -eq 0) { git ls-remote --exit-code . 'refs/heads/prd/returns-old' 'refs/heads/prd/returns-old/*'; if ($LASTEXITCODE -eq 2) { git ls-remote --exit-code origin 'refs/heads/prd/returns-old'; if ($LASTEXITCODE -eq 2) { git push --atomic '--force-with-lease=prd/returns:${at}' '--force-with-lease=prd/returns-old:' origin '${at}:refs/heads/prd/returns-old' ':refs/heads/prd/returns'; if ($LASTEXITCODE -eq 0) { git branch -m 'prd/returns' 'prd/returns-old' } } } } }`);
   });
 });

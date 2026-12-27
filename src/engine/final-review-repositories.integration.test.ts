@@ -9,7 +9,9 @@ import type { PrdRecord, RepositoryEntry, Settings } from "../state/records.js";
 import { createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
 import { runInTerminal, terminalShells } from "../test-support/terminal.js";
 import { settleUnfinishedSetup, setUpForBuild, type BuildSetupHost } from "./build-setup.js";
+import { setUpExistingBranch } from "./existing-branch-setup.js";
 import type { GitContext } from "./git-reads.js";
+import { madeBranchMark, makeBranch } from "./made-branch.js";
 import { resolvePlanRepositories } from "./plan-repositories.js";
 import { baseSetAt, checkRepositories, type ReviewRepository } from "./repository-check.js";
 import { displayPath } from "./worktree-setup.js";
@@ -38,18 +40,25 @@ function workspace(folder = "") {
   const settings = { workspaceFolder, worktreePath: join(workspaceFolder, "shop"), featureBranch: BRANCH, baseBranch: "develop", bases: {} } as unknown as Settings;
   const entries: RepositoryEntry[] = [{ name: "shop", kind: "prd", mainCheckoutPath: shop.checkout, github: shop.address, baseBranch: "develop", worktreePath: join(workspaceFolder, "shop"), baseCommit: shop.git("rev-parse", "develop"), setupCompletedAt: "2026-12-14T14:05:00.000Z" }];
   const record = { repositories: entries, settings, requirements: { phase: "final_review" } } as unknown as PrdRecord;
+  const mark = madeBranchMark(`run-${made}`);
   const context: GitContext = { git: "git", env: sandbox.env };
   const bases: Record<string, string> = {};
   /** Checks the repositories the plan names, as the final review does. */
   const check = async (named: string[], options: { changing?: string[]; press?: boolean; existingBranch?: boolean } = {}): Promise<ReviewRepository[]> => {
     const prd = { name: "shop", mainCheckoutPath: shop.checkout, github: shop.address };
     const reached = await resolvePlanRepositories({ git: context, env: { ...sandbox.env, XDG_STATE_HOME: join(root, ".state") }, prd, entries: record.repositories, phases: [{ fileName: "phase-1-intake.md", repositories: named }], home: sandbox.root, ...(options.changing ? { changing: options.changing } : {}) });
-    return checkRepositories({ git: context, prd, entries: record.repositories, reached, settings, chosenBase: address => bases[address], existingBranch: options.existingBranch ?? false, others: [], ...(options.press ? { press: true } : {}) });
+    return checkRepositories({ git: context, prd, entries: record.repositories, reached, settings, chosenBase: address => bases[address], existingBranch: options.existingBranch ?? false, others: [], mark, ...(options.press ? { press: true } : {}) });
   };
   let saves = 0;
-  const host = (over: Partial<BuildSetupHost> = {}): BuildSetupHost => ({ git: context, record, stopping: () => false, now: () => new Date("2026-12-26T12:00:00Z"), save: () => { saves++; }, changed: () => {}, labelOf: entry => entry.name, ...over });
+  const host = (over: Partial<BuildSetupHost> = {}): BuildSetupHost => ({ git: context, record, mark, stopping: () => false, now: () => new Date("2026-12-26T12:00:00Z"), save: () => { saves++; }, changed: () => {}, labelOf: entry => entry.name, ...over });
   const entry = (name: string) => record.repositories.find(one => one.name === name);
-  return { root, owner, shop, repository, workspaceFolder, settings, record, bases, check, host, entry, saves: () => saves };
+  /** Sets them up until Kiln is killed as it makes the given save: git is as it was then, and the record as it was last saved. */
+  const killedAt = async (save: number, rows: ReviewRepository[]) => {
+    let made = 0, saved = structuredClone(record);
+    await expect(setUpForBuild(host({ save: () => { if (++made === save) throw new Error("Killed."); saved = structuredClone(record); } }), rows)).rejects.toThrow("Killed.");
+    Object.assign(record, saved);
+  };
+  return { killedAt, root, owner, shop, repository, workspaceFolder, settings, record, bases, check, host, entry, saves: () => saves };
 }
 const needs = (rows: ReviewRepository[]) => Object.fromEntries(rows.filter(row => row.needs.length).map(row => [row.label, row.needs.map(need => [need.kind, need.text])]));
 /** Makes git fail once it has made a checkout's branch, as a full disk does while it writes the files. */
@@ -165,12 +174,33 @@ describe("what a repository needs before the build can start (AC-HOLD-01)", () =
     const outside = join(w.root, "adopted");
     docs.git("worktree", "add", "-q", outside, BRANCH);
     expect(await check()).toMatchObject({ needs: [], preview: { worktree: { path: outside } } });
+    // Stopped with its worktree made and its catch-up still to do: a finished worktree isn't a finished setup there.
+    const tip = docs.git("rev-parse", BRANCH);
     w.record.start = { from: "existing", bringUpToDate: true };
-    w.record.repositories.push({ ...w.record.repositories[0]!, name: "docs", kind: "named", github: docs.address, mainCheckoutPath: docs.checkout, worktreePath: outside });
+    w.record.repositories.push({ ...w.record.repositories[0]!, name: "docs", kind: "named", github: docs.address, mainCheckoutPath: docs.checkout, worktreePath: outside, runStartCommit: tip, createdBranch: { name: BRANCH, commit: tip, baseBranch: "develop" } });
     delete w.entry("docs")!.setupCompletedAt;
     expect(await settleUnfinishedSetup(w.host())).toBe(true);
-    expect(w.entry("docs")).toBeUndefined();
+    expect(w.entry("docs")).toMatchObject({ createdBranch: { name: BRANCH, commit: tip } });
+    expect(w.entry("docs")).not.toHaveProperty("setupCompletedAt");
     expect(await check()).toMatchObject({ setUp: false, preview: { worktree: { path: outside } } });
+  });
+
+  it("on an existing branch, asks for a fixed base branch back on origin while the branch still has to be compared with it", async () => {
+    const w = workspace();
+    const api = w.repository("api");
+    api.git("branch", BRANCH, "develop"); api.git("push", "-q", "origin", BRANCH);
+    // Kiln made the local branch from origin's before a setup stopped, which fixed the base branch.
+    w.record.repositories.push({ name: "api", kind: "named", mainCheckoutPath: api.checkout, github: api.address, baseBranch: "release", worktreePath: join(w.workspaceFolder, "api"), createdBranch: { name: BRANCH, commit: api.git("rev-parse", BRANCH), baseBranch: "release" } });
+    expect(needs(await w.check([api.address], { existingBranch: true }))).toEqual({ api: [["other", "api: its base branch, release, is no longer on origin. Put it back there, then check again."]] });
+    api.git("push", "-q", "origin", "develop:refs/heads/release");
+    expect((await w.check([api.address], { existingBranch: true }))[1]).toMatchObject({ needs: [], baseFixed: true, startCommit: api.git("rev-parse", "develop") });
+    // The local branch is made only once its upstream is written, so one a stopped setup left always has it (AC-SETUP-04).
+    const tip = api.git("rev-parse", BRANCH), lock = join(api.checkout, ".git", "config.lock");
+    const set = () => setUpExistingBranch(w.host().git, { ...w.entry("api")!, runStartCommit: tip }, BRANCH, "api", { again: "then check again.", refresh: "Check again." }, { mark: "any", made: () => {} });
+    api.git("branch", "-D", BRANCH); writeFileSync(lock, "");
+    expect([(await set()).ok, api.git("branch", "--list", BRANCH)]).toEqual([false, ""]);
+    rmSync(lock);
+    expect([(await set()).ok, api.git("rev-parse", "--abbrev-ref", `${BRANCH}@{upstream}`)]).toEqual([true, `origin/${BRANCH}`]);
   });
 
   it("says every need at once: two in one repository, and others in others", async () => {
@@ -268,6 +298,15 @@ describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
     expect(rows.map(row => [row.label, row.setUp, row.baseFixed, row.needs])).toEqual([["shop", true, true, []], ["notifications", true, true, []], ["loyalty-api", false, true, []], ["docs", false, false, []]]);
     expect([w.entry("docs"), docs.git("branch", "--list", BRANCH)]).toEqual([undefined, ""]);
     space();
+    // The person opens Kiln's branch elsewhere just before a press sets it up: the reason says so, and the branch is still called Kiln's.
+    const ready = await w.check(plan, { press: true });
+    renameSync(api.bare, `${api.bare}-away`);
+    expect(await setUpForBuild(w.host(), ready)).toEqual({ ok: false, reason: expect.stringContaining("Couldn’t reach origin") });
+    renameSync(`${api.bare}-away`, api.bare);
+    const elsewhere = join(w.root, "looking");
+    api.git("worktree", "add", "-q", elsewhere, BRANCH);
+    expect(await setUpForBuild(w.host(), ready)).toEqual({ ok: false, reason: `Kiln made loyalty-api’s branch, but couldn’t make its worktree: ${BRANCH} is checked out in ${displayPath(elsewhere)}. Switch that folder to another branch. notifications is set up. Start the build again, and Kiln makes only what’s missing.` });
+    api.git("worktree", "remove", elsewhere);
     // The base moves on meanwhile: the branch Kiln made stays where it is.
     api.git("commit", "-q", "--allow-empty", "-m", "later"); api.git("push", "-q", "origin", "develop");
     const before = { ...w.entry("notifications")! };
@@ -305,22 +344,53 @@ describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
     expect([w.record.repositories.map(one => one.name), api.git("branch", "--list", BRANCH), readdirSync(w.workspaceFolder)]).toEqual([["shop"], "", ["shop"]]);
   });
 
+  // Someone else can make the branch between the press's check and the setup, at the very commit Kiln would start from (AC-TAKEN-03).
+  const theirs: [string, (w: ReturnType<typeof workspace>, api: ReturnType<ReturnType<typeof workspace>["repository"]>) => void, string[]][] = [
+    ["a branch in the checkout, by another run of Kiln,", (_w, api) => { api.git("update-ref", "--create-reflog", "-m", madeBranchMark("another-run"), `refs/heads/${BRANCH}`, api.git("rev-parse", "develop")); }, ["taken"]],
+    ["a worktree in the folder Kiln would use", (w, api) => { api.git("worktree", "add", "-q", "--no-track", "-b", BRANCH, join(w.workspaceFolder, "api"), "develop"); }, ["taken", "other"]],
+    ["a branch on origin", (_w, api) => { api.git("push", "-q", "origin", `develop:refs/heads/${BRANCH}`); }, ["taken"]],
+  ];
+  it.each(theirs)("never takes over %s that someone else made since the press's check", async (_what, make, kinds) => {
+    const w = workspace();
+    const api = w.repository("api");
+    const rows = await w.check([api.address], { press: true });
+    make(w, api);
+    const before = api.git("for-each-ref"), listed = api.git("worktree", "list");
+    expect(await setUpForBuild(w.host(), rows)).toEqual({ ok: false, reason: expect.stringMatching(/^Kiln couldn’t set up api: .*prd\/customer-returns (already exists in api and isn’t the branch Kiln made|is now on origin in api, and Kiln didn’t push it)\. Start the build again/) });
+    expect([api.git("for-each-ref"), api.git("worktree", "list"), w.entry("api")]).toEqual([before, listed, undefined]);
+    const [, row] = await w.check([api.address]);
+    expect([row!.baseFixed, row!.needs.map(need => need.kind)]).toEqual([false, kinds]);
+  });
+  it.each(theirs.slice(0, 2))("never calls %s Kiln's when someone else made it after Kiln stopped", async (_what, make, kinds) => {
+    const w = workspace();
+    const api = w.repository("api");
+    const rows = await w.check([api.address], { press: true });
+    expect(await setUpForBuild(w.host({ git: { git: "git", env: sandbox.env, signal: AbortSignal.abort() }, stopping: () => true }), rows)).toEqual({ ok: false });
+    expect(w.entry("api")).toMatchObject({ baseCommit: api.git("rev-parse", "develop") });
+    make(w, api);
+    // Nor does making Kiln's own move it, however late it appeared.
+    const at = api.git("rev-parse", BRANCH);
+    api.git("commit", "-q", "--allow-empty", "-m", "later");
+    expect([await makeBranch(w.host().git, api.checkout, BRANCH, api.git("rev-parse", "develop"), "any"), api.git("rev-parse", BRANCH)]).toEqual([expect.any(String), at]);
+    expect(await settleUnfinishedSetup(w.host())).toBe(true);
+    expect(w.entry("api")).toBeUndefined();
+    const [, row] = await w.check([api.address]);
+    expect([row!.baseFixed, row!.needs.map(need => need.kind)]).toEqual([false, kinds]);
+  });
+
   describe("Kiln stopped during it", () => {
-    /** Two repositories saved as being set up, and what git had made of them by then. */
-    const during = async (reached: (w: ReturnType<typeof workspace>, api: ReturnType<ReturnType<typeof workspace>["repository"]>) => void) => {
+    /** Two repositories being set up when Kiln is killed as it makes the given save, and what the next start makes of them. */
+    const killed = async (save: number, then?: (w: ReturnType<typeof workspace>, api: ReturnType<ReturnType<typeof workspace>["repository"]>) => void) => {
       const w = workspace();
       const [api, docs] = [w.repository("api"), w.repository("docs")];
       const plan = [api.address, docs.address];
-      const rows = await w.check(plan, { press: true });
-      // The first save, then the end of Kiln: nothing git answers after it counts.
-      const stopping = w.host({ git: { git: "git", env: sandbox.env, signal: AbortSignal.abort() }, stopping: () => true });
-      expect(await setUpForBuild(stopping, rows)).toEqual({ ok: false });
-      expect([w.saves(), w.record.repositories.map(one => [one.name, one.baseCommit !== undefined, one.setupCompletedAt !== undefined])]).toEqual([1, [["shop", true, true], ["api", true, false], ["docs", true, false]]]);
-      reached(w, api);
+      await w.killedAt(save, await w.check(plan, { press: true }));
+      expect(w.record.repositories.map(one => [one.name, one.baseCommit !== undefined, one.setupCompletedAt !== undefined])).toEqual([["shop", true, true], ["api", true, false], ["docs", true, false]]);
+      then?.(w, api);
       expect(await settleUnfinishedSetup(w.host())).toBe(true);
       return { w, plan, api, checked: await w.check(plan) };
     };
-    const finished = async ({ w, plan }: Awaited<ReturnType<typeof during>>) => {
+    const finished = async ({ w, plan }: Awaited<ReturnType<typeof killed>>) => {
       expect(await setUpForBuild(w.host(), await w.check(plan, { press: true }))).toEqual({ ok: true });
       expect(["api", "docs"].map(name => git(sandbox, join(w.workspaceFolder, name), "branch", "--show-current").trim())).toEqual([BRANCH, BRANCH]);
     };
@@ -328,22 +398,26 @@ describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
     const AGAIN = "Start the build again, and Kiln makes only what’s missing.";
 
     it("after the save: nothing was made, and both are as they were", async () => {
-      const run = await during(() => {});
-      expect([run.w.record.requirements!.finalBuildRefusal, run.w.record.repositories.map(one => one.name)]).toEqual([`${STOPPED} ${AGAIN}`, ["shop"]]);
-      expect(run.checked.map(row => [row.baseFixed, row.needs])).toEqual([[true, []], [false, []], [false, []]]);
-      await finished(run);
+      const w = workspace();
+      const plan = [w.repository("api").address, w.repository("docs").address];
+      // The first save, then the end of Kiln: nothing git answers after it counts.
+      expect(await setUpForBuild(w.host({ git: { git: "git", env: sandbox.env, signal: AbortSignal.abort() }, stopping: () => true }), await w.check(plan, { press: true }))).toEqual({ ok: false });
+      expect([w.saves(), w.record.repositories.map(one => [one.name, one.baseCommit !== undefined])]).toEqual([1, [["shop", true], ["api", true], ["docs", true]]]);
+      expect(await settleUnfinishedSetup(w.host())).toBe(true);
+      expect([w.record.requirements!.finalBuildRefusal, w.record.repositories.map(one => one.name)]).toEqual([`${STOPPED} ${AGAIN}`, ["shop"]]);
+      expect((await w.check(plan)).map(row => [row.baseFixed, row.needs])).toEqual([[true, []], [false, []], [false, []]]);
     });
-    it("after a branch: it stays Kiln's, and is no name in use", async () => {
-      const run = await during((w, api) => { api.git("branch", BRANCH, w.entry("api")!.baseCommit!); });
-      expect(run.w.entry("api")).toMatchObject({ createdBranch: { name: BRANCH, baseBranch: "develop" } });
+    it("after a branch, before the record says so: it stays Kiln's, and is no name in use", async () => {
+      const run = await killed(2);
+      expect(run.w.entry("api")).toMatchObject({ createdBranch: { name: BRANCH, commit: run.api.git("rev-parse", BRANCH), baseBranch: "develop" } });
       expect(run.checked.map(row => [row.baseFixed, row.needs])).toEqual([[true, []], [true, []], [false, []]]);
       await finished(run);
     });
     it("partway through a worktree: the row gives the command that removes it, never the branch as a name in use", async () => {
       let removes: string[] = [];
-      const run = await during((w, api) => {
+      const run = await killed(3, (w, api) => {
         const path = join(w.workspaceFolder, "api");
-        api.git("worktree", "add", "-q", "--no-track", "-b", BRANCH, path, "develop"); api.git("worktree", "lock", "--reason", "initializing", path);
+        api.git("worktree", "lock", "--reason", "initializing", path);
         removes = ["-C", displayPath(api.checkout), "worktree", "remove", "-f", "-f", displayPath(path)];
       });
       expect(needs(run.checked)).toEqual({ api: [["other", expect.stringContaining(`was left half made. Remove it with git ${removes.join(" ")}, then check again.`)]] });
@@ -352,10 +426,26 @@ describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
       await finished(run);
     });
     it("between two repositories: the one git had finished is set up", async () => {
-      const run = await during((w, api) => { api.git("worktree", "add", "-q", "--no-track", "-b", BRANCH, join(w.workspaceFolder, "api"), "develop"); });
+      const run = await killed(3);
       expect(run.w.record.requirements!.finalBuildRefusal).toBe(`${STOPPED} api is set up. ${AGAIN}`);
       expect(run.checked.map(row => [row.setUp, row.needs])).toEqual([[true, []], [true, []], [false, []]]);
       await finished(run);
+    });
+    it("and git can't answer when it opens again: whose branch it is stays open, with the base branch, until git can", async () => {
+      const w = workspace();
+      const api = w.repository("api");
+      await w.killedAt(2, await w.check([api.address], { press: true }));
+      const unreadable = { git: { git: join(sandbox.root, "no-git"), env: sandbox.env } };
+      expect(await settleUnfinishedSetup(w.host(unreadable))).toBe(false);
+      expect(w.entry("api")).toMatchObject({ baseCommit: expect.any(String) });
+      expect(w.entry("api")).not.toHaveProperty("createdBranch");
+      // Read by a check meanwhile, the branch is known for Kiln's, so the next press can go on.
+      expect((await w.check([api.address]))[1]).toMatchObject({ setUp: false, baseFixed: true, needs: [] });
+      // A press says for itself why it stops, so asking again as part of one adds nothing to the card.
+      delete w.record.requirements!.finalBuildRefusal;
+      expect(await settleUnfinishedSetup(w.host(), true)).toBe(true);
+      expect([w.entry("api")!.createdBranch?.commit, w.record.requirements!.finalBuildRefusal]).toEqual([api.git("rev-parse", BRANCH), undefined]);
+      expect(await setUpForBuild(w.host(), await w.check([api.address], { press: true }))).toEqual({ ok: true });
     });
   });
 });

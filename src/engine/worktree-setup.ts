@@ -515,7 +515,7 @@ export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, 
   return { ok: true };
 }
 
-export function halfMadeMessage(entry: RepositoryEntry, again: string, label = entry.name): string {
+export function halfMadeMessage(entry: Pick<RepositoryEntry, "name" | "mainCheckoutPath" | "worktreePath">, again: string, label = entry.name): string {
   const path = expandHome(entry.worktreePath);
   return `${label}’s worktree at ${displayPath(path)} was left half made. Remove it with git -C ${displayPath(entry.mainCheckoutPath)} worktree remove -f -f ${displayPath(path)}, ${again}`;
 }
@@ -534,6 +534,11 @@ export async function undoEntry(git: GitContext, entry: RepositoryEntry, branch:
 /** True when an entry holds nothing worth keeping: no setup, no commit to start from, no branch of Kiln's. */
 export function entryHoldsNothing(entry: RepositoryEntry): boolean {
   return entry.setupCompletedAt === undefined && entry.baseCommit === undefined && entry.createdBranch === undefined;
+}
+
+/** True when a press of Start the build began setting an entry up and what it made there hasn't been read since (Kiln Start the Build Repositories AC-SETUP-03). */
+export function isUnsettled(entry: RepositoryEntry): boolean {
+  return entry.kind === "named" && entry.setupCompletedAt === undefined && entry.baseCommit !== undefined;
 }
 
 /** The PRD directory's tree in the checkout, `git rev-parse HEAD:<PRD directory>`. */

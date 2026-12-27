@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, it, onTestFinished } from "vitest";
@@ -423,6 +423,88 @@ it("adopts dirty worktrees, starts absent and remote branches and pauses on a ch
   expect(git(h.sandbox, outside, "status", "--porcelain")).toContain("?? mine");
   await h.engine.settled();
   expect(h.claudeCalls().at(-1)!.prompt).toContain(`This build uses a worktree that already existed, and ${displayPath(outside)} has 1 uncommitted file`);
+}, 120_000);
+
+it("on an existing branch, finishes a setup Kiln was killed in or git stopped, with what it had made kept, pushed and told", async () => {
+  let moved!: ReturnType<typeof repository>, fetched!: ReturnType<typeof repository>;
+  await atFinalReview([requirements("acme-shop, moved, fetched, acme/fresh"), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
+    git(h.sandbox, h.repository, "branch", BRANCH, "develop");
+    // Only its checkout has the branch, one commit behind main; only origin has the next one's; the last has none, and an earlier PRD's record still names one there.
+    moved = repository("moved"); moved.git("branch", BRANCH);
+    fetched = repository("fetched"); fetched.git("push", "-q", "origin", `develop:refs/heads/${BRANCH}`);
+    repository("fresh", false);
+    expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toMatchObject({ ok: true });
+    expect(await h.engine.changeSettings({ featureBranch: BRANCH })).toMatchObject({ ok: true });
+  });
+  const outside = mkdtempSync(join(tmpdir(), "kiln-outside-")); onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+  const checkout = join(outside, "fresh");
+  git(h.sandbox, outside, "clone", "-q", git(h.sandbox, h.repository, "remote", "get-url", "origin").trim().replace("acme-shop", "fresh"), checkout);
+  const inFresh = (...args: string[]) => git(h.sandbox, checkout, ...args).trim();
+  const earlier = join(h.stateDirectory, "..", "gift-cards");
+  mkdirSync(earlier, { recursive: true });
+  writeFileSync(join(earlier, "prd.json"), JSON.stringify({ startedAt: "2026-11-01T09:00:00.000Z", featureName: "Gift cards", settings: { featureBranch: BRANCH }, repositories: [{ name: "fresh", mainCheckoutPath: checkout }] }));
+  let post = await serve();
+  await checked();
+  expect(await post("repository-location", { repository: "acme/fresh", folder: checkout })).toMatchObject({ status: 200 });
+  await checked();
+  expect(await post("settings", { bases: { moved: "main", fetched: "main" } })).toMatchObject({ status: 200 });
+  await checked();
+  expect([holds(), row("fresh").located, h.engine.record.repositories.length]).toEqual([[], "answer", 1]);
+  const entry = (name: string) => h.engine.record.repositories.find(one => one.name === name);
+  /** The check after a press that stopped has ended, and so has the run's own step after it: the next press is taken. */
+  const ready = async () => { await checked(); await waitFor(() => !h.engine.stepUnderWay); };
+  /** Presses Start the build and kills Kiln as it saves what `reached` first finds in the record; Kiln then opens again from what it had saved. */
+  const killedOnce = async (reached: () => boolean) => {
+    const engine = h.engine as unknown as { save: () => void };
+    const save = engine.save;
+    engine.save = function (this: typeof engine) { if (reached()) throw new Error("Killed."); save.call(this); };
+    await post("build/start").catch(() => undefined);
+    await server!.close(); h.reopenFromDisk(); post = await serve();
+    await waitFor(() => h.engine.reviewRepositories.finished);
+    await ready();
+    expect([h.engine.reviewStop, card().refused]).toEqual(["final", expect.stringMatching(/^Kiln stopped while it was setting up the repositories\./)]);
+  };
+
+  // Killed once git had moved the branch forward, before the record said so: that is recorded, and is still to be pushed (AC-SETUP-03, AC-SETUP-04).
+  const from = moved.git("rev-parse", BRANCH), to = moved.onOrigin("main");
+  await killedOnce(() => !!h.engine.record.branchCatchUps?.length);
+  expect(moved.git("rev-parse", BRANCH)).toBe(to);
+  expect(h.engine.record.branchCatchUps).toMatchObject([{ repository: "moved", from, to, commits: 1 }]);
+  expect([row("moved").worktreePath, entry("moved")]).toEqual([displayPath(worktree("moved")), undefined]);
+
+  // Killed once it had made the local branch from origin's: the branch follows origin's, and the repository's base branch is fixed (AC-LIST-02).
+  await killedOnce(() => entry("fetched")?.createdBranch !== undefined);
+  expect([entry("moved")!.setupCompletedAt !== undefined, moved.onOrigin(BRANCH)]).toEqual([true, to]);
+  const fetchedFrom = fetched.onOrigin(BRANCH);
+  expect(entry("fetched")!.createdBranch).toMatchObject({ name: BRANCH, commit: fetchedFrom, baseBranch: "main" });
+  expect(fetched.git("rev-parse", "--abbrev-ref", `${BRANCH}@{upstream}`)).toBe(`origin/${BRANCH}`);
+  expect([row("fetched").baseSet, row("fetched").baseBranch, holds()]).toEqual(["build_start", "main", []]);
+  expect(await post("settings", { bases: { fetched: "develop" } })).toMatchObject({ status: 409, body: { code: "setting_fixed" } });
+
+  // Stopped by git once it had cut the branch where there was none: it is Kiln's, whatever an earlier PRD was called, and its checkout can't be changed (AC-LIST-04).
+  mkdirSync(join(checkout, ".git", "info"), { recursive: true });
+  const full = join(checkout, ".git", "info", "attributes");
+  writeFileSync(full, "* filter=full-disk\n"); inFresh("config", "filter.full-disk.smudge", "exit 1"); inFresh("config", "filter.full-disk.required", "true");
+  // Its base branch is fixed at once, before the check that follows has read anything (AC-LIST-02).
+  const repositories = h.engine.reviewRepositories, ask = repositories.check.bind(repositories);
+  let closed: unknown;
+  repositories.check = kind => { if (kind === "waited") closed ??= repositories.choiceProblem("fresh", "main"); return ask(kind); };
+  expect(await post("build/start")).toMatchObject({ status: 409, body: { reason: expect.stringMatching(/^Kiln made fresh’s branch, but couldn’t make its worktree\. git said: /) } });
+  expect(closed).toEqual({ kind: "fixed", set: "build_start" });
+  rmSync(full);
+  await ready();
+  expect([entry("fetched")!.setupCompletedAt !== undefined, fetched.git("rev-parse", BRANCH), fetched.onOrigin(BRANCH)]).toEqual([true, fetched.onOrigin("main"), fetched.onOrigin("main")]);
+  const cut = inFresh("rev-parse", BRANCH);
+  expect([row("fresh").baseSet, row("fresh").located, row("fresh").needs, snapshot().requirements!.start!.repositories.map(one => one.name)]).toEqual(["build_start", undefined, [], []]);
+  expect(await post("repository-location/change", { repository: "acme/fresh" })).toMatchObject({ status: 409 });
+  inFresh("commit", "-q", "--allow-empty", "-m", "later"); inFresh("push", "-q", "origin", "develop");
+
+  // The next press makes only what is missing, and the build's first session is told of both branches Kiln moved.
+  expect(await post("build/start")).toMatchObject({ status: 200 });
+  expect(git(h.sandbox, worktree("fresh"), "rev-parse", "HEAD").trim()).toBe(cut);
+  await h.engine.settled();
+  const prompt = h.claudeCalls().at(-1)!.prompt;
+  for (const [name, was] of [["moved", from], ["fetched", fetchedFrom]] as const) expect(prompt).toContain(`Kiln brought ${BRANCH} in ${name} up to date with its base before this session, moving it from ${was.slice(0, 7)}`);
 }, 120_000);
 
 it("settles the final review from the terminal, keeps the other grants, and reports saved choices offline", async () => {

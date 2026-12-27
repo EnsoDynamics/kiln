@@ -85,7 +85,7 @@ Until Start, a record with no `start` gets its choice computed at each preview. 
 
 ### The branch list
 
-Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §What Each Repository Can Need (at the final review, worktrees that already hold the branch needn't share one folder, and each is used where it is; before a start from finished documents in several repositories, an origin that can't be read and a base branch that isn't on origin or isn't filled in stand at the repository's row, not under **Feature branch**).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §What Each Repository Can Need (a branch that is no longer in a repository isn't refused there because an earlier PRD's record holds its name; at the final review, worktrees that already hold the branch needn't share one folder, and each is used where it is; before a start from finished documents in several repositories, an origin that can't be read and a base branch that isn't on origin or isn't filled in stand at the repository's row, not under **Feature branch**).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Removal (a parallel phase's branch not yet removed is listed as one its run started).
 
@@ -132,7 +132,7 @@ A new-branch start keeps today's reads and checks, including the checkout-equals
 
 ### Start
 
-Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Starting the Build (its setup of an existing branch also runs at the final review, where a repository set up stays set up after another fails, and a press pauses on what changed since the last check the person waited for, not since the page was drawn).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Starting the Build (the upstream of a local branch made from origin's copy is configured before the branch is made; its setup of an existing branch also runs at the final review, where a repository set up stays set up after another fails, and a press pauses on what changed since the last check the person waited for, not since the page was drawn).
 
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §When the Preflight Is Due (a preflight precedes the first activity, a start with every phase closed included).
 

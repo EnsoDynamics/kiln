@@ -9,6 +9,7 @@ import { lastPart, readRepositoryName, sameAddressPath } from "../plan/repositor
 import type { RepositoryEntry, RepositoryKind, Settings } from "../state/records.js";
 import { readBranchNameInUse, type BranchNameInUse } from "./branch-name-in-use.js";
 import { gitError, isAncestor, listWorktrees, localBranchCommit, originBranches, runGit, type GitContext, type OriginBranches } from "./git-reads.js";
+import { ownBranchTip, readLocalBranch } from "./made-branch.js";
 import type { PlanRepositories } from "./plan-repositories.js";
 import { cloneOffers, type CloneOffer } from "./repository-cloning.js";
 import type { Located, Question } from "./repository-finding.js";
@@ -17,7 +18,7 @@ import { labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
 import type { BaseSet } from "./setting-rows.js";
 import { classifyBranch, readRepository, readRepositoryRefs, type PreviewRepository, type OtherPrdBranch } from "./start-from.js";
 import { pruneWorktreesCommand } from "./terminal-commands.js";
-import { baseBranchChoices, comparable, defaultBaseBranch, displayPath, expandHome, fetchIfMissing, halfMadeMessage, holdsSomething, insideCheckout, isOwnBranchAt, realPathOfNearestAncestor, worktreePathFor, type OriginRead } from "./worktree-setup.js";
+import { baseBranchChoices, comparable, defaultBaseBranch, displayPath, expandHome, fetchIfMissing, halfMadeMessage, holdsSomething, insideCheckout, isOwnBranchAt, isUnsettled, realPathOfNearestAncestor, worktreePathFor, type OriginRead } from "./worktree-setup.js";
 
 /** What a repository can need before the build can start, one entry for each. */
 export type NeedKind = "where" | "which" | "origin" | "base" | "taken" | "other";
@@ -49,7 +50,7 @@ export interface ReviewRepository {
   located?: Located;
   question?: Question & { clone?: CloneOffer };
   setUp: boolean;
-  /** Set up, or Kiln already made its branch. */
+  /** Set up, or Kiln already made its branch, or git can't say yet whether it did. */
   baseFixed: boolean;
   /** Empty while there is none to fill in. */
   baseBranch: string;
@@ -77,6 +78,8 @@ export interface RepositoryCheckInput {
   existingBranch: boolean;
   /** Other PRDs' branches Kiln has started. */
   others: readonly OtherPrdBranch[];
+  /** What a branch this run makes is known by (`madeBranchMark`). */
+  mark: string;
   /** A press of Start the build: the commits the setup starts from are brought in too. */
   press?: boolean;
 }
@@ -183,8 +186,11 @@ export function isNamed(row: Pick<ReviewRepository, "name" | "written" | "addres
 const entryRow = (entry: RepositoryEntry): ReviewRepository => ({
   name: entry.name, ...(entry.shortName === undefined ? {} : { shortName: entry.shortName }), label: entry.name, kind: entry.kind, written: [],
   addressPath: entry.github, mainCheckoutPath: expandHome(entry.mainCheckoutPath), setUp: entry.setupCompletedAt !== undefined,
-  baseFixed: entry.setupCompletedAt !== undefined || entry.createdBranch !== undefined, baseBranch: entry.baseBranch, needs: [],
+  baseFixed: baseIsFixed(entry), baseBranch: entry.baseBranch, needs: [],
 });
+
+/** Whether a repository's base branch, and its checkout, can't change any more: it is set up, or Kiln has made its branch or may have. */
+export const baseIsFixed = (entry: RepositoryEntry): boolean => entry.setupCompletedAt !== undefined || entry.createdBranch !== undefined || isUnsettled(entry);
 
 /** Each repository by its short name, or by its address while another shares that. */
 function giveLabels(rows: ReviewRepository[]): void {
@@ -230,7 +236,8 @@ async function readFound(input: RepositoryCheckInput, row: ReviewRepository, ent
   const branch = settings.featureBranch;
   const refs = input.existingBranch ? await readRepositoryRefs(git, checkout) : undefined;
   const origin: OriginRead = !refs ? await originBranches(git, checkout) : refs.origin ? { ok: true, value: refs.origin } : { ok: false, error: refs.originError! };
-  let folder = refs ? undefined : await readFolder(input, row, entry, checkouts);
+  const made = await madeCommit(input, row, entry);
+  let folder = refs && made === undefined ? undefined : await readFolder(input, row, made, checkouts);
   if (!origin.ok) row.needs.push(originNeed(row, `Couldn’t reach origin: ${origin.error}`));
   else {
     row.baseBranches = baseBranchChoices(origin.value);
@@ -241,7 +248,11 @@ async function readFound(input: RepositoryCheckInput, row: ReviewRepository, ent
       const detail = row.baseBranch === "" ? "Choose a base branch." : `${row.baseBranch} isn’t on origin.`;
       row.needs.push({ kind: "base", text: `${row.label}’s base branch: ${detail}`, detail });
     }
-    if (refs) {
+    // A worktree at the entry's own folder holds the branch, which is still Kiln's: one git left half made, or one it finished after Kiln had recorded a failure, as when a hook of the repository's fails.
+    const own = made !== undefined && (folder?.halfMade === true || (folder?.finished === made ? !origin.value.branches.has(branch) : await isOwnBranchAt(git, checkout, branch, made, origin.value, undefined)));
+    // On an existing branch, one Kiln cut here itself is used as on a new branch; any other is read as such a start reads it.
+    if (refs && !own) {
+      folder = undefined;
       if (branch === row.baseBranch && !row.baseFixed) {
         const detail = `${branch} is the feature branch. Choose another base branch.`;
         row.needs.push({ kind: "base", text: `${row.label}’s base branch: ${detail}`, detail });
@@ -250,24 +261,34 @@ async function readFound(input: RepositoryCheckInput, row: ReviewRepository, ent
       const repository = { name: row.name, kind: row.kind, mainCheckoutPath: checkout, github: row.addressPath!, baseBranch: row.baseBranch };
       const classified = await classifyBranch(git, repository, refs, branch, [...input.others], false);
       if (classified.kind === "unavailable") { row.needs.push(other(row, classified.reason)); return; }
-      if (classified.kind !== "worktree") folder = await readFolder(input, row, entry, checkouts);
+      if (classified.kind !== "worktree") folder = await readFolder(input, row, made, checkouts);
       if (tip) {
         const read = await readRepository({ git, branch }, repository, refs, classified);
         if (read.problem) row.needs.push(read.unread ? originNeed(row, read.problem) : other(row, read.problem));
         else row.preview = read.repository;
       }
     }
-    const made = entry?.createdBranch?.name === branch ? entry.createdBranch.commit : undefined;
-    // A worktree at the entry's own folder holds the branch, which is still Kiln's: one git left half made, or one it finished after Kiln had recorded a failure, as when a hook of the repository's fails.
-    const own = folder?.halfMade === true || made !== undefined && (folder?.finished === made ? !origin.value.branches.has(branch) : await isOwnBranchAt(git, checkout, branch, made, origin.value, undefined));
-    const commit = row.preview?.mergeBase ?? (own ? made ?? tip : tip);
+    const commit = row.preview?.mergeBase ?? (own ? made : tip);
     if (commit !== undefined) row.startCommit = commit;
+    // Its base branch is fixed, so only origin can settle this one.
+    else if (row.baseFixed && tip === undefined) row.needs.push(other(row, `its base branch, ${row.baseBranch}, is no longer on origin. Put it back there, ${again}`));
     if (!input.existingBranch && !own) await readName(input, row, origin.value);
     const start = own ? undefined : tip;
     const unread = !input.press || start === undefined ? undefined : await fetchIfMissing(git, checkout, row.baseBranch, start);
     if (unread !== undefined && !row.needs.some((need) => need.kind === "origin")) row.needs.push(originNeed(row, unread));
   }
   if (folder?.need) row.needs.push(folder.need);
+}
+
+/** Where Kiln made the branch here for this PRD: as the entry records it, or as git says for a setup not settled yet. */
+async function madeCommit(input: RepositoryCheckInput, row: ReviewRepository, entry: RepositoryEntry | undefined): Promise<string | undefined> {
+  const branch = input.settings.featureBranch;
+  if (entry?.createdBranch?.name === branch) return entry.createdBranch.commit;
+  if (!entry || !isUnsettled(entry)) return undefined;
+  const local = await readLocalBranch(input.git, row.mainCheckoutPath!, branch, input.mark);
+  if (local.ok) return ownBranchTip(entry, branch, local);
+  row.needs.push(other(row, `Kiln couldn’t read whether it had made ${branch} there: ${sentence(local.error)} Fix that, ${again}`));
+  return undefined;
 }
 
 /** Whether another branch has the build's branch name in this repository. */
@@ -280,10 +301,10 @@ async function readName(input: RepositoryCheckInput, row: ReviewRepository, orig
 
 /**
  * What is in the way at the worktree's folder. The workspace folder can't be changed by now, so
- * what holds it is what has to go. `finished`: nothing is, since Kiln's own worktree is there
- * already, at this commit of the branch Kiln made, and the setup uses it.
+ * what holds it is what has to go. `made`: where Kiln made the branch there. `finished`: nothing
+ * is in the way, since Kiln's own worktree is there already, at that commit, and the setup uses it.
  */
-async function readFolder(input: RepositoryCheckInput, row: ReviewRepository, entry: RepositoryEntry | undefined, checkouts: { name: string; mainCheckoutPath: string; label: string }[]): Promise<{ need?: RepositoryNeed; halfMade?: true; finished?: string }> {
+async function readFolder(input: RepositoryCheckInput, row: ReviewRepository, made: string | undefined, checkouts: { name: string; mainCheckoutPath: string; label: string }[]): Promise<{ need?: RepositoryNeed; halfMade?: true; finished?: string }> {
   const { git } = input;
   const checkout = row.mainCheckoutPath!;
   const path = worktreePathFor(row.name, "named", input.settings, true);
@@ -292,16 +313,13 @@ async function readFolder(input: RepositoryCheckInput, row: ReviewRepository, en
   if (!worktrees.ok) return { need: other(row, `Kiln couldn’t list its worktrees: ${sentence(worktrees.error)} Fix that, ${again}`) };
   const at = comparable(realPathOfNearestAncestor(resolve(path)));
   const existing = worktrees.worktrees.find((worktree) => comparable(worktree.path) === at || comparable(realPathOfNearestAncestor(resolve(worktree.path))) === at);
-  if (entry && existing?.locked === "initializing") {
-    const detail = halfMadeMessage({ ...entry, worktreePath: path }, again, row.label);
+  if (made !== undefined && existing?.locked === "initializing" && (existing.branch === undefined || existing.branch === input.settings.featureBranch)) {
+    const detail = halfMadeMessage({ name: row.name, mainCheckoutPath: checkout, worktreePath: path }, again, row.label);
     return { halfMade: true, need: { kind: "other", text: detail, detail } };
   }
   if (existing?.prunable !== undefined && !existsSync(path)) return { need: other(row, `git still lists a worktree at ${shown}, though that folder is gone. Clear it with ${pruneWorktreesCommand(checkout)}, ${again}`) };
   const branch = input.settings.featureBranch;
-  if (existing?.branch === branch && existing.prunable === undefined && entry?.createdBranch?.name === branch) {
-    const commit = await localBranchCommit(git, checkout, branch);
-    if (commit === entry.createdBranch.commit) return { finished: commit };
-  }
+  if (made !== undefined && existing?.branch === branch && existing.prunable === undefined && await localBranchCommit(git, checkout, branch) === made) return { finished: made };
   const unable = `Kiln can’t make its worktree at ${shown}, because that folder`;
   if (holdsSomething(path)) return { need: other(row, `${unable} already exists and isn’t empty. Move or delete it, ${again}`) };
   for (const one of checkouts) {

@@ -199,6 +199,7 @@ it("cuts the new branch from the local tip of the base that was chosen", async (
   expect((await press("/api/start")).body.reason).toBeUndefined();
   await h.engine.settled();
   expect(git(h.sandbox, h.engine.worktreePath, "merge-base", "HEAD", "release").trim()).toBe(local);
+  expect(h.engine.phasePromptValues("phase-1.md", h.engine.worktreePath, "1").baseBranch).toBe("release");
   expect(h.engine.record.origin).toMatchObject({ commit: local });
 });
 

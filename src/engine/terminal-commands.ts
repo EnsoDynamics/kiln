@@ -138,26 +138,35 @@ export interface BranchRename {
 /**
  * The command that renames a branch, each step only once the one before it worked (Kiln Start the
  * Build Repositories AC-TAKEN-02). Origin goes first, in one push that git refuses whole when the
- * branch has moved since `originCommit`, so a refused push leaves both names as they were.
+ * branch has moved since `originCommit`, so a refused push leaves both names as they were. Nor is
+ * anything renamed when someone has taken `free` since the check.
  *
  *   renameBranchCommand({ folder: "/home/me/acme/notifications", name: "prd/returns", free: "prd/returns-old", local: true, follows: false })
- *   // "cd ~/acme/notifications && git branch -m prd/returns prd/returns-old"
+ *   // "cd ~/acme/notifications && git ls-remote origin HEAD && ! git ls-remote --exit-code origin refs/heads/prd/returns-old && git branch -m prd/returns prd/returns-old"
  */
 export function renameBranchCommand(rename: BranchRename, platform: NodeJS.Platform = process.platform): string {
   const { name, free, originCommit } = rename;
-  const steps = [
+  const taken = `refs/heads/${free}`;
+  // A step that looks for the free name, and lets the next one run only when nothing has it.
+  const steps: { args: string[]; findsNone?: true }[] = [
     ...(originCommit === undefined ? [] : [
-      ["fetch", "origin", name],
-      ["push", "--atomic", `--force-with-lease=${name}:${originCommit}`, "origin", `${originCommit}:refs/heads/${free}`, `:refs/heads/${name}`],
+      { args: ["fetch", "origin", name] },
+      // In the checkout, git refuses the name also while another branch's goes on from it.
+      { args: ["ls-remote", "--exit-code", ".", taken, `${taken}/*`], findsNone: true as const },
     ]),
-    ...(rename.local ? [["branch", "-m", name, free]] : []),
+    // Without the fetch above, this is what stops the command while origin can't be reached: the look for the free name would take that for none.
+    ...(originCommit === undefined ? [{ args: ["ls-remote", "origin", "HEAD"] }] : []),
+    // The push's lease isn't enough: git passes over it when the free name is already at the same commit.
+    { args: ["ls-remote", "--exit-code", "origin", taken], findsNone: true },
+    ...(originCommit === undefined ? [] : [{ args: ["push", "--atomic", `--force-with-lease=${name}:${originCommit}`, `--force-with-lease=${free}:`, "origin", `${originCommit}:${taken}`, `:refs/heads/${name}`] }]),
+    ...(rename.local ? [{ args: ["branch", "-m", name, free] }] : []),
     // Left as it was, it would follow the branch Kiln pushes under the old name.
-    ...(rename.local && rename.follows ? [originCommit === undefined ? ["branch", "--unset-upstream", free] : ["branch", "-u", `origin/${free}`, free]] : []),
+    ...(rename.local && rename.follows ? [{ args: originCommit === undefined ? ["branch", "--unset-upstream", free] : ["branch", "-u", `origin/${free}`, free] }] : []),
   ];
   // On Windows each argument that holds a branch name is quoted.
-  const commands = steps.map(step => `git ${step.map(arg => platform === "win32" && !arg.includes(name) ? arg : shellArgument(arg, platform)).join(" ")}`);
-  if (platform !== "win32") return inFolder(rename.folder, platform) + commands.join(" && ");
-  // Windows PowerShell has no `&&`, and can count a git command that writes its progress as failed, so each git step is judged by its exit code.
-  const nested = commands.reduceRight((after, command) => after === "" ? command : `${command}; if ($LASTEXITCODE -eq 0) { ${after} }`, "");
+  const commands = steps.map(({ args, findsNone }) => ({ findsNone, command: `git ${args.map(arg => platform === "win32" && !arg.includes(name) ? arg : shellArgument(arg, platform)).join(" ")}` }));
+  if (platform !== "win32") return inFolder(rename.folder, platform) + commands.map(({ command, findsNone }) => findsNone ? `! ${command}` : command).join(" && ");
+  // Windows PowerShell has no `&&`, and can count a git command that writes its progress as failed, so each git step is judged by its exit code; 2 is `ls-remote` finding none.
+  const nested = commands.reduceRight((after, { command, findsNone }) => after === "" ? command : `${command}; if ($LASTEXITCODE -eq ${findsNone ? 2 : 0}) { ${after} }`, "");
   return `cd ${folderArgument(rename.folder, platform)}; if ($?) { ${nested} }`;
 }

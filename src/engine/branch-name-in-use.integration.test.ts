@@ -130,6 +130,40 @@ describe.each(terminalShells(process.env))("the rename command, in %s", (shell) 
     expect(run(await inUse(checkout))).toMatchObject({ ok: true });
     expect([branches(checkout)[taken.free], branches(bare)[taken.free]]).toEqual([mine, pushed]);
   });
+
+  // One at the branch's own commit is the case git's push takes for up to date, and one behind it the case it would fast-forward.
+  it.each<[string, (repository: ReturnType<typeof checkoutOf>, free: string) => void]>([
+    ["on origin, at the same commit", ({ at }, free) => { at("push", "-q", "origin", `${BRANCH}:refs/heads/${free}`); }],
+    ["on origin, at an earlier commit", ({ at }, free) => { at("push", "-q", "origin", `develop:refs/heads/${free}`); }],
+    ["in the checkout", ({ at }, free) => { at("branch", free, "develop"); }],
+    ["in the checkout, by a branch whose name goes on from it", ({ at }, free) => { at("branch", `${free}/notes`, "develop"); }],
+  ])("renames nothing when the free name was taken since the check %s, and the next check gives another", async (_where, take) => {
+    const repository = checkoutOf("taken-since");
+    const { checkout, bare, at } = repository;
+    at("switch", "-q", "-c", BRANCH); const mine = commit(checkout, "mine"); at("push", "-q", "-u", "origin", BRANCH); at("switch", "-q", "develop");
+    const taken = await inUse(checkout);
+    take(repository, taken.free);
+    const before = [branches(checkout), branches(bare)];
+    run(taken);
+    expect([branches(checkout), branches(bare)]).toEqual(before);
+    const again = await inUse(checkout);
+    expect(again.free).toBe(`${BRANCH}-old-2`);
+    expect(run(again)).toMatchObject({ ok: true });
+    expect([branches(checkout)[again.free], branches(bare)[again.free]]).toEqual([mine, mine]);
+  });
+
+  it.each<[string, (repository: ReturnType<typeof checkoutOf>, free: string) => void]>([
+    ["its free name was taken on origin since the check", ({ at }, free) => { at("push", "-q", "origin", `develop:refs/heads/${free}`); }],
+    ["origin can't be reached to say whether its free name was", ({ at }) => { at("remote", "set-url", "origin", join(sandbox.root, "gone")); }],
+  ])("leaves a branch only the checkout has when %s", async (_why, meanwhile) => {
+    const repository = checkoutOf("checkout-only");
+    const { checkout, at } = repository;
+    at("branch", BRANCH);
+    const taken = await inUse(checkout);
+    meanwhile(repository, taken.free);
+    run(taken);
+    expect(Object.keys(branches(checkout))).toEqual(["develop", BRANCH]);
+  });
 });
 
 describe("what the row says", () => {

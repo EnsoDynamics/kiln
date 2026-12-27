@@ -96,7 +96,7 @@ describe("the engine from Start to the pull request", () => {
       [
         "Use the implement-from-requirements skill to implement `docs/prds/customer-returns/phase-1-return-intake.md` of the `Customer returns` PRD (`docs/prds/customer-returns/customer-returns-prd.md`).",
         "",
-        `Work only in this worktree, \`${worktree}\`, on branch \`feature/customer-returns\`. Kiln created this worktree and branch for this PRD; it is not a shared checkout and not a parallel-session worktree. Don't switch branches, create another branch or worktree, or land work on any other branch, whatever other instructions say.`,
+        `Work only in this worktree, \`${worktree}\`, on branch \`feature/customer-returns\`, base \`develop\`. Kiln created this worktree and branch for this PRD; it is not a shared checkout and not a parallel-session worktree. Don't switch branches, create another branch or worktree, or land work on any other branch, whatever other instructions say.`,
         "",
         `If you need a repository that isn't in this worktree's workspace, run \`kiln add-repository <owner>/<repository>\`, the path in the repository's remote address; Kiln adds a worktree of it on \`feature/customer-returns\` and prints where. Work there, never in a repository's own checkout such as \`${displayPath(h.sandbox.root)}/<folder name>\`. Before you change a repository, read its own \`CLAUDE.md\` and \`AGENTS.md\`, if it has them, and follow them in that repository.`,
         "",

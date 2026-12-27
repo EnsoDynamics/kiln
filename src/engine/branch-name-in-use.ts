@@ -28,7 +28,7 @@ export interface BranchNameInUse {
  * has one. `unread` when its commits couldn't be brought in from origin.
  *
  *   await readBranchNameInUse({ git, checkout: "/home/me/acme/notifications", branch: "prd/returns", base: "develop", origin, others: [] })
- *   // { branch: "prd/returns", where: "checkout", commits: { base: "develop", count: 3, last: "2026-12-02T10:15:00-05:00" }, free: "prd/returns-old", command: "cd ~/acme/notifications && git branch -m prd/returns prd/returns-old", renamesOnOrigin: false }
+ *   // { branch: "prd/returns", where: "checkout", commits: { base: "develop", count: 3, last: "2026-12-02T10:15:00-05:00" }, free: "prd/returns-old", command: "cd ~/acme/notifications && git ls-remote origin HEAD && ! git ls-remote --exit-code origin refs/heads/prd/returns-old && git branch -m prd/returns prd/returns-old", renamesOnOrigin: false }
  */
 export async function readBranchNameInUse(input: { git: GitContext; checkout: string; branch: string; base: string; origin: OriginBranches; others: readonly OtherPrdBranch[] }): Promise<BranchNameInUse | { unread: string } | undefined> {
   const { git, branch, origin } = input;

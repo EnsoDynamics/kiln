@@ -8,7 +8,7 @@ import type { PrdRecord } from "../state/records.js";
 import type { PlanRepositories } from "./plan-repositories.js";
 import { digestPreview, startPause, type StartPause, type StartPreview } from "./start-from.js";
 import type { BaseSet } from "./setting-rows.js";
-import { baseSetAt, basesAfter, listedRepositories, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
+import { baseIsFixed, baseSetAt, basesAfter, listedRepositories, savedBase, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
 
 /** `waited`: the person waits for it; `background`: a connecting page's; `press`: part of a press of Start the build. */
 export type CheckKind = "waited" | "background" | "press";
@@ -179,6 +179,16 @@ export class ReviewRepositories {
     if (row.baseFixed) return { kind: "fixed", set: baseSetAt(row) };
     if (!row.baseBranches) return { kind: "unread", reason: row.needs.find((need) => need.kind === "origin")?.detail ?? row.needs[0]?.text ?? "Kiln hasn’t read its branches yet." };
     return row.baseBranches.includes(base) ? undefined : { kind: "not_on_origin", base };
+  }
+
+  /** Closes what a setup that stopped has fixed, until the check after it has read the repositories. */
+  showSetUp(): void {
+    for (const row of this.rows) {
+      const entry = this.host.record.repositories.find((one) => one.name === row.name);
+      if (!entry || !baseIsFixed(entry)) continue;
+      row.baseFixed = true;
+      row.setUp = entry.setupCompletedAt !== undefined;
+    }
   }
 
   /** Shows a base branch just chosen, until the check after it has judged it. */

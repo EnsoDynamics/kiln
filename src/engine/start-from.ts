@@ -118,20 +118,22 @@ export async function classifyBranch(git: GitContext, repository: StartRepositor
   const say = (reason: string, originUnread = false): Classification => ({ kind: "unavailable", ...(originUnread ? { originUnread: true } : {}), reason: multi ? `In ${repository.label ?? repository.name}: ${reason}` : reason });
   if (branch === repository.baseBranch) return say("That's the base branch. Choose A new branch to start from it.");
   const main = comparable(realPathOfNearestAncestor(expandHome(repository.mainCheckoutPath)));
-  const other = others.find(one => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
+  const local = refs.local.get(branch);
+  const origin = refs.origin?.branches.get(branch);
+  // A name git no longer has here is free, whatever an earlier PRD's record still says of it.
+  const absent = !refs.localError && !refs.originError && local === undefined && origin === undefined;
+  const other = absent ? undefined : others.find(one => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
   if (other?.phaseId !== undefined) return say(`That is Kiln's branch for Phase ${other.phaseId} of ${other.featureName}. Choose another branch.`);
   if (other) return say(`That branch is the feature branch of ${other.featureName}, which Kiln has started. Choose another branch.`);
   if (refs.localError) return say(`Kiln couldn't read the local branches: ${refs.localError}`);
   if (refs.originError) return say(`Kiln couldn't read origin's branches: ${refs.originError}`, true);
   if (refs.worktreesError) return say(`Kiln couldn't list the worktrees: ${refs.worktreesError}`);
-  const local = refs.local.get(branch);
-  const origin = refs.origin!.branches.get(branch);
-  if (local === undefined && origin === undefined) return { kind: "absent" };
+  if (absent) return { kind: "absent" };
   const worktrees = refs.worktrees!;
   const entries = worktrees.filter(entry => entry.branch === branch);
   if (worktrees[0]?.branch === branch) return say(`That branch is checked out in your own checkout, ${displayPath(worktrees[0].path)}. Switch that checkout to another branch to start from it.`);
   const half = entries.find(entry => entry.locked === "initializing");
-  if (half) return say(halfMadeMessage({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, worktreePath: half.path } as RepositoryEntry, "then press Check again."));
+  if (half) return say(halfMadeMessage({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, worktreePath: half.path }, "then press Check again."));
   const judged: { entry: WorktreeEntry; check: Awaited<ReturnType<typeof checkFolder>> }[] = [];
   for (const entry of entries) {
     let predicate = predicates.get(entry.path);

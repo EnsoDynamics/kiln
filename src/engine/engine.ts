@@ -89,6 +89,7 @@ import { auditSentenceStart, recordedAuditName, type AuditName } from "../audit/
 import { AuditStore } from "../audit/storage.js";
 import { captureSnapshot } from "../audit/snapshots.js";
 import { setUpForBuild, settleUnfinishedSetup, type BuildSetupHost } from "./build-setup.js";
+import { madeBranchMark, type BranchMaker } from "./made-branch.js";
 import { cloneOffers } from "./repository-cloning.js";
 import { baseSetAt, checkRepositories, listRepositories, unreadRepositories, type RepositoryCheckInput, type ReviewRepository } from "./repository-check.js";
 import { feedbackWaits, ReviewRepositories, type CheckKind } from "./review-repositories.js";
@@ -7007,7 +7008,7 @@ export class Engine {
     if (key === undefined || session !== undefined) return { offered: false, reason: session ?? "Nothing is waiting at Needs you. There is nothing to mark done." };
     // GitHub decides whether a merge is done, so a merge stop offers no Mark complete (AC-MERGE-06).
     if (key === MERGE_KEY) return { offered: false, reason: "GitHub decides whether the merge is done. Press Check again once the pull requests are merged." };
-    if (isPlanPushKey(key)) return { offered: false, reason: `origin/${this.planPushBase} decides whether the plan is pushed. Press Check again once it holds this PRD's documents.` };
+    if (isPlanPushKey(key)) return { offered: false, reason: `origin/${this.prdBaseBranch} decides whether the plan is pushed. Press Check again once it holds this PRD's documents.` };
     const name = this.activityName(key);
     // A loop stop saved by Kiln 1.3.0 is not a failing check; Check again clears it (technical design, "Upgrade").
     if (this.record.phases[key]?.stop?.kind === "loop_limit") return { offered: false, reason: LOOP_STOP_LINE };
@@ -10790,7 +10791,7 @@ export class Engine {
   // ---- Continue pushes the plan first (Kiln After Delivery, "Continue and the Push Session") ----
 
   /** The branch the push session pushes this PRD's documents to: the PRD repository's base. */
-  get planPushBase(): string { return this.record.repositories.find(entry => entry.kind === "prd")?.baseBranch ?? this.record.settings.baseBranch; }
+  get prdBaseBranch(): string { return this.record.repositories.find(entry => entry.kind === "prd")?.baseBranch ?? this.record.settings.baseBranch; }
 
   private planPushEntry(key: string): PlanPushActivity | undefined {
     return this.record.afterDelivery?.planPushes?.find(push => planPushKey(push.operationId) === key);
@@ -10823,7 +10824,7 @@ export class Engine {
    * from that commit. Undefined when it is ready.
    */
   private async planPushCheckoutProblem(revision: string, atPress: boolean): Promise<string | undefined> {
-    const branch = this.planPushBase;
+    const branch = this.prdBaseBranch;
     const saved = this.record.repository.mainCheckoutPath;
     const found = await findMainCheckout(this.git, saved, this.record.repository.github);
     if (!found.ok) return found.problem;
@@ -10856,7 +10857,7 @@ export class Engine {
    */
   private async planPushReading(key: string): Promise<{ done: boolean; unreadable?: string; checks: CheckResult[] }> {
     const push = this.planPushEntry(key)!;
-    const branch = this.planPushBase;
+    const branch = this.prdBaseBranch;
     const name = `origin/${branch}`;
     const failed = (problem: string) => ({ done: false, unreadable: problem, checks: [{ name, passed: false, facts: [problem] }] });
     const found = await findMainCheckout(this.git, this.record.repository.mainCheckoutPath, this.record.repository.github);
@@ -10904,7 +10905,7 @@ export class Engine {
     const push = this.planPushEntry(key)!;
     const proposal = readContinuationProposal(this.stateDirectory, push.proposalId);
     const checkout = expandHome(this.record.repository.mainCheckoutPath);
-    return planPushPrompt({ featureName: this.paths.featureName, prdFile: this.prdFile(), prdDirectory: writtenDirectory(this.record), checkout, baseBranch: this.planPushBase, commits: proposal.commits ?? [] });
+    return planPushPrompt({ featureName: this.paths.featureName, prdFile: this.prdFile(), prdDirectory: writtenDirectory(this.record), checkout, baseBranch: this.prdBaseBranch, commits: proposal.commits ?? [] });
   }
 
   /**
@@ -13204,7 +13205,7 @@ export class Engine {
    * its session may be rewriting the plan, so only the repositories already listed are read.
    */
   private async readReview(kind: CheckKind, signal: AbortSignal): Promise<() => void> {
-    const settling = this.reviewSetupSettled ??= settleUnfinishedSetup(this.buildSetupHost);
+    const settling = this.reviewSetupSettled ??= settleUnfinishedSetup(this.buildSetupHost, kind === "press");
     if (!await settling.catch(error => { this.reviewSetupSettled = undefined; throw error; })) this.reviewSetupSettled = undefined;
     const stage = this.buildStage;
     const git: GitContext = { ...this.git, signal: AbortSignal.any([this.abort.signal, signal]) };
@@ -13213,7 +13214,7 @@ export class Engine {
     const changing = [...this.reviewRepositories.changing];
     const inputFor = (reached: PlanRepositories): RepositoryCheckInput => ({
       git, prd, entries: this.record.repositories, reached, settings: this.record.settings, chosenBase: this.reviewRepositories.chosenBase,
-      existingBranch: this.record.start?.from === "existing", others: otherStartedBranches(this.stateDirectory), ...(kind === "press" ? { press: true } : {}),
+      existingBranch: this.record.start?.from === "existing", others: otherStartedBranches(this.stateDirectory), mark: madeBranchMark(this.record.executionId!), ...(kind === "press" ? { press: true } : {}),
     });
     if (stage !== "review") {
       if (!stage || !listed) return () => {};
@@ -13258,8 +13259,9 @@ export class Engine {
 
   private get buildSetupHost(): BuildSetupHost {
     return {
-      git: this.git, record: this.record, stopping: () => !!this.stopping || this.closed || this.abort.signal.aborted, now: this.now, save: () => this.save(), changed: () => this.changed(),
-      setUpExisting: (entry, branch) => this.setUpExistingEntry(entry, branch),
+      git: this.git, record: this.record, mark: madeBranchMark(this.record.executionId!), stopping: () => !!this.stopping || this.closed || this.abort.signal.aborted, now: this.now, save: () => this.save(), changed: () => this.changed(),
+      setUpExisting: (entry, branch, maker) => this.setUpExistingEntry(entry, branch, maker),
+      settleCatchUp: (entry, branch) => this.settleCatchUp(entry, branch, undefined),
       labelOf: entry => this.reviewRepositories.at(entry.github)?.label ?? this.labelOf(entry.name),
     };
   }
@@ -13449,6 +13451,7 @@ export class Engine {
       const setUp = await setUpForBuild(this.buildSetupHost, this.reviewRepositories.rows);
       if (!setUp.ok) {
         if (setUp.reason === undefined) return refuse("Kiln is stopping.");
+        this.reviewRepositories.showSetUp();
         this.emit({ kind: "message", text: setUp.reason });
         return { ...refuse(setUp.reason), setupStopped: true };
       }
@@ -16171,7 +16174,7 @@ export class Engine {
       ...(refusal !== undefined && endedOnItsOwn ? { usageLimit: label === UNKNOWN_LIMIT_LABEL || label === undefined ? "" : limitSentence(label) } : {}),
       ...(endedOnItsOwn ? { endedOnItsOwn: true } : recorded ? { cause: recorded } : {}),
       time: time.replace(/\.\d+Z$/, "Z"),
-      ...(activityKeyKind(phaseKey) === "requirements" ? { requirementsStage: true } : phaseKey === MERGE_KEY ? { mergeTask: { pullRequests: this.mergePullRequests(this.record.afterDelivery?.merge?.pullRequests) } } : isPlanPushKey(phaseKey) ? { planPushTask: { checkout: cwd, baseBranch: this.planPushBase } } : auditTask ? { auditTask } : this.preflightActivity(phaseKey) ? { preflightTask: { prdFile: this.pathFrom(cwd, this.prdFile()), skillPath: this.preflightActivity(phaseKey)!.skill?.path ?? PREFLIGHT_SKILL } } : phaseKey === PR_PHASE_KEY ? {} : { phaseDoc: this.pathFrom(cwd, `${this.paths.prdDirectoryFromRoot}/${this.fileOf(phaseKey) ?? ""}`, place.prdWorktree) }),
+      ...(activityKeyKind(phaseKey) === "requirements" ? { requirementsStage: true } : phaseKey === MERGE_KEY ? { mergeTask: { pullRequests: this.mergePullRequests(this.record.afterDelivery?.merge?.pullRequests) } } : isPlanPushKey(phaseKey) ? { planPushTask: { checkout: cwd, baseBranch: this.prdBaseBranch } } : auditTask ? { auditTask } : this.preflightActivity(phaseKey) ? { preflightTask: { prdFile: this.pathFrom(cwd, this.prdFile()), skillPath: this.preflightActivity(phaseKey)!.skill?.path ?? PREFLIGHT_SKILL } } : phaseKey === PR_PHASE_KEY ? {} : { phaseDoc: this.pathFrom(cwd, `${this.paths.prdDirectoryFromRoot}/${this.fileOf(phaseKey) ?? ""}`, place.prdWorktree) }),
       multiRepository: phaseKey === PR_PHASE_KEY ? this.pullRequestRepositories().length > 1 : multi,
       ...(request?.note === undefined ? {} : { note: request.note }),
       ...(block === undefined ? {} : { deliveryBlock: block }),
@@ -17039,7 +17042,7 @@ export class Engine {
     return {
       executable: this.options.tools.codex!, cwd, writableRoots,
       // A push session's one assigned checkout is the main checkout, on the base branch it pushes (Kiln After Delivery, "Gates").
-      repositories: openPlanPush(this.record) ? [{ path: expandHome(this.record.repository.mainCheckoutPath), branch: this.planPushBase }] : place.given.map(entry => ({ path: expandHome(entry.worktreePath), branch: place.branch })),
+      repositories: openPlanPush(this.record) ? [{ path: expandHome(this.record.repository.mainCheckoutPath), branch: this.prdBaseBranch }] : place.given.map(entry => ({ path: expandHome(entry.worktreePath), branch: place.branch })),
       env: this.sessionEnv(), signal: this.abort.signal,
     };
   }
@@ -20353,13 +20356,13 @@ export class Engine {
   /**
    * One existing-branch entry's setup at Start (run restart "Start"), each step skipped when its
    * effect is already there: the local branch, the branch check and the worktree, then the
-   * catch-up while one is saved or this Start's is not yet pushed.
+   * catch-up while one is saved or this Start's is not yet pushed. `maker`: the final review's.
    */
-  private async setUpExistingEntry(entry: RepositoryEntry, branch: string): Promise<{ ok: true } | { ok: false; error: string; catchUp?: true }> {
+  private async setUpExistingEntry(entry: RepositoryEntry, branch: string, maker?: BranchMaker): Promise<{ ok: true } | { ok: false; error: string; catchUp?: true }> {
     const main = expandHome(entry.mainCheckoutPath);
     const path = expandHome(entry.worktreePath);
     try {
-      const set = await setUpExistingBranch(this.git, entry, branch, this.labelOf(entry.name), { again: `then press ${startButtonOf(this.record)} again.`, refresh: "Press Check again to see it as it stands." });
+      const set = await setUpExistingBranch(this.git, entry, branch, this.labelOf(entry.name), { again: `then press ${startButtonOf(this.record)} again.`, refresh: "Press Check again to see it as it stands." }, maker);
       if (!set.ok) return set;
       const { local } = set;
       const pushPending = (this.record.branchCatchUps ?? []).some(row => row.repository === entry.name && row.to === local && row.at >= (this.record.startedAt ?? ""));
@@ -20407,23 +20410,27 @@ export class Engine {
     const branch = this.record.settings.featureBranch;
     const atStop = Object.values(this.record.phases).some(facts => facts.sessionIds.length > 0);
     for (const entry of this.setUpRepositories) {
-      const saved = entry.catchUp;
-      if (!saved) continue;
-      const main = expandHome(entry.mainCheckoutPath);
-      const tip = await runGit(this.git, main, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
-      if (tip.exitCode !== 0) throw new Error(`Kiln couldn't read ${branch} in ${this.labelOf(entry.name)} to settle a catch-up: ${gitError(tip)}`);
-      const local = tip.stdout.trim();
-      let landed = local === saved.to;
-      if (!landed) {
-        const ancestor = await runGit(this.git, main, ["merge-base", "--is-ancestor", saved.to, local]);
-        if (ancestor.exitCode !== 0 && ancestor.exitCode !== 1) throw new Error(`Kiln couldn't read ${this.labelOf(entry.name)}'s history to settle a catch-up: ${gitError(ancestor)}`);
-        landed = ancestor.exitCode === 0;
-      }
-      if (landed) {
-        const counted = await runGit(this.git, main, ["rev-list", "--count", `${saved.from}..${saved.to}`]);
-        this.recordCatchUp(entry, branch, saved.from, saved.to, counted.exitCode === 0 ? Number.parseInt(counted.stdout.trim(), 10) : 0, atStop ? this.stoppedPhaseKey() ?? this.nextKeyFromRecordedPlan() : undefined);
-      } else { delete entry.catchUp; this.save(); }
+      if (entry.catchUp) await this.settleCatchUp(entry, branch, atStop ? this.stoppedPhaseKey() ?? this.nextKeyFromRecordedPlan() : undefined);
     }
+  }
+
+  /** Settles one entry's saved `catchUp` from where its local branch is; `phaseKey` as `recordCatchUp` takes it. */
+  private async settleCatchUp(entry: RepositoryEntry, branch: string, phaseKey: string | undefined): Promise<void> {
+    const saved = entry.catchUp!;
+    const main = expandHome(entry.mainCheckoutPath);
+    const tip = await runGit(this.git, main, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+    if (tip.exitCode !== 0) throw new Error(`Kiln couldn't read ${branch} in ${this.labelOf(entry.name)} to settle a catch-up: ${gitError(tip)}`);
+    const local = tip.stdout.trim();
+    let landed = local === saved.to;
+    if (!landed) {
+      const ancestor = await runGit(this.git, main, ["merge-base", "--is-ancestor", saved.to, local]);
+      if (ancestor.exitCode !== 0 && ancestor.exitCode !== 1) throw new Error(`Kiln couldn't read ${this.labelOf(entry.name)}'s history to settle a catch-up: ${gitError(ancestor)}`);
+      landed = ancestor.exitCode === 0;
+    }
+    if (landed) {
+      const counted = await runGit(this.git, main, ["rev-list", "--count", `${saved.from}..${saved.to}`]);
+      this.recordCatchUp(entry, branch, saved.from, saved.to, counted.exitCode === 0 ? Number.parseInt(counted.stdout.trim(), 10) : 0, phaseKey);
+    } else { delete entry.catchUp; this.save(); }
   }
 
   /** The stopped phase's catch-up offer, read with its work (run restart "Catching a Branch Up"); a held phase gets none. */
@@ -20975,6 +20982,7 @@ export class Engine {
       prdFile: this.pathFrom(folder, this.prdFile(), place.prdWorktree),
       worktreePath: place.prdWorktree,
       branch: place.branch,
+      baseBranch: this.prdBaseBranch,
       parentFolder: displayPath(this.parentFolder),
       ...(workspace ? { workspace: { folder: parallel?.workspaceFolder ?? this.workspaceFolder, repositories } } : {}),
       ...(parallel ? { parallel: { featureBranch: this.record.settings.featureBranch, prdWorktreePath: this.worktreePath, workspaceFolder: parallel.workspaceFolder } } : {}),

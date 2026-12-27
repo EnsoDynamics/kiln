@@ -26,7 +26,7 @@ describe("the setting (AC-STEPS-02)", () => {
 });
 
 describe("the request's words (AC-PASS-01, AC-PASS-02, AC-PASS-03)", () => {
-  const values: PhasePromptValues = { phaseDoc: "docs/prds/returns/phase-1-intake.md", featureName: "Returns", prdFile: "docs/prds/returns/returns-prd.md", worktreePath: "/w", branch: "feature/returns", parentFolder: "~/devel" };
+  const values: PhasePromptValues = { phaseDoc: "docs/prds/returns/phase-1-intake.md", featureName: "Returns", prdFile: "docs/prds/returns/returns-prd.md", worktreePath: "/w", branch: "feature/returns", baseBranch: "develop", parentFolder: "~/devel" };
 
   it("names the steps in the method's own words, in run order", () => {
     expect(skipList(["refactor_pass", "deliverable_review", "test_hardening"])).toBe("deliverable review, test hardening and the refactor pass");
