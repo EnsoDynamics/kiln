@@ -625,6 +625,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     } catch { return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500); }
   };
 
+  /**
+   * Whether no other instruction owns control, once one being accepted just now has let go of it: a base
+   * branch chosen right after an answer is saved, not refused (Kiln Start the Build Repositories AC-LIST-02, AC-HOLD-02).
+   */
+  const controlFree = async () => !engine.commands.heldBack && await engine.idleWithin(() => engine.commands.busy);
+
   /** What a settings change answers: the settings, and the Settings tab as it now stands. */
   const settingsAnswer = () => { const { settings, settingsRows } = snapshot(); return { settings, settingsRows }; };
 
@@ -636,7 +642,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (body.start !== undefined) {
       const start = body.start as Record<string, unknown> | null;
       if (!start || typeof start !== "object" || !["new", "existing"].includes(start.from as string) || typeof start.bringUpToDate !== "boolean" || Object.keys(start).some(key => !["from", "bringUpToDate"].includes(key))) return refuse(c, 400, "start must be { from: \"new\" | \"existing\", bringUpToDate: boolean }.");
-      if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
+      if (!await controlFree()) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
       const { start: _start, ...rest } = body;
       void _start;
       const result = await engine.changeStart({ from: start.from as "new" | "existing", bringUpToDate: start.bringUpToDate as boolean });
@@ -654,7 +660,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     // During a run they change through the settings control, as keep-awake does; before Start they are a draft field.
     if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview", "steps", "phasesRun"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && !change.steps && !change.phasesRun && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.steps ?? {}), ...(change.phasesRun?.choice === undefined ? {} : { phases_run: change.phasesRun.choice }), ...(change.phasesRun?.atMost === undefined ? {} : { at_most: change.phasesRun.atMost }), ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
-    if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
+    if (change.bases || change.baseBranch !== undefined ? !await controlFree() : engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
     if (result.ok) return c.json({ ...settingsAnswer(), ended: result.ended ?? [] });
     const refused = commandRefused(c, result);
@@ -916,6 +922,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const status = c.req.header("X-Kiln-Status") ?? engine.controlView().token;
     const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
     try {
+      if (!engine.commands.has(id)) await controlFree();
       const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "locate-repository", inputs: { repository, folder }, ...namedPhase(c) }, "caller", true, "browser");
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409); }
       await engine.commands.settled(id);
@@ -934,7 +941,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/repository-location/change", async (c) => {
     const body = await jsonBody(c);
     if (typeof body?.repository !== "string" || body.repository.trim() === "") return refuse(c, 400, "The body must be { \"repository\": \"<address path>\" }.");
-    if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
+    if (!await controlFree()) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeRepositoryLocation(body.repository.trim());
     return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
   });

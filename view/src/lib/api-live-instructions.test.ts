@@ -104,7 +104,7 @@ describe("an answer and a snapshot that cross", () => {
     const connection = new Connection(page);
     connection.open();
     onTestFinished(() => connection.close());
-    const snapshot = (order: number, controlToken: string, phaseTokens: Record<string, string> = {}) => receive({ lastEventId: String(order), data: JSON.stringify({ controlToken, inProgress: Object.entries(phaseTokens).map(([key, token], index) => ({ key, controlToken: token, shown: index === 0 })) }) });
+    const snapshot = (order: number, controlToken: string, phaseTokens: Record<string, string> = {}) => receive({ lastEventId: String(order), data: JSON.stringify({ controlToken, feature: {}, inProgress: Object.entries(phaseTokens).map(([key, token], index) => ({ key, controlToken: token, shown: index === 0 })) }) });
     const requests = (count: number) => vi.waitFor(() => expect(sent).toHaveLength(count), { interval: 1 });
     return { page, sent, snapshot, requests };
   }

@@ -540,6 +540,19 @@ describe("kiln run on a PRD across repositories", () => {
     record.repositories = [entry("product", "prd", f.product), entry("returns-api", "named", f.code["returns-api"]!.checkout), entry("storefront", "named", f.code.storefront!.checkout)];
     writeFileSync(recordPath, JSON.stringify(record));
 
+    // Someone made the branch there meanwhile, at the very commit Kiln would have: Kiln neither uses it nor records it as its own (Kiln Start the Build Repositories AC-TAKEN-03).
+    const { checkout } = f.code.storefront!;
+    git(f.sandbox, checkout, "branch", BRANCH, "develop");
+    const taken = startKiln(f);
+    await taken.address;
+    await waitFor(() => recordOf(f).startedAt === undefined);
+    expect(taken.lines().join("\n")).toContain(`${BRANCH} already exists in storefront and isn't the branch Kiln made.`);
+    expect(recordOf(f).repositories.map((one) => [one.name, one.createdBranch !== undefined])).toEqual([["product", false], ["returns-api", false]]);
+    taken.signals.emit("SIGINT");
+    await taken.done;
+    git(f.sandbox, checkout, "branch", "-D", BRANCH);
+    writeFileSync(recordPath, JSON.stringify(record));
+
     const again = startKiln(f, true);
     await again.address;
     await waitFor(() => readJsonLines(`${f.scenarioPath}.calls.jsonl`).length === 1, 30_000);

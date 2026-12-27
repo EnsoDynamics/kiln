@@ -5,7 +5,7 @@
 
 import { existsSync, lstatSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { readRepositoryName, sameAddressPath, shortNameIn } from "../plan/repository-names.js";
+import { lastPart, readRepositoryName, sameAddressPath, shortNameIn } from "../plan/repository-names.js";
 import type { ListedRepository, ReviewedPhase } from "../requirements/stages.js";
 import type { RepositoryEntry, RepositoryKind, Settings } from "../state/records.js";
 import { readBranchNameInUse, type BranchNameInUse } from "./branch-name-in-use.js";
@@ -92,6 +92,8 @@ export interface RepositoryCheckInput {
   mark: string;
   /** A session's addition of a repository is under way. */
   adding?: boolean;
+  /** Whether the person once told Kiln that a repository's checkout is in this folder. */
+  toldWhere?: (addressPath: string, folder: string) => boolean;
 }
 
 const again = "then check again.";
@@ -118,8 +120,10 @@ export async function checkRepositories(input: RepositoryCheckInput): Promise<Re
         if (row.setUp) await readSetUp(input, row, entry!);
         else if (row.mainCheckoutPath !== undefined) await readFound(input, row, entry, checkouts);
         // Its worktree goes to the same folder wherever its checkout is. An existing branch may have a worktree elsewhere, and one Kiln began here may be its own.
-        else if (row.question && !input.existingBranch && !entry) {
-          const { need } = await folderReading(input, row, () => readFolderItself(input, row, checkouts));
+        else if (!input.existingBranch && !entry) {
+          const name = row.addressPath === undefined ? nameOnceReached(input, row, rows) : row.name;
+          const named = { ...row, name: name ?? row.name };
+          const { need } = name === undefined ? {} : await folderReading(input, named, () => readFolderItself(input, named, checkouts));
           if (need) row.needs.push(need);
         }
       } catch (error) {
@@ -184,6 +188,20 @@ export function listRepositories(input: Pick<RepositoryCheckInput, "prd" | "entr
 
 const isSameRepository = (a: Pick<ReviewRepository, "addressPath">, b: Pick<ReviewRepository, "addressPath">): boolean => a.addressPath !== undefined && b.addressPath !== undefined && sameAddressPath(a.addressPath, b.addressPath);
 
+/**
+ * What Kiln will call a repository, and so its worktree's folder, once the plan's name for it
+ * reaches one; undefined when that can't be told yet: the name says no repository, or another has its short name.
+ */
+function nameOnceReached({ reached }: Pick<RepositoryCheckInput, "reached">, row: ReviewRepository, rows: readonly ReviewRepository[]): string | undefined {
+  const read = readRepositoryName(row.written[0]!);
+  if (read.kind === "problem") return undefined;
+  const kept = read.kind === "path" ? reached.kept.find((one) => sameAddressPath(one.address, read.addressPath)) : undefined;
+  if (kept) return kept.name;
+  const shortOf = (written: string) => { const one = readRepositoryName(written); return one.kind === "path" ? lastPart(one.addressPath) : written; };
+  const short = shortOf(row.written[0]!), same = (name: string) => name.toLowerCase() === short.toLowerCase();
+  return rows.some((other) => other !== row && (other.addressPath === undefined ? same(shortOf(other.written[0]!)) : same(other.name) || same(shortNameOf(other)))) || reached.kept.some((one) => same(one.name)) ? undefined : short;
+}
+
 /** The name of a row whose name on the plan reaches nothing: another when a repository on the list is called the same, so each row keeps its own. */
 export const unreachedName = (written: string, others: readonly { name: string }[]): string => others.some((other) => other.name === written) ? `${written} (not found)` : written;
 
@@ -221,10 +239,34 @@ export function unreadRepositories(entries: RepositoryEntry[], { listed = [], na
     else if (entry) add({ ...entryRow(entry), written: [name] });
     else rows.push({ name, label: name, kind: "named", written: [name], setUp: false, baseFixed: false, baseBranch: "", needs: [] });
   }
-  const place = (row: ReviewRepository) => { const first = names.findIndex((name) => isNamed(row, name)); return row.kind === "prd" ? -1 : first < 0 ? names.length : first; };
-  rows.sort((a, b) => place(a) - place(b));
+  inPlanOrder(rows, names);
   for (const entry of entries) if (entry.setupCompletedAt !== undefined && !rows.some((row) => isSameRepository(row, entryRow(entry)))) rows.push(entryRow(entry));
   return finishRows(rows).map((row) => ({ ...row, unread: true as const }));
+}
+
+/**
+ * The rows a check read, with every repository the plan has come to name since, unread, each at its
+ * place in the plan (AC-LIST-01). `names` as for {@link unreadRepositories}; `folderAddress`: the
+ * address of the checkout beside the PRD's repository that a folder name reaches. The rows given stay as they are.
+ */
+export function withNewlyNamed(rows: readonly ReviewRepository[], entries: RepositoryEntry[], names: readonly string[], chosenBase: (addressPath: string) => string | undefined, folderAddress: (name: string) => string | undefined): readonly ReviewRepository[] {
+  const all = rows.map((row) => ({ ...row, written: [...row.written] }));
+  const added = names.filter((name) => {
+    if (all.some((row) => isNamed(row, name))) return false;
+    const address = readRepositoryName(name).kind === "folder" ? folderAddress(name) : undefined;
+    const known = address === undefined ? undefined : all.find((row) => row.addressPath !== undefined && sameAddressPath(row.addressPath, address));
+    known?.written.push(name);
+    return !known;
+  });
+  if (!added.length) return all;
+  all.push(...unreadRepositories(entries, { names: added }, chosenBase).filter((row) => row.kind !== "prd" && added.some((name) => isNamed(row, name)) && !all.some((one) => isSameRepository(one, row))));
+  return finishRows(inPlanOrder(all, names));
+}
+
+/** The PRD's repository, then each the plan names, in its order, then the others as they were. */
+function inPlanOrder(rows: ReviewRepository[], names: readonly string[]): ReviewRepository[] {
+  const place = (row: ReviewRepository) => { const first = names.findIndex((name) => isNamed(row, name)); return row.kind === "prd" ? -1 : first < 0 ? names.length : first; };
+  return rows.sort((a, b) => place(a) - place(b));
 }
 
 /** The entry whose own checkout is the folder of this name beside the PRD's repository, which is all a folder name reaches. */
@@ -284,10 +326,16 @@ async function readSetUp(input: RepositoryCheckInput, row: ReviewRepository, ent
   const { git } = input;
   const branch = input.settings.featureBranch;
   const worktree = expandHome(entry.worktreePath);
-  const [on, local, origin] = await Promise.all([runGit(git, worktree, ["branch", "--show-current"]), localBranchCommit(git, worktree, branch), originBranches(git, worktree)]);
+  const on = await runGit(git, worktree, ["branch", "--show-current"]);
+  // A worktree that is gone or unusable says nothing of origin, so its checkout is asked, where that is still one.
+  const from = on.exitCode === 0 ? worktree : row.mainCheckoutPath!;
   if (on.exitCode !== 0) row.needs.push(other(row, `Kiln couldn’t read its worktree at ${displayPath(worktree)}: ${sentence(gitError(on))} Fix that, ${again}`));
   else if (on.stdout.trim() !== branch) row.needs.push(other(row, `its worktree at ${displayPath(worktree)} must be on ${branch}. Switch it to that branch, ${again}`));
+  if (on.exitCode !== 0 && !existsSync(join(from, ".git"))) return;
+  const [local, origin] = await Promise.all([localBranchCommit(git, from, branch), originBranches(git, from)]);
   if (!origin.ok) { row.needs.push(originNeed(row, `Couldn’t reach origin: ${origin.error}`)); return; }
+  // Nothing can be brought into a worktree Kiln can't read.
+  if (on.exitCode !== 0) return;
   const onOrigin = origin.value.branches.get(branch);
   if (local !== undefined && onOrigin !== undefined && onOrigin !== local && !await isAncestor(git, worktree, onOrigin, local)) {
     row.needs.push(other(row, `${branch} on origin has commits that its worktree doesn’t. Bring them in with git pull --no-rebase origin ${branch} in ${displayPath(worktree)}, ${again}`));
@@ -311,7 +359,12 @@ async function readFound(input: RepositoryCheckInput, row: ReviewRepository, ent
   if (entry && (moved || entry.createdBranch !== undefined)) {
     const read = await readLocalBranch(git, checkout, branch, branchMarkOf(entry, input.mark));
     // Someone's own branch of the name is no sign that this is the checkout Kiln worked in.
-    if (read.ok && (read.tip === undefined || moved && read.madeAt === undefined && read.tip !== entry.createdBranch?.commit)) { entry = undefined; row.baseFixed = false; }
+    if (read.ok && (read.tip === undefined || moved && read.madeAt === undefined && read.tip !== entry.createdBranch?.commit)) {
+      entry = undefined;
+      row.baseFixed = false;
+      // Its checkout can be changed again too, where the person said which it is (AC-LIST-04). One a folder name on the plan reaches is that folder.
+      if (!moved && row.written.length && row.written.every((name) => readRepositoryName(name).kind === "path") && input.toldWhere?.(row.addressPath!, checkout)) row.located = "answer";
+    }
   }
   const made = await madeCommit(input, row, entry, origin.ok);
   // With origin unread, only which worktree has the branch here is judged.
@@ -338,7 +391,7 @@ async function readFound(input: RepositoryCheckInput, row: ReviewRepository, ent
     const elsewhere = unmoved ? await worktreeElsewhere(input, row) : undefined;
     // On an existing branch, one Kiln cut here itself is used as on a new branch; any other, and one someone has opened in a worktree since, is read as such a start reads it.
     own = made !== undefined && (folder?.halfMade === true || unmoved && !(refs && elsewhere));
-    if (elsewhere && !refs) row.needs.push(!isStale(elsewhere) ? other(row, `${branch} is checked out in ${displayPath(elsewhere.path)}. Switch that folder to another branch, ${again}`) : goneNeed(row, checkout, elsewhere));
+    if (elsewhere && !refs) row.needs.push(other(row, openElsewhere(checkout, elsewhere, again)));
     if (own && refs) await readCutBranch(input, row, made!, folder);
     else if (refs && !own) await readExistingBranch(input, row, refs, classified!, tip !== undefined);
     const commit = row.preview?.mergeBase ?? (own ? made : tip);
@@ -458,10 +511,16 @@ interface WorktreeFolder { need?: RepositoryNeed; halfMade?: true; finished?: st
 /** Whether git only still lists a worktree: its folder is gone, or is a plain one now. Git calls a locked one nothing, so its folder is looked at. */
 const isStale = (worktree: WorktreeEntry): boolean => worktree.prunable !== undefined || !existsSync(worktree.path) || worktree.locked !== undefined && !existsSync(join(worktree.path, ".git"));
 
+/** What frees Kiln's own branch from another folder that has it open, or that git still lists for it (AC-TAKEN-03). `then`: how the sentence ends. */
+export const openElsewhere = (checkout: string, worktree: WorktreeEntry, then: string): string => isStale(worktree) ? goneDetail(checkout, worktree, then)
+  : `${worktree.branch} is checked out in ${displayPath(worktree.path)}. Switch that folder to another branch, ${then}`;
+
+const goneNeed = (row: ReviewRepository, checkout: string, worktree: WorktreeEntry, inTheWay = false): RepositoryNeed => other(row, goneDetail(checkout, worktree, again, inTheWay));
+
 /** A worktree git lists that isn't there any more. A locked one is kept until it is unlocked. `inTheWay`: what stands in its folder has to go too. */
-function goneNeed(row: ReviewRepository, checkout: string, worktree: WorktreeEntry, inTheWay = false): RepositoryNeed {
-  const clear = `${worktree.locked === undefined ? "" : `${unlockWorktreeCommand(checkout, worktree.path)}, then `}${pruneWorktreesCommand(checkout)}, ${again}`;
-  return other(row, `git still lists a worktree at ${displayPath(worktree.path)}, though that folder is ${existsSync(worktree.path) ? "no longer one" : "gone"}. ${inTheWay ? `Move or delete what is there, then clear the worktree with ${clear}` : `Clear it with ${clear}`}`);
+function goneDetail(checkout: string, worktree: WorktreeEntry, then: string, inTheWay = false): string {
+  const clear = `${worktree.locked === undefined ? "" : `${unlockWorktreeCommand(checkout, worktree.path)}, then `}${pruneWorktreesCommand(checkout)}, ${then}`;
+  return `git still lists a worktree at ${displayPath(worktree.path)}, though that folder is ${existsSync(worktree.path) ? "no longer one" : "gone"}. ${inTheWay ? `Move or delete what is there, then clear the worktree with ${clear}` : `Clear it with ${clear}`}`;
 }
 
 const unreadFilesNeed = (row: ReviewRepository, path: string): RepositoryNeed => other(row, `Kiln couldn't read ${displayPath(path)}'s uncommitted files. Fix that, ${again}`);

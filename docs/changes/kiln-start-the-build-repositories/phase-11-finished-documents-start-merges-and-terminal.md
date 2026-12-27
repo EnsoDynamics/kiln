@@ -35,3 +35,10 @@ AC-MERGE-01 (completes it; owned by phase 2), AC-SAME-01 (completes it; owned by
 ## Phase dependencies
 
 7 (the start card's rows before a start), 8 (needs and questions at both starts), 9 (merge settings and terminal answers), 10 (the shared checks and rows it corrects)
+
+## Carried forward from Phase 10
+
+- **A worktree or checkout that has gone.** `repository-check.ts::readSetUp` now asks origin from the main checkout when the worktree can't be read, and says nothing of origin when that is gone too. `engine.ts::readFields` needs the same answer.
+- **Whose branch it is.** `finishSetup` and additions before the build pass a mark to `addEntryWorktree` and `undoEntry`, so a branch at the right commit is Kiln's only with git's own first reflog line or the entry's record. `isOwnBranchAt` still goes by the commit.
+- **The order of page requests.** Before Start the page sends **Check again**, an answer and **Change** one at a time (`view/src/lib/api.ts`), because `rerunStartChecks` ends by writing what it read when it began. Once the run has started they overlap.
+- **Known failures, verified 2026-12-27:** the two "a held instruction" tests named in Phase 9's document.

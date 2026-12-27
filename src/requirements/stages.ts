@@ -92,6 +92,8 @@ export interface RequirementsState {
    * Build Repositories AC-LIST-01, AC-PLAN-01).
    */
   reviewedPhases?: ReviewedPhase[];
+  /** What both were before the feedback now worked in, once the list follows the plan it left: a refused build says which repository the feedback added (Kiln Start the Build Repositories AC-PLAN-02). */
+  beforeFeedback?: { repositories?: { address: string }[]; names?: string[] };
   refreshAsked?: true;
   /** The review Kiln made before and makes again next, because what followed it left its pages out of date. */
   reviewAgain?: "early" | "final";

@@ -29,7 +29,7 @@ export interface MomentFacts {
   cloud: boolean;
   /** A Start that failed partway fixed the branch and folders, or every base with them. */
   branchFixed?: "names" | "bases";
-  /** At the final review, a repository's base branch, the check after freeing a branch name, or the offer to bring the branch up to date is still open. */
+  /** At the final review, a repository's base branch, a question about its checkout, the check after freeing a branch name, or the offer to bring the branch up to date is still open. */
   repositoriesOpen?: true;
   /** An earlier run of Kiln's on this PRD ran requirements stages. */
   requirementsByKiln?: boolean;

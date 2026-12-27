@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { defaultWorkspaceFolder, type CreatedBranch, type RepositoryEntry, type RepositoryKind, type Settings } from "../state/records.js";
 import { defaultLoopSettings } from "../state/audit-loops.js";
+import { ownBranchTip, readLocalBranch } from "./made-branch.js";
 import { gitError, listWorktrees, localBranchCommit, originBranches, runGit, type GitContext, type OriginBranches, type WorktreeEntry } from "./git-reads.js";
 
 /** Thirty minutes: the base check's fetch and `git worktree add`, which can download a lot (technical design, "Dependencies"). */
@@ -509,14 +510,22 @@ export type SetupOutcome = { ok: true } | { ok: false; error: string; gitSaid?: 
  * interrupted: a worktree at the path on the branch is done, unless Git left it `locked
  * initializing`; Kiln's own branch with no worktree gets `git worktree add <path> <branch>`; no
  * branch gets `git worktree add --no-track -b <branch> <path> <baseCommit>`. `again` ends the
- * half-made message: "then press Start the build again." or "then ask again.".
+ * half-made message: "then press Start the build again." or "then ask again.". With `mark`, a
+ * branch already there is Kiln's only when it was recorded, or its first reflog line says so:
+ * someone else's can stand at the same commit (Kiln Start the Build Repositories AC-TAKEN-03).
  */
-export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, branch: string, again: string, askOrigin = true, label = entry.name): Promise<SetupOutcome> {
+export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, branch: string, again: string, askOrigin = true, label = entry.name, mark?: string): Promise<SetupOutcome> {
   const path = expandHome(entry.worktreePath);
   const worktrees = await listWorktrees(git, entry.mainCheckoutPath);
   if (!worktrees.ok) return { ok: false, error: worktrees.error, gitSaid: true };
   const existing = worktrees.worktrees.find((worktree) => comparable(worktree.path) === comparable(realPathOfNearestAncestor(resolve(path))));
   if (existing?.locked === "initializing") return { ok: false, error: halfMadeMessage(entry, again, label) };
+  const notKilns: SetupOutcome = { ok: false, error: entry.kind === "prd" ? `${branch} already exists and isn't the branch Kiln made.` : `${branch} already exists in ${label} and isn't the branch Kiln made.` };
+  if (mark !== undefined) {
+    const local = await readLocalBranch(git, entry.mainCheckoutPath, branch, mark);
+    if (!local.ok) return { ok: false, error: local.error, gitSaid: true };
+    if (local.tip !== undefined && ownBranchTip(entry, branch, local) === undefined) return notKilns;
+  }
   if (existing && existing.branch === branch) return { ok: true };
 
   const baseCommit = entry.baseCommit;
@@ -524,7 +533,8 @@ export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, 
   const branchCommit = await localBranchCommit(git, entry.mainCheckoutPath, branch);
   let result;
   if (branchCommit === undefined) {
-    result = await runGit(git, entry.mainCheckoutPath, ["worktree", "add", "--no-track", "-b", branch, path, baseCommit], SETUP_TIMEOUT_MS);
+    // The reflog line is what tells the branch for Kiln's afterwards, also where the person's git keeps none.
+    result = await runGit(git, entry.mainCheckoutPath, [...(mark === undefined ? [] : ["-c", "core.logAllRefUpdates=true"]), "worktree", "add", "--no-track", "-b", branch, path, baseCommit], SETUP_TIMEOUT_MS);
   } else {
     const ownCommit = entry.createdBranch?.name === branch ? entry.createdBranch.commit : baseCommit;
     let own: boolean;
@@ -537,7 +547,7 @@ export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, 
       const worktrees = await listWorktrees(git, entry.mainCheckoutPath);
       own = branchCommit === ownCommit && worktrees.ok && !worktrees.worktrees.some((worktree) => worktree.branch === branch);
     }
-    if (!own) return { ok: false, error: entry.kind === "prd" ? `${branch} already exists and isn't the branch Kiln made.` : `${branch} already exists in ${label} and isn't the branch Kiln made.` };
+    if (!own) return notKilns;
     result = await runGit(git, entry.mainCheckoutPath, ["worktree", "add", path, branch], SETUP_TIMEOUT_MS);
   }
   if (result.exitCode !== 0) return { ok: false, error: gitError(result), gitSaid: true };
@@ -551,9 +561,18 @@ export function halfMadeMessage(entry: Pick<RepositoryEntry, "name" | "mainCheck
 
 /**
  * v1's undo for one entry after its `git worktree add` failed: a branch Kiln made at the entry's
- * `baseCommit` stays as its `createdBranch`, and `baseCommit` is cleared.
+ * `baseCommit` stays as its `createdBranch`, and `baseCommit` is cleared. With `mark`, being at
+ * that commit isn't enough, as in {@link addEntryWorktree}; while git can't say, the entry stays as it is.
  */
-export async function undoEntry(git: GitContext, entry: RepositoryEntry, branch: string): Promise<void> {
+export async function undoEntry(git: GitContext, entry: RepositoryEntry, branch: string, mark?: string): Promise<void> {
+  if (mark !== undefined) {
+    const local = await readLocalBranch(git, entry.mainCheckoutPath, branch, mark);
+    if (!local.ok) return;
+    const own = ownBranchTip(entry, branch, local);
+    if (own !== undefined) entry.createdBranch = { name: branch, commit: own, baseBranch: entry.baseBranch } satisfies CreatedBranch;
+    delete entry.baseCommit;
+    return;
+  }
   const commit = await localBranchCommit(git, entry.mainCheckoutPath, branch);
   const madeByKiln = commit !== undefined && (commit === entry.baseCommit || entry.createdBranch?.commit === commit);
   if (madeByKiln) entry.createdBranch = { name: branch, commit, baseBranch: entry.baseBranch } satisfies CreatedBranch;

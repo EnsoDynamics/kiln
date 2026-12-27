@@ -167,7 +167,7 @@
             <div class="repository">
               <label for="{uid}-base-{one.name}" class="mono">{one.label}</label>
               <span class="work">{repositoryWork(snapshot, one)}</span>
-              {#if one.question}<select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" disabled><option value="">—</option></select>
+              {#if one.question && !one.baseSet}<select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" disabled><option value="">—</option></select>
               {:else if choosable(one)}
                 <select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" value={one.baseBranch} onchange={(event) => chooseBase(one, event.currentTarget.value)}>
                   {#if one.baseBranch === ""}<option value=""></option>{/if}

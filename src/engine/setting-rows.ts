@@ -64,7 +64,7 @@ export interface SettingMoments {
   startFrom?: true;
   /** A Start that failed partway had already set a repository up: the branch and its folders are fixed, and with `bases` every base too. */
   branchFixed?: "names" | "bases";
-  /** At the final review, and while its feedback is worked in, something in the list of repositories is still open: a base branch, a branch name to free or the offer to bring the branch up to date (Kiln Start the Build Repositories AC-LIST-02, AC-TAKEN-02, AC-SETUP-04). */
+  /** At the final review, and while its feedback is worked in, something in the list of repositories is still open: a base branch, a question about a checkout, a branch name to free or the offer to bring the branch up to date (Kiln Start the Build Repositories AC-LIST-02, AC-HOLD-02, AC-TAKEN-02, AC-SETUP-04). */
   repositoriesOpen?: true;
   /** Kiln is setting the run up: nothing changes until it is done. */
   settingUp?: boolean;

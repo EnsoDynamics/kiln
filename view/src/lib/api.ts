@@ -18,6 +18,8 @@ export interface PageConfig {
   focus?: string;
   /** The number of the last snapshot or answer the tokens came from: Kiln counts both up as it writes them. */
   statusOrder?: number;
+  /** The run has started: at a review a newer check of the repositories replaces the one before it. Before Start each reads them in turn. */
+  started?: boolean;
   /** The view's path, `/<PRD folder name>`. */
   base: string;
 }
@@ -66,12 +68,17 @@ const actionQueues = new WeakMap<PageConfig, Map<string, Promise<void>>>();
  * What an action waits its turn behind: the others for its phase, else for the run. A launch is
  * answered only once its session has begun or Kiln has stopped trying (Kiln Run It Again,
  * "Settling"), so Exit Kiln and Stop waiting wait for nothing and a pause only for another pause.
+ * What reads the repositories again waits for the run's others, and holds up none of its kind.
  */
 function queueOf(path: string, phase: string | undefined): string | undefined {
   if (path === "/api/exit" || path === "/api/exit/cancel" || path === "/api/stop-waiting") return undefined;
   if (path === "/api/pause" || path === "/api/live/pause-run" || path === "/api/live/cancel-pause-run") return "pause";
   return phase === undefined ? "run" : `phase ${phase}`;
 }
+/** Answered only once Kiln has read every repository again, so none of them holds up another, or a settings change (Kiln Start the Build Repositories AC-LIST-02, AC-HOLD-02). */
+const READS_REPOSITORIES = ["/api/start/check", "/api/repository-location", "/api/repository-location/change"];
+/** Every request of those still unanswered. Each other action on the run waits for them before it takes its turn, so a settings change passes it. */
+const repositoryReads = new WeakMap<PageConfig, Set<Promise<unknown>>>();
 /** `whole` sends a one-phase path for the whole run, naming no phase: Check again on a stop of the whole run. */
 export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown, whole = false): Promise<CommandAnswer> {
   // The phase it was pressed for, whichever one the page shows when its turn comes.
@@ -80,6 +87,14 @@ export async function send(config: PageConfig, method: "POST" | "DELETE", path: 
   if (queue === undefined) return sendInstruction(config, method, path, body, phase);
   let queues = actionQueues.get(config);
   if (!queues) { queues = new Map(); actionQueues.set(config, queues); }
+  const reads = repositoryReads.get(config) ?? new Set();
+  if (queue === "run" && config.started && READS_REPOSITORIES.includes(path)) {
+    repositoryReads.set(config, reads);
+    const read = (queues.get(queue) ?? Promise.resolve()).then(() => sendInstruction(config, method, path, body, undefined));
+    reads.add(read);
+    try { return await read; } finally { reads.delete(read); }
+  }
+  if (queue === "run" && path !== "/api/settings" && reads.size) await Promise.all(reads);
   const previous = queues.get(queue);
   let release!: () => void;
   const current = new Promise<void>(resolve => { release = resolve; }); queues.set(queue, current);

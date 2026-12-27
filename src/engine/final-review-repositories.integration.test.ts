@@ -12,12 +12,12 @@ import { runInTerminal, terminalShells } from "../test-support/terminal.js";
 import { settleUnfinishedSetup, setUpForBuild, type BuildSetupHost } from "./build-setup.js";
 import { setUpExistingBranch } from "./existing-branch-setup.js";
 import type { GitContext } from "./git-reads.js";
-import { madeBranchMark, makeBranch } from "./made-branch.js";
+import { gitMadeMark, madeBranchMark, makeBranch } from "./made-branch.js";
 import { resolvePlanRepositories } from "./plan-repositories.js";
 import { baseSetAt, basesAfter, checkRepositories, listedRepositories, phasesNaming, unreadRepositories, type ReviewRepository } from "./repository-check.js";
 import type { OtherPrdBranch } from "./start-from.js";
 import { cloneOffers } from "./repository-cloning.js";
-import { addEntryWorktree, displayPath } from "./worktree-setup.js";
+import { addEntryWorktree, displayPath, undoEntry } from "./worktree-setup.js";
 import { wholePathForm } from "../plan/repository-names.js";
 
 const BRANCH = "prd/customer-returns";
@@ -133,6 +133,27 @@ describe("the list (AC-LIST-01 to 04)", () => {
 });
 
 describe("what a repository needs before the build can start (AC-HOLD-01)", () => {
+  it("says only that a set up repository's worktree can't be read, and its origin only when that can't be reached either", async () => {
+    const w = workspace();
+    const unread = ["other", expect.stringMatching(/^shop: Kiln couldn’t read its worktree at /)];
+    rmSync(w.settings.worktreePath, { recursive: true });
+    expect(needs(await w.check([]))).toEqual({ shop: [unread] });
+    renameSync(w.shop.bare, `${w.shop.bare}.away`);
+    expect(needs(await w.check([]))).toEqual({ shop: [unread, ["origin", expect.stringMatching(/^shop: Couldn’t reach origin: /)]] });
+  });
+
+  it("says what stands in the worktree's folder beside a name that reaches nothing, on a new branch, once it is known which folder", async () => {
+    const w = workspace();
+    mkdirSync(join(w.workspaceFolder, "api"), { recursive: true }); writeFileSync(join(w.workspaceFolder, "api", "notes.txt"), "mine");
+    const missing = ["other", expect.stringMatching(/Put its checkout there, then check again\.$/)], inTheWay = ["other", expect.stringMatching(/^api: Kiln can’t make its worktree at .+ already exists and isn’t empty\. Move or delete it, then check again\.$/)];
+    expect(needs(await w.check(["api"]))).toEqual({ api: [missing, inTheWay] });
+    // An existing branch may have its worktree elsewhere.
+    expect(needs(await w.check(["api"], { existingBranch: true }))).toEqual({ api: [missing] });
+    // Another repository has that folder's name, so the folder is that one's need.
+    const { address } = w.repository("api", "one/api");
+    expect((await w.check(["api", address])).map(row => [row.name, row.needs.length])).toEqual([["shop", 0], ["api (not found)", 1], ["api", 1]]);
+  });
+
   const cases: [string, (w: ReturnType<typeof workspace>) => { named: string[]; needs: Record<string, [string, unknown][]>; settle?: () => void }][] = [
     ["no checkout", w => ({ named: [`${w.owner}/gone`], needs: { gone: [["where", `Tell Kiln where ${w.owner}/gone is, or clone it.`]] }, settle: () => { w.repository("gone"); } })],
     ["several checkouts", w => {
@@ -706,6 +727,30 @@ describe("setting the repositories up (AC-SETUP-01, AC-SETUP-03)", () => {
     expect(w.entry("api")).toBeUndefined();
     const [, row] = await w.check([api.address]);
     expect([row!.baseFixed, row!.needs.map(need => need.kind)]).toEqual([false, kinds]);
+  });
+
+  it("adds a worktree on, and keeps for the next try, only a branch Kiln made, never someone else's at the same commit", async () => {
+    const w = workspace();
+    const api = w.repository("api");
+    const at = api.git("rev-parse", "develop"), path = join(w.workspaceFolder, "api"), mark = gitMadeMark(at);
+    const begun = (): RepositoryEntry => ({ name: "api", kind: "added", mainCheckoutPath: api.checkout, github: api.address, baseBranch: "develop", worktreePath: path, baseCommit: at });
+    const add = (entry: RepositoryEntry) => addEntryWorktree(w.host().git, entry, BRANCH, "then ask again.", false, "api", mark);
+    const refused = { ok: false, error: `${BRANCH} already exists in api and isn't the branch Kiln made.` };
+    const undone = async () => { const entry = begun(); await undoEntry(w.host().git, entry, BRANCH, mark); return [entry.baseCommit, entry.createdBranch?.commit]; };
+    api.git("branch", BRANCH, "develop");
+    expect([await add(begun()), await undone()]).toEqual([refused, [undefined, undefined]]);
+    api.git("worktree", "add", "-q", path, BRANCH);
+    expect([await add(begun()), await undone()]).toEqual([refused, [undefined, undefined]]);
+    api.git("worktree", "remove", path); api.git("branch", "-D", BRANCH);
+    // Its own is known again, also where the person's git keeps no reflog.
+    api.git("config", "core.logAllRefUpdates", "false");
+    expect(await add(begun())).toEqual({ ok: true });
+    api.git("worktree", "remove", path);
+    expect([await undone(), await add(begun())]).toEqual([[undefined, at], { ok: true }]);
+    // While git can't answer, whose it is stays open.
+    const entry = begun();
+    await undoEntry({ git: join(sandbox.root, "no-git"), env: sandbox.env }, entry, BRANCH, mark);
+    expect(entry).toEqual(begun());
   });
 
   describe("Kiln stopped during it", () => {

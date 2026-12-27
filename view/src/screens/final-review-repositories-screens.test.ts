@@ -74,6 +74,14 @@ describe("the repositories the build uses (mockup 1.2)", () => {
     expect(text(item(markup, "notifications"))).toContain("Set when you pressed Start the build");
     expect(text(item(markup, "loyalty-api"))).toContain("Set when a session added it");
   });
+  it("keeps a fixed base branch as text beside the question about its checkout, which can be answered (AC-LIST-03, AC-HOLD-02)", () => {
+    const { baseBranch: _none, ...asked } = where; void _none;
+    const markup = item(page(rows({ "loyalty-api": { ...asked, fixed: true, baseSet: "build_start" } })), "loyalty-api");
+    expect(text(markup)).toMatch(/^loyalty-api Phases 4 and 5 develop acme\/loyalty-api\s?· Set when you pressed Start the build Kiln couldn’t find a checkout/);
+    expect([markup.includes("<select"), /<input[^>]* disabled/.test(markup)]).toEqual([false, false]);
+    // Not fixed, there is nothing to choose until the question is answered.
+    expect(item(page(rows({ "loyalty-api": where })), "loyalty-api")).toMatch(/<select[^>]* disabled/);
+  });
   it("offers nothing to change while Kiln sets them up", () => {
     const markup = page(rows().map(one => ({ ...one, fixed: true })), { canChange: false });
     expect(branch(markup)).not.toContain("<select");

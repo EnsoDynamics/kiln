@@ -1,5 +1,6 @@
 # Phase 10: Keep the final review's list, questions and choices usable in every state
 
+**Closed:** 2026-12-27
 **Added by delivery audit:** 2026-12-27, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md
 **Technical design:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md — “The Repository Check”, “What Each Repository Can Need”, “What the Person Can Change”, “A Branch Name Already in Use” and “The Start Card”
