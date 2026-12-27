@@ -17,15 +17,22 @@ section to the new version.
 - When Antigravity CLI reaches its usage limit, Kiln says so and resumes the work by itself once the
   limit resets.
 - When a phase stops because files are not committed, Kiln names the files.
+- Antigravity CLI works on Linux servers that can't run its sandbox, such as Ubuntu 24.04, with
+  nothing to change on the server.
 
 ### Changed
 
 - A failed **Everything committed** check on a phase names what is uncommitted and tells new files
   from changed ones, with a folder of new files as one item, such as "18 new files in .remotion/,
   not committed". It gave only a count.
+- Where a computer can't run Antigravity CLI's terminal sandbox, Kiln starts its sessions in
+  always-approve mode, without Antigravity's own safety review, and its account shows an
+  **Always-approve** tag that says why. The README says how to turn the sandbox on instead.
 
 ### Fixed
 
+- Antigravity CLI sessions no longer end at launch with "Auto mode is not available" on Linux
+  computers that block unprivileged user namespaces, as Ubuntu 24.04 does by default.
 - Work on Antigravity CLI that stops with "Individual quota reached" now waits for the limit and
   resumes by itself, as it does on the other agents. Antigravity can refuse work while its usage
   report still shows a little left, so Kiln took the stop for unfinished work and asked you to

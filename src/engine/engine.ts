@@ -1035,7 +1035,7 @@ export class Engine {
         if (target.agentId === "antigravity") {
           const reader = this.readers.antigravity;
           return inspectAntigravity(this.options.tools.antigravity ?? "agy", cwd, env, this.abort.signal,
-            fresh ? { earlier: () => [reader.state.account, reader.accountAttempt?.lastGood?.account] } : { panel: () => reader.readAntigravityAccount() });
+            fresh ? { earlier: () => [reader.state.account, reader.accountAttempt?.lastGood?.account], landed: reading => reader.noteSandbox(reading) } : { panel: () => reader.readAntigravityAccount() });
         }
         if (target.agentId === "cursor" && args.includes("--resume")) return inspectCursorContinuation(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal);
         if (target.agentId === "cursor") {
@@ -5193,7 +5193,7 @@ export class Engine {
    *   engine.accountReadings()  // [{ agentId: "cursor", needed: false, status: "read", plan: "Pro", limits: [{ label: "Cursor models", state: "read", percent: 4, resetsAt, … }], onDemand: { state: "off" }, readAt, reading: false }]
    */
   accountReadings(): AccountReading[] {
-    return this.installedAgents().map(agentId => accountReadingOf(agentId, this.readers[agentId].accountAttempt, { needed: this.isNeeded(agentId), reading: this.refreshReading(agentId) }));
+    return this.installedAgents().map(agentId => accountReadingOf(agentId, this.readers[agentId].accountAttempt, { needed: this.isNeeded(agentId), reading: this.refreshReading(agentId), sandboxProblem: this.readers[agentId].sandboxProblem }));
   }
 
   /** Puts each installed agent's reader on the existing schedule, once, including an agent installed after Kiln started. */
@@ -13622,7 +13622,7 @@ export class Engine {
         if (!this.readers.antigravity.state.models) await this.readers.antigravity.refresh();
         base = this.readers.antigravity.state.models?.find(entry => entry.value === choice.model)?.resolvedModel;
       }
-      const result = await runPlanRead({ agentId, choice: base ? { ...choice, base } : choice, ...this.skillTools, ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
+      const result = await runPlanRead({ agentId, choice: base ? { ...choice, base } : choice, ...this.skillTools, ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), ...(this.readers.antigravity.sandboxProblem ? { withoutSandbox: true } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
         launch: decided.launch, billing: billing.summary, checkSpending: () => { if (!this.billing.stillPermitted(billing.summary, billing.target)) throw new Error(`The billing route changed. ${this.billingRemedy(billing.summary, "before Kiln reads the plan")}`); } });
       if (!result.ok && result.refused) return result.refused;
       this.planForced = false;
@@ -16288,7 +16288,7 @@ export class Engine {
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
       } : undefined;
       await runAntigravitySession({ executable, stateDirectory: this.stateDirectory, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env, session, cause, prompt, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry },
-        model: session.antigravity!.base, ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
+        model: session.antigravity!.base, ...(this.readers.antigravity.sandboxProblem ? { withoutSandbox: true } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
         askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [], mergesBack: this.placeOf(phaseKey).own, billing, ...(antigravityLive ? { live: antigravityLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         // Spending is checked before every prompt, a follow-up's included: a Gemini API key or Cloud project asks first (AC-BILL-01).

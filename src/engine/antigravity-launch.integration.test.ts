@@ -171,6 +171,25 @@ describe("a phase on Antigravity CLI", () => {
     expect(h!.claudeCalls()).toEqual([]);
   }, 120_000);
 
+  it("does a phase in always-approve mode where the computer can't run Antigravity's terminal sandbox, says so on the account, and goes back to auto mode once it can (AC-RUN-02)", async () => {
+    const engine = await onAntigravity([{ turns: [[{ skill: "implement-from-requirements" }, { text: "Half way through the intake form." }], finishing] }, landing], { noSandbox: "AppArmor restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns = 1; fix: …)" });
+    const account = () => buildSnapshot(engine).accounts!.entries.find(one => one.agentId === "antigravity")!;
+    expect(account().sandboxProblem).toBe("AppArmor restricts unprivileged user namespaces");
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await engine.settled();
+    expect(agy.prompts()[0]).toMatchObject({ model: "gemini-4-neon", thought_level: "high", mode: "default" });
+    expect(agy.prompts()[0]!.args).toContain("--dangerously-skip-permissions");
+    // Only the sessions that do work carry the flag: a reading's plan session never does.
+    expect(agy.runs().filter(one => one.args.includes("--gemini-dir")).some(one => one.args.includes("--dangerously-skip-permissions"))).toBe(false);
+    // The sandbox is turned on while the phase is stopped: the resume's own reading finds it, with no Refresh.
+    agy.setFacts(facts({}));
+    await engine.resume(recoveryRequest(engine));
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(agy.prompts()[1]).toMatchObject({ resumed: true, mode: "auto" });
+    expect(agy.prompts()[1]!.args).not.toContain("--dangerously-skip-permissions");
+    expect(account()).not.toHaveProperty("sandboxProblem");
+  }, 120_000);
+
   it("moves to the next fallback when Antigravity CLI, running as one, refuses the model, and sends it no prompt (AC-CHOOSE-05)", async () => {
     const engine = await onAntigravity([], { refuseConfig: "model" }, { sessions: [landingSession()] }, false);
     // Everything runs on the fallbacks; the first choice is a Cursor CLI this computer doesn't have.

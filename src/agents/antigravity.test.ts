@@ -258,6 +258,18 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
     expect(await blockers({})).toMatchObject({ blockers: [], hooks: ["1"] });
   });
 
+  it("keeps what the last reading that saw the settings said of the terminal sandbox (AC-RUN-02)", () => {
+    const info = new AgentInfo({ agentId: "antigravity", executable: { claude: "claude", antigravity: "agy" }, cwd: tmpdir(), claudeCwd: tmpdir(), env: process.env });
+    infos.push(info);
+    const read = { at: "2026-12-27T20:00:00Z", startedAt: "2026-12-27T20:00:00Z", installed: true };
+    const config = { aiCredits: "off" as const };
+    info.noteSandbox({ ...read, config, sandboxProblem: "AppArmor restricts unprivileged user namespaces" });
+    info.noteSandbox({ ...read, failed: true });
+    expect(info.sandboxProblem).toBe("AppArmor restricts unprivileged user namespaces");
+    info.noteSandbox({ ...read, config });
+    expect(info.sandboxProblem).toBeUndefined();
+  });
+
   it("explains how to fix strict tool permissions", async () => {
     expect((await blockers({ config: command("config", { config: { toolPermission: "strict" } }) })).blockers).toEqual([STRICT_TOOL_PERMISSION]);
   });

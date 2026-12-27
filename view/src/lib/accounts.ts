@@ -275,9 +275,28 @@ export function thresholdLine(entry: Pick<AccountEntry, "usage" | "plan" | "head
   return [entry?.plan, reading].filter(part => part !== undefined && part !== "").join(" · ");
 }
 
+/** What an agent's Always-approve tag explains. */
+export interface AlwaysApproveExplanation { heading: string; body: string; source: string }
+
 /** The always-approve tag's explanation on Cursor CLI's account entry (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08). */
 export const ALWAYS_APPROVE = {
   heading: "Cursor sessions approve their own actions",
   body: "Cursor CLI's auto-review stops for a person on some ordinary commands, such as a commit written with `$(…)`, so an unattended phase would wait at Needs you. Kiln starts Cursor in always-approve mode instead: no Cursor safety review, though Kiln's own checks still apply.",
   source: "A later Kiln release goes back to auto-review once Cursor CLI can approve these commands.",
 } as const;
+
+/**
+ * Why an agent's entry carries the Always-approve tag, or undefined when it carries none: always on
+ * Cursor CLI, and on Antigravity CLI where its terminal sandbox can't run (Kiln Antigravity CLI AC-RUN-02).
+ *
+ *   alwaysApproveOf({ agentId: "antigravity", sandboxProblem: "AppArmor restricts unprivileged user namespaces" })
+ */
+export function alwaysApproveOf(entry: Pick<AccountEntry, "agentId" | "sandboxProblem">): AlwaysApproveExplanation | undefined {
+  if (entry.agentId === "cursor") return ALWAYS_APPROVE;
+  if (entry.agentId !== "antigravity" || !entry.sandboxProblem) return undefined;
+  return {
+    heading: "Antigravity sessions approve their own actions here",
+    body: `Antigravity's reviewed mode needs its terminal sandbox, which this computer can't run: ${entry.sandboxProblem}. Kiln starts Antigravity in always-approve mode instead: no sandbox and no Antigravity safety review, though Kiln's own checks still apply.`,
+    source: "Kiln's README says how to turn the sandbox on. Kiln then goes back to the reviewed mode.",
+  };
+}

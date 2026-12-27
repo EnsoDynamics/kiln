@@ -11,7 +11,7 @@ import { createInterface } from "node:readline";
 import { endProcessTree, runHelper, spawnPiped, type PipedChild } from "../platform/helper-process.js";
 import { antigravityFolder } from "./antigravity-conversation.js";
 import { compareVersionOutput } from "./tooling-minimums.js";
-import { accountKindOf, ANTIGRAVITY_MINIMUM, commandReply, ANTIGRAVITY_NOT_SIGNED_IN, antigravityLimits, antigravityModels, parseConfig, parseModelList, parseSignIn, parseSkills, parseUsage, signInOf, tooOldProblem, type AccountKind, type AgyConfig, type AntigravityLimit } from "./antigravity-models.js";
+import { accountKindOf, ANTIGRAVITY_MINIMUM, commandReply, ANTIGRAVITY_NOT_SIGNED_IN, antigravityLimits, antigravityModels, parseConfig, parseModelList, parseSandboxProblem, parseSignIn, parseSkills, parseUsage, signInOf, tooOldProblem, type AccountKind, type AgyConfig, type AntigravityLimit } from "./antigravity-models.js";
 import type { ModelEntry } from "../account/model-list.js";
 
 export * from "./antigravity-models.js";
@@ -43,6 +43,8 @@ export interface AntigravityReading {
   tierRead?: true;
   accountKind?: AccountKind;
   config?: AgyConfig;
+  /** Why this computer can't run Antigravity's terminal sandbox, which `auto` mode needs. */
+  sandboxProblem?: string;
   limits?: AntigravityLimit[];
   /** The usage report couldn't be read; the limits read Unknown. */
   usageProblem?: string;
@@ -96,6 +98,7 @@ export async function readAntigravity(executable: string, cwd: string, env: Node
     let log = "";
     try { log = readFileSync(join(folder, "config.log"), "utf8"); } catch { /* no log: identity stays unknown */ }
     const signIn = parseSignIn(log);
+    const sandboxProblem = parseSandboxProblem(log);
     const usageRun = await run(["usage", "--json"]);
     const groups = usageRun.exitCode === 0 ? parseUsage(usageRun.stdout) : undefined;
     const metered = !!groups?.some(group => group.group && group.buckets.length > 0);
@@ -110,7 +113,7 @@ export async function readAntigravity(executable: string, cwd: string, env: Node
       installed: true, ...(read.version ? { version: read.version } : {}), models: entries,
       ...(signIn.email ? { email: signIn.email } : {}), ...(signIn.authMethod ? { authMethod: signIn.authMethod } : {}),
       ...(plan?.name ? { plan: plan.name } : {}), ...(plan?.tier ? { tier: plan.tier } : {}), ...(plan ? { tierRead: true as const } : {}),
-      accountKind: kind, ...(config ? { config } : {}),
+      accountKind: kind, ...(config ? { config } : {}), ...(sandboxProblem ? { sandboxProblem } : {}),
       ...(separate ? {} : groups ? { limits: antigravityLimits(groups, entries) } : { usageProblem: stepFailed("usage report") }),
       ...(config ? {} : { problem: stepFailed("settings") }),
     });

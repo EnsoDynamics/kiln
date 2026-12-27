@@ -388,6 +388,21 @@ A Gemini API key or a Google Cloud project has no plan behind it, and Google bil
 
 Kiln runs the installed `agy` program and never reads its sign-in credentials or changes your Antigravity settings.
 
+Kiln runs Antigravity in its `auto` mode, which reviews risky commands and needs Antigravity's terminal sandbox. Some Linux computers can't run that sandbox: Ubuntu 24.04 blocks it by default, and some containers may. Kiln works there with nothing to change. It starts Antigravity in always-approve mode, with no sandbox and no safety review of Antigravity's own, and the **Always-approve** tag on its account says so. Your own `deny` rules in Antigravity still block what they name; your `ask` rules don't, since the action runs without asking.
+
+To have the sandbox and the review on Ubuntu, let `agy` alone create user namespaces, one of the two fixes Antigravity itself names. Kiln hasn't tested it with Antigravity yet. Save this as `/etc/apparmor.d/agy`, with the full path `readlink -f "$(which agy)"` prints:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile agy /home/you/.local/bin/agy flags=(unconfined) {
+  userns,
+}
+```
+
+Then run `sudo apparmor_parser -r /etc/apparmor.d/agy` and press **Refresh** in the Accounts card. The tag goes away once Antigravity finds its sandbox; if it stays, the profile didn't take effect.
+
 ## Troubleshooting
 
 `kiln run` prints every problem it finds before starting. The common ones:

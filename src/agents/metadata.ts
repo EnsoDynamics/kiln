@@ -368,6 +368,15 @@ export class AgentInfo {
   }
   /** Antigravity CLI's latest reading as read, for the billing check, which needs facts the account doesn't keep (its tier). */
   private antigravityReading: AntigravityReading | undefined;
+  /** Why Antigravity's terminal sandbox can't run here, so a session runs in always-approve mode; undefined where it can (Kiln Antigravity CLI AC-RUN-02). */
+  sandboxProblem: string | undefined;
+  /**
+   * Takes what a reading says of the terminal sandbox, a launch's own reading included, so a session
+   * and the account's tag go by the latest. One that never saw the settings says nothing: the last that did stands.
+   */
+  noteSandbox(reading: AntigravityReading): void {
+    if (reading.config) this.sandboxProblem = reading.sandboxProblem;
+  }
   /**
    * Antigravity CLI's account reading for a billing check that isn't a launch's: it joins a read in
    * flight, as a Refresh starts, and takes one only when none has been taken, so every billing
@@ -392,6 +401,7 @@ export class AgentInfo {
     const reading = withEarlierPlan(await readAntigravity(executable, this.options.cwd, env, this.abort.signal), state.account, this.accountAttempt?.lastGood?.account);
     if (state !== this.state || this.abort.signal.aborted) return;
     this.antigravityReading = reading;
+    this.noteSandbox(reading);
     state.account = reading.installed ? antigravityAccountOf(reading) : undefined;
     state.unanswered = reading.failed && !reading.signedOut ? reading.problem : undefined;
     state.models = reading.models ?? (state.unanswered ? state.models : undefined);

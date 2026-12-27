@@ -23,7 +23,7 @@ import { buildAccounts } from "../../../src/engine/accounts.js";
  * Antigravity CLI's entry as the server builds it from a reading of a Google AI Pro account: the Gemini pair at
  * `gemini` percent, the Claude and GPT pair at `other` (Kiln Antigravity CLI AC-LIMIT-02, AC-RUN-02).
  */
-function antigravityEntry(gemini: number, other: number): Entry {
+function antigravityEntry(gemini: number, other: number, sandboxProblem?: string): Entry {
   const AT = "2026-12-17T16:30:00.000Z";
   const limit = (id: string, kind: string, label: string, group: "gemini" | "claude_gpt", percent: number) =>
     ({ id, kind, label, group, models: group === "gemini" ? ["gemini-neon", "gemini-4-neon"] : ["claude-opus", "claude-opus-5-5"], percent });
@@ -32,7 +32,7 @@ function antigravityEntry(gemini: number, other: number): Entry {
     limits: [limit("gemini-5h", "antigravity_gemini_5h", "5-hour · Gemini", "gemini", gemini), limit("gemini-weekly", "antigravity_gemini_weekly", "Weekly · Gemini", "gemini", gemini - 2),
       limit("3p-5h", "antigravity_claude_gpt_5h", "5-hour · Claude and GPT", "claude_gpt", other), limit("3p-weekly", "antigravity_claude_gpt_weekly", "Weekly · Claude and GPT", "claude_gpt", other)] });
   const outcome = attemptOutcome("antigravity", account);
-  const reading = accountReadingOf("antigravity", { account, at: AT, outcome, lastGood: { at: AT, account } }, { needed: false, reading: false });
+  const reading = accountReadingOf("antigravity", { account, at: AT, outcome, lastGood: { at: AT, account } }, { needed: false, reading: false, sandboxProblem });
   return buildAccounts({ readings: [reading], installed: ["antigravity"], needed: [], named: [], problems: {}, models: {}, policy: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 }, paused: false, refreshing: false }, [])
     .entries.find(one => one.agentId === "antigravity")!;
 }
@@ -613,6 +613,20 @@ describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks
     snapshot.accounts = accountsSample("near_limit");
     const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
     expect(tagged(defaults)).toEqual(["Cursor CLI"]);
+  });
+
+  it("is on Antigravity CLI's entry where its terminal sandbox can't run, with the reason and its own explanation (Kiln Antigravity CLI AC-RUN-02)", () => {
+    const accounts = accountsSample("near_limit");
+    accounts.entries.push({ ...antigravityEntry(40, 12, "AppArmor restricts unprivileged user namespaces"), tag: "fallback", shown: "named", slot: 2 });
+    const card = html(accounts);
+    expect(tagged(card)).toEqual(["Cursor CLI", "Antigravity CLI"]);
+    const antigravity = all(entry(card, "Antigravity CLI"));
+    expect(antigravity).toContain("Antigravity sessions approve their own actions here Antigravity's reviewed mode needs its terminal sandbox, which this computer can't run: AppArmor restricts unprivileged user namespaces. Kiln starts Antigravity in always-approve mode instead: no sandbox and no Antigravity safety review, though Kiln's own checks still apply. Kiln's README says how to turn the sandbox on. Kiln then goes back to the reviewed mode.");
+    expect(antigravity).not.toContain("Cursor");
+    const snapshot = runningSnapshot();
+    snapshot.accounts = accounts;
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    expect(tagged(defaults)).toEqual(["Cursor CLI", "Antigravity CLI"]);
   });
 
   it("isn't on Antigravity CLI's entry, which runs without always-approve, on a run's card or on Model defaults (Kiln Antigravity CLI AC-RUN-02)", () => {

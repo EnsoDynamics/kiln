@@ -145,13 +145,15 @@ export function inspectAntigravityReading(reading: AntigravityReading | undefine
 /**
  * Antigravity CLI's billing reading. A launch takes its own account reading, in the session's
  * folder with the session's environment; every other read shares `panel`, the reading the Accounts
- * card shows. `earlier` gives the accounts read before, for a plan read that fails this time.
+ * card shows. `earlier` gives the accounts read before, for a plan read that fails this time, and
+ * `landed` takes a launch's own reading.
  */
-export async function inspectAntigravity(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, options: { panel?: () => Promise<AntigravityReading | undefined>; earlier?: () => (EarlierAccount | undefined)[] } = {}): Promise<Inspection> {
+export async function inspectAntigravity(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, options: { panel?: () => Promise<AntigravityReading | undefined>; earlier?: () => (EarlierAccount | undefined)[]; landed?: (reading: AntigravityReading) => void } = {}): Promise<Inspection> {
   let reading: AntigravityReading | undefined;
   try {
     reading = options.panel ? await options.panel() : await readAntigravity(executable, cwd, { ...env, ...ANTIGRAVITY_ENV }, signal);
   } catch { /* an attempt that didn't finish reads as a failed reading */ }
+  if (reading && !options.panel) options.landed?.(reading);
   if (reading && !options.panel) reading = withEarlierPlan(reading, ...(options.earlier?.() ?? []));
   return inspectAntigravityReading(reading, env);
 }

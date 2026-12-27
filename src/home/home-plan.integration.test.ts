@@ -9,7 +9,9 @@ import { createHarness, type Harness } from "../test-support/engine-harness.js";
 import { methodOf, readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { dirname } from "node:path";
-import { writeModelDefaults } from "../test-support/model-choices.js";
+import { writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
+import { installAgy, methodSkillFiles } from "../test-support/agy-stand-in.js";
+import { METHOD_ENTRY_SKILL, METHOD_SKILLS } from "../agents/codex-metadata.js";
 import { readPlanForHome } from "./home-plan.js";
 
 let h: Harness | undefined;
@@ -47,6 +49,16 @@ it("never waits on an installed Antigravity CLI that no choice names (Kiln Antig
   const result = await readPlanForHome({ repository: h.repository, tools: { claude: h.tools.claude, antigravity: agy }, env: h.env, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal });
   expect(result.outcome).toBe("read");
   expect(existsSync(ran)).toBe(false);
+});
+
+it("reads the plan on Antigravity CLI in always-approve mode where its terminal sandbox can't run (Kiln Antigravity CLI AC-RUN-02)", async () => {
+  h = await harness();
+  const agy = installAgy(h.sandbox.root, { facts: { noSandbox: "AppArmor restricts unprivileged user namespaces", skills: methodSkillFiles(h.sandbox.root, [...METHOD_SKILLS, METHOD_ENTRY_SKILL, "prd-writing-standards", "phase-split", "stakeholder-review-package"]) }, sessions: [{ turns: [[{ text: plan }]] }] });
+  writeSettings(h.env, { rows: { requirements: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });
+  const result = await readPlanForHome({ repository: h.repository, tools: { claude: h.tools.claude, antigravity: agy.executable }, env: { ...h.env, ...agy.env }, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal });
+  expect(result.outcome, JSON.stringify(result)).toBe("read");
+  expect(agy.prompts()).toHaveLength(1);
+  expect(agy.prompts()[0]).toMatchObject({ mode: "default", args: expect.arrayContaining(["--dangerously-skip-permissions"]) });
 });
 
 it("never starts the read on a metered route: it waits for a PRD's billing approval (AC-PLAN-03)", async () => {

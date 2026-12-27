@@ -8,7 +8,8 @@
 //   facts.json      what readings answer; every field optional:
 //                   { version, models, signedOut, config, usage, skills: [{ name, path }], signIn: { email, authMethod },
 //                     tier: { name, id }, acpNotSignedIn, refuseConfig: "<configId>", readsBack: { <configId>: "<value>" },
-//                     resumeError: { code, message } }
+//                     resumeError: { code, message },
+//                     noSandbox: "<reason>" (why the terminal sandbox can't run: `/config` logs it and `auto` mode is refused) }
 //   scenario.json   { "sessions": [ { "turns": [ [ <action>, … ], … ] }, … ] }: each conversation that
 //                   gets a prompt takes the next session, and each `session/prompt` in the process its next turn.
 //                   A process whose scenario has no turn left ends the turn with no text.
@@ -94,7 +95,8 @@ if (args[0] === "usage") {
 if (args[0] === "-p" && args[1] === "/config") {
   const log = args[args.indexOf("--log-file") + 1];
   const signIn = facts.signIn === null ? undefined : facts.signIn ?? { email: "sam@example.com", authMethod: "consumer" };
-  if (signIn && log) writeFileSync(log, `I applyAuthResult: email=${signIn.email}, authMethod=${signIn.authMethod}\n`);
+  const sandbox = facts.noSandbox ? `W1227 15:51:08.058556       1 store.go:34] Terminal sandbox unavailable: ${facts.noSandbox}\n` : "";
+  if (log && (signIn || sandbox)) writeFileSync(log, `${sandbox}${signIn ? `I applyAuthResult: email=${signIn.email}, authMethod=${signIn.authMethod}\n` : ""}`);
   say(command("config", { config: facts.config ?? { useG1Credits: false, toolPermission: "request-review" } })); process.exit(0);
 }
 if (args[0] === "-p" && args[1] === "/skills") { say(command("skills", { skills })); process.exit(0); }
@@ -305,6 +307,7 @@ createInterface({ input: process.stdin }).on("line", line => {
       send({ id, result: { sessionId: state.sessionId, models: { availableModels: [], currentModelId: state.config.model }, modes: { currentModeId: "default", availableModes: [] }, configOptions: configOptions(), ...(tier ? { _meta: { antigravity: { tier } } } : {}) } });
     } else if (method === "session/set_config_option") {
       appendFileSync(join(folder, "configs.jsonl"), `${JSON.stringify({ conversation: state.sessionId, resumed: state.resumed, configId: params.configId, value: params.value })}\n`);
+      if (facts.noSandbox && params.configId === "mode" && params.value === "auto") { send({ id, error: { code: -32602, message: "Auto mode is not available: it needs the OS terminal sandbox and may not be rolled out to you yet" } }); return; }
       if (facts.refuseConfig === params.configId) { send({ id, error: { code: -32602, message: params.configId === "model" ? `Unknown model ID: ${params.value}` : `Unknown value for ${params.configId}: ${params.value}` } }); return; }
       state.config[params.configId] = facts.readsBack?.[params.configId] ?? params.value;
       send({ id, result: { configOptions: configOptions() } });
