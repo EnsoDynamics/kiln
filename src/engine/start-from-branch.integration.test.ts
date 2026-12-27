@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receipt } from "../control/commands.js";
 import { readPlanAt } from "./plan-reading.js";
 import { readBaseline } from "./plan-reconciliation.js";
-import { createHarness, landingSession, pullRequestSession, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { createHarness, waitFor, landingSession, pullRequestSession, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { createBareOrigin, createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import type { Engine } from "./engine.js";
@@ -94,9 +94,15 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
     // Early merges agreed to for one base branch go when the base becomes another, which nobody agreed to (Kiln Follow Your Run UI AC-SETTINGS-04).
     git(h.sandbox, h.repository, "push", "-q", "origin", "develop:release");
     expect(h.engine.mergeBranches().map(one => one.target?.baseBranch)).toEqual(["develop"]);
-    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
+    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!), autoMerge: true, autoMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
     expect(h.engine.mergeBranches()).toMatchObject([{ covered: true }]);
-    expect(await h.engine.changeSettings({ baseBranch: "release" })).toEqual({ ok: true, ended: ["early_merges"] });
+    // The question names the branch chosen at once, while the page still reads what is on it (Kiln Start the Build Repositories AC-MERGE-01).
+    const agreed = h.engine.mergeBranches().map(one => one.target!);
+    const changing = h.engine.changeSettings({ baseBranch: "release" });
+    await waitFor(() => h.engine.record.settings.baseBranch === "release");
+    expect([h.engine.startPreview!.repositories[0]!.baseBranch, h.engine.mergeBranches()[0]!.target!.baseBranch]).toEqual(["develop", "release"]);
+    expect(await h.engine.changeSettings({ autoMerge: true, autoMergeTargets: agreed })).toMatchObject({ ok: false, status: 409 });
+    expect(await changing).toEqual({ ok: true, ended: ["merge_automatically", "early_merges"] });
     expect(h.engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "release" }, covered: false }]);
     expect(h.engine.record.settings.developmentDeployments).toEqual({ enabled: false, targets: [] });
     expect(await h.engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
@@ -141,6 +147,8 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
     // session writes this run's block into its description first (Kiln Deliver When Audit Loops Run Out AC-LEFT-01).
     expect(h.engine.record.completedAt).toBeDefined();
     expect(h.engine.record.pullRequests?.map(pull => pull.number)).toEqual([48]);
+    // Merge automatically ended with the base branch it was given for, so the pull request waits for the person (Kiln Start the Build Repositories AC-MERGE-02).
+    expect([h.engine.record.settings.autoMerge, h.engine.record.afterDelivery?.autoMerge, h.engine.record.afterDelivery?.merge]).toEqual([false, undefined, undefined]);
     expect(h.claudeCalls()).toHaveLength(2);
     expect(h.claudeCalls()[1]!.prompt).toContain("Where a pull request is already open, edit its description (`gh pr edit`)");
   });

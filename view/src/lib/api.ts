@@ -114,9 +114,10 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
 /**
  * A change to a PRD's settings. `steps` names only the optional steps being changed, true for on (Kiln
  * Optional Implementation Steps, "HTTP"); `auditLoops` only the limit being changed; `earlyMergeTargets`
- * exactly the repositories and base branches the question named (Kiln Follow Your Run UI AC-SETTINGS-04).
+ * and `autoMergeTargets` exactly the repositories and base branches the question named (Kiln Follow Your
+ * Run UI AC-SETTINGS-04; Kiln Start the Build Repositories AC-MERGE-02).
  */
-export type SettingsPageChange = Partial<Omit<Settings, "phasesRun" | "auditLoops">> & { phasesRun?: PhasesRunChange; auditLoops?: { deliveryLimit?: number; testLimit?: number }; start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean }; earlyMerges?: boolean; earlyMergeTargets?: { repository: string; baseBranch: string }[] };
+export type SettingsPageChange = Partial<Omit<Settings, "phasesRun" | "auditLoops">> & { phasesRun?: PhasesRunChange; auditLoops?: { deliveryLimit?: number; testLimit?: number }; start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean }; earlyMerges?: boolean; earlyMergeTargets?: { repository: string; baseBranch: string }[]; autoMergeTargets?: { repository: string; baseBranch: string }[] };
 export const changeSettings = (config: PageConfig, change: SettingsPageChange) => send(config, "POST", "/api/settings", change);
 /** Start submits the preview the page showed; `start_changed` with `paused` when the chosen branch may be in use (run restart "Start", AC-FROM-06). */
 /** The answer to where a repository is, before Start (find repositories anywhere "HTTP"). */

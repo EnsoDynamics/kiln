@@ -30,3 +30,8 @@ AC-LIST-01 (completes it; owned by phase 1), AC-LIST-03 (completes it; owned by 
 ## Phase dependencies
 
 3 (setup ownership and branch locks), 4 (automatic merge confirmation at both starts)
+
+## Carried forward from Phase 4
+
+- After feedback sends the work back to an earlier stage, both merge questions name the repositories in `requirements.repositories` (`engine.ts::followNamedRepositories`, through `unreadRepositories`) until the plan is finished again. A change to what that list keeps, as AC-LIST-01 needs, changes those questions too.
+- Known failures: two tests in `src/engine/stop-waiting.integration.test.ts`, "leaves a phase that is working alone…" and "leaves a phase it held back for Resume Kiln…", each fail about half the time, alone too. The test's own instruction is refused as busy when Kiln is still on another. They fail the same way on `8c75b47c`, which this branch was cut from (checked 2026-12-27).

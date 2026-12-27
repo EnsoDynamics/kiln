@@ -126,6 +126,8 @@ section to the new version.
 
 - Changing a saved base branch turns off automatic merging for the PRD and ends early merges
   for that repository. You can give permission again in Settings.
+- If a repository or base branch named in the question for **Merge automatically** changed after the
+  question appeared, agreeing saves nothing, and Kiln asks you to look at the branches again.
 - On an existing branch, **Start the build** uses the worktree that already holds it, even outside
   the workspace. If the branch or worktree changed since your last check, Kiln asks before going on.
 

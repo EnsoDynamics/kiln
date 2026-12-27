@@ -279,6 +279,8 @@ it("holds at both reviews and refuses a build without phase documents, including
     const requirementsTip = git(h.sandbox, reopened.worktreePath, "rev-parse", "HEAD").trim();
     const pushedTip = () => git(h.sandbox, hosted.bare, "rev-parse", featureBranch).trim();
     expect(pushedTip()).not.toBe(requirementsTip);
+    // Opening the page checks the start again, and a press made as that finishes is refused as out of date.
+    await page.waitFor(`document.querySelector("[data-action=start-build]")?.disabled === false`);
     await page.click("main.prd [data-resume]");
     await waitFor(() => pushedTip() === requirementsTip);
     await openTab(page, "plan");
@@ -622,6 +624,10 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     // So a question that names it for early merges is refused.
     const automaticOnly = engine.mergeBranches().filter(one => one.automaticOnly).map(one => one.target!);
     expect(await engine.changeSettings({ earlyMerges: true, earlyMergeTargets: automaticOnly })).toMatchObject({ ok: false, reason: expect.stringContaining("changed since the question was shown") });
+    // Merge automatically is asked about all three, so its Yes names all three (Kiln Start the Build Repositories AC-MERGE-02).
+    const every = engine.mergeBranches().map(one => one.target!);
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: every.slice(0, 2) })).toMatchObject({ ok: false, status: 409 });
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: every })).toEqual({ ok: true });
   } finally {
     writeFileSync(go(1), ""); writeFileSync(go(2), "");
     rmSync(instance, { force: true }); await server.close();

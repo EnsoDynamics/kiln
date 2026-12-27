@@ -127,6 +127,11 @@ describe("the person's saved settings", () => {
     const { first } = await opened();
     first.setNamedRows([], ["Kiln can’t set up acme/admin."], ["acme/admin"]);
     expect(first.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toEqual([["acme-shop", "develop"], ["acme/admin", undefined]]);
+    // A Yes names those Kiln can read, and none when it can read none (Kiln Start the Build Repositories AC-MERGE-02).
+    expect(await first.changeSettings({ autoMerge: true, autoMergeTargets: first.mergeBranches().flatMap(one => one.target ?? []) })).toEqual({ ok: true });
+    first.record.repository.github = "acme-shop";
+    expect(first.mergeBranches().every(one => !one.target)).toBe(true);
+    expect(await first.changeSettings({ autoMerge: true, autoMergeTargets: [] })).toEqual({ ok: true });
   });
 
   it("name both of two repositories with one short name, and a base branch that couldn't be read once its origin answers (AC-SETTINGS-04)", async () => {

@@ -227,6 +227,16 @@ describe("kiln run on a plan that names repositories by their address path", () 
     snapshot = await snapshotOf(address, token);
     expect(snapshot.repositories[2]!.question).toMatchObject({ kind: "where", field: displayPath(storefront) });
     expect(readRememberedLocation(f.env, "acme-labs/storefront").kind).toBe("remembered");
+    // While Kiln asks, both merge questions still name it at its base, and a base changed on a page drawn before Change ends what was agreed (Kiln Start the Build Repositories AC-MERGE-01, AC-MERGE-02).
+    const merges = (rows = snapshot.settingsRows) => rows.mergeBranches.map((one) => [one.label, one.target?.baseBranch, one.covered]);
+    expect(merges()).toEqual([["product", "develop", false], ["returns-api", "develop", false], ["storefront", "develop", false]]);
+    const named = snapshot.settingsRows.mergeBranches.map((one) => one.target!);
+    expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "main" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+    snapshot = await snapshotOf(address, token);
+    expect(merges()).toEqual([["product", "develop", true], ["returns-api", "develop", true], ["storefront", "main", false]]);
+    expect(snapshot.settingsRows.rows.filter((row) => row.endedBy).map((row) => [row.key, row.endedBy])).toEqual([["pull_request", { label: "storefront", branch: "main" }]]);
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" }, earlyMerges: false })).toMatchObject({ status: 200 });
     // Check again returns the row to its answer, and Start then has nothing left to ask (Kiln Follow Your Run UI AC-START-07).
     expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
     snapshot = await snapshotOf(address, token);

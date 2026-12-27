@@ -49,10 +49,21 @@ describe("PRD-scoped early-merge choices", () => {
     expect(await engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
     expect(engine.mergeBranches()[0]!.covered).toBe(true);
     expect(await engine.changeSettings({ baseBranch: "release" })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
+    // A Yes to the question from before the change allows neither, and one that comes with a change ends with it (Kiln Start the Build Repositories AC-MERGE-02).
+    const [asked, now] = ["develop", "release"].map(baseBranch => [{ repository: target.repository, baseBranch }]);
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: asked! })).toMatchObject({ ok: false, status: 409 });
+    expect(await engine.changeSettings({ earlyMerges: true, earlyMergeTargets: asked! })).toMatchObject({ ok: false, status: 409 });
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: now!, baseBranch: "develop" })).toMatchObject({ ok: true, ended: ["merge_automatically"] });
+    expect(await engine.changeSettings({ baseBranch: "release" })).toEqual({ ok: true });
+    expect(engine.record.settings).toMatchObject({ autoMerge: false, developmentDeployments: { enabled: false } });
     const notices = () => buildSnapshot(engine).settingsRows.rows.filter(row => row.endedBy).map(row => [row.key, row.endedBy]);
     expect(notices()).toEqual([["pull_request", { branch: "release" }], ["early_merges", { branch: "release" }]]);
     expect(await engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
     expect(engine.mergeBranches()[0]!.covered).toBe(false);
+    expect(notices()).toEqual([["pull_request", { branch: "develop" }], ["early_merges", { branch: "develop" }]]);
+    // The line goes once the person chooses either value.
+    expect(await engine.changeSettings({ autoMerge: false })).toEqual({ ok: true });
+    expect(notices()).toEqual([["early_merges", { branch: "develop" }]]);
     expect(engine.record.settings.autoMerge).toBe(false);
     expect(await engine.changeSettings({ baseBranch: "release", autoMerge: true, earlyMerges: true })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
     expect(await engine.changeSettings({ earlyMerges: true, autoMerge: true })).toMatchObject({ ok: true });
@@ -72,7 +83,12 @@ describe("PRD-scoped early-merge choices", () => {
     h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
     named.push({ name: "returns-extra", mainCheckoutPath: checkout, github: "acme/returns-extra" });
     h.engine = h.reopen(); await h.engine.refreshAgents();
+    // A first choice where Kiln filled nothing in ends no permission (Kiln Start the Build Repositories AC-MERGE-02).
+    expect(h.engine.record.settings.bases["returns-extra"]).toBeUndefined();
+    expect(await h.engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
     expect(await h.engine.changeSettings({ bases: { "returns-extra": "develop" } })).toEqual({ ok: true });
+    expect(h.engine.record.settings.autoMerge).toBe(true);
+    expect(await h.engine.changeSettings({ autoMerge: false })).toEqual({ ok: true });
     // Agreed for a repository the plan then stops naming: the next check of the page drops it, so the start isn't refused over it (Kiln Follow Your Run UI AC-START-07).
     expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
     const extra = named.pop()!;

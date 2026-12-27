@@ -430,9 +430,22 @@ describe("kiln run on a PRD across repositories", () => {
         },
       },
     });
-    expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, earlyMerges: true })).toMatchObject({ status: 200 });
+    const named = (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.target!);
+    const agree = async () => expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
+    const covered = async () => (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.covered);
+    await agree();
+    // A page drawn before a folder went away can still change that repository's base, which ends both there for good (Kiln Start the Build Repositories AC-MERGE-02, AC-MERGE-03).
+    const folder = f.code.storefront!.checkout;
+    renameSync(folder, `${folder}-away`);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "trunk" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" } })).toMatchObject({ status: 200, body: { ended: [] } });
+    renameSync(`${folder}-away`, folder);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect(await covered()).toEqual([true, true, false]);
+    await agree();
     expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/returns", workspaceFolder: join(f.code["returns-api"]!.checkout, "work"), bases: { storefront: "trunk" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
-    expect((await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.covered)).toEqual([true, true, false]);
+    expect(await covered()).toEqual([true, true, false]);
     const snapshot = await snapshotOf(address, token);
     expect(snapshot.start!.checked!.passed).toBe(false);
     expect(snapshot.start!.repositories!.line).toBe("3, and 1 needs an answer");

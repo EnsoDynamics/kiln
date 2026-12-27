@@ -656,7 +656,10 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview", "steps", "phasesRun"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && !change.steps && !change.phasesRun && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.steps ?? {}), ...(change.phasesRun?.choice === undefined ? {} : { phases_run: change.phasesRun.choice }), ...(change.phasesRun?.atMost === undefined ? {} : { at_most: change.phasesRun.atMost }), ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
-    return result.ok ? c.json({ ...settingsAnswer(), ended: result.ended ?? [] }) : commandRefused(c, result);
+    if (result.ok) return c.json({ ...settingsAnswer(), ended: result.ended ?? [] });
+    const refused = commandRefused(c, result);
+    // With the tab as it is now, so a page that hasn't heard of the change asks with the current branches next time.
+    return refused.status === 409 ? c.json({ ...await refused.json() as object, settingsRows: snapshot().settingsRows }, 409) : refused;
   });
 
   /**
@@ -1390,6 +1393,11 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
     if (change.earlyMerges !== true || !Array.isArray(body.earlyMergeTargets) || !body.earlyMergeTargets.length) return "earlyMergeTargets goes with earlyMerges on, and names each repository and base branch.";
     try { change.earlyMergeTargets = body.earlyMergeTargets.map(target => normalizeMergeTarget(target)); } catch (error) { return (error as Error).message; }
   }
+  if (change.autoMerge === true || body.autoMergeTargets !== undefined) {
+    // The same for Merge automatically, which needs them: with none named, Kiln couldn't tell which branches the person saw (Kiln Start the Build Repositories AC-MERGE-02).
+    if (change.autoMerge !== true || !Array.isArray(body.autoMergeTargets)) return "autoMergeTargets goes with autoMerge on, and names each repository and base branch the question named.";
+    try { change.autoMergeTargets = body.autoMergeTargets.map(target => normalizeMergeTarget(target)); } catch (error) { return (error as Error).message; }
+  }
   if (body.bases !== undefined) {
     // The other repositories' bases, by name; the PRD's repository's is baseBranch (multi-repo technical design, "HTTP API").
     const bases = body.bases;
@@ -1401,7 +1409,7 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "earlyMergeTargets", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "earlyMergeTargets", "autoMerge", "autoMergeTargets", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }

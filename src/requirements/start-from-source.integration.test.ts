@@ -81,7 +81,7 @@ it("runs the requirements, the build, the audit and the merge on what was chosen
   const workspace = join(dirname(h.engine.worktreePath), "chosen", "acme-shop");
   for (const change of [
     { waitAtEarlyReview: false }, { auditLoops: { deliveryLimit: 1 } }, { auditLoops: { testLimit: 0 } }, { phasesRun: { choice: "in_parallel", atMost: 2 } }, { steps: { refactorPass: false } },
-    { autoMerge: true }, { resumeAfterUsageLimit: false }, { keepAwake: false }, { featureBranch: branch }, { worktreePath: workspace },
+    { autoMerge: true, autoMergeTargets: h.engine.mergeBranches().map(one => one.target!) }, { resumeAfterUsageLimit: false }, { keepAwake: false }, { featureBranch: branch }, { worktreePath: workspace },
     { earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) },
   ]) expect([change, (await press("/api/settings", change)).status]).toEqual([change, 200]);
   // The card sums up what was chosen: every kind of work here differs from Kiln's own defaults (AC-START-04).

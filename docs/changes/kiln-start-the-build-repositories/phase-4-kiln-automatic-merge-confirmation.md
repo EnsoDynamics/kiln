@@ -1,5 +1,7 @@
 # Phase 4: Confirm automatic merging into the chosen branches
 
+**Closed:** 2026-12-27
+
 **Added by delivery audit:** 2026-12-27, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md
 **Technical design:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md — “Permissions to Merge” and “HTTP”

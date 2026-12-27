@@ -51,6 +51,13 @@ const feedbackSession = (message: string, marks: { working: string; go: string }
   { touch: marks.working }, { waitForFile: marks.go }, ...Object.entries(phases).map(([id, repositories]) => ({ write: { path: phaseFile(Number(id)), content: phaseDoc(Number(id), repositories) } })),
   { write: { path: review, content: `<h1>Final after ${message}</h1>` } }, { commit: message }, report([message]), { exit: 0 }] });
 
+/** What a session says when the requirements go on after it, with the milestones reached so far. */
+const goesOn = (next: string, milestones: string[], messages: string[] = []) => ({ result: "```kiln-report\n" + JSON.stringify({
+  kilnReport: 1, ran: [{ skill: "phase-split", title: "phase-split" }], finished: true, next: { kind: "requirements", skill: next, title: next, reaches: [] },
+  milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir,
+  ...(messages.length ? { messages: messages.map(id => ({ id, outcome: "worked_in" })), changes: ["The plan is cut again."] } : {}),
+}) + "\n```" });
+
 /** A repository on GitHub with `develop` and `main`, checked out beside the PRD's when `beside`. */
 function repository(name: string, beside = true) {
   const origin = createGithubOrigin(h.sandbox, "acme", name);
@@ -233,8 +240,14 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   let post = await serve();
   await checked();
   // Kiln checks after a choice, and says so while Start the build waits (AC-HOLD-04).
+  const targets = () => h.engine.mergeBranches().map(one => one.target!);
+  const before = targets();
   writeFileSync(gate, "");
   expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200 });
+  // The merge questions name it from that moment, and a Yes to the question from before the change saves nothing (AC-MERGE-01, AC-MERGE-02).
+  expect([before, targets()].map(asked => asked.map(one => one.baseBranch))).toEqual([["develop", "develop"], ["develop", "main"]]);
+  const outdated = async (named: typeof before) => { expect(await post("settings", { autoMerge: true, autoMergeTargets: named })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("Nothing was saved"), settingsRows: { mergeBranches: targets().map(target => ({ target })) } } }); expect(h.engine.record.settings.autoMerge).not.toBe(true); };
+  await outdated(before);
   expect([card().repositories, card().holds.map(hold => hold.waiting)]).toEqual([{ line: "Checking 2 repositories…", checking: true }, [true]]);
   expect(await post("build/start")).toMatchObject({ status: 409, body: { reason: "Kiln is still checking the repositories." } });
   rmSync(gate);
@@ -248,8 +261,8 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect((await post("start/check")).status).toBe(200);
   expect([holds(), row("notifications").baseBranch]).toEqual([[], "main"]);
 
-  const all = h.engine.mergeBranches().map(one => one.target!);
-  expect(await h.engine.changeSettings({ autoMerge: true, earlyMerges: true, earlyMergeTargets: all })).toMatchObject({ ok: true });
+  const all = targets();
+  expect(await post("settings", { autoMerge: true, autoMergeTargets: all, earlyMerges: true, earlyMergeTargets: all })).toMatchObject({ status: 200 });
   // While feedback is worked in, a base branch can still be chosen, from the repositories already listed, whatever the plan holds meanwhile.
   expect((await post("feedback", { text: "Cover the labs repository too.", startBuild: true })).status).toBe(202);
   await waitFor(() => existsSync(first.working));
@@ -258,10 +271,11 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect(await post("settings", { bases: { notifications: "develop" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
   await checked();
   expect(h.engine.mergeBranches().map(one => one.covered)).toEqual([true, false]);
+  await outdated(all);
   expect([snapshot().repositories.map(one => [one.name, one.baseBranch]), card().waits?.queued]).toEqual([[["acme-shop", "develop"], ["notifications", "develop"]], true]);
   expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200 });
   await checked();
-  expect(await h.engine.changeSettings({ autoMerge: true })).toMatchObject({ ok: true });
+  expect(await post("settings", { autoMerge: true, autoMergeTargets: targets() })).toMatchObject({ status: 200 });
   rmSync(half);
   writeFileSync(gate, "");
   writeFileSync(first.go, "");
@@ -269,12 +283,12 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   await waitFor(() => h.engine.settingUp, 30_000);
   expect(await post("settings", { bases: { notifications: "develop" } })).toMatchObject({ status: 409 });
   expect((await post("feedback", { text: "And one more." })).status).toBe(409);
-  const before = opened;
+  const reviews = opened;
   rmSync(gate);
   await h.engine.settled();
   // It can't start: the review opens again and says why, the repository the feedback added first (AC-PLAN-02).
   const why = "Your feedback is in, and the plan now changes loyalty-api too. Kiln needs to know where it is first.";
-  expect([h.engine.reviewStop, opened - before, card().refused, holds()]).toEqual(["final", 1, why, [["loyalty-api", "Tell Kiln where acme/loyalty-api is, or clone it."]]]);
+  expect([h.engine.reviewStop, opened - reviews, card().refused, holds()]).toEqual(["final", 1, why, [["loyalty-api", "Tell Kiln where acme/loyalty-api is, or clone it."]]]);
   expect(h.engine.record.settings.autoMerge).toBe(true);
   expect(h.engine.mergeBranches().map(one => one.covered)).toEqual([true, false, false, false]);
   // The one with the same short name takes nothing from the one whose base branch was chosen (AC-PLAN-01).
@@ -307,6 +321,8 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect([row("loyalty-api").located, holds(), card().refused, h.engine.record.requirements!.finalBuildNeeds]).toEqual(["answer", [], undefined, undefined]);
   expect((await post("repository-location/change", { repository: "acme/loyalty-api" })).status).toBe(200);
   expect([holds(), row("loyalty-api").question!.clone]).toEqual([[["loyalty-api", expect.stringMatching(/^(Tell Kiln where|Choose which checkout of) acme\/loyalty-api/)]], undefined]);
+  // Meanwhile the merge questions still name it at its base branch (AC-MERGE-01).
+  expect(targets().map(one => one.baseBranch)).toEqual(["develop", "main", "develop", "develop"]);
   expect((await post("start/check")).status).toBe(200);
   expect(holds()).toEqual([]);
 
@@ -331,6 +347,38 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   await h.engine.settled();
   await checked();
   expect([h.engine.reviewStop, listed()]).toEqual(["final", [["acme-shop", "develop", ["1"]], ["notifications", "main", ["1", "2"]], ["loyalty-api", "develop", ["2"]]]]);
+}, 120_000);
+
+it("names each repository at the base branch chosen while feedback sends the work back to an earlier stage and the review is made again (AC-MERGE-01)", async () => {
+  const marks = signals(); const [stage, making] = [marks("stage"), marks("making")];
+  await atFinalReview([requirements("acme-shop, notifications"),
+    { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: `${PRD}\nNeeds another look.\n` } }, { commit: "m-1" }, goesOn("phase-split", ["prd_refined", "design_ready"], ["m-1"]), { exit: 0 }] },
+    { actions: [{ touch: stage.working }, { waitForFile: stage.go }, goesOn("stakeholder-review-package", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
+    { actions: [{ touch: making.working }, { waitForFile: making.go }, { exit: 0 }] },
+  ], {}, () => { repository("notifications"); });
+  let post = await serve();
+  await checked();
+  expect(await post("settings", { bases: { notifications: "main" } })).toMatchObject({ status: 200 });
+  await checked();
+  const asked = h.engine.mergeBranches().map(one => one.target!);
+  expect(asked.map(one => one.baseBranch)).toEqual(["develop", "main"]);
+  expect((await post("feedback", { text: "Cut the plan again." })).status).toBe(202);
+  for (const { working, go } of [stage, making]) {
+    await waitFor(() => existsSync(working), 30_000);
+    await waitFor(() => h.engine.atReview() === undefined);
+    // The plan being read again changes nothing about them, so the question never leaves one out.
+    expect(h.engine.mergeBranches().map(one => one.target)).toEqual(asked);
+    writeFileSync(go, "");
+  }
+  // Opened again while no finished plan stands, Kiln still names them all, so a Yes that names one of them turns nothing on.
+  await h.engine.settled();
+  const { standing } = h.engine.record.requirements!;
+  if (standing && "milestones" in standing) standing.milestones = standing.milestones.filter(one => one.name !== "requirements_finished");
+  (h.engine as unknown as { save(): void }).save();
+  await server!.close(); h.reopenFromDisk(); post = await serve();
+  expect([h.engine.plannedPhases, h.engine.mergeBranches().map(one => one.target)]).toEqual([undefined, asked]);
+  expect(await post("settings", { autoMerge: true, autoMergeTargets: asked.slice(0, 1) })).toMatchObject({ status: 409 });
+  expect(await post("settings", { autoMerge: true, autoMergeTargets: asked })).toMatchObject({ status: 200 });
 }, 120_000);
 
 it("on an existing branch, never calls its name taken elsewhere, and takes a base branch chosen just after Kiln is opened again during feedback", async () => {

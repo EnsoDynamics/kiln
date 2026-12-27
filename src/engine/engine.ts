@@ -365,8 +365,8 @@ const SESSION_RUNNING = "A session for this PRD is running.";
 const KILN_BUSY = "Kiln is checking or starting work. Try again when it has finished.";
 
 /** A settings change: the record's settings, and the optional steps that change, each true for on (Kiln Optional Implementation Steps, "Interfaces"). */
-/** `earlyMerges`: Allow early merges (Kiln Development Deployments AC-PERMIT-04), with the repository branches its question named, or without them for every one known (Kiln Follow Your Run UI AC-SETTINGS-04). */
-export type SettingsChange = Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; steps?: Partial<Record<OptionalStep, boolean>>; earlyMerges?: boolean; earlyMergeTargets?: MergeTarget[] };
+/** `earlyMerges`: Allow early merges (Kiln Development Deployments AC-PERMIT-04), with the repository branches its question named, or without them for every one known (Kiln Follow Your Run UI AC-SETTINGS-04). `autoMergeTargets`: those the question for Merge automatically named, which must still be the ones the PRD merges into (Kiln Start the Build Repositories AC-MERGE-02). */
+export type SettingsChange = Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; steps?: Partial<Record<OptionalStep, boolean>>; earlyMerges?: boolean; earlyMergeTargets?: MergeTarget[]; autoMergeTargets?: MergeTarget[] };
 const PLANNED_PREFLIGHT = { key: PLANNED_PREFLIGHT_KEY, row: "the preflight" };
 /** A repository the plan names, for the merge questions: `baseBranch` is empty while Kiln can't read it. With a `shortName` its label is worked out among all the questions name; `unread` is the checkout whose origin didn't answer, read again until it does. */
 interface NamedBase { label: string; shortName?: string; github: string; baseBranch: string; unread?: string }
@@ -8636,6 +8636,12 @@ export class Engine {
   private processRan(key: string): boolean { return this.presentSessionIds(key).some(id => this.sessionSummary(key, id)?.ran); }
 
   private async applySettings(change: SettingsChange, loops?: Partial<AuditLoopSettings>, steps?: Partial<Record<OptionalStep, boolean>>): Promise<CommandResult> {
+    // Judged on the bases as they are now, with nothing awaited before the save, so a question another tab still shows agrees to nothing new.
+    if (change.autoMergeTargets) {
+      const { autoMergeTargets, ...rest } = change;
+      if (change.autoMerge && !this.areMergeBranches(autoMergeTargets)) return refuse(MERGE_BRANCHES_CHANGED);
+      change = rest;
+    }
     // A first change keeps the whole tab as it is now, so the saved settings it still follows are read first (Kiln Follow Your Run UI AC-DEFAULTS-03).
     this.settingsTab.follow();
     let pendingLoops: AuditLoopSettings | undefined; let pendingSteps: OptionalStep[] | undefined;
@@ -8773,9 +8779,10 @@ export class Engine {
     };
     if (change.baseBranch !== undefined) add(repository.github, settings.baseBranch, change.baseBranch);
     for (const [name, branch] of Object.entries(change.bases ?? {})) {
+      // A page drawn before Kiln asked about a repository's checkout, or lost its folder, can still change its base; one with no address goes by its name.
       const address = this.buildStage ? this.reviewRepositories.rows.find(row => row.name === name)?.addressPath
-        : this.plannedRepositories.find(one => one.name === name)?.github;
-      if (address) add(address, settings.bases[name], branch);
+        : this.plannedRepositories.find(one => one.name === name)?.github ?? this.locatingRepositories.find(row => row.name === name)?.addressPath;
+      add(address ?? name, settings.bases[name], branch);
     }
     return changed;
   }
@@ -8783,13 +8790,15 @@ export class Engine {
   private endMergePermissions(changes: NonNullable<PrdRecord["autoMergeEndedBy"]>[]): string[] {
     const ended = new Set<string>();
     const record = this.record;
+    // A repository known only by name, its folder gone, had the permission for one Kiln no longer lists.
+    const listed = new Set(this.mergeBranches().flatMap(branch => branch.target ? [branch.target.repository] : []));
     for (const change of changes) {
       if (record.settings.autoMerge || record.autoMergeEndedBy) {
         if (record.settings.autoMerge) ended.add("merge_automatically");
         record.settings.autoMerge = false;
         record.autoMergeEndedBy = change;
       }
-      if (this.withdrawEarlyMerges(target => target.repository === `github.com/${change.address}`.toLowerCase())) {
+      if (this.withdrawEarlyMerges(target => change.address.includes("/") ? target.repository === `github.com/${change.address}`.toLowerCase() : !listed.has(target.repository))) {
         ended.add("early_merges");
         record.earlyMergesEndedBy = change;
       } else if (record.earlyMergesEndedBy) record.earlyMergesEndedBy = change;
@@ -8898,6 +8907,13 @@ export class Engine {
     return named.length > 0 && named.every(target => known.has(authorizationTargetKey(target)));
   }
 
+  /** Whether a question for Merge automatically that named these is still the one Kiln would ask: they are all the branches the PRD now merges into, and no others. None, while Kiln can read none. */
+  private areMergeBranches(named: MergeTarget[]): boolean {
+    const now = new Set(this.mergeBranches().flatMap(branch => branch.target ? [authorizationTargetKey(branch.target)] : []));
+    const agreed = new Set(named.map(authorizationTargetKey));
+    return agreed.size === now.size && [...agreed].every(key => now.has(key));
+  }
+
   /**
    * Before Start, a permission for a base branch the PRD no longer merges into goes, and the switch with the last of
    * them, so the start is never refused over one the card doesn't show (Kiln Follow Your Run UI AC-START-07). Nothing
@@ -8950,7 +8966,9 @@ export class Engine {
           const label = row.shortName === undefined ? row.label : among(row.shortName, row.github);
           if (seen.some(github => sameAddressPath(github, row.github)) || listed.some(one => one.label === label)) continue;
           seen.push(row.github);
-          listed.push({ ...branch(label, row.github, row.baseBranch, false), ...(building ? { automaticOnly: true as const } : {}) });
+          // One the person chose a base for at an earlier final review keeps it while the requirements go on.
+          const chosen = this.requirementsOpen ? this.reviewRepositories.chosenBase(row.github) : undefined;
+          listed.push({ ...branch(label, row.github, chosen ?? row.baseBranch, false), ...(building ? { automaticOnly: true as const } : {}) });
         }
       };
       more(this.namedNotSetUp, !this.requirementsOpen);
@@ -8959,8 +8977,10 @@ export class Engine {
     }
     const existing = this.startPreview?.from === "existing" && this.startChoice.from === "existing" ? this.startPreview : undefined;
     return [
-      ...this.plannedRepositories.map(repo => branch(this.labelOf(repo.name), repo.github, existing?.repositories.find(one => one.name === repo.name)?.baseBranch ?? baseFor(repo, record.settings, this.workspaceFixed), false)),
-      ...this.locatingRepositories.map(row => branch(labelAmong({ shortName: row.shortName, addressPath: row.addressPath }, this.labelSet()), row.addressPath, "", false)),
+      // The saved base comes first: a preview is read again only after a choice, and names the old one until then.
+      ...this.plannedRepositories.map(repo => branch(this.labelOf(repo.name), repo.github, baseFor(repo, record.settings, this.workspaceFixed) || (existing?.repositories.find(one => one.name === repo.name)?.baseBranch ?? ""), false)),
+      // One whose checkout is being changed keeps its saved base; one never found has none.
+      ...this.locatingRepositories.map(row => branch(labelAmong({ shortName: row.shortName, addressPath: row.addressPath }, this.labelSet()), row.addressPath, record.settings.bases[row.name] ?? "", false)),
       ...(existing ? existing.unusable ?? [] : this.unusableRepositories).map(name => branch(name, name, "", false)),
     ];
   }
@@ -8992,7 +9012,7 @@ export class Engine {
   private lookUpNamedLater(): void {
     clearTimeout(this.namedBaseTimer);
     if (this.closed) return;
-    this.namedBaseTimer = setTimeout(() => { this.namedReadFrom = "[]"; this.followNamedRepositories(); }, NAMED_BASE_RETRY_MS);
+    this.namedBaseTimer = setTimeout(() => { this.namedReadFrom = undefined; this.followNamedRepositories(); }, NAMED_BASE_RETRY_MS);
     this.namedBaseTimer.unref();
   }
   private async readUnreadBases(): Promise<void> {
@@ -9027,8 +9047,8 @@ export class Engine {
     return record.plan.filter(phase => open.some(leaf => leaf.id === phase.id || isAncestorOf(phase.id, leaf.id))).map(phase => ({ fileName: phase.file, repositories: phase.repositories }));
   }
 
-  /** What {@link namedNotSetUp} was last read from, so a change that leaves the plan's names alone reads nothing. */
-  private namedReadFrom = "[]";
+  /** What {@link namedNotSetUp} was last read from, so a change that leaves the plan's names alone reads nothing; undefined before the first read. */
+  private namedReadFrom: string | undefined;
   /** Reads the plan's names again whenever the plan, or what is set up, changes, a restart included (Kiln Follow Your Run UI AC-SETTINGS-04). */
   private followNamedRepositories(): void {
     if (this.closed || this.buildStage) return;
@@ -9039,12 +9059,23 @@ export class Engine {
     if (from === this.namedReadFrom) return;
     this.namedReadFrom = from;
     const names = planNames(phases ?? [], this.paths.repositoryName);
-    if (!phases || !names.length) { this.namedNotSetUp = []; return; }
+    if (!phases || !names.length) {
+      // Feedback that sent the work back to an earlier stage leaves no finished plan, so those the final review listed stand until there is one (Kiln Start the Build Repositories AC-MERGE-01).
+      const reviewed = !phases && this.requirementsOpen ? this.record.requirements!.repositories ?? [] : [];
+      this.namedNotSetUp = reviewed.length ? this.notSetUp(unreadRepositories(this.record.repositories, reviewed, this.reviewRepositories.chosenBase)) : [];
+      return;
+    }
     void resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, say: line => this.repositoryLine(line) })
       .then(result => this.readNamedNotSetUp(result.named, result.unusable, from))
       // Where they can't be looked up, the questions still name them, without a base.
       .catch(() => { if (from === this.namedReadFrom) { this.namedNotSetUp = names.map(({ name }) => ({ label: name, github: name, baseBranch: "" })); this.lookUpNamedLater(); } })
       .then(() => this.changed());
+  }
+
+  /** The final review's rows not set up yet, as the merge questions name them. */
+  private notSetUp(rows: readonly ReviewRepository[]): NamedBase[] {
+    return rows.filter(row => !row.setUp).map((row): NamedBase => row.addressPath === undefined ? { label: row.label, github: row.label, baseBranch: "" }
+      : { label: shortNameOf(row), shortName: shortNameOf(row), github: row.addressPath, baseBranch: row.baseBranch });
   }
 
   /** Each repository the offered new phases use that this run hasn't set up, with the base the offer read. */
@@ -13249,8 +13280,7 @@ export class Engine {
           if (this.withdrawEarlyMerges(target => !present.has(target.repository))) this.save();
         }
         this.reviewRepositories.take(rows ?? [], input.reached.kept);
-        this.namedNotSetUp = (rows ?? []).filter(row => !row.setUp).map((row): NamedBase => row.addressPath === undefined ? { label: row.label, github: row.label, baseBranch: "" }
-          : { label: shortNameOf(row), shortName: shortNameOf(row), github: row.addressPath, baseBranch: row.baseBranch });
+        this.namedNotSetUp = this.notSetUp(rows ?? []);
         this.readUnreadBasesLater();
       } else if (reached && !ownRows) this.namedNotSetUp = reached.unusable.map(name => ({ label: name, github: name, baseBranch: "" }));
       this.readMissingBilling();
