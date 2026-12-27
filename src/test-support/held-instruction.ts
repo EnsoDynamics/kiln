@@ -8,7 +8,7 @@ import { validateInstruction, type Receipt } from "../control/commands.js";
 import type { Engine } from "../engine/engine.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { readPrdRecord, writePrdRecord, type PrdRecord } from "../state/records.js";
-import type { Harness } from "./engine-harness.js";
+import { waitFor, type Harness } from "./engine-harness.js";
 import { saidWorking } from "./working-marks.js";
 
 let count = 0;
@@ -21,6 +21,8 @@ let count = 0;
  *   const held = await holdInstruction(h.engine, h.stateDirectory);  // the person's change of the Audits model
  */
 export async function holdInstruction(engine: Engine, stateDirectory: string, { action = "model", inputs = { audits: true, use_default: true }, origin = "command_line", fixed = false }: { action?: string; inputs?: Record<string, unknown>; origin?: InstructionOrigin; fixed?: boolean } = {}): Promise<Receipt> {
+  // A session can reach its script's gate before Kiln has settled its launch, which refuses any other instruction meanwhile.
+  await waitFor(() => !engine.commands.writing);
   const command_id = `held-${++count}`;
   const answer = engine.commands.submit({ command_id, execution_id: engine.record.executionId!, status_token: engine.controlView().token, action, inputs }, "caller", false, origin);
   expect(answer.ok, JSON.stringify(answer)).toBe(true);

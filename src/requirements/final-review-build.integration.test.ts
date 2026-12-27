@@ -16,13 +16,10 @@ import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { reviewFacts, reviewText } from "../control/review-repositories.js";
 import { discardResetState, freshResetRecord } from "../engine/reset.js";
 import { EXIT_HOLD_HOME_REASON } from "../engine/engine.js";
-import { runFacts } from "../engine/run-facts.js";
-import { withRunView } from "../engine/run-view.js";
-import { buildSnapshot } from "../engine/snapshot.js";
 import { displayPath } from "../engine/worktree-setup.js";
-import { startLocalServer, type LocalServer } from "../server/local-server.js";
-import { createHarness, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { ASSUMPTIONS, DESIGN, PRD } from "../test-support/fixture-documents.js";
+import { waitFor, type ScenarioSession } from "../test-support/engine-harness.js";
+import { atFinalReview, BRANCH, card, checked, closeServer, dir, endedBy, endFinalReview, feedbackSession, folder, goesOn, h, holds, phaseDoc, phaseFile, repository, requirements, review, row, serve, server, signals, snapshot, worktree } from "../test-support/final-review.js";
+import { PRD } from "../test-support/fixture-documents.js";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { boundPort } from "../test-support/os-ports.js";
@@ -30,76 +27,7 @@ import { runInTerminal, terminalShells } from "../test-support/terminal.js";
 
 let chrome: Awaited<ReturnType<typeof launchChrome>> | undefined;
 afterAll(async () => { await chrome?.close(); });
-let h: Harness;
-let server: LocalServer | undefined;
-afterEach(async () => { await server?.close(); server = undefined; await h?.cleanup(); });
-
-const folder = "count-boxes";
-const dir = `docs/prds/${folder}`;
-const BRANCH = `feature/${folder}`;
-const review = `${dir}/${folder}-stakeholder-review.html`;
-const phaseFile = (id: number) => `${dir}/phase-${id}-part.md`;
-const phaseDoc = (id: number, repositories?: string) => `# Phase ${id}: Part ${id}\n${repositories ? `\n**Repositories:** ${repositories}\n` : ""}\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${id === 1 ? "None" : id - 1}\n`;
-const report = (messages: string[] = [], by = "this_session") => ({ result: "```kiln-report\n" + JSON.stringify({
-  kilnReport: 1, ran: [{ skill: "phase-split", title: "phase-split" }], finished: true, next: { kind: "build", skill: "build", title: "build", reaches: [] },
-  milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"].map(name => ({ name, by })), prdDirectory: dir,
-  ...(messages.length ? { messages: messages.map(id => ({ id, outcome: "worked_in" })), changes: ["The plan's repositories."] } : {}),
-}) + "\n```" });
-/** One session that writes everything up to the final review, over the repositories each phase names. */
-const requirements = (...phases: (string | undefined)[]): ScenarioSession => ({ actions: [
-  { write: { path: `${dir}/${folder}-prd.md`, content: PRD } }, { write: { path: `${dir}/technical-design.md`, content: DESIGN } }, { write: { path: `${dir}/${folder}-assumptions.md`, content: ASSUMPTIONS } },
-  ...phases.map((repositories, at) => ({ write: { path: phaseFile(at + 1), content: phaseDoc(at + 1, repositories) } })),
-  { write: { path: review, content: "<h1>Final</h1>" } }, { commit: "requirements" }, report(), { exit: 0 }] });
-/** Feedback worked in: the phases' repositories as it leaves them, once `go` is there. */
-const feedbackSession = (message: string, marks: { working: string; go: string }, phases: Record<number, string>, by?: string): ScenarioSession => ({ actions: [
-  { touch: marks.working }, { waitForFile: marks.go }, ...Object.entries(phases).map(([id, repositories]) => ({ write: { path: phaseFile(Number(id)), content: phaseDoc(Number(id), repositories) } })),
-  { write: { path: review, content: `<h1>Final after ${message}</h1>` } }, { commit: message }, report([message], by), { exit: 0 }] });
-
-/** What a session says when the requirements go on after it, with the milestones reached so far. */
-const goesOn = (next: string, milestones: string[], messages: string[] = []) => ({ result: "```kiln-report\n" + JSON.stringify({
-  kilnReport: 1, ran: [{ skill: "phase-split", title: "phase-split" }], finished: true, next: { kind: "requirements", skill: next, title: next, reaches: [] },
-  milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir,
-  ...(messages.length ? { messages: messages.map(id => ({ id, outcome: "worked_in" })), changes: ["The plan is cut again."] } : {}),
-}) + "\n```" });
-
-/** A repository on GitHub with `develop` and `main`, checked out beside the PRD's when `beside`. */
-function repository(name: string, beside = true, owner = "acme") {
-  const origin = createGithubOrigin(h.sandbox, owner, name);
-  const checkout = createRepository(h.sandbox, !beside ? `.seed/${name}` : owner === "acme" ? name : `${owner}-${name}`, origin.url);
-  git(h.sandbox, checkout, "commit", "-q", "--allow-empty", "-m", "released"); git(h.sandbox, checkout, "push", "-q", "origin", "develop:refs/heads/main");
-  git(h.sandbox, checkout, "reset", "-q", "--hard", "HEAD~"); git(h.sandbox, checkout, "push", "-q", "origin", "develop");
-  if (!beside) rmSync(join(h.sandbox.root, ".seed"), { recursive: true });
-  return { bare: origin.bare, checkout, git: (...args: string[]) => git(h.sandbox, checkout, ...args).trim(), onOrigin: (branch: string) => git(h.sandbox, origin.bare, "rev-parse", branch).trim() };
-}
-/** A run at its final review, its repositories on GitHub, the search confined to the sandbox. */
-async function atFinalReview(sessions: ScenarioSession[], options: Parameters<typeof createHarness>[0] extends infer O ? Partial<O> : never, beside: () => void | Promise<void>) {
-  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions, ...options });
-  const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
-  git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
-  git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
-  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
-  h.env.HOME = h.sandbox.root; h.env.USERPROFILE = h.sandbox.root;
-  await beside();
-  expect(await h.engine.start()).toMatchObject({ ok: true });
-  await h.engine.settled();
-  expect(h.engine.reviewStop).toBe("final");
-}
-async function serve() {
-  server = await startLocalServer({ engine: h.engine, port: 0, folderName: folder, featureName: folder, token: h.engine.record.token });
-  const origin = `http://127.0.0.1:${boundPort(server.address)}`;
-  return async (path: string, body: unknown = {}) => {
-    const response = await fetch(`${origin}/api/${path}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": h.engine.record.token, "X-Kiln-Status": h.engine.controlView().token, "X-Kiln-Command-Id": randomUUID(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-}
-const snapshot = () => { const built = buildSnapshot(h.engine); return withRunView(built, runFacts(h.engine, built, { includeTiming: false })); };
-const row = (name: string) => snapshot().repositories.find(one => one.name === name)!;
-const card = () => snapshot().start!;
-const holds = () => card().holds.filter(hold => hold.repository !== undefined).map(hold => [hold.repository, hold.text]);
-const checked = () => waitFor(() => h.engine.checkingRepositories === undefined);
-const endedBy = (key = "pull_request") => snapshot().settingsRows.rows.find(one => one.key === key)!.endedBy;
-const worktree = (name: string) => join(h.engine.worktreePath, "..", name);
-const signals = () => { const at = mkdtempSync(join(tmpdir(), "kiln-final-build-")); onTestFinished(() => rmSync(at, { recursive: true, force: true })); return (name: string) => ({ working: join(at, `${name}-working`), go: join(at, `${name}-go`) }); };
+afterEach(endFinalReview);
 
 it("says what each repository needs, takes every answer on the page, and builds from the base branches chosen, to a pull request into each", async () => {
   const landing = (name: string) => [{ write: { repository: name, path: "src/count.ts", content: "count\n" } }, { commit: "feat: count", repository: name }, { push: true, repository: name }];
@@ -831,6 +759,12 @@ it("on an existing branch, never calls its name taken elsewhere, and takes a bas
   expect(h.engine.record.settings.bases).toEqual({ notifications: "main" });
   // A branch that shares nothing with its base is settled by choosing another, also while feedback is worked in (AC-CLI-01).
   await checked();
+  // The offer to bring the branch up to date stands while feedback is worked in too, and can be ticked and unticked (AC-SETUP-04).
+  expect(snapshot().requirements!.start!.catchUp!.repositories).toEqual([{ name: "notifications", label: "notifications", branch: BRANCH, base: "main", behind: 1 }]);
+  for (const bringUpToDate of [true, false]) {
+    expect(await post("settings", { start: { from: "existing", bringUpToDate } })).toMatchObject({ status: 200 });
+    expect([snapshot().requirements!.start!.bringUpToDate, h.engine.record.start!.bringUpToDate]).toEqual([bringUpToDate, bringUpToDate]);
+  }
   const shared = notifications.git("rev-parse", BRANCH);
   const alone = (at: string) => { notifications.git("update-ref", `refs/heads/${BRANCH}`, at); notifications.git("push", "-qf", "origin", BRANCH); };
   alone(notifications.git("commit-tree", `${shared}^{tree}`, "-m", "alone"));
@@ -925,7 +859,7 @@ it("keeps the list and its phases while feedback is worked in, though Kiln was o
 
 it("adopts dirty worktrees, starts absent and remote branches and pauses on a change even through a background check", async () => {
   let local!: ReturnType<typeof repository>, outside!: string;
-  await atFinalReview([requirements("acme-shop, local, remote, dirty, fresh"), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
+  await atFinalReview([requirements("acme-shop, local, remote, dirty, fresh, both"), { actions: [{ result: "Working." }, { exit: 0 }] }], {}, async () => {
     git(h.sandbox, h.repository, "branch", BRANCH, "develop");
     local = repository("local");
     local.git("branch", BRANCH);
@@ -935,6 +869,7 @@ it("adopts dirty worktrees, starts absent and remote branches and pauses on a ch
     dirty.git("worktree", "add", "-q", "-b", BRANCH, outside);
     writeFileSync(join(outside, "mine"), "unfinished");
     repository("fresh");
+    const both = repository("both"); both.git("branch", BRANCH); both.git("push", "-q", "origin", BRANCH);
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toMatchObject({ ok: true });
     expect(await h.engine.changeSettings({ featureBranch: BRANCH })).toMatchObject({ ok: true });
   });
@@ -944,6 +879,9 @@ it("adopts dirty worktrees, starts absent and remote branches and pauses on a ch
   await checked();
   expect(holds()).toEqual([]);
   expect(snapshot().requirements!.start).toMatchObject({ catchUp: { repositories: [{ name: "remote" }] }, bringUpToDate: true });
+  // Where the branch is in each one not set up yet: its checkout, origin or both, the worktree that has it open, or nowhere yet.
+  expect(h.engine.reviewRepositories.preview!.repositories.filter(one => one.name !== "acme-shop").map(one => [one.name, one.hasBranch, one.tipFrom, one.originTip !== undefined, one.worktree?.path])).toEqual([
+    ["local", true, "local", false, undefined], ["remote", true, "origin", true, undefined], ["dirty", true, "local", false, outside], ["fresh", false, undefined, false, undefined], ["both", true, "local", true, undefined]]);
   const token = h.engine.controlView().token;
   chrome ??= await launchChrome();
   const settings = await chrome.open(server!.address);
@@ -1329,7 +1267,7 @@ it("settles the final review from the terminal, keeps the other grants, and repo
   writeFileSync(feedback.go, "");
   await h.engine.settled();
   await checked();
-  await server!.close(); server = undefined; rmSync(lock);
+  await closeServer(); rmSync(lock);
   expect((await status()).review_repositories.repositories[1]).toMatchObject({ address_path: "acme/api", phases: ["1"], base_branch: "main", needs: null });
   // A missing folder has no saved address. The plan still identifies it while the controller is closed.
   writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop, missing"));

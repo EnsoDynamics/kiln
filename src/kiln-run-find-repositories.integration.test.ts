@@ -358,12 +358,17 @@ describe("kiln run on a plan that names repositories by their address path", () 
     let address = await kiln.address;
     let token = await tokenOf(address);
     await checksSettled(address, token);
+    // The start card's line, counted from the base branches chosen (AC-CARD-01).
+    const line = async () => (await snapshotOf(address, token)).start!.repositories!.line;
     const shown = async () => { const now = await snapshotOf(address, token); return { rows: now.repositories.map((row) => [row.label, row.baseBranch]), merges: now.settingsRows.mergeBranches.map((one) => [one.label, one.target?.baseBranch]) }; };
     const check = async () => { expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200); await checksSettled(address, token); return shown(); };
+    await check();
+    expect(await line()).toBe("Both start from develop");
     expect(await api(address, token, "POST", "/api/settings", { bases: { billing: "main" } })).toMatchObject({ status: 200 });
     await checksSettled(address, token);
     const alone = [["product", "develop"], ["billing", "main"]];
     expect(await shown()).toEqual({ rows: alone, merges: alone });
+    expect(await line()).toBe("1 from develop, 1 from main");
     // What the person agrees to is for these, and stays with each whatever it comes to be called; no other gains it.
     const named = (await snapshotOf(address, token)).settingsRows.mergeBranches.map((one) => one.target!);
     expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
@@ -377,6 +382,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     git(f.sandbox, f.product, "commit", "-qam", "name billing"); git(f.sandbox, f.product, "push", "-q", "origin", "develop");
     const both = [["product", "develop"], ["acme-labs/billing", "main"], ["acme/billing", "develop"]];
     expect(await check()).toEqual({ rows: both, merges: both });
+    expect(await line()).toBe("2 from develop, 1 from main");
     expect(await covered()).toEqual(agreed);
     // Asked about, once its checkout can't be found, it is still told apart at its base branch.
     const hidden = join(f.home, "code", "acme-labs", ".billing");
@@ -411,6 +417,13 @@ describe("kiln run on a plan that names repositories by their address path", () 
     git(f.sandbox, f.product, "branch", "feature/by-hand"); git(f.sandbox, f.product, "push", "-q", "origin", "feature/by-hand");
     const begin = async (from: "new" | "existing", featureBranch: string) => { expect(await api(address, token, "POST", "/api/settings", { featureBranch, start: { from, bringUpToDate: false } })).toMatchObject({ status: 200 }); };
     await begin("existing", "feature/by-hand");
+    expect(await check()).toEqual({ rows: both, merges: both });
+    expect(await line()).toBe("2 into develop, 1 into main");
+    const chosen = (await snapshotOf(address, token)).repositories.find((row) => row.label === "acme-labs/billing")!.name;
+    const choose = async (base: string) => { expect(await api(address, token, "POST", "/api/settings", { bases: { [chosen]: base } })).toMatchObject({ status: 200 }); await checksSettled(address, token); };
+    await choose("develop");
+    expect(await line()).toBe("All 3 merge into develop");
+    await choose("main");
     expect(await check()).toEqual({ rows: both, merges: both });
 
     // Opened again once the checkout's plan names only one of them, its base branch is still the one chosen, before the branch is read too.

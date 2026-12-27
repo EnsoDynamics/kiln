@@ -432,6 +432,10 @@ describe("kiln run on a PRD across repositories", () => {
         },
       },
     });
+    // The card says it once, at its own field: no repository needs anything, and the line doesn't count it (Kiln Start the Build Repositories AC-SAME-01).
+    const taken = await snapshotOf(address, token);
+    expect([taken.start!.repositories!.line, taken.repositories.map((row) => row.needs)]).toEqual(["All 3 start from develop", [[], [], []]]);
+    expect(taken.start!.holds.filter((hold) => hold.repository !== undefined || hold.text.includes("already exists"))).toEqual([expect.objectContaining({ text: expect.stringMatching(/^Feature branch: That branch already exists in returns-api and storefront/) })]);
     const named = (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.target!);
     const agree = async () => expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
     const covered = async () => (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.covered);
@@ -483,6 +487,25 @@ describe("kiln run on a PRD across repositories", () => {
     const record = recordOf(f);
     expect(record.startedAt).toBeUndefined();
     expect(record.repositories).toEqual([]);
+    kiln.signals.emit("SIGINT");
+    await kiln.done;
+  });
+
+  it("says an origin can't be reached before any base branch is filled in for it, and settles it once it can (Kiln Start the Build Repositories AC-SAME-01)", async () => {
+    const f = createWorkspaceFeature([]);
+    const { bare } = f.code.storefront!;
+    renameSync(bare, `${bare}-away`);
+    const kiln = startKiln(f);
+    const address = await kiln.address;
+    const token = await tokenOf(address);
+    const checkedAgain = async () => { expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200); return snapshotOf(address, token); };
+    const unreached = await checkedAgain();
+    const need = { kind: "origin", text: expect.stringMatching(/^storefront’s base branch: Couldn’t reach origin: \S/) };
+    expect(unreached.repositories.map((row) => [row.name, row.baseBranch, row.needs])).toEqual([["product", "develop", []], ["returns-api", "develop", []], ["storefront", "", [expect.objectContaining(need)]]]);
+    expect(unreached.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(unreached.start!.holds.filter((hold) => hold.repository !== undefined)).toEqual([expect.objectContaining({ repository: "storefront", text: need.text })]);
+    renameSync(`${bare}-away`, bare);
+    expect((await checkedAgain()).start!.repositories!.line).toBe("All 3 start from develop");
     kiln.signals.emit("SIGINT");
     await kiln.done;
   });
