@@ -36,8 +36,8 @@ export interface Receipt {
   message?: import("../live/target.js").LiveMessage;
   live_target?: import("../live/target.js").LiveTarget;
   ended?: string[];
-  /** With `ended`: the repository whose base branch changed, the branch it merges into now, and whether Allow early merges stays on for others. */
-  ended_by?: { label: string; base_branch: string; early_merges_stay_on: boolean };
+  /** With `ended`, when a changed base branch ended them. */
+  ended_by?: import("../state/records.js").PermissionsEndedBy;
   settings?: import("../state/records.js").ControlSettingsEcho;
   source: "caller" | "automatic";
   /** Where it was given, recorded as it is admitted; absent on one saved before Kiln recorded it (Kiln Run It Again, "Data Models"). */

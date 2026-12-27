@@ -474,6 +474,9 @@ export interface CompatibilityNotice {
 /** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
 export interface ControlSettingsEcho { phases_run?: PhasesRunChoice; at_most?: ParallelMaximum; keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
 
+/** What ended a merge permission: the repository whose base branch changed, the branch it merges into now, and whether Allow early merges stays on for others. */
+export interface PermissionsEndedBy { label: string; base_branch: string; early_merges_stay_on: boolean }
+
 /** `pending_check`: the run is still to be read again. `check_failed`: it couldn't be, and why. `ready`: it was, and waits for Resume Kiln. */
 export interface RestartReviewBarrier { releasedReceiptId: string; releaseOperationId: string; state: "pending_check" | "check_failed" | "ready"; error?: string }
 
@@ -504,7 +507,7 @@ export interface PrdRecord {
   controlEpoch?: string;
   controlRevision?: number;
   controlFingerprint?: string;
-  controlApplied?: { ended?: string[]; ended_by?: { label: string; base_branch: string; early_merges_stay_on: boolean }; operationId: string; outcome: string; settings?: ControlSettingsEcho };
+  controlApplied?: { ended?: string[]; ended_by?: PermissionsEndedBy; operationId: string; outcome: string; settings?: ControlSettingsEcho };
   /**
    * Stop waiting for a held instruction leaves the run in a restart review until a person lets it go
    * on (Kiln Run It Again, "Stop waiting and check the run"). Saved before that instruction is

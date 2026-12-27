@@ -7,7 +7,7 @@ import { auditName, auditNameFacts } from "../audit/audit-names.js";
 import { waitingBatches, waitingBatchKey } from "../audit/fix-plan.js";
 import { activityKeyKind } from "../state/activity-keys.js";
 import type { AuditActivity } from "../audit/contracts.js";
-import type { CheckResult, PrdRecord } from "../state/records.js";
+import type { CheckResult, PermissionsEndedBy, PrdRecord } from "../state/records.js";
 import { AUDIT_WARNING, checkCounts, checksWord, completeLabel, countsText, NO_REPORT_WARNING, PLAN_WARNING, READINESS_CHECK, type AuditWaiverResult, type CheckItem, type MarkCompleteOffer, type Waiver, type WaiverRef } from "../engine/waivers.js";
 import { checkTitle } from "../engine/going-on.js";
 import { recordedStageNumber, stageTitle } from "../engine/run-facts.js";
@@ -357,7 +357,7 @@ const CHANGE_WORDS = { newly_failing: "now fails", newly_passing: "now passes", 
  * for every other receipt, whose text output is unchanged.
  */
 export function receiptLines(answer: Record<string, unknown>, record?: PrdRecord, waiveCommand = false): string[] | undefined {
-  const op = answer.operation as { id: string; action?: string; ended?: string[]; ended_by?: { label: string; base_branch: string; early_merges_stay_on: boolean }; state: string; outcome: string | null; reason: string | null; updated_at: string; waiver_id?: string; located?: { repository: string; folder: string; label?: string; phase?: string; facts?: string[] }; changes?: { check: string; subject: string; change: keyof typeof CHANGE_WORDS; before?: string; after?: string }[]; instruction?: unknown; target?: string } | undefined;
+  const op = answer.operation as { id: string; action?: string; ended?: string[]; ended_by?: PermissionsEndedBy; state: string; outcome: string | null; reason: string | null; updated_at: string; waiver_id?: string; located?: { repository: string; folder: string; label?: string; phase?: string; facts?: string[] }; changes?: { check: string; subject: string; change: keyof typeof CHANGE_WORDS; before?: string; after?: string }[]; instruction?: unknown; target?: string } | undefined;
   const preview = answer.mark_complete as Record<string, unknown> | undefined;
   const errors = (answer.errors ?? []) as { code: string; message: string }[];
   if (!op) {
@@ -399,7 +399,7 @@ export function receiptLines(answer: Record<string, unknown>, record?: PrdRecord
  *   endedLine(["early_merges"], { label: "loyalty-api", base_branch: "main", early_merges_stay_on: true })
  *   // "loyalty-api now merges into main, so Allow early merges no longer covers it and stays on for the others. Give permission again in the browser."
  */
-function endedLine(ended: string[], by?: { label: string; base_branch: string; early_merges_stay_on: boolean }): string {
+function endedLine(ended: string[], by?: PermissionsEndedBy): string {
   const early = ended.includes("early_merges"), staysOn = early && !!by?.early_merges_stay_on;
   const off = [...(ended.includes("merge_automatically") ? ["Merge automatically"] : []), ...(early && !staysOn ? ["Allow early merges"] : [])];
   const said = [...(off.length ? [`${off.join(" and ")} ended`] : []), ...(staysOn ? ["Allow early merges no longer covers it and stays on for the others"] : [])];
