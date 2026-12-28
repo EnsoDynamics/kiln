@@ -353,7 +353,7 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect(holds().map(([name]) => name)).toEqual(["loyalty-api"]);
   expect(await locate(join(outside, "loyalty"))).toMatchObject({ status: 200 });
   await checked();
-  expect([row("loyalty-api").located, holds()]).toEqual(["answer", []]);
+  expect([row("loyalty-api").located, holds(), snapshot().settingsRows.rows.find(one => one.key === "branch")]).toMatchObject(["answer", [], { canChange: true }]);
   writeFileSync(second.go, "");
   await h.engine.settled();
   await checked();
@@ -822,6 +822,14 @@ it("keeps the list and its phases while feedback is worked in, though Kiln was o
   h.env.GIT_SSH_COMMAND = `sh '${slow.replaceAll("\\", "/")}'`; writeFileSync(gate, "");
   await server!.close(); h.reopenFromDisk(); let post = await serve();
   expect([shown(), h.engine.record.requirements!.repositories]).toEqual([listed, undefined]);
+  // While the first check runs, the card says so, and the button and any other start wait for it (AC-HOLD-04).
+  expect([card().repositories, card().holds.some(hold => hold.waiting)]).toEqual([{ line: "Checking 3 repositories…", checking: true }, true]);
+  chrome ??= await launchChrome();
+  const page = await chrome.open(server!.address);
+  await page.waitFor(`document.querySelector("[data-action=start-build]")`);
+  expect(await page.evaluate(`[document.querySelector("[data-kept=repositories] [role=status]").innerText, document.querySelector("[data-hold=base]")?.innerText, document.querySelector("[data-action=start-build]").disabled]`)).toEqual(["Checking 3 repositories…", "Checking the base branches on origin…", true]);
+  await page.close();
+  expect(await post("build/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("Kiln is still checking the repositories.") } });
   expect((await post("feedback", { text: "One more change.", startBuild: true })).status).toBe(202);
   await waitFor(() => existsSync(mark.working), 30_000);
   writeFileSync(join(h.engine.worktreePath, phaseFile(1)), phaseDoc(1, "acme-shop"));

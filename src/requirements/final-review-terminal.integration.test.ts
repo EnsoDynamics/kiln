@@ -1,13 +1,13 @@
 // The final review of a PRD in several repositories from a terminal (Kiln Start the Build
 // Repositories AC-CLI-01, AC-CLI-02): what `kiln status` says of each repository, in text and in
 // JSON, with every command it gives run against disposable Git, and each answer's effect and
-// refusals beside the page's own.
+// refusals beside the page's own; and a checkout chosen there kept as the plan changes (AC-PLAN-01).
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { displayPath } from "../engine/worktree-setup.js";
 import { waitFor } from "../test-support/engine-harness.js";
-import { atFinalReview, BRANCH, card, checked, endFinalReview, feedbackSession, h, holds, repository, requirements, row, serve, signals, terminal, worktree } from "../test-support/final-review.js";
+import { atFinalReview, BRANCH, card, checked, endFinalReview, feedbackSession, h, holds, phaseDoc, phaseFile, repository, requirements, review, row, serve, signals, snapshot, terminal, worktree } from "../test-support/final-review.js";
 import { git } from "../test-support/git-repositories.js";
 import { runInTerminal, terminalShells } from "../test-support/terminal.js";
 
@@ -20,10 +20,10 @@ const inShell = (command: string) => { const ran = runInTerminal(shell!, command
 const CONTROL = "--only-if-status-matches <token> --command-id '<new-command-id>'";
 const at = (...parts: string[]) => join(h.sandbox.root, ...parts);
 
-it("chooses among the checkouts found, refuses a folder as the page does, changes an answer, and gives a first one during feedback (AC-CLI-01, AC-CLI-02)", async () => {
+it("chooses among the checkouts found, refuses a folder as the page does, changes an answer, gives a first one during feedback, and keeps them as the plan changes (AC-CLI-01, AC-CLI-02, AC-PLAN-01)", async () => {
   const mark = signals()("feedback");
-  await atFinalReview([requirements("acme-shop, acme/web, acme/docs", "api"), feedbackSession("m-1", mark, {})], {}, () => {
-    repository("web"); repository("api"); repository("docs", false);
+  await atFinalReview([requirements("acme-shop, acme/web, acme/docs", "api"), feedbackSession("m-1", mark, { 1: "acme-shop, acme/web", 2: "api, tools" })], {}, () => {
+    repository("web"); repository("api"); repository("tools"); repository("docs", false);
     mkdirSync(at("clones"));
     git(h.sandbox, at("clones"), "clone", "-q", git(h.sandbox, at("web"), "remote", "get-url", "origin").trim(), "web");
   });
@@ -78,8 +78,28 @@ it("chooses among the checkouts found, refuses a folder as the page does, change
   // A base branch origin doesn't have is refused then too, with the ones it has.
   expect((await kiln.change("settings", "--repository", "acme/docs", "--base-branch", "gone")).errors).toMatchObject([{ code: "invalid_input", message: expect.stringMatching(/develop.*main/) }]);
   expect((await docs()).base_branch).toBe("develop");
+  expect((await kiln.change("settings", "--repository", "acme/web", "--base-branch", "main")).operation).toMatchObject({ state: "completed" });
   writeFileSync(mark.go, "");
   await h.engine.settled();
+  await checked();
+  // The feedback took docs off the plan and added tools. web is still checked out twice, and keeps the one chosen and its base branch, whatever reads the plan again (AC-PLAN-01).
+  const kept = async (names: string[]) => {
+    expect(snapshot().repositories.map(one => one.name)).toEqual(names);
+    expect(await web()).toMatchObject({ located_by: "answer", checkout_folder: at("web"), base_branch: "main", needs: [] });
+    expect([row(names.at(-1)!).baseBranch, holds()]).toEqual(["develop", []]);
+  };
+  await kept(["acme-shop", "web", "api", "tools"]);
+  expect((await kiln.change("check-again")).operation).toMatchObject({ state: "completed" });
+  await kept(["acme-shop", "web", "api", "tools"]);
+  // And once Recheck the documents reads a plan changed by hand.
+  repository("extra");
+  writeFileSync(join(h.engine.worktreePath, phaseFile(2)), phaseDoc(2, "api, extra"));
+  writeFileSync(join(h.engine.worktreePath, review), "<h1>Final, by hand</h1>");
+  git(h.sandbox, h.engine.worktreePath, "commit", "-qam", "docs: use extra in place of tools");
+  expect(await h.engine.resume()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  await checked();
+  await kept(["acme-shop", "web", "api", "extra"]);
 }, 60_000);
 
 it("says each need word for word, with what settles it, and settles it when that is run (AC-CLI-01)", async () => {

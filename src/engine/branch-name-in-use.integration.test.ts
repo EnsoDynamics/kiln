@@ -3,7 +3,7 @@
 // it into (Kiln Start the Build Repositories AC-TAKEN-01 to 03).
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import { createGithubOrigin, createRepository, createSandbox, git, sameInstant, type Sandbox } from "../test-support/git-repositories.js";
 import { runInTerminal, terminalShells } from "../test-support/terminal.js";
 import { readBranchNameInUse, type BranchNameInUse } from "./branch-name-in-use.js";
 import { originBranches, type GitContext } from "./git-reads.js";
@@ -70,10 +70,11 @@ describe.each(terminalShells(process.env))("the rename command, in %s", (shell) 
     const other = join(sandbox.root, `other-${made}`);
     git(sandbox, sandbox.root, "clone", "-q", url, other);
     git(sandbox, other, "switch", "-q", "-c", BRANCH);
-    const theirs = commit(other, "from another computer");
+    commit(other, "earlier", "2026-11-30T10:00:00Z");
+    const theirs = commit(other, "from another computer", "2026-12-04T08:30:00Z");
     git(sandbox, other, "push", "-q", "origin", BRANCH);
     const taken = await inUse(checkout);
-    expect(taken).toMatchObject({ where: "origin", commits: { count: 1 }, renamesOnOrigin: true });
+    expect(taken).toMatchObject({ where: "origin", commits: { count: 2, last: sameInstant("2026-12-04T08:30:00Z") as unknown }, renamesOnOrigin: true });
     // Its commits were brought in to be counted, and no branch or remote-tracking name was made of them.
     expect(git(sandbox, checkout, "for-each-ref", "--format=%(refname)").trim().split("\n").filter((ref) => ref.includes(BRANCH))).toEqual([]);
     expect(run(taken)).toMatchObject({ ok: true });
@@ -167,6 +168,14 @@ describe.each(terminalShells(process.env))("the rename command, in %s", (shell) 
 });
 
 describe("what the row says", () => {
+  it.each([["origin", "2026-12-03T09:00:00Z", "2026-12-05T16:45:00Z"], ["the checkout", "2026-12-06T07:20:00Z", "2026-12-04T09:00:00Z"]])("counts what both copies hold, each with commits of its own, and dates the newest when it is on %s", async (_newest, here, there) => {
+    const { checkout, at } = checkoutOf("diverged");
+    at("switch", "-q", "-c", BRANCH); commit(checkout, "shared", "2026-12-01T10:00:00Z");
+    commit(checkout, "on origin", there); at("push", "-q", "origin", BRANCH); at("reset", "-q", "--hard", "HEAD~");
+    commit(checkout, "only here", here); at("switch", "-q", "develop");
+    expect(await inUse(checkout)).toMatchObject({ where: "both", commits: { base: "develop", count: 3, last: sameInstant([here, there].sort().at(-1)!) as unknown } });
+  });
+
   it("counts from the chosen base branch, and gives the first name that is free in both places", async () => {
     const { checkout, at } = checkoutOf("names");
     at("branch", BRANCH);

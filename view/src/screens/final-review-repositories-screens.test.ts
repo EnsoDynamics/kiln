@@ -148,6 +148,12 @@ describe("what a repository's own row asks for", () => {
     expect(at({ located: "answer" })).toMatch(/You told Kiln where this is Change$/);
     expect(at({ located: "search" })).not.toContain("Change");
   });
+  it("offers Change and the base branch while feedback is worked in too (AC-LIST-04)", () => {
+    const markup = item(page(rows({ notifications: { located: "answer" } }), { view: { refreshing: "feedback", returnsToReview: true, afterFinalFeedback: "review" } }), "notifications");
+    expect(text(markup)).toMatch(/You told Kiln where this is Change$/);
+    expect(markup).toMatch(/<select[^>]*aria-label="Base branch in notifications"/);
+    expect(markup).not.toMatch(/<(?:select|button)[^>]* disabled/);
+  });
   it("says where a branch with the build's name is, what it holds and how to rename it (mockup 3.1)", () => {
     const said = text(item(page(rows({ notifications: taken() })), "notifications"));
     expect(said).toContain(`notifications already has a branch named ${BRANCH}, in its checkout but not on origin, with 3 commits that aren’t in develop. The last was on Dec 2. Kiln needs that name for this build. To keep the old work, rename its branch in a terminal:`);
