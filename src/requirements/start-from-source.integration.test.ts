@@ -81,7 +81,7 @@ it("runs the requirements, the build, the audit and the merge on what was chosen
   const workspace = join(dirname(h.engine.worktreePath), "chosen", "acme-shop");
   for (const change of [
     { waitAtEarlyReview: false }, { auditLoops: { deliveryLimit: 1 } }, { auditLoops: { testLimit: 0 } }, { phasesRun: { choice: "in_parallel", atMost: 2 } }, { steps: { refactorPass: false } },
-    { autoMerge: true }, { resumeAfterUsageLimit: false }, { keepAwake: false }, { featureBranch: branch }, { worktreePath: workspace },
+    { autoMerge: true, autoMergeTargets: h.engine.mergeBranches().map(one => one.target!) }, { resumeAfterUsageLimit: false }, { keepAwake: false }, { featureBranch: branch }, { worktreePath: workspace },
     { earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) },
   ]) expect([change, (await press("/api/settings", change)).status]).toEqual([change, 200]);
   // The card sums up what was chosen: every kind of work here differs from Kiln's own defaults (AC-START-04).
@@ -199,6 +199,7 @@ it("cuts the new branch from the local tip of the base that was chosen", async (
   expect((await press("/api/start")).body.reason).toBeUndefined();
   await h.engine.settled();
   expect(git(h.sandbox, h.engine.worktreePath, "merge-base", "HEAD", "release").trim()).toBe(local);
+  expect(h.engine.phasePromptValues("phase-1.md", h.engine.worktreePath, "1").baseBranch).toBe("release");
   expect(h.engine.record.origin).toMatchObject({ commit: local });
 });
 

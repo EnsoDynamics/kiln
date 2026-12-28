@@ -62,6 +62,7 @@ describe("the prompts", () => {
     prdFile: "docs/prds/greeting-cli/greeting-cli-prd.md",
     worktreePath: "/tmp/kiln-gate2/greeting-tool-kiln/greeting-cli",
     branch: "feature/greeting-cli",
+    baseBranch: "release/2.4",
     parentFolder: "/tmp/kiln-gate2",
   };
 
@@ -73,6 +74,10 @@ describe("the prompts", () => {
     const asked = "Nobody is watching this session and nobody can answer a question. If you need a decision you can't make, stop and put the question in your final message.";
     const block = readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd();
     expect(recorded).toContain(asked);
+    // The base branch is named beside the branch since (Kiln Start the Build Repositories AC-SETUP-02).
+    const place = "on branch `feature/greeting-cli`. Kiln created";
+    expect(recorded[1]).toContain(place);
+    recorded[1] = recorded[1]!.replace(place, "on branch `feature/greeting-cli`, base `release/2.4`. Kiln created");
     const expected = recorded.map(paragraph => paragraph === asked ? `Nobody is watching this session and nobody can answer a question while it runs. If you need a decision you can't make, stop.\n\n${block}` : paragraph);
     expect(phaseSessionPrompt(values)).toBe([...expected.slice(0, 2), added, ...expected.slice(2)].join("\n\n"));
   });

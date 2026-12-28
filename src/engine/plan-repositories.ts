@@ -3,7 +3,7 @@
 // "Names", "Worktree Folders and Labels"). The start checks, the engine before Start and the
 // additions before a phase all read the plan's names through here.
 
-import type { RepositoryEntry } from "../state/records.js";
+import type { PrdRecord, RepositoryEntry } from "../state/records.js";
 import type { GitContext } from "./git-reads.js";
 import type { FoundRepository } from "./repositories.js";
 import { questionSentence, resolveNames, type Located, type NamedRepository, type Question, type Reached } from "./repository-finding.js";
@@ -14,7 +14,7 @@ import { isAncestorOf } from "../plan/phase-ids.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { PlanSource } from "./plan-reconciliation.js";
 import { giveNames, labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
-import { lastPart, parseRemoteAddress, readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
+import { lastPart, parseRemoteAddress, readRepositoryName, sameAddressPath, wholePathForm } from "../plan/repository-names.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -39,6 +39,8 @@ export interface PlanRepositoriesInput {
   say?: (line: string) => void;
   said?: Set<string>;
   changing?: string[];
+  /** Whether an entry a stopped setup left, whose checkout is gone, is looked for again: the two starts ask about it, a build under way reports it as it is. */
+  lookAgain?: boolean;
   home?: string;
   /**
    * Weigh only the repositories found, for a reader after Start that leaves out one whose finding
@@ -46,6 +48,29 @@ export interface PlanRepositoriesInput {
    * are weighed against each other (AC-FOLDER-01).
    */
   foundOnly?: boolean;
+  /**
+   * The repositories listed before, by the names they have. While a name on the plan reaches
+   * nothing, each one it may be keeps its name, which goes to no other (Kiln Start the Build
+   * Repositories, "Which Repositories, and When").
+   */
+  listed?: { name: string; address: string }[];
+}
+
+/** A name on the plan, as written, whose repository Kiln can't use, and why. */
+export interface UnusableName { name: string; problem: string }
+
+/** What the plan's names reached, as {@link resolvePlanRepositories} reads them. */
+export interface PlanRepositories {
+  named: NamedRepositoryRow[];
+  problems: string[];
+  entries: string[];
+  byName: Map<string, PlanReach>;
+  /** The names, as written, whose repository Kiln can't use, each with its own line in `problems`. */
+  unusable: UnusableName[];
+  /** The repositories can't be given names apart, so none has one here. */
+  unnamed?: true;
+  /** Those of `listed` that keep their names because a name on the plan reaches nothing. */
+  kept: { name: string; address: string }[];
 }
 
 /**
@@ -63,11 +88,68 @@ export function planNames(phases: { fileName: string; repositories: string[] }[]
   return names;
 }
 
+/** What the record keeps before Start of the repositories the plan's names reached. */
+type KeptNames = Pick<PrdRecord, "reachedNames"> & { settings: Pick<PrdRecord["settings"], "bases"> };
+
+/**
+ * The repositories the names on the plan last reached, each once, by the names they have: what
+ * {@link resolvePlanRepositories} takes as `listed` before Start.
+ *
+ *   reachedBefore({ admin: { name: "admin", address: "acme/admin" } }, plan.phases, "product")
+ *   // [{ name: "admin", address: "acme/admin" }]
+ */
+export function reachedBefore(reachedNames: PrdRecord["reachedNames"], phases: { fileName: string; repositories: string[] }[], prdName: string): { name: string; address: string }[] {
+  const listed: { name: string; address: string }[] = [];
+  for (const { name } of planNames(phases, prdName)) {
+    const last = reachedNames?.[name];
+    if (last && !listed.some((one) => sameAddressPath(one.address, last.address))) listed.push({ name: last.name, address: last.address });
+  }
+  return listed;
+}
+
+/**
+ * The base branch saved before Start for a repository, by its address, whatever Kiln called it
+ * when it was chosen; one saved under its name for another repository isn't its own.
+ */
+export function baseSavedFor({ reachedNames, settings: { bases } }: KeptNames, { name, address }: { name: string; address: string }): string | undefined {
+  const known = Object.values(reachedNames ?? {});
+  const own = known.find((one) => sameAddressPath(one.address, address));
+  if (own) return bases[own.name];
+  return known.some((one) => one.name === name) ? undefined : bases[name];
+}
+
+/** Each repository the plan's names reached, as {@link takeReached} takes it. */
+export const reachedRows = (named: readonly NamedRepositoryRow[]): { written: string[]; name: string; address: string }[] => named.map((row) => ({ written: row.written, name: row.name, address: row.found?.github ?? row.addressPath }));
+
+/**
+ * Takes over what the plan's names reach before Start: the base branch chosen for a repository
+ * follows it to the name it has now, and one whose name goes to another while its own name on the
+ * plan reaches nothing keeps its choice under its whole path (Kiln Start the Build Repositories
+ * AC-MERGE-01). Answers whether the record changed.
+ */
+export function takeReached(record: KeptNames, prdName: string, rows: readonly { written: readonly string[]; name: string; address: string }[]): boolean {
+  const { bases } = record.settings;
+  const before = JSON.stringify([record.reachedNames, bases]);
+  const known = Object.values(record.reachedNames ?? {});
+  const moves = new Map<string, string>();
+  for (const one of known) {
+    const now = rows.find((row) => sameAddressPath(row.address, one.address));
+    const name = now ? now.name : rows.some((row) => row.name === one.name) ? wholePathForm(one.address) : one.name;
+    if (name !== one.name) moves.set(one.name, name);
+    one.name = name;
+  }
+  const moved = [...moves].map(([from, to]) => [to, bases[from]] as const);
+  for (const from of moves.keys()) delete bases[from];
+  for (const [to, base] of moved) if (base !== undefined) bases[to] = base;
+  for (const row of rows) for (const written of row.written) if (written !== prdName) (record.reachedNames ??= {})[written] = { name: row.name, address: row.address };
+  return JSON.stringify([record.reachedNames, bases]) !== before;
+}
+
 /**
  * Resolves the plan's names and gives each repository not yet set up its name, the PRD's
  * repository and the entries already written counted first.
  */
-export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<{ named: NamedRepositoryRow[]; problems: string[]; entries: string[]; byName: Map<string, PlanReach>; /** The names, as written, whose repository Kiln can't use, each with a line in `problems`. */ unusable: string[] }> {
+export async function resolvePlanRepositories(input: PlanRepositoriesInput): Promise<PlanRepositories> {
   const names = planNames(input.phases, input.prd.name);
   const resolution = await resolveNames({
     git: input.git,
@@ -78,23 +160,34 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     ...(input.say ? { say: input.say } : {}),
     ...(input.said ? { said: input.said } : {}),
     ...(input.changing ? { changing: input.changing } : {}),
+    ...(input.lookAgain ? { lookAgain: true } : {}),
     ...(input.home ? { home: input.home } : {}),
   });
   const written = input.entries.filter((entry) => entry.name !== input.prd.name);
-  const weighed = resolution.repositories.filter((repository) => !input.foundOnly || repository.found);
-  const given = giveNames(written, [
+  // One looked for again keeps the name its entry has.
+  const entryOf = (repository: NamedRepository) => written.find((entry) => sameAddressPath(entry.github, repository.addressPath));
+  const weighed = resolution.repositories.filter((repository) => (!input.foundOnly || repository.found) && !entryOf(repository));
+  const unreached = [...resolution.byName.values()].some((reached) => reached.kind === "problem");
+  const kept = !unreached ? [] : (input.listed ?? []).filter(({ address }) =>
+    ![input.prd.github, ...input.entries.map((entry) => entry.github), ...resolution.repositories.map((repository) => repository.addressPath)].some((one) => sameAddressPath(one, address)));
+  const given = giveNames([...written, ...kept.map(({ name, address }) => ({ name, github: address, ...(name === wholePathForm(address) ? { shortName: lastPart(address) } : {}) }))], [
     { shortName: input.prd.name, addressPath: input.prd.github, prd: true },
     ...weighed.map((repository) => ({ shortName: repository.shortName, addressPath: repository.addressPath })),
   ]);
   // Where no name could be given, whatever isn't the PRD's or an entry can't be used.
-  const unusable = names.filter(({ name }) => { const kind = resolution.byName.get(name)?.kind; return kind === "problem" || !given.ok && kind === "repository"; }).map(({ name }) => name);
-  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map(), unusable };
+  const unusable = names.flatMap(({ name }): UnusableName[] => {
+    const reached = resolution.byName.get(name);
+    if (reached?.kind === "problem") return [{ name, problem: reached.problem }];
+    return !given.ok && reached?.kind === "repository" ? [{ name, problem: given.problem }] : [];
+  });
+  if (!given.ok) return { named: [], problems: [...resolution.problems, given.problem], entries: resolution.entries, byName: new Map(), unusable, unnamed: true, kept };
   const rows = resolution.repositories.map((repository): NamedRepositoryRow => {
     // One left out is not named here: it is named when it is set up, before the phase that names it.
     const index = weighed.indexOf(repository);
-    const name = index < 0 ? repository.shortName : given.names[index + 1]!;
-    const { found, ...rest } = repository;
-    return { ...rest, name, ...(found ? { found: { ...found, name, ...(name !== repository.shortName ? { shortName: repository.shortName } : {}) } } : {}) };
+    const entry = entryOf(repository);
+    const name = entry?.name ?? (index < 0 ? repository.shortName : given.names[index + 1]!);
+    const { found, ...rest } = entry ? { ...repository, shortName: shortNameOf(entry) } : repository;
+    return { ...rest, name, ...(found ? { found: { ...found, name, ...(name !== rest.shortName ? { shortName: rest.shortName } : {}) } } : {}) };
   });
   // In plan order: each repository not set up, an entry whose setup an earlier Start left unfinished included, with its own checkout.
   const named: NamedRepositoryRow[] = [];
@@ -114,7 +207,7 @@ export async function resolvePlanRepositories(input: PlanRepositoriesInput): Pro
     byName.set(writtenName, { kind: "repository", row });
     if (!named.includes(row)) named.push(row);
   }
-  return { named, problems: resolution.problems, entries: resolution.entries, byName, unusable };
+  return { named, problems: resolution.problems, entries: resolution.entries, byName, unusable, kept };
 }
 
 /**

@@ -8,7 +8,7 @@ import { afterEach, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
-import { documentsFoundSnapshot, RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
+import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleSettingsRows } from "../test-support/sample-tabs.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
@@ -49,7 +49,8 @@ it("asks under the row before Kiln may merge, before a run and during it, saves 
   await press(page, AUTO, "Merge automatically");
   await page.waitFor(`document.querySelector("${DIALOG}")`);
   await answer(page, "Yes, merge automatically");
-  expect(await saved(1)).toEqual(['POST /api/settings {"autoMerge":true}']);
+  // A Yes says which branches it was asked about, so one that is out of date can be refused (Kiln Start the Build Repositories AC-MERGE-02).
+  expect(await saved(1)).toEqual(['POST /api/settings {"autoMerge":true,"autoMergeTargets":[{"repository":"github.com/acme/acme-shop","baseBranch":"develop"}]}']);
 
   await press(page, EARLY, "Allow early merges");
   await page.waitFor(`document.querySelector("${DIALOG}")`);
@@ -81,7 +82,7 @@ it("asks under the row before Kiln may merge, before a run and during it, saves 
   await press(page, AUTO, "Merge automatically");
   await page.waitFor(`document.querySelector("${DIALOG}")`);
   await answer(page, "Yes, merge automatically");
-  expect((await saved(2))[1]).toBe('POST /api/settings {"autoMerge":true}');
+  expect((await saved(2))[1]).toBe('POST /api/settings {"autoMerge":true,"autoMergeTargets":[{"repository":"github.com/acme/product","baseBranch":"main"},{"repository":"github.com/acme/returns-api","baseBranch":"develop"},{"repository":"github.com/acme/storefront","baseBranch":"trunk"}]}');
   await press(page, EARLY, "Allow early merges");
   await page.waitFor(`document.querySelector("${DIALOG}")`);
   expect(await text(page, DIALOG)).toBe("Allow Kiln to merge into main in product and develop in returns-api during the build? CI/CD on main or develop may deploy as soon as a merge lands. The session working now carries on without it; the next one can merge. Yes, allow early merges Cancel");
@@ -112,12 +113,39 @@ it("asks under the row before Kiln may merge, before a run and during it, saves 
   expect(page.problems).toEqual([]);
 }, 30_000);
 
+it("asks again about the branches there are now when they changed after the question was drawn (Kiln Start the Build Repositories AC-MERGE-02)", async () => {
+  const branches = (baseBranch: string) => ({ mergeBranches: [{ label: "acme-shop", target: { repository: "github.com/acme/acme-shop", baseBranch }, covered: false, setUp: false }] });
+  const reason = "The repositories or base branches changed since the question was shown. Nothing was saved. Look at them again, then agree.";
+  const page = await open(withRows(documentsFoundSnapshot(), {}, {}, branches("develop")), { respond: async () => ({ status: 409, body: { ok: false, reason, settingsRows: sampleSettingsRows({}, {}, branches("release")) } }) });
+  const AUTO = "[data-setting=pull_request]";
+  await press(page, AUTO, "Merge automatically");
+  await page.waitFor(`document.querySelector("${DIALOG}")`);
+  await answer(page, "Yes, merge automatically");
+  await page.waitFor(`document.querySelector("${AUTO} + .problem")`);
+  expect(await text(page, `${AUTO} + .problem`)).toBe(reason);
+  await page.waitFor(`document.querySelector("${AUTO} [aria-pressed=true]").innerText.trim() === "Wait for me"`);
+  await press(page, AUTO, "Merge automatically");
+  await page.waitFor(`document.querySelector("${DIALOG}")`);
+  expect(await text(page, DIALOG)).toContain("Merge into release without waiting for you?");
+}, 30_000);
+
 it("keeps a fixed switch beside a name that can still be read on a phone (AC-SAME-03)", async () => {
   const page = await open(withRows(runningSnapshot(), { ...RUN, buildOver: true, pullRequestOpen: true, mergeStarted: true }), {}, 390);
   const rows = await page.evaluate<{ key: string; name: number; inside: boolean; apart: boolean }[]>(`[...document.querySelectorAll("[data-settings-tab] .beside")].map(row => { const box = one => row.querySelector(one).getBoundingClientRect(); const all = row.getBoundingClientRect(); return { key: row.dataset.setting, name: box(".what").width / all.width, inside: box(".control").right <= all.right + 1, apart: box(".what").right <= box(".control").left }; })`);
   expect(rows.map(row => row.key)).toEqual(["early_merges", "resume_after_usage_limit", "keep_awake"]);
   for (const row of rows) { expect(row, row.key).toMatchObject({ inside: true, apart: true }); expect(row.name, row.key).toBeGreaterThan(0.38); }
   expect(await page.evaluate<boolean>(`document.documentElement.scrollWidth <= 390`)).toBe(true);
+}, 30_000);
+
+it("leaves a repository its name beside a base branch list with a long name in it, on a phone and a tablet (Kiln Start the Build Repositories AC-LIST-01, AC-LIST-02)", async () => {
+  const sample = documentsFoundRepositoriesSnapshot();
+  const repositories = sample.repositories.map(one => ({ ...one, baseBranches: [...one.baseBranches ?? [], "dependabot/npm_and_yarn/eslint-plugin-react-hooks-7.1.0-and-types"] }));
+  for (const width of [390, 768]) {
+    const page = await open({ ...sample, repositories }, {}, width);
+    const names = await page.evaluate<{ name: string; lines: number }[]>(`[...document.querySelectorAll("[data-repository] label")].map(one => ({ name: one.innerText, lines: Math.round(one.getBoundingClientRect().height / parseFloat(getComputedStyle(one).lineHeight)) }))`);
+    expect(names, `${width}`).toEqual(repositories.map(one => ({ name: one.label, lines: 1 })));
+    await server!.close();
+  }
 }, 30_000);
 
 it("saves each other setting as it is pressed, explains what sits behind an icon, and asks only before deliverable review is skipped (AC-SETTINGS-01, AC-KEEP-01)", async () => {

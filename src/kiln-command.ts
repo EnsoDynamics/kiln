@@ -41,7 +41,7 @@ import { openBrowser, type BrowserOpening } from "./platform/open-browser.js";
 import type { PhasePlan } from "./plan/phase-plan.js";
 import { runAddRepository } from "./add-repository-command.js";
 import type { FoundRepository } from "./engine/repositories.js";
-import type { NamedRepositoryRow } from "./engine/plan-repositories.js";
+import { baseSavedFor, reachedRows, takeReached, type NamedRepositoryRow, type UnusableName } from "./engine/plan-repositories.js";
 import { featureNameFor, resolvePrdPath, type PrdLocation } from "./prd-location.js";
 import { startLocalServer, type LocalServer } from "./server/local-server.js";
 import { HOME_EXIT_WAITING_ENV, HomeLink, startingHome } from "./home/home-link.js";
@@ -338,7 +338,7 @@ interface KilnRun {
 function startContext(run: KilnRun, record: PrdRecord | undefined) {
   const main = run.location.mainCheckoutPath;
   const exclude = new Set(otherStartedBranches(run.stateDirectory).filter(other => resolve(expandHome(other.mainCheckoutPath)) === resolve(main)).map(other => other.branch));
-  return { entries: record?.repositories ?? [], said: run.repositoryLinesSaid, exclude, ...(run.branch !== undefined ? { branch: run.branch } : {}), ...(record ? { deliveries: prdDeliveries(record, run.stateDirectory) } : {}) };
+  return { entries: record?.repositories ?? [], said: run.repositoryLinesSaid, ...(record?.reachedNames ? { reachedNames: record.reachedNames } : {}), exclude, ...(run.branch !== undefined ? { branch: run.branch } : {}), ...(record ? { deliveries: prdDeliveries(record, run.stateDirectory) } : {}) };
 }
 
 /**
@@ -361,7 +361,7 @@ function makeEngine(
   run: KilnRun,
   record: PrdRecord,
   write: (line: string) => void,
-  start?: { prdTree: string | undefined; plan: PhasePlan | undefined; repositories: FoundRepository[]; named?: NamedRepositoryRow[] },
+  start?: { prdTree: string | undefined; plan: PhasePlan | undefined; repositories: FoundRepository[]; named?: NamedRepositoryRow[]; unusable?: UnusableName[] | undefined },
   startChecks?: () => Promise<ResetStartChecks>,
 ): Engine {
   const { location, tools, context } = run;
@@ -393,6 +393,7 @@ function makeEngine(
     ...(start?.plan === undefined ? {} : { startPlan: start.plan }),
     ...(start === undefined ? {} : { namedRepositories: start.repositories }),
     ...(start?.named === undefined ? {} : { named: start.named }),
+    ...(start?.unusable === undefined ? {} : { unusableRepositories: start.unusable }),
     ...kilnBinDirectory(context.env),
     onTerminal: (event) => {
       // Startup already prints the retained check in its ordinary decision line.
@@ -482,17 +483,19 @@ async function resetEngine(run: KilnRun): Promise<Engine> {
   if (!record) throw new Error("the fresh record is missing");
   if (checks.report.github) record.repository.github = checks.report.github;
   adoptStartChecks(record, checks.report);
-  await fillNamedBases(git, record, checks.report.repositories);
+  await fillNamedBases(git, record, checks.report);
   writePrdRecord(run.stateDirectory, record);
-  const engine = makeEngine(run, record, terminalWriter(run), { prdTree: checks.prdTree, plan: checks.report.plan, repositories: checks.report.repositories, named: checks.report.named }, startChecks);
+  const engine = makeEngine(run, record, terminalWriter(run), { prdTree: checks.prdTree, plan: checks.report.plan, repositories: checks.report.repositories, named: checks.report.named, unusable: checks.report.unusableRepositories }, startChecks);
   engine.resetStart = checks;
   await engine.openStartFrom({ branch: openBranch(checks.report) });
   return engine;
 }
 
 /** Each named repository without a base starts from v1's rule: develop on its origin, else origin's default branch (AC-SPACE-01). */
-async function fillNamedBases(git: { git: string; env: NodeJS.ProcessEnv }, record: PrdRecord, repositories: FoundRepository[]): Promise<void> {
-  const unset = repositories.filter((repository) => record.settings.bases[repository.name] === undefined);
+async function fillNamedBases(git: { git: string; env: NodeJS.ProcessEnv }, record: PrdRecord, { named, repositories }: { named: NamedRepositoryRow[]; repositories: FoundRepository[] }): Promise<void> {
+  // An existing branch's own plan gives its repositories' names, once it is read.
+  if (record.start?.from !== "existing") takeReached(record, record.repository.name, reachedRows(named));
+  const unset = repositories.filter((repository) => record.settings.bases[repository.name] === undefined && baseSavedFor(record, { name: repository.name, address: repository.github }) === undefined);
   const origins = await Promise.all(unset.map((repository) => originBranches(git, repository.mainCheckoutPath)));
   unset.forEach((repository, index) => {
     const origin = origins[index]!;
@@ -606,7 +609,7 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   }
   adoptBuild(record, report);
   saveTypedBranch(run, record, report);
-  await fillNamedBases(git, record, report.repositories);
+  await fillNamedBases(git, record, report);
   if (stop.stopping) return stop.done;
   writePrdRecord(run.stateDirectory, record);
 

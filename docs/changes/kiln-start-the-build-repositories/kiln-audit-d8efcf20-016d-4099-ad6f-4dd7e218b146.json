@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "executionId": "75377f24-a964-47c5-9a2e-7d686e29c0ac",
+  "activityId": "d8efcf20-016d-4099-ad6f-4dd7e218b146",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "The second and last batch of test fixes is done: all twelve of its criteria now have tests that would catch a break, so every one of the 26 criteria is graded Adequate. Each new or strengthened test was seen to fail with the behavior broken, apart from one part whose only possible break is a guard on what Kiln writes. Fresh reviewers graded the rows again, and the full test run passed with no failures. Only tests and the audit record changed. No whole-PRD delivery audit has run since Phases 10 and 11 were built.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": [
+    "AC-HOLD-01",
+    "AC-HOLD-02",
+    "AC-GUIDE-01",
+    "AC-HOLD-04",
+    "AC-HOLD-03",
+    "AC-LIST-02",
+    "AC-TAKEN-01",
+    "AC-LIST-03",
+    "AC-LIST-04",
+    "AC-CARD-01",
+    "AC-CARD-02",
+    "AC-PLAN-01"
+  ],
+  "afterDeliveryActions": [
+    "If Kiln is still open after the upgrade, restart it to use the updated version."
+  ]
+}

@@ -285,7 +285,14 @@ describe("the local server", () => {
     expect(await post("/api/settings", { earlyMerges: true, earlyMergeTargets: [{ repository: "github.com/acme/acme-shop", baseBranch: "elsewhere" }] })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("branches") } });
     // Auto merge when done reaches the engine through this route and is saved before the pull request opens (Kiln After Delivery AC-MERGE-10).
     expect(await post("/api/settings", { autoMerge: "yes" })).toMatchObject({ status: 400, body: { reason: "autoMerge must be true or false." } });
-    expect(await post("/api/settings", { autoMerge: true })).toMatchObject({ status: 200 });
+    // A Yes names the branches its question named, all of them and no other, or nothing is saved and the answer carries the branches to ask about now (Kiln Start the Build Repositories AC-MERGE-02).
+    const shop = { repository: "github.com/acme/acme-shop", baseBranch: "develop" };
+    for (const body of [{ autoMerge: true }, { autoMergeTargets: [shop] }, { autoMerge: false, autoMergeTargets: [shop] }]) expect(await post("/api/settings", body)).toMatchObject({ status: 400, body: { reason: expect.stringContaining("autoMergeTargets goes with autoMerge on") } });
+    for (const autoMergeTargets of [[], [{ ...shop, baseBranch: "elsewhere" }], [shop, { ...shop, repository: "github.com/acme/other" }]]) {
+      expect(await post("/api/settings", { autoMerge: true, autoMergeTargets, keepAwake: false })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("Nothing was saved"), settingsRows: { mergeBranches: [{ target: shop }] } } });
+    }
+    expect([h.engine.record.settings.autoMerge, h.engine.record.settings.keepAwake]).toEqual([undefined, true]);
+    expect(await post("/api/settings", { autoMerge: true, autoMergeTargets: [shop] })).toMatchObject({ status: 200 });
     expect(h.engine.record.settings.autoMerge).toBe(true);
     expect(await post("/api/settings", { autoMerge: false })).toMatchObject({ status: 200 });
     expect(h.engine.record.settings.autoMerge).toBe(false);

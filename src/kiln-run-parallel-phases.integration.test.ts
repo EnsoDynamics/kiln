@@ -43,7 +43,7 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
   const bare: Record<string, string> = { product: productOrigin.bare };
   for (const name of ["returns-api", "notifications"]) {
     const origin = createGithubOrigin(box, "acme", name);
-    git(box, createRepository(box, name, origin.url), "push", "-q", "origin", "develop");
+    git(box, createRepository(box, name, origin.url), "push", "-q", "origin", "develop", "develop:refs/heads/release");
     bare[name] = origin.bare;
   }
   const bin = join(box.root, "bin");
@@ -95,6 +95,7 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
   try {
     await waitFor(async () => (await snapshot()).agents.every(agent => !agent.pending), 30_000);
     expect(await api("POST", "/api/settings", { phasesRun: { choice: "in_parallel" } })).toMatchObject({ status: 200 });
+    expect(await api("POST", "/api/settings", { bases: { "returns-api": "release" } })).toMatchObject({ status: 200 });
     await acceptFixtureWarning(address, token);
     expect(await api("POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 200, body: { ok: true } });
 
@@ -153,7 +154,9 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
   expect(calls[0]!.prompt).toContain("Work by the method's rules for working beside another session");
   expect(calls[0]!.prompt).toContain("Stay inside this workspace and the PRD's worktrees listed below");
   expect(calls[0]!.prompt).toContain(`the PRD's worktree is \`${join(workspaces, FOLDER, "product")}\``);
-  expect(calls[0]!.prompt).toContain(`the PRD's worktree is \`${join(workspaces, FOLDER, "returns-api")}\``);
+  // Told the base branch chosen for each (Kiln Start the Build Repositories AC-SETUP-02).
+  expect(calls[0]!.prompt).toContain(`base \`develop\` (the PRD's repository); the PRD's worktree is \`${join(workspaces, FOLDER, "product")}\``);
+  expect(calls[0]!.prompt).toContain(`base \`release\`; the PRD's worktree is \`${join(workspaces, FOLDER, "returns-api")}\``);
   expect(calls[0]!.prompt).toContain(`commit to \`wt/${FOLDER}-phase-1\` and land it on \`${FEATURE}\` on origin without forcing, in each repository you change`);
   expect(calls[0]!.prompt).not.toContain("Work only in this Kiln workspace");
   expect(calls[0]!.prompt).not.toMatch(/\b(?:works?|runs?) alone\b/i);

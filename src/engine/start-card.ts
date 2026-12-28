@@ -1,11 +1,12 @@
 // The start card (Kiln Follow Your Run UI AC-START-04, AC-START-06, AC-START-07; technical design
 // "The Start Card"): what a start begins from, the models and settings it will use, what Kiln
 // checked, and everything that holds it back with what settles each. Worked out from the snapshot,
-// whose holds are the checks a start is refused by, so the card and a refusal say the same. No Node
-// imports: the page uses its types and the review's names.
+// whose holds are the checks a start is refused by, so the card and a refusal say the same. At the
+// final review of a PRD in several repositories it also says where those stand (Kiln Start the Build
+// Repositories AC-CARD-01, AC-HOLD-01). No Node imports: the page uses its types and the review's names.
 
 import type { MergeBranch } from "./engine.js";
-import type { AgentView, Snapshot } from "./snapshot.js";
+import type { AgentView, RepositoryRow, Snapshot } from "./snapshot.js";
 import { phasesWord } from "./parallel-view.js";
 import { atOnceCards, atOnceWords } from "./phases-at-once.js";
 import { atOnce, type SettingRowKey } from "./setting-rows.js";
@@ -18,8 +19,10 @@ export type StartFrom = "source_material" | "requirements_begun" | "early_review
 export interface StartHold {
   key: string;
   text: string;
-  /** What settles it: a tab that has the control, the Accounts card, Kiln's own settings in place of a file it can't read, or reading everything again. */
-  settle?: { tab?: "models" | "settings" | "review"; accounts?: true; replaceSettings?: true; checkAgain?: true };
+  /** The repository whose row in the Settings tab settles it, by Kiln's name for it. */
+  repository?: string;
+  /** What settles it: a tab that has the control, and what its link says when that isn't the tab's own words; the Accounts card, Kiln's own settings in place of a file it can't read, or reading everything again. */
+  settle?: { tab?: "models" | "settings" | "review"; link?: string; accounts?: true; replaceSettings?: true; checkAgain?: true };
   /** Kiln is still reading it: nothing for the person to do. */
   waiting?: true;
   /** One of the checks of the documents, which finished documents list under what Kiln checked. */
@@ -45,6 +48,9 @@ export interface StartCardView {
   standsAt?: string;
   models: string;
   settings: string[];
+  /** A PRD in several repositories: where they stand, and whether a check the person waits for is reading them. */
+  paused?: import("./start-from.js").StartPause;
+  repositories?: { line: string; checking: boolean };
   /** Finished documents: what Kiln checked and counted, the documents, where they were read, and how much is built already. */
   checked?: { passed: boolean; counts: string; documents: { name: string; file: string }[]; readFrom?: string; built?: string };
   /** The start waits for the person to confirm that the documents have been refined. */
@@ -59,8 +65,8 @@ export interface StartCardView {
   earlyMergeStops?: EarlyMergeStop[];
 }
 
-/** What the plan says of the phases to come, when the snapshot has no documents of its own to read it from. */
-export interface StartPlanFacts { plannedPhases?: readonly { id: string; state: string; attended?: string }[]; earlyMergeStops?: readonly EarlyMergeStop[] }
+/** What the plan says of the phases to come, when the snapshot has no documents of its own to read it from; and how many repositories a check the person waits for is reading. */
+export interface StartPlanFacts { plannedPhases?: readonly { id: string; state: string; attended?: string }[]; earlyMergeStops?: readonly EarlyMergeStop[]; checkingRepositories?: number; pausedStart?: import("./start-from.js").StartPause }
 export interface EarlyMergeStop { id: string; branch: string }
 
 /**
@@ -142,14 +148,18 @@ export function startCard(snapshot: Snapshot, facts: StartPlanFacts = {}): Start
   const { requirements, documents } = snapshot;
   const waits = startWaits(snapshot, from);
   const stops = phaseStops(snapshot, facts);
-  // What a build is checked for is read once the feedback is in (technical design, "The Review Tab").
-  const holds = waits ? [] : startHolds(snapshot, from);
+  const repositories = from === "final_review" || from === "finished_documents" ? listedRepositories(snapshot) : [];
+  const checking = from === "finished_documents" && snapshot.settings.baseCheck === "checking" ? repositories.length : facts.checkingRepositories;
+  // What a build is checked for is read once the feedback is in (technical design, "The Review Tab"), all but its repositories.
+  const holds = waits ? repositoryHolds(repositories) : startHolds(snapshot, from);
+  if (!waits && from === "final_review" && repositories.length && checking !== undefined) holds.push({ key: "base", text: CHECKING_BASES, waiting: true });
   const refusal = requirements?.build?.startRefusal ?? requirements?.startError ?? documents?.startError;
   const refinement = from === "finished_documents" || requirements?.build?.refinementConfirmation === "needed" || !!requirements?.afterFinalFeedbackNeedsConfirmation || waits?.for === "feedback" && from === "final_review" && !!requirements?.refinementNeeded;
   return {
-    from, ...CARDS[from],
+    from, ...CARDS[from], ...(facts.pausedStart ? { paused: facts.pausedStart } : {}),
     ...(from === "requirements_begun" && requirements?.standsAt ? { standsAt: requirements.standsAt } : {}),
     models: modelsLine(snapshot), settings: settingsLines(snapshot, from, stops),
+    ...(repositories.length ? { repositories: { line: repositoriesStand(repositories, { ...(checking === undefined ? {} : { checking }), existingBranch: snapshot.settings.startedOn === "existing" || documents?.start?.from === "existing" }), checking: checking !== undefined } } : {}),
     ...(stops.early.length ? { earlyMergeStops: stops.early } : {}),
     ...(from === "finished_documents" && documents ? { checked: checkedDocuments(documents, holds) } : {}),
     ...(refinement ? { refinement: true as const } : {}),
@@ -223,6 +233,43 @@ function waitsLine({ settingsRows, requirements }: Snapshot, from: StartFrom, ph
   return stops.length ? `Waits for you at ${joined(stops)}` : "Merges by itself, without waiting for you";
 }
 
+// ---- The repositories --------------------------------------------------------------------------
+
+const CHECKING_BASES = "Checking the base branches on origin…";
+
+/** The repositories the final review lists, of a PRD in several. */
+const listedRepositories = ({ repositories }: Snapshot): readonly RepositoryRow[] => repositories.length > 1 && repositories.every(row => row.needs) ? repositories : [];
+
+/**
+ * Where the PRD's repositories stand, in one line (Kiln Start the Build Repositories AC-CARD-01).
+ * `checking`: how many a check the person waits for is reading.
+ *
+ * One whose checkout Change asks about again is on this computer, so it isn't one Kiln can't find.
+ *
+ *   repositoriesStand(rows)  // "3 from develop, 1 from main"
+ *   repositoriesStand(rows, { existingBranch: true })  // "All 4 merge into develop"
+ *   repositoriesStand(rows.map(row => ({ ...row, unread: true })))  // "4, and Kiln hasn’t checked them yet"
+ */
+export function repositoriesStand(rows: readonly (Pick<RepositoryRow, "baseBranch" | "needs" | "unread"> & { question?: { field?: string } })[], { checking, existingBranch = false }: { checking?: number; existingBranch?: boolean } = {}): string {
+  const needing = rows.filter(row => row.needs?.length);
+  if (checking !== undefined) return `Checking ${checking} repositories…`;
+  if (needing.length) {
+    return needing.every(row => row.question?.field === undefined && row.needs!.every(need => need.kind === "where")) ? `${rows.length}, and Kiln can’t find ${needing.length} of them`
+      : `${rows.length}, and ${needing.length} ${needing.length === 1 ? "needs" : "need"} an answer`;
+  }
+  if (rows.some(row => row.unread)) return `${rows.length}, and Kiln hasn’t checked them yet`;
+  const bases = new Map<string, number>();
+  for (const { baseBranch } of rows) bases.set(baseBranch, (bases.get(baseBranch) ?? 0) + 1);
+  if (bases.size > 1) return [...bases].map(([base, number]) => `${number} ${existingBranch ? "into" : "from"} ${base}`).join(", ");
+  return `${rows.length === 2 ? "Both" : `All ${rows.length}`} ${existingBranch ? "merge into" : "start from"} ${rows[0]!.baseBranch}`;
+}
+
+/** Everything the repositories need before the build can start, each linked to its own row. */
+const repositoryHolds = (rows: readonly RepositoryRow[]): StartHold[] => rows.flatMap(row => row.needs!.map((need): StartHold => ({
+  key: "repository", text: need.text, repository: row.name,
+  settle: { tab: "settings", link: need.kind === "where" || need.kind === "which" ? "Answer it" : need.kind === "taken" ? "See how" : "Change repositories", checkAgain: true },
+})));
+
 // ---- Finished documents -------------------------------------------------------------------------
 
 function checkedDocuments(documents: NonNullable<Snapshot["documents"]>, holds: readonly StartHold[]): NonNullable<StartCardView["checked"]> {
@@ -233,7 +280,7 @@ function checkedDocuments(documents: NonNullable<Snapshot["documents"]>, holds: 
   return {
     // A branch, a folder or a repository that can't be used is a check of these documents too: files left uncommitted on the branch are said there.
     // So is its base branch, until Kiln has checked it on origin.
-    passed: documents.checks.every(check => check.passed && !check.locate) && !holds.some(hold => /^(field_|base_|base$|start$)/.test(hold.key)),
+    passed: documents.checks.every(check => check.passed && !check.locate) && !holds.some(hold => /^(field_|base_|base$|repository$|start$)/.test(hold.key)),
     counts: [count(prd.criteriaCount, "criterion", "criteria"), ...(plan ? [count(plan.leafCount, "phase", "phases")] : []), open ? count(open, "open assumption", "open assumptions") : "no open assumptions"].join(", "),
     documents: [
       { name: "PRD", file: prd.file },
@@ -261,6 +308,8 @@ function builtLine(plan: NonNullable<NonNullable<Snapshot["documents"]>["plan"]>
 const FIELD_NAMES: Record<string, string> = { workspaceFolder: "Workspace folder", worktreePath: "Worktree", featureBranch: "Feature branch", baseBranch: "Base branch" };
 /** The start checks' line for the phase documents, which the missing phase plan already says. */
 const NO_PHASE_DOCUMENTS = "phase-*.md phase documents";
+/** Whether a check's line only says that there are no phase documents, as the plan's own reading does. */
+export const saysNoPhaseDocuments = (text: string): boolean => text.startsWith("No phase documents") || text.endsWith(NO_PHASE_DOCUMENTS);
 const NO_PHASE_PLAN = "The requirements finished without a phase plan. Kiln builds only from phase documents.";
 const ended = (text: string) => /[.!?…]$/.test(text) ? text : `${text}.`;
 const needed = (agent: AgentView) => agent.neededBy.activities.length > 0 || agent.neededBy.fallbackOnly;
@@ -272,7 +321,8 @@ const needed = (agent: AgentView) => agent.neededBy.activities.length > 0 || age
 export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   const { settings, settingsRows, documents, requirements, repositories, exit } = snapshot;
   const holds: StartHold[] = [];
-  const add = (hold: StartHold) => { if (!holds.some(one => one.text === hold.text)) holds.push(hold); };
+  // Two repositories can need the same thing, and each has a row of its own to settle it in.
+  const add = (hold: StartHold) => { if (!holds.some(one => one.text === hold.text && (hold.repository === undefined || one.repository === hold.repository))) holds.push(hold); };
   if (exit?.holds) add({ key: "exit", text: exit.holds });
   if (from === "early_review") {
     for (const text of requirements?.review?.branchProblems ?? []) add({ key: "branch", text, settle: { checkAgain: true } });
@@ -282,7 +332,8 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   if (from === "final_review") {
     const build = requirements?.build;
     if (build?.noPhasePlan) add({ key: "phase_plan", text: NO_PHASE_PLAN, settle: { tab: "review" } });
-    for (const text of build?.checksFailed ?? []) if (!build?.noPhasePlan || !text.startsWith("No phase documents") && !text.endsWith(NO_PHASE_DOCUMENTS)) add({ key: "check", text: ended(text), check: true, settle: { checkAgain: true } });
+    for (const text of build?.checksFailed ?? []) if (!build?.noPhasePlan || !saysNoPhaseDocuments(text)) add({ key: "check", text: ended(text), check: true, settle: { checkAgain: true } });
+    for (const hold of repositoryHolds(listedRepositories(snapshot))) add(hold);
     if (build?.reviewStale) add({ key: "review", text: build.reviewStale, settle: { tab: "review" } });
     for (const text of [build?.routeHold, ...build?.otherHolds ?? []]) {
       const hold = text ? routeHold(text) : undefined;
@@ -292,6 +343,8 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
     return holds;
   }
 
+  const listed = listedRepositories(snapshot);
+  for (const hold of repositoryHolds(listed)) add(hold);
   const failed = documents?.checks.filter(check => !check.passed && !check.locate) ?? [];
   for (const check of failed) add({ key: "check", text: ended(check.text ?? check.name), check: true, settle: { checkAgain: true } });
   // A page with no list of checks still says which failed.
@@ -299,17 +352,17 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   if (settingsRows.unreadable?.holdsStart) add({ key: "settings_file", text: settingsRows.unreadable.reason, settle: { replaceSettings: true } });
   if (requirements?.sourceProblem) add({ key: "source", text: ended(requirements.sourceProblem), settle: { checkAgain: true } });
   const asking = repositories.filter(row => row.question);
-  for (const row of asking) add({ key: "repository", text: row.question!.kind === "which" ? `Choose which checkout of ${row.question!.repository} Kiln uses.` : `Tell Kiln where ${row.question!.repository} is.`, settle: { tab: "settings" } });
+  if (!listed.length) for (const row of asking) add({ key: "repository", text: row.question!.kind === "which" ? `Choose which checkout of ${row.question!.repository} Kiln uses.` : `Tell Kiln where ${row.question!.repository} is.`, settle: { tab: "settings" } });
   // Any other reason the engine gives for refusing Start stands in its own words.
   if (settings.startBlockedBy && !failed.length && !asking.length && !holds.length) add({ key: "start", text: ended(settings.startBlockedBy), settle: { checkAgain: true } });
 
   const prd = repositories.find(row => row.kind === "prd");
   for (const [field, message] of Object.entries(settings.fieldErrors)) {
-    if (!message || field === "model") continue;
+    if (!message || field === "model" || listed.length && field === "baseBranch") continue;
     // An existing branch says everything that is wrong with it, not only what its field shows.
     for (const one of field === "featureBranch" && settings.branchProblems || [message]) add({ key: `field_${field}`, text: `${field === "baseBranch" && snapshot.feature.multiRepository && prd ? `${prd.label}’s base branch` : FIELD_NAMES[field] ?? field}: ${ended(one)}`, settle: { tab: "settings", checkAgain: true } });
   }
-  for (const row of repositories) if (row.kind !== "prd" && row.fieldErrors.baseBranch) add({ key: `base_${row.name}`, text: `${row.label}’s base branch: ${ended(row.fieldErrors.baseBranch)}`, settle: { tab: "settings", checkAgain: true } });
+  if (!listed.length) for (const row of repositories) if (row.kind !== "prd" && row.fieldErrors.baseBranch) add({ key: `base_${row.name}`, text: `${row.label}’s base branch: ${ended(row.fieldErrors.baseBranch)}`, settle: { tab: "settings", checkAgain: true } });
 
   const { problem, spendingHold, otherHolds = [] } = settings.models;
   if (problem) add(routeHold(problem));
@@ -321,7 +374,7 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
     if (!hold.waiting || !reading && !problem) add(hold);
   }
   const checkingBases = snapshot.feature.multiRepository && repositories.some(row => row.baseCheck === "checking");
-  if (settings.baseCheck === "checking" || checkingBases || requirements && settings.baseCheck === undefined) add({ key: "base", text: snapshot.feature.multiRepository ? "Checking the base branches on origin…" : `Checking ${settings.baseBranch || "the base branch"} on origin…`, waiting: true });
+  if (settings.baseCheck === "checking" || checkingBases || requirements && settings.baseCheck === undefined) add({ key: "base", text: snapshot.feature.multiRepository ? CHECKING_BASES : `Checking ${settings.baseBranch || "the base branch"} on origin…`, waiting: true });
   return holds;
 }
 

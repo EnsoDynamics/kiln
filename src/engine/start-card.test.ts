@@ -8,7 +8,7 @@ import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, findReposit
 import { sampleModelsTab, sampleSettingsRows } from "../test-support/sample-tabs.js";
 import { phasesAtOnceEstimate } from "./parallel-estimate.js";
 import type { RequirementsView, Snapshot } from "./snapshot.js";
-import { startButtonOf, startCard } from "./start-card.js";
+import { repositoriesStand, startButtonOf, startCard } from "./start-card.js";
 
 type Holds = { text: string; settle?: object; waiting?: true }[];
 /** Each hold's words and what settles it. */
@@ -207,6 +207,37 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
     ]);
     expect(holds(requirements({ ...review("early"), build }))).toEqual([]);
   });
+});
+
+describe("where the PRD's repositories stand (Kiln Start the Build Repositories AC-CARD-01)", () => {
+  type Row = Parameters<typeof repositoriesStand>[0][number];
+  const on = (...bases: string[]): Row[] => bases.map(baseBranch => ({ baseBranch, needs: [] }));
+  const needing = (...kinds: string[]): Row => ({ baseBranch: "develop", needs: kinds.map(kind => ({ kind, text: kind })) as NonNullable<Row["needs"]> });
+  it.each([
+    ["one base for all", on("develop", "develop", "develop"), {}, "All 3 start from develop"],
+    ["two repositories on one base", on("develop", "develop"), {}, "Both start from develop"],
+    ["several bases, in the list's order", on("main", "develop", "main", "release/2.4"), {}, "2 from main, 1 from develop, 1 from release/2.4"],
+    ["on an existing branch", on("develop", "develop", "develop"), { existingBranch: true }, "All 3 merge into develop"],
+    ["two on an existing branch", on("develop", "main"), { existingBranch: true }, "1 into develop, 1 into main"],
+    ["none found", [...on("develop"), needing("where"), needing("where")], {}, "3, and Kiln can’t find 2 of them"],
+    ["a checkout Change asks about again", [...on("develop"), { ...needing("where"), question: { field: "~/acme/api" } }], {}, "2, and 1 needs an answer"],
+    ["one need of another kind", [...on("develop"), needing("where", "base")], {}, "2, and 1 needs an answer"],
+    ["needs of several kinds", [...on("develop"), needing("where"), needing("taken")], {}, "3, and 2 need an answer"],
+    ["being checked", [...on("develop"), needing("where")], { checking: 3 }, "Checking 3 repositories…"],
+    ["never read, one with no base branch", on("develop", "").map(row => ({ ...row, unread: true as const })), {}, "2, and Kiln hasn’t checked them yet"],
+    ["never read, each with a base branch saved", on("develop", "develop").map(row => ({ ...row, unread: true as const })), {}, "2, and Kiln hasn’t checked them yet"],
+    ["never read, one known to be missing", [...on("develop").map(row => ({ ...row, unread: true as const })), needing("where")], {}, "2, and Kiln can’t find 1 of them"],
+    ["being checked for the first time", on("develop", "").map(row => ({ ...row, unread: true as const })), { checking: 2 }, "Checking 2 repositories…"],
+  ])("%s", (_name, rows, facts, line) => expect(repositoriesStand(rows, facts)).toBe(line));
+});
+
+it("links the same need of two repositories to each one's own row (Kiln Start the Build Repositories AC-SAME-01)", () => {
+  const snapshot = findRepositoriesSnapshot(2);
+  const need = { kind: "other" as const, text: "Kiln can’t tell these two apart." };
+  snapshot.repositories = snapshot.repositories.map((row, at) => { const { question: _question, ...rest } = row; void _question; return { ...rest, needs: at ? [need] : [] }; });
+  const asked = snapshot.repositories.slice(1).map(row => row.name);
+  expect(asked.length).toBeGreaterThan(1);
+  expect(startCard(snapshot)!.holds.filter(hold => hold.text === need.text).map(hold => hold.repository)).toEqual(asked);
 });
 
 describe("a start that didn't happen", () => {

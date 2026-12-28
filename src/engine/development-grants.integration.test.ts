@@ -41,6 +41,39 @@ describe("PRD-scoped early-merge choices", () => {
     expect(reopened.record.settings.developmentDeployments).toEqual(accepted);
     expect(existsSync(path)).toBe(false);
   });
+  it("ends both permissions on a saved base change even when combined with a grant, without reviving either on a change back", async () => {
+    h = await createHarness({ sessions: [] });
+    const { engine } = h;
+    git(h.sandbox, h.repository, "push", "-q", "origin", "develop:release");
+    expect(await engine.changeSettings({ autoMerge: true, developmentDeployments: { enabled: true, targets: [] } })).toMatchObject({ ok: true });
+    expect(await engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
+    expect(engine.mergeBranches()[0]!.covered).toBe(true);
+    expect(await engine.changeSettings({ baseBranch: "release" })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
+    // A Yes to the question from before the change allows neither, and one that comes with a change ends with it (Kiln Start the Build Repositories AC-MERGE-02).
+    const [asked, now] = ["develop", "release"].map(baseBranch => [{ repository: target.repository, baseBranch }]);
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: asked! })).toMatchObject({ ok: false, status: 409 });
+    expect(await engine.changeSettings({ earlyMerges: true, earlyMergeTargets: asked! })).toMatchObject({ ok: false, status: 409 });
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: now!, baseBranch: "develop" })).toMatchObject({ ok: true, ended: ["merge_automatically"] });
+    expect(await engine.changeSettings({ baseBranch: "release" })).toEqual({ ok: true });
+    expect(engine.record.settings).toMatchObject({ autoMerge: false, developmentDeployments: { enabled: false } });
+    const notices = () => buildSnapshot(engine).settingsRows.rows.filter(row => row.endedBy).map(row => [row.key, row.endedBy]);
+    expect(notices()).toEqual([["pull_request", { branch: "release" }], ["early_merges", { branch: "release" }]]);
+    expect(await engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
+    expect(engine.mergeBranches()[0]!.covered).toBe(false);
+    expect(notices()).toEqual([["pull_request", { branch: "develop" }], ["early_merges", { branch: "develop" }]]);
+    // The line goes once the person chooses either value.
+    expect(await engine.changeSettings({ autoMerge: false })).toEqual({ ok: true });
+    expect(notices()).toEqual([["early_merges", { branch: "develop" }]]);
+    expect(engine.record.settings.autoMerge).toBe(false);
+    expect(await engine.changeSettings({ baseBranch: "release", autoMerge: true, earlyMerges: true })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
+    expect(await engine.changeSettings({ earlyMerges: true, autoMerge: true })).toMatchObject({ ok: true });
+    expect(notices()).toEqual([]);
+    expect(engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "release" }, covered: true }]);
+    const legacy = { enabled: true, targets: [] };
+    expect(await engine.changeSettings({ baseBranch: "develop", autoMerge: true, developmentDeployments: legacy })).toMatchObject({ ended: ["merge_automatically", "early_merges"] });
+    expect(engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "develop" }, covered: false }]);
+  });
+
   it("preserves a legacy repository subset and every environment on its branch", async () => {
     const named: { name: string; mainCheckoutPath: string; github: string }[] = [];
     h = await createHarness({ sessions: [{ actions: [] }], engineOptions: { namedRepositories: named } });
@@ -50,7 +83,12 @@ describe("PRD-scoped early-merge choices", () => {
     h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
     named.push({ name: "returns-extra", mainCheckoutPath: checkout, github: "acme/returns-extra" });
     h.engine = h.reopen(); await h.engine.refreshAgents();
+    // A first choice where Kiln filled nothing in ends no permission (Kiln Start the Build Repositories AC-MERGE-02).
+    expect(h.engine.record.settings.bases["returns-extra"]).toBeUndefined();
+    expect(await h.engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
     expect(await h.engine.changeSettings({ bases: { "returns-extra": "develop" } })).toEqual({ ok: true });
+    expect(h.engine.record.settings.autoMerge).toBe(true);
+    expect(await h.engine.changeSettings({ autoMerge: false })).toEqual({ ok: true });
     // Agreed for a repository the plan then stops naming: the next check of the page drops it, so the start isn't refused over it (Kiln Follow Your Run UI AC-START-07).
     expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
     const extra = named.pop()!;
@@ -129,7 +167,10 @@ describe("Needs you execution grants", () => {
     expect(grant(h, { target: { ...target, repository: "github.com/acme/unassigned" } })).toMatchObject({ ok: false, status: 422 });
     expect(h.engine.record.developmentAuthorization).toEqual(before);
     const callCount = h.claudeCalls().length;
+    // What an earlier change of base branch ended is no longer what the setting says (Kiln Start the Build Repositories AC-MERGE-03).
+    h.engine.record.earlyMergesEndedBy = { address: "acme/acme-shop", branch: "main", at: "2026-12-27T12:00:00.000Z" };
     expect(grant(h)).toEqual({ ok: true });
+    expect(readPrdRecord(h.stateDirectory)).not.toHaveProperty("earlyMergesEndedBy");
     expect(h.claudeCalls()).toHaveLength(callCount); expect(h.engine.record.phases["1"]?.stop).toBeDefined();
     const saved = readPrdRecord(h.stateDirectory)!;
     expect(saved.developmentAuthorization).toMatchObject({ revision: 2, enabled: true, grants: [{ target, source: "needs_you" }], activationRecovery: { phaseIds: ["1"], stoppedPhaseId: "1" } });
@@ -139,7 +180,8 @@ describe("Needs you execution grants", () => {
     expect(await reopened.changeSettings({ developmentDeployments: { enabled: true, targets: candidates } })).toMatchObject({ ok: false, status: 409 });
   });
   it("rolls back a grant if the atomic record write fails", async () => {
-    const h = await stopped(); const before = structuredClone(h.engine.record); const path = join(h.stateDirectory, "prd.json");
+    const h = await stopped(); h.engine.record.earlyMergesEndedBy = { address: "acme/acme-shop", branch: "main", at: "2026-12-27T12:00:00.000Z" };
+    const before = structuredClone(h.engine.record); const path = join(h.stateDirectory, "prd.json");
     renameSync(path, `${path}.saved`); mkdirSync(path);
     try { expect(grant(h)).toMatchObject({ ok: false, reason: expect.stringContaining("could not be saved") }); expect(h.engine.record).toEqual(before); }
     finally { rmSync(path, { recursive: true }); renameSync(`${path}.saved`, path); }

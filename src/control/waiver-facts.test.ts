@@ -196,6 +196,18 @@ describe("the command line's Mark complete preview", () => {
     expect(changed[0]).toContain("nothing was waived"); expect(changed[1]).toBe("  Pushed · example-app: now fails — 4c1a9e0 isn't on origin yet");
   });
 
+  it.each([
+    [["merge_automatically", "early_merges"], false, "api now merges into main, so Merge automatically and Allow early merges ended."],
+    [["merge_automatically", "early_merges"], true, "api now merges into main, so Merge automatically ended. Allow early merges no longer covers it and stays on for the others."],
+    [["early_merges"], true, "api now merges into main, so Allow early merges no longer covers it and stays on for the others."],
+    [["merge_automatically"], true, "api now merges into main, so Merge automatically ended."],
+  ])("says what a base branch chosen from a terminal ended, and for which repository: %s, early merges staying on: %s (AC-CLI-02)", (ended, early_merges_stay_on, said) => {
+    const operation = { id: "op", action: "settings", state: "completed", outcome: "completed", reason: null, updated_at: "", ended };
+    expect(receiptLines({ operation: { ...operation, ended_by: { label: "api", base_branch: "main", early_merges_stay_on } } })).toEqual([`${said} Give permission again in the browser.`]);
+    // One saved before Kiln kept which repository it was.
+    expect(receiptLines({ operation })![0]).toMatch(/^(Merge automatically|Allow early merges).* ended\. Give permission again in the browser\.$/);
+  });
+
   it("prints a locate-repository answer not yet settled as accepted, as mockup state 7 draws it (find repositories anywhere AC-SEE-05)", () => {
     for (const state of ["accepted", "in_progress"]) {
       expect(receiptLines({ operation: { id: "op_61a2", action: "locate-repository", state, outcome: null, reason: null, updated_at: "" } })).toEqual(["Operation op_61a2 accepted."]);

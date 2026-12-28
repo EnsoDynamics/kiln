@@ -10,7 +10,7 @@ import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "..
 import { missingDocumentLines, runStartChecks, type StartCheckReport } from "../start-checks.js";
 import { resolvePrdPath } from "../prd-location.js";
 import { inspectSource } from "../requirements/source.js";
-import { dropUnmetFinish, earlyReviewAgain, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type Skill, type StageReport } from "../requirements/stages.js";
+import { dropUnmetFinish, earlyReviewAgain, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type ReviewedPhase, type Skill, type StageReport } from "../requirements/stages.js";
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { prdTitle } from "../requirements/source-title.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
@@ -64,7 +64,7 @@ import { branchAcceptanceProblem, notOfferedLine, offerPreview, pressedOffer, re
 import { setUpExistingBranch } from "./existing-branch-setup.js";
 import { addCountedAudits, captureCountedAudits, countedWithin, handRunAt, type CapturedAudit, type CountedByHand } from "./counted-audits.js";
 import { openPullRequest } from "./start-from.js";
-import { startButtonOf } from "./start-card.js";
+import { saysNoPhaseDocuments, startButtonOf } from "./start-card.js";
 import { ControlFailure } from "../control/result.js";
 import { checkFolders, checkedEntries, type FolderCheck } from "./folder-check.js";
 import { gatherFolderFacts, type FolderMissingView } from "./folder-facts.js";
@@ -77,8 +77,8 @@ import { resolve } from "node:path";
 import { heldBy, heldIn, instructionWords, settlesItself, type HeldBy, type InstructionOrigin } from "../control/held-instruction.js";
 import { CommandJournal, ACTIONS, ONE_PHASE_ACTIONS, instructionPhase, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView, type InstructionScope, type ResumedPhases } from "../control/commands.js";
 import { earlierRequirements, finishedRun, newPhasesStanding, worksAgain, requirementsStanding, settingMoments } from "./setting-moments.js";
-import { SettingsTab, rowsNamed } from "./settings-tab.js";
-import type { SettingMoments, SettingRowKey } from "./setting-rows.js";
+import { SettingsTab, rowsNamed, settingValues } from "./settings-tab.js";
+import { BASE_SET, type SettingMoments, type SettingRowKey } from "./setting-rows.js";
 import { SETTINGS_DEFAULTS_FILE } from "../state/settings-defaults.js";
 import { CompletionCheckUnavailable, RecoveryStateWriteFailed, sameRecoveryTarget, validRecoveryTarget, type PhaseRecoveryTarget, type PhaseRecoveryView, type PhaseRecoveryOutcome, type PhaseRecoveryCode } from "./phase-recovery.js";
 import { BillingAuthority, BillingError, newBillingState } from "../billing/authority.js";
@@ -88,6 +88,11 @@ import { activityHistory, observeActivity, latestTestContinues, auditKey, auditL
 import { auditSentenceStart, recordedAuditName, type AuditName } from "../audit/audit-names.js";
 import { AuditStore } from "../audit/storage.js";
 import { captureSnapshot } from "../audit/snapshots.js";
+import { setUpForBuild, settleUnfinishedSetup, type BuildSetupHost } from "./build-setup.js";
+import { branchMarkOf, gitMadeMark, madeBranchMark, ownBranchTip, readLocalBranch, type BranchMaker } from "./made-branch.js";
+import { cloneOffers } from "./repository-cloning.js";
+import { baseSetAt, checkRepositories, listRepositories, openElsewhere, readWorktree, savedBase, unreadRepositories, withNewlyNamed, type RepositoryCheckInput, type ReviewRepository } from "./repository-check.js";
+import { feedbackWaits, reviewedPhases, ReviewRepositories, type CheckKind } from "./review-repositories.js";
 import { runTiming, type TimedRun, type Timing } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
 import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey, RUN_KEY } from "../state/activity-keys.js";
@@ -246,19 +251,19 @@ import { antigravityInputEvidence, closeAntigravityGate, runAntigravitySession, 
 import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, reportedRefusalOf, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
-import { commitsIn, firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
+import { commitsIn, firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext, type WorktreeEntry } from "./git-reads.js";
 import { GitReadError, observeGitPlan, readGitPlan, readPhaseFiles, remoteBase } from "./completed-plan-sources.js";
 import { choosePlanCommit, proveClosedOutside } from "./plan-commit.js";
 import { addToWorkspace, bringCurrent, makeWorkspace, readWorkspaceState, refusalText, removePrepared, removeWorkspace, restoreWorkspace, type OriginTips, type WorkspaceContext } from "./phase-workspace.js";
 import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, completedScopeSource, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
 import { closedLeaves, hasPhaseDocuments, judgedPhase, nextLeaf, phaseFilesIn, planFromFiles, readablePhaseFiles, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
-import { besideAddressPath, pendingRepositories, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
-import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
+import { baseSavedFor, besideAddressPath, pendingRepositories, planNames, reachedBefore, reachedRows, recordedName, recordLabelSet, resolvePlanRepositories, takeReached, type NamedRepositoryRow, type PlanRepositories, type UnusableName } from "./plan-repositories.js";
+import { checkAnswer, lostCheckout, resolveNames, type Question } from "./repository-finding.js";
 import { planStopFact, requestRefusal, savedQuestion, stopNowAsks, withQuestion } from "./stop-questions.js";
-import type { OwnStep, SavedQuestion } from "../state/records.js";
+import type { BranchCatchUp, OwnStep, SavedQuestion } from "../state/records.js";
 import { giveNames, labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
-import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
+import { readRepositoryName, sameAddressPath, shortNameIn } from "../plan/repository-names.js";
 import { readRememberedLocation, rememberLocation } from "../state/repository-locations.js";
 import {
   addEntryWorktree,
@@ -361,11 +366,11 @@ const SESSION_RUNNING = "A session for this PRD is running.";
 const KILN_BUSY = "Kiln is checking or starting work. Try again when it has finished.";
 
 /** A settings change: the record's settings, and the optional steps that change, each true for on (Kiln Optional Implementation Steps, "Interfaces"). */
-/** `earlyMerges`: Allow early merges (Kiln Development Deployments AC-PERMIT-04), with the repository branches its question named, or without them for every one known (Kiln Follow Your Run UI AC-SETTINGS-04). */
-export type SettingsChange = Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; steps?: Partial<Record<OptionalStep, boolean>>; earlyMerges?: boolean; earlyMergeTargets?: MergeTarget[] };
+/** `earlyMerges`: Allow early merges (Kiln Development Deployments AC-PERMIT-04), with the repository branches its question named, or without them for every one known (Kiln Follow Your Run UI AC-SETTINGS-04). `autoMergeTargets`: those the question for Merge automatically named, which must still be the ones the PRD merges into (Kiln Start the Build Repositories AC-MERGE-02). */
+export type SettingsChange = Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; steps?: Partial<Record<OptionalStep, boolean>>; earlyMerges?: boolean; earlyMergeTargets?: MergeTarget[]; autoMergeTargets?: MergeTarget[] };
 const PLANNED_PREFLIGHT = { key: PLANNED_PREFLIGHT_KEY, row: "the preflight" };
-/** A repository the plan names, for the merge questions: `baseBranch` is empty while Kiln can't read it. With a `shortName` its label is worked out among all the questions name; `unread` is the checkout whose origin didn't answer, read again until it does. */
-interface NamedBase { label: string; shortName?: string; github: string; baseBranch: string; unread?: string }
+/** A repository the plan names, for the merge questions: `baseBranch` is empty while Kiln can't read it. With a `shortName` its label is worked out among all the questions name; `unread` is the checkout whose origin didn't answer, read again until it does; `ownRow`: the final review listed it as a repository of its own, whatever another is called. */
+interface NamedBase { label: string; shortName?: string; github: string; baseBranch: string; unread?: string; ownRow?: true }
 /**
  * A repository the run's merges can land in, as both merge questions name it (Kiln Follow Your Run
  * UI AC-SETTINGS-04). `target` is absent while Kiln can't read its checkout or base branch, so it
@@ -380,7 +385,7 @@ export type FeedbackAnswer = { ok: true; outcome: "feedback_sent" | "feedback_de
 export interface HeldInstruction { receiptId: string; command: string; label: string; whether: string; origin: HeldBy["origin"]; by?: string; at: string; stopWaiting: { available: boolean; reason?: string } }
 
 export type CommandResult =
-  | { ok: true; noteSkipped?: true; outcome?: PhaseRecoveryOutcome; target?: PhaseRecoveryTarget }
+  | { ok: true; ended?: string[]; noteSkipped?: true; outcome?: PhaseRecoveryOutcome; target?: PhaseRecoveryTarget }
   | { ok: false; status: 400 | 409 | 422 | 500 | 503; reason: string; code?: PhaseRecoveryCode; fieldErrors?: FieldErrors; baseErrors?: Record<string, string>; /** A paused Start, with `start_changed` (run restart AC-FROM-06). */ paused?: StartPause };
 
 /** What `kiln add-repository` gets back (multi-repo AC-ADD-01). */
@@ -481,6 +486,8 @@ export interface EngineOptions {
   namedRepositories?: FoundRepository[];
   /** Every named repository in plan order, found or asked about (not started only; find repositories anywhere AC-ASK-01). */
   named?: NamedRepositoryRow[];
+  /** The names on the plan whose repository Kiln can't use, each with why (not started only). */
+  unusableRepositories?: UnusableName[];
   /**
    * Put first on each session's PATH, so `kiln add-repository` reaches this Kiln: the directory
    * of the `kiln` the person ran, on macOS and Linux (multi-repo technical design, "The command").
@@ -731,6 +738,8 @@ export class Engine {
   private branchPicked: { name: string; note: string } | undefined;
   /** Each repository's base message other than the PRD's repository's, from the last field check. */
   baseErrors: Record<string, string> = {};
+  /** Why each repository an earlier Start set up can't be read where it works, by name. */
+  worktreeErrors: Record<string, string> = {};
   /** Each other repository's base list, from its origin's branches. */
   repositoryBaseBranches: Record<string, string[]> = {};
   /** The base check before Start: running, passed, or failed with the base field's message. */
@@ -995,6 +1004,10 @@ export class Engine {
     this.settingsPath = prdSettingsPath(options.stateDirectory);
     this.settingsTab = new SettingsTab({ record: this.record, path: join(dirname(this.defaultsPath), SETTINGS_DEFAULTS_FILE), moments: () => this.settingMoments, apply: (change, loops) => this.applySettings(change, loops), save: () => this.save(), changed: () => this.changed() });
     this.modelsTab = new ModelsTab({ record: this.record, paths: this.settingsPaths, moments: () => this.settingMoments, inForce: () => this.settingsInForce, lists: () => this.modelContext.lists, agents: () => this.modelDefaultsAgents(), claudeCodeInstalled: () => this.claudeCodeInstalled, preflightAhead: () => this.preflightAheadWhen(false), startsOver: () => this.startsOver, earlierRequirements: () => this.earlierRuns().requirements, noBuildPreflight: () => AGENT_IDS.filter(id => this.installed(id)).every(id => this.readers[id].state.optionalSkills?.buildPreflight === false) });
+    this.reviewRepositories = new ReviewRepositories({
+      record: this.record, read: (kind, signal) => this.readReview(kind, signal), ended: () => this.closed || !!this.stopping, save: () => this.save(), changed: () => this.changed(),
+      failed: error => { this.finalStartProblems = [`Kiln couldn’t check what holds the build: ${error.message}`]; },
+    });
     this.claudeCodeInstalled = executableAvailable(options.tools.claude, options.env);
     this.codexInstalled = !!options.tools.codex && executableAvailable(options.tools.codex, options.env);
     this.cursorInstalled = !!options.tools.cursor && executableAvailable(options.tools.cursor, options.env);
@@ -1120,6 +1133,9 @@ export class Engine {
     this.settingsTab.follow();
     this.stopsNameOwnModels();
     this.record.controlEpoch = this.controlEpoch;
+    this.unusableRepositories = options.unusableRepositories ?? [];
+    this.lastReadPhases();
+    if (this.record.startedAt === undefined) this.takeNames();
     this.save();
     if (this.record.liveControl) this.watchTakeover();
     if (this.antigravityInstalled) removeLeftoverReadings();
@@ -1128,6 +1144,8 @@ export class Engine {
     void this.refreshBilling().catch(() => this.changed());
     // The plan read starts when `kiln run` starts (AC-PLAN-03); Start never waits for it (AC-PLAN-05).
     this.followNamedRepositories();
+    // Opened again at the final review, Kiln reads the build's repositories before the person can start it (Kiln Start the Build Repositories AC-HOLD-04); while feedback is worked in too, so the terminal's status can say what each needs with no page open (AC-CLI-01).
+    if (this.buildUsesSeveral) void this.readFinalStartChecks();
     if (this.requirementsOpen) { this.watchRequirementsPlan(); queueMicrotask(() => void this.refreshRequirementsPlan().catch(() => this.changed())); }
     else if (this.record.startedAt === undefined) { this.watchRequirementsPlan(); queueMicrotask(() => void this.readFinishedRequirementsPlan().catch(() => this.changed())); }
   }
@@ -1493,8 +1511,10 @@ export class Engine {
     const settled = pauseHeld ? controls.map(c => ["take-over", "message", "verify-and-advance", "waive-and-advance", "resume", "reply"].includes(c.name) ? { name: c.name, available: c.available } : c) : controls;
     // Mark complete, Reset and Exit say when an instruction or a launch is under way for any phase, and are checked again as each is accepted.
     const tokenControls = scope === "single" ? settled : settled.map(c => ["waive-and-advance", "reset", "exit"].includes(c.name) ? { name: c.name } : c);
+    const review = this.buildUsesSeveral;
     const waiting = { ...optionalField("held", this.heldReceipt?.id), ...optionalField("barrier", this.record.restartReviewBarrier) };
-    const fingerprint = { ...waiting, ...(scope === "single" ? {} : { scope, inProgress: scope === "run" ? this.phasesInProgress().map(one => [one, this.phaseState(one)]) : this.lane.key }), continuation: this.record.continuation, proposal: this.record.completedPlanCheck?.result?.proposal?.id, live: live && { target: live.target, takeover: live.takeover && { kind: live.takeover.kind, state: live.takeover.state }, review: live.reviewRequired, messages: live.messages?.map(m => ({ id: m.id, delivery: m.delivery, reviewedAt: m.reviewedAt })) }, epoch: this.controlEpoch, execution: this.record.executionId, revision: scope === "single" ? this.record.controlRevision ?? 0 : 0, target, run: key ? (this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold.run?.id : this.record.phases[key]?.stop?.run?.id) : undefined, controls: tokenControls, pause: this.record.pause, settings: this.record.settings, current: this.current && { key: this.current.phaseKey, session: this.current.session?.sessionId, attempt: this.current.session?.runs.length, running: this.current.processRunning }, authority: this.record.developmentAuthorization, billingHold: this.record.billing?.hold, billingRevision: this.record.billing?.revision, afterDelivery: this.record.afterDelivery && { pulls: this.record.afterDelivery.pullRequests.map(row => [row.repository, row.number, row.state, row.headSha ?? null]), merge: this.record.afterDelivery.merge && { id: this.record.afterDelivery.merge.operationId, closed: !!this.record.afterDelivery.merge.closedAt } },
+    const fingerprint = { ...waiting, ...(scope === "single" ? {} : { scope, inProgress: scope === "run" ? this.phasesInProgress().map(one => [one, this.phaseState(one)]) : this.lane.key }), continuation: this.record.continuation, proposal: this.record.completedPlanCheck?.result?.proposal?.id, live: live && { target: live.target, takeover: live.takeover && { kind: live.takeover.kind, state: live.takeover.state }, review: live.reviewRequired, messages: live.messages?.map(m => ({ id: m.id, delivery: m.delivery, reviewedAt: m.reviewedAt })) }, epoch: this.controlEpoch, execution: this.record.executionId, revision: scope === "single" ? this.record.controlRevision ?? 0 : 0, target, run: key ? (this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold.run?.id : this.record.phases[key]?.stop?.run?.id) : undefined, controls: review ? tokenControls.map(one => ["start-build", "locate-repository"].includes(one.name) ? { name: one.name } : one) : tokenControls,
+      ...(review ? { repositories: this.record.requirements?.repositories, setup: this.record.repositories, start: this.record.start } : {}), pause: this.record.pause, settings: this.record.settings, current: this.current && { key: this.current.phaseKey, session: this.current.session?.sessionId, attempt: this.current.session?.runs.length, running: this.current.processRunning }, authority: this.record.developmentAuthorization, billingHold: this.record.billing?.hold, billingRevision: this.record.billing?.revision, afterDelivery: this.record.afterDelivery && { pulls: this.record.afterDelivery.pullRequests.map(row => [row.repository, row.number, row.state, row.headSha ?? null]), merge: this.record.afterDelivery.merge && { id: this.record.afterDelivery.merge.operationId, closed: !!this.record.afterDelivery.merge.closedAt } },
       unsent: this.commands?.unsent(target).map(r => r.id) ?? [], exit: { hold: this.exitHold?.by ?? null, held: this.heldForExit } };
     return { token: `${this.record.executionId!}:${createHash("sha256").update(JSON.stringify(fingerprint)).digest("base64url")}`, target, controls: shown.controls };
   }
@@ -1669,10 +1689,10 @@ export class Engine {
       // Until it takes hold, also while its work waits for usage or the run waits for Resume Kiln (Kiln Follow Your Run UI AC-PAUSE-02).
       "cancel-pause": !!this.record.pause.requestedAt && !this.record.pause.activeSince && !journalBusy,
       continue: (paused || this.reviewStop === "early") && !busy,
-      "start-build": this.reviewStop === "final" && !!this.requirementsBuildPlan?.ok && !this.finalStartProblems.length && !this.buildRouteHold() && !this.billing.busy && !busy,
+      "start-build": this.reviewStop === "final" && !!this.requirementsBuildPlan?.ok && !this.finalStartProblems.length && !(this.buildUsesSeveral && this.buildHolds().length) && !this.buildRouteHold() && !this.billing.busy && !busy,
       // Feedback is taken whenever the requirements side is open, during any activity; it never waits on one (AC-TALK-03).
-      feedback: this.requirementsOpen && this.record.startedAt !== undefined && !this.folderMissing && !journalBusy,
-      "check-again": (checkWholeRun || !!key && !this.phaseRecoveryTarget()) && !busy,
+      feedback: this.requirementsOpen && this.record.startedAt !== undefined && !this.folderMissing && !this.settingUp && !journalBusy,
+      "check-again": (this.reviewStop === "final" || checkWholeRun || !!key && !this.phaseRecoveryTarget()) && !busy,
       "waive-and-advance": this.markCompleteOffer().offered && !busy && !releasePending,
       settings: !this.settingUp && !this.completedPlanReading && !journalBusy && !this.billing.busy && !(this.checking && this.phaseRecoveryTarget()),
       "outside-confirmation": false,
@@ -1680,7 +1700,7 @@ export class Engine {
       "start-again": this.startAgainControl().available && !busy,
       "run-audit-again": this.runAuditAgainControl().available && !busy,
       reset: this.resetControl().available,
-      "locate-repository": !!key && !!this.questionHolder(key)?.locate?.length && !busy,
+      "locate-repository": (!!key && !!this.questionHolder(key)?.locate?.length || this.reviewAsks) && !(this.reviewAsks ? journalBusy || this.settingUp || this.stopping || this.exiting : busy),
       merge: this.mergeControl().available,
       exit: this.exitControl().available,
       // Keep Kiln open for the run's own waiting exit succeeds when nothing waits (AC-EXIT-08).
@@ -1714,7 +1734,12 @@ export class Engine {
     const liveReason = afterDeliveryKey === MERGE_KEY ? MERGE_LIVE_REASON : PLAN_PUSH_LIVE_REASON;
     const unavailable: Partial<Record<Action, string>> = {
       // With no phase documents the reason is the plan read's own fact, as the screen shows it (AC-FINAL-06).
-      "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
+      "start-build": this.reviewStop === "final" ? (() => {
+        const holding = this.buildUsesSeveral ? this.buildHolds() : [];
+        if (holding.length) return holding.join("\n");
+        const plan = this.requirementsBuildPlan;
+        const problem = plan && !plan.ok ? plan.problem : undefined;
+        return problem ?? this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once the run has started." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
       "take-over": this.liveView()?.reason ?? (this.sessionOpening ? SESSION_OPENING : preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit."),
       message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude, Cursor or Antigravity CLI input is available."),
@@ -1743,7 +1768,7 @@ export class Engine {
     };
     // Live controls run beside the phase Kiln is driving, so only a pending instruction makes them busy; otherwise they carry the live view's reasons.
     const liveControl = (name: Action) => name === "message" || name === "take-over" || name === "message-review";
-    const fixedReason = (name: Action) => name === "reset" || name === "cancel-exit" || name === "stop-waiting" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightFirst && (LAUNCHES_PHASE as readonly string[]).includes(name) || preflightRunning && name === "request-pause" || !!this.runPause && (name === "request-pause" || name === "continue");
+    const fixedReason = (name: Action) => name === "reset" || name === "cancel-exit" || name === "stop-waiting" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) && !this.reviewAsks || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightFirst && (LAUNCHES_PHASE as readonly string[]).includes(name) || preflightRunning && name === "request-pause" || !!this.runPause && (name === "request-pause" || name === "continue");
     // An exit hold withdraws each control whose own effect is launching a session or setting the run going, with its reason (technical design, "Exit after the current step", Controls).
     const holdReason = this.exitHoldReason;
     const held = new Set<Action>(holdReason ? ["reply", "carry-on", "start-again", "run-audit-again", "merge", ...(key ? ["resume" as const] : []), ...(preflightStop ? ["check-again" as const] : []), ...(paused ? ["continue" as const] : [])] : []);
@@ -1909,7 +1934,7 @@ export class Engine {
     if (completed) return { ...receipt, state: "completed", stage: "settled", outcome: receipt.instruction.action === "run-audit-again" ? "audit_already_complete" : "advanced", effects: { ...receipt.effects, plan: "advanced" } };
     if (persisted.controlApplied?.operationId === receipt.id) {
       const outcome = persisted.controlApplied.outcome;
-      return { ...receipt, ...(persisted.controlApplied.settings ? { settings: persisted.controlApplied.settings } : {}), state: "completed", stage: "settled", outcome, effects: { ...receipt.effects, ...(["advanced", "marked_complete", "continued", "checks_passed", "located_phase_starting", "audit_already_complete"].includes(outcome) ? { plan: "advanced" as const } : {}), ...(outcome === "session_resumed" ? { session: "resumed" as const } : {}), ...(outcome === "session_started" ? { session: "started" as const } : {}) } };
+      return { ...receipt, ...(persisted.controlApplied.ended ? { ended: persisted.controlApplied.ended } : {}), ...(persisted.controlApplied.ended_by ? { ended_by: persisted.controlApplied.ended_by } : {}), ...(persisted.controlApplied.settings ? { settings: persisted.controlApplied.settings } : {}), state: "completed", stage: "settled", outcome, effects: { ...receipt.effects, ...(["advanced", "marked_complete", "continued", "checks_passed", "located_phase_starting", "audit_already_complete"].includes(outcome) ? { plan: "advanced" as const } : {}), ...(outcome === "session_resumed" ? { session: "resumed" as const } : {}), ...(outcome === "session_started" ? { session: "started" as const } : {}) } };
     }
     // Mark complete saves its waiver, completion and outcome in one write; with none of them saved and
     // the stop still in place, an interrupted one applied nothing and settles so control is released.
@@ -1970,9 +1995,19 @@ export class Engine {
       case "cancel-exit": return notApplied("Kiln stopped before this finished. No exit is waiting.");
       case "locate-repository": {
         const asked = Object.values(persisted.phases).flatMap(facts => facts.stop?.locate ?? []).some(one => sameAddressPath(one.repository, String(inputs.repository)));
+        // The final review saves nothing but the answer itself, which says when it was given.
+        if (!asked && !marked && persisted.requirements && persisted.requirements.phase !== "closed") {
+          const kept = readRememberedLocation(this.options.env, String(inputs.repository));
+          return kept.kind === "remembered" && kept.location.answeredAt >= receipt.accepted_at ? applied("located") : notApplied("Kiln stopped before the folder was saved. The question is still open.");
+        }
         return !marked && asked && readRememberedLocation(this.options.env, String(inputs.repository)).kind === "none" ? notApplied("Kiln stopped before the folder was saved. The question is still open.") : undefined;
       }
       case "settings": {
+        if (inputs.repository) {
+          // Its mark goes once another instruction is applied during its check, and the branch saved says the same.
+          const base = savedBase(persisted.requirements?.repositories, persisted.settings.bases, String(inputs.repository));
+          return marked ? undefined : base !== undefined && base === inputs.base_branch ? applied("completed") : notApplied("Kiln stopped before the base branch was saved.");
+        }
         // Earlier versions saved them in up to three writes, in this order, and marked each.
         const saved: Record<string, unknown> = this.runtimeControlSettings();
         const writes = [["phases_run", "at_most"], ["keep_awake", "resume_after_usage_limit", "delivery_audit_loops", "test_audit_loops", "wait_at_early_review"], [...OPTIONAL_STEPS]]
@@ -2169,6 +2204,22 @@ export class Engine {
       case "settings": {
         // Save as my defaults and Go back to my defaults, for the tab the page showed (Kiln Follow Your Run UI AC-DEFAULTS-02).
         if (inputs.defaults === "save" || inputs.defaults === "go_back") { answer = this.settingUp ? refuse(SETTING_UP) : await this.settingsTab.useDefaults(inputs.defaults, String(inputs.revision)); break; }
+        if (typeof inputs.repository === "string") {
+          if (!this.buildRepositoriesOpen) return refuse("Choose a base branch at the final review.");
+          await this.reviewRepositories.read();
+          const row = this.reviewRepositories.at(inputs.repository);
+          if (!row && this.mayBeUnread(String(inputs.repository))) return { ok: false, code: "check_unavailable", reason: `Kiln hasn’t read ${inputs.repository} yet, so its base branch can’t be changed. Try again once Kiln has checked the repositories.`, status: 503 };
+          if (!row) return { ok: false, code: "invalid_input", reason: `The plan names no repository at ${inputs.repository}.` };
+          if (row.baseFixed) return { ok: false, code: "setting_fixed", reason: `${row.label}’s base branch can’t be changed now: ${BASE_SET[baseSetAt(row)]}.` };
+          answer = await this.changeSettings({ bases: { [row.name]: String(inputs.base_branch) } });
+          if (!answer.ok && answer.status === 422) return { ok: false, code: "invalid_input", reason: `${answer.reason} Choose from ${row.baseBranches?.join(", ")}.` };
+          if (!answer.ok) break;
+          receipt.settings = this.runtimeControlSettings();
+          // Saved as applied with the choice; another instruction may be applied while its check runs.
+          this.letOthersIn(receipt);
+          await this.reviewRepositories.settled();
+          return { ok: true, outcome: "completed" };
+        }
         answer = await this.changeSettings(...settingsNamed(inputs));
         // A limit below its floor says which, as the page's field error does (AC-CHOICE-02).
         if (!answer.ok && answer.fieldErrors) return { ok: false, code: "invalid_input", reason: Object.values(answer.fieldErrors).join(" ") };
@@ -2177,7 +2228,10 @@ export class Engine {
       // Removed with the loop stop; a saved instruction of either is never applied again (AC-STOP-04).
       case "allow-more-loops": case "accept-and-deliver": return { ok: false, code: "removed_command", reason: REMOVED_LOOP_COMMAND };
       case "outside-confirmation": answer = refuse("Workspace confirmations have been retired; recheck the remaining completion requirements."); break;
-      case "start-build": answer = await this.startRequirementsBuild(inputs.refinement_confirmed === true); break;
+      case "start-build":
+        answer = await this.startRequirementsBuild(inputs.refinement_confirmed === true);
+        if (!answer.ok) await this.reviewRepositories.settled();
+        break;
       case "feedback": {
         const sent = await this.addFeedback(inputs.text, { stopAgain: inputs.stop_again === true, startBuild: inputs.start_build === true, refinementConfirmed: inputs.refinement_confirmed === true }, receipt.id);
         if (!sent.ok) return sent;
@@ -2192,6 +2246,16 @@ export class Engine {
           this.record.controlApplied = { operationId: receipt.id, outcome: "completed" }; this.save();
           return { ok: true, outcome: "completed" };
         }
+        if (this.reviewStop === "final" && instructionPhase(receipt.instruction) === undefined) {
+          // As the page's Check again: the agents' accounts and billing are read afresh too (Kiln Start the Build Repositories AC-CLI-02).
+          const checked = this.checkStartAgain();
+          if (!this.buildUsesSeveral || this.settingUp) { answer = await checked; break; }
+          // Several repositories take a while to read, and what the person does meanwhile starts the check again (AC-LIST-02, AC-HOLD-02).
+          this.saveApplied("check-again");
+          this.letOthersIn(receipt);
+          answer = await checked;
+          return answer.ok ? { ok: true, outcome: "completed" } : answer;
+        }
         if (this.preflightStopKey() !== undefined) {
           // Check Preflight again starts a session: a starting receipt, recorded before any dispatch (The Preflight Stop).
           receipt.starts_session = true;
@@ -2205,8 +2269,12 @@ export class Engine {
       case "verify-and-advance": answer = await this.checkAgain({ target, intent: "advance" }); break;
       case "waive-and-advance": return this.markComplete(inputs, receipt);
       case "locate-repository": {
-        const located = await this.locateAtStop(String(inputs.repository), String(inputs.folder));
-        if (!located.ok) return located;
+        const [repository, folder] = [String(inputs.repository), String(inputs.folder)];
+        const atReview = this.buildStage && !this.stopAsks(repository);
+        const located = atReview ? await this.locateAtReview(repository, folder, receipt) : await this.locateAtStop(repository, folder);
+        // At the review an accepted answer is saved as applied before its check, during which another instruction may have been.
+        if (!located.ok || atReview && located.outcome === "located") return located;
+        if (located.outcome !== "folder_not_accepted" && located.located) this.answerRowToo(located.located.repository, located.located.folder);
         this.record.controlApplied = { operationId: receipt.id, outcome: located.outcome }; this.save();
         return located;
       }
@@ -2242,7 +2310,7 @@ export class Engine {
     if (!answer.ok) return answer;
     const outcome = action === "check-again" && isAfterDeliveryKey(priorKey) && !priorDone && this.record.phases[priorKey!]?.doneAt ? "already_done" : answer.outcome === "already_complete" ? "phase_already_complete" : answer.outcome === "still_stopped" ? "completion_checks_failed" : answer.outcome === "advanced" ? "advanced" : action === "reply" || action === "resume" ? "session_resumed" : "completed";
     if (action === "settings") receipt.settings = this.runtimeControlSettings();
-    this.record.controlApplied = { operationId: receipt.id, outcome, ...(receipt.settings ? { settings: receipt.settings } : {}) }; this.save();
+    this.record.controlApplied = { operationId: receipt.id, outcome, ...(receipt.ended ? { ended: receipt.ended } : {}), ...(receipt.ended_by ? { ended_by: receipt.ended_by } : {}), ...(receipt.settings ? { settings: receipt.settings } : {}) }; this.save();
     return { ok: true, outcome };
   }
 
@@ -5826,10 +5894,20 @@ export class Engine {
     return expandHome(this.record.settings.workspaceFolder);
   }
 
-  /** The PRD's repositories that are set up, in list order: the PRD's repository first. */
+  /**
+   * The PRD's repositories that are set up, in list order: the PRD's repository first. Until the
+   * final review closes the run works in the PRD's repository alone, whatever a setup that stopped
+   * partway has left (Kiln Start the Build Repositories, "Starting the Build").
+   */
   get setUpRepositories(): RepositoryEntry[] {
+    const setUp = this.everySetUpRepository;
+    return this.requirementsUnderway ? setUp.filter((entry) => entry.kind === "prd") : setUp;
+  }
+  /** Those with what a setup that stopped partway at the final review has left. */
+  private get everySetUpRepository(): RepositoryEntry[] {
     return this.record.repositories.filter((entry) => entry.setupCompletedAt !== undefined);
   }
+  private get requirementsUnderway(): boolean { return this.requirementsOpen && this.record.startedAt !== undefined; }
 
   /**
    * The repositories a session is given (its added directories, Codex's roots and assigned worktrees,
@@ -5884,7 +5962,8 @@ export class Engine {
 
   /** More than one repository: from the plan before Start, from the set-up repositories after (multi-repo AC-SPACE-03). */
   get multiRepository(): boolean {
-    if (this.record.startedAt === undefined && this.record.setupCompletedAt === undefined) return this.plannedRepositories.length + this.locatingRepositories.length > 1;
+    if (this.record.startedAt === undefined && this.record.setupCompletedAt === undefined) return this.plannedRepositories.length + this.locatingRepositories.length + this.missingStartRepositories.length > 1;
+    if (this.requirementsUnderway) return false;
     // An entry left holding only Kiln's branch, which the plan no longer names, isn't one of them.
     return this.record.repositories.filter((entry) => entry.setupCompletedAt !== undefined || (entry.kind !== "added" && entry.baseCommit !== undefined)).length > 1;
   }
@@ -5906,7 +5985,7 @@ export class Engine {
 
   /** What is wrong with the repositories the checkout's plan names, while a start is from that plan: an existing branch's own plan gives its repositories, and its preview says what is wrong with them (run restart "Which repositories"). */
   get repositoriesHoldingStart(): string[] {
-    return this.record.startedAt !== undefined || this.existingChosen ? [] : this.repositoryProblems;
+    return this.record.startedAt !== undefined ? [] : this.existingChosen ? this.startPreview?.repositoryProblems ?? [] : this.repositoryProblems;
   }
   private get existingChosen(): boolean { return this.startPreview?.from === "existing" && this.startChoice.from === "existing"; }
 
@@ -6383,7 +6462,7 @@ export class Engine {
       this.kick();
       return { ok: true };
     }
-    if (this.settingUp) return refuse("Kiln is already setting up this run. This page shows it when it’s ready.");
+    if (this.settingUp) return refuse(ALREADY_SETTING_UP);
     if (record.startedAt !== undefined) return refuse("This PRD has already started, from another tab or the terminal. Reload this page to see the run.");
     // The saved settings are read once more here, and the save below fixes them in the record (Kiln Follow Your Run UI AC-DEFAULTS-01).
     this.settingsTab.follow();
@@ -6405,10 +6484,13 @@ export class Engine {
     let repositoryCount: number;
     try {
       // The names are reached again at Start; a row that asks holds it (find repositories anywhere AC-ASK-01).
-      if (!(this.startPreview?.from === "existing" && this.startChoice.from === "existing") && planNames(this.options.startPlan?.phases ?? [], this.paths.repositoryName).length > 0) {
+      if (planNames(this.options.startPlan?.phases ?? [], this.paths.repositoryName).length > 0) {
         await this.resolveNamesNow();
-        if (this.startBlockedBy) return refuse(this.startBlockedBy);
-        if (this.repositoryProblems.length > 0) return refuse(this.repositoryProblems.join(" "));
+        // An existing branch's own plan says which it uses, which the field checks read.
+        if (!this.existingChosen) {
+          if (this.startBlockedBy) return refuse(this.startBlockedBy);
+          if (this.repositoryProblems.length > 0) return refuse(this.repositoryProblems.join(" "));
+        }
       }
       await this.refreshBilling(true);
       const freshModelProblem = this.modelsProblem;
@@ -6419,13 +6501,15 @@ export class Engine {
       if (this.sourceProblem) return refuse(this.sourceProblem);
       const preview = this.startPreview;
       const existing = preview?.from === "existing";
+      if (preview?.repositoryProblems?.length) return refuse(preview.repositoryProblems.join(" "));
+      if (existing && this.locatingRepositories.length && this.startBlockedBy) return refuse(this.startBlockedBy);
       const repositories: PlannedRepository[] = existing
         ? preview!.repositories.map(repository => { const entry = record.repositories.find(one => one.name === repository.name); return { name: repository.name, ...(repository.shortName === undefined ? {} : { shortName: repository.shortName }), kind: repository.kind, mainCheckoutPath: repository.mainCheckoutPath, github: repository.github, ...(entry ? { entry } : {}) }; })
         : this.plannedRepositories;
       const pending = repositories.filter((repository) => repository.entry?.setupCompletedAt === undefined);
-      if (Object.keys(fields.errors).length > 0 || Object.keys(fields.baseErrors).length > 0 || pending.some((repository) => fields.startCommits[repository.name] === undefined)) {
+      const failed = [fields.errors, fields.baseErrors, fields.worktreeErrors ?? {}].reduce((sum, one) => sum + Object.keys(one).length, 0);
+      if (failed > 0 || pending.some((repository) => fields.startCommits[repository.name] === undefined)) {
         const unread = pending.find((repository) => fields.startCommits[repository.name] === undefined);
-        const failed = Object.keys(fields.errors).length + Object.keys(fields.baseErrors).length;
         // A start commit Kiln couldn't read with no field message of its own still says why (AC-FROM-06).
         const reason = failed > 0 ? "The settings don’t pass their checks. Each one that needs fixing is marked on the page."
           : `Kiln couldn’t read the commit ${repositories.length > 1 ? `${this.labelOf(unread!.name)}’s branch` : "the branch"} would start from. Check the base branch on the Settings tab and that origin can be reached, then press Check again.`;
@@ -6958,7 +7042,7 @@ export class Engine {
     if (key === undefined || session !== undefined) return { offered: false, reason: session ?? "Nothing is waiting at Needs you. There is nothing to mark done." };
     // GitHub decides whether a merge is done, so a merge stop offers no Mark complete (AC-MERGE-06).
     if (key === MERGE_KEY) return { offered: false, reason: "GitHub decides whether the merge is done. Press Check again once the pull requests are merged." };
-    if (isPlanPushKey(key)) return { offered: false, reason: `origin/${this.planPushBase} decides whether the plan is pushed. Press Check again once it holds this PRD's documents.` };
+    if (isPlanPushKey(key)) return { offered: false, reason: `origin/${this.prdBaseBranch} decides whether the plan is pushed. Press Check again once it holds this PRD's documents.` };
     const name = this.activityName(key);
     // A loop stop saved by Kiln 1.3.0 is not a failing check; Check again clears it (technical design, "Upgrade").
     if (this.record.phases[key]?.stop?.kind === "loop_limit") return { offered: false, reason: LOOP_STOP_LINE };
@@ -8059,7 +8143,13 @@ export class Engine {
    * connection, and for every one when the person presses Check again.
    */
   async rerunStartChecks(asked = false): Promise<boolean> {
-    if (this.reviewStop === "final") { await this.readFinalStartChecks(); return true; }
+    // A page that connects shows what was last read of several repositories while they are read again, and ends every question Change opened.
+    if (!asked && this.buildUsesSeveral) {
+      if (!this.settingUp && !this.reviewRepositories.busy) { this.reviewRepositories.askAfresh(); void this.reviewRepositories.check("background"); }
+      return true;
+    }
+    if (this.buildUsesSeveral) this.reviewRepositories.askAfresh();
+    if (this.reviewStop === "final" || this.buildUsesSeveral) { await this.readFinalStartChecks(); return true; }
     if (this.reviewStop === "early") { await this.readEarlyBranches(); return true; }
     if (!this.options.startChecks || !asked && !this.resetStart || this.record.startedAt !== undefined || this.settingUp) return false;
     const checks = await this.options.startChecks();
@@ -8077,7 +8167,10 @@ export class Engine {
     // The checks looked for every repository from its remembered answer, so a row being changed returns to it.
     this.changingLocations.clear();
     this.locationErrors.clear();
-    this.setNamedRows(checks.report.named, [], checks.report.unusableRepositories);
+    // A plan that can't be read leaves the repositories it named, which are read again as they were.
+    const readable = this.lastReadPhases();
+    if (checks.report.reached || !readable) this.setNamedRows(checks.report.named, [], checks.report.unusableRepositories);
+    else await this.resolveNamesNow();
     this.readMissingBilling();
     return true;
   }
@@ -8098,6 +8191,12 @@ export class Engine {
    * hold this start afresh, as opening the page does, and the agents' accounts with it.
    */
   async checkStartAgain(): Promise<CommandResult> {
+    if (this.buildStage && this.settingUp) return refuse(ALREADY_SETTING_UP);
+    if (!this.reviewStop && this.buildUsesSeveral) {
+      // While feedback is worked in, only the repositories are read; the rest is read once the feedback is in.
+      await this.rerunStartChecks(true);
+      return { ok: true };
+    }
     if (!this.reviewStop && (this.record.startedAt !== undefined || this.settingUp)) return refuse("Kiln checks what holds a start before the run starts, and at a review.");
     if (!await this.rerunStartChecks(true)) await this.resolveRepositoriesBeforeStart(true);
     await this.refreshAgents();
@@ -8492,7 +8591,15 @@ export class Engine {
    */
   async changeSettings(change: SettingsChange, loops?: Partial<AuditLoopSettings>, steps?: Partial<Record<OptionalStep, boolean>>): Promise<CommandResult> {
     if (this.settingUp) return refuse(SETTING_UP);
-    return this.settingsTab.refusal(rowsNamed(change, loops, steps)) ?? this.applySettings(change, loops, steps);
+    const refusal = this.settingsTab.refusal(rowsNamed(change, loops, steps));
+    if (refusal) return refusal;
+    if (this.record.startedAt !== undefined) {
+      // Once the run has started, a base branch is all of the Branch row that can still change.
+      if ((["workspaceFolder", "worktreePath", "featureBranch", "baseBranch"] as const).some(field => change[field] !== undefined)) return { ok: false, status: 409, code: "setting_fixed", reason: `Branch can’t be changed now: ${BASE_SET.run_start}.` };
+      const refused = change.bases && await this.baseChoiceRefusal(change.bases);
+      if (refused) return refused;
+    }
+    return this.applySettings(change, loops, steps);
   }
 
   /** The refusal of a settings instruction naming a row that can't change now, read before it is accepted, so a script is told at once as the page is (Kiln Follow Your Run UI AC-SETTINGS-01). */
@@ -8514,7 +8621,8 @@ export class Engine {
       ...(launching(PR_PHASE_KEY) ? { launching: "pull_request" as const } : launching(MERGE_KEY) ? { launching: "merge" as const } : {}),
       ...(atReview ? { atReview } : {}), ...(newPhases ? { newPhases } : {}), ...(this.exitHold || this.exiting ? { exiting: true as const } : {}), settingUp: this.settingUp, cloud: this.keepAwakeNotNeeded === true,
       requirementsByKiln: this.earlierRuns().requirements !== undefined, designWritten: this.requirementsOpen && this.hasRequirementsDesign(),
-      ...(this.workspaceFixed && this.record.startedAt === undefined ? { branchFixed: this.plannedRepositories.every(repo => this.baseFixed(repo.name)) ? "bases" as const : "names" as const } : {}),
+      ...(this.workspaceFixed && this.record.startedAt === undefined ? { branchFixed: this.plannedRepositories.every(repo => this.baseFixed(repo.name)) && !this.locatingRepositories.length ? "bases" as const : "names" as const } : {}),
+      ...(this.buildRepositories.some(row => !row.baseFixed || row.question || row.needs.some(need => need.kind === "taken")) || this.buildRepositories.length && this.reviewRepositories.preview?.catchUp ? { repositoriesOpen: true as const } : {}),
     });
   }
 
@@ -8565,24 +8673,34 @@ export class Engine {
   private processRan(key: string): boolean { return this.presentSessionIds(key).some(id => this.sessionSummary(key, id)?.ran); }
 
   private async applySettings(change: SettingsChange, loops?: Partial<AuditLoopSettings>, steps?: Partial<Record<OptionalStep, boolean>>): Promise<CommandResult> {
+    // Judged on the bases as they are now, with nothing awaited before the save, so a question another tab still shows agrees to nothing new.
+    if (change.autoMergeTargets) {
+      const { autoMergeTargets, ...rest } = change;
+      if (change.autoMerge && !this.areMergeBranches(autoMergeTargets)) return refuse(MERGE_BRANCHES_CHANGED);
+      change = rest;
+    }
     // A first change keeps the whole tab as it is now, so the saved settings it still follows are read first (Kiln Follow Your Run UI AC-DEFAULTS-03).
     this.settingsTab.follow();
     let pendingLoops: AuditLoopSettings | undefined; let pendingSteps: OptionalStep[] | undefined;
     const named: SettingRowKey[] = rowsNamed(change, loops, steps);
-    if (change.earlyMerges !== undefined) {
-      // Allow early merges saves by itself, as the optional steps do, and holds from the next session (AC-PERMIT-04).
-      const { earlyMerges, earlyMergeTargets, ...others } = change;
-      const early = this.record.startedAt === undefined ? this.chooseEarlyMerges(earlyMerges, earlyMergeTargets) : this.requestEarlyMerges(earlyMerges, earlyMergeTargets);
-      change = others;
-      if (!early.ok) return early;
-      if (!Object.keys(change).length && !loops && !steps) { this.settingsTab.note(named); this.save(); return early; }
+    const earlyChoice = change.earlyMerges;
+    const earlyTargets = change.earlyMergeTargets;
+    if (earlyChoice !== undefined) {
+      change = { ...change };
+      delete change.earlyMerges;
+      delete change.earlyMergeTargets;
+      if (!Object.keys(change).length && !loops && !steps) {
+        const early = this.record.startedAt === undefined ? this.chooseEarlyMerges(earlyChoice, earlyTargets) : this.requestEarlyMerges(earlyChoice, earlyTargets);
+        if (early.ok) { this.settingsTab.note(named); this.save(); }
+        return early;
+      }
     }
     if (change.steps !== undefined) { steps = change.steps; change = { ...change }; delete change.steps; }
     if (steps) {
       // The optional steps (Kiln Optional Implementation Steps AC-STEPS-05, AC-BOT-01): each saves by itself, refused only when a
       // loop limit's change would be. A phase under way keeps the steps it started with; the next phase Kiln starts reads these.
       const next = changedStepsOff(stepsOffOf(this.record.settings), steps);
-      if (!Object.keys(change).length && !loops) { this.setStepsOff(next); this.settingsTab.note(named); this.saveApplied("settings"); this.changed(); return { ok: true }; }
+      if (earlyChoice === undefined && !Object.keys(change).length && !loops) { this.setStepsOff(next); this.settingsTab.note(named); this.saveApplied("settings"); this.changed(); return { ok: true }; }
       // With other settings in the same change, all are saved in one write, once nothing refuses.
       pendingSteps = next;
     }
@@ -8596,7 +8714,7 @@ export class Engine {
       this.releaseLimits();
       const current = loopSettings(this.record.settings);
       const next: AuditLoopSettings = { ...current, ...(loops.deliveryLimit !== undefined ? { deliveryLimit: loops.deliveryLimit } : {}), ...(loops.testLimit !== undefined ? { testLimit: loops.testLimit } : {}) };
-      if (!Object.keys(change).length) { this.setAuditLoops(next); if (pendingSteps) this.setStepsOff(pendingSteps); this.settingsTab.note(named); this.saveApplied("settings"); this.changed(); return { ok: true }; }
+      if (earlyChoice === undefined && !Object.keys(change).length) { this.setAuditLoops(next); if (pendingSteps) this.setStepsOff(pendingSteps); this.settingsTab.note(named); this.saveApplied("settings"); this.changed(); return { ok: true }; }
       // With other settings in the same change, the loop settings are saved with them, once nothing refuses.
       pendingLoops = next;
     }
@@ -8622,6 +8740,20 @@ export class Engine {
       if (problem) return { ok: false, status: 400, reason: problem };
       const current = this.record.settings.phasesRun;
       if (phasesRun.choice === undefined && !current) return { ok: false, status: 400, reason: "One phase runs at a time, so there is no number to change. Choose more than one at once first." };
+    }
+    const changedBases = this.changedBases(change);
+    if (earlyChoice !== undefined) {
+      const early = this.record.startedAt === undefined ? this.chooseEarlyMerges(earlyChoice, earlyTargets, true) : this.requestEarlyMerges(earlyChoice, earlyTargets, true);
+      if (!early.ok) return early;
+    }
+    // A legacy blanket permission, including one in this save, names the branches before the change.
+    const choice = change.developmentDeployments ?? this.record.settings.developmentDeployments;
+    if (changedBases.length && !this.record.startedAt && choice?.enabled && !choice.targets.length) {
+      const targets = this.mergeBranches().flatMap(one => one.target ? [{ target: one.target }] : []);
+      change = { ...change, developmentDeployments: { ...choice, enabled: targets.length > 0, targets } };
+    }
+    if (phasesRun) {
+      const current = this.record.settings.phasesRun;
       if (phasesRun.choice === "one_at_a_time") {
         delete this.record.settings.phasesRun;
         // With no parallel phase the plan is read from the working files again, so a stop from reading it at a commit no longer holds.
@@ -8636,6 +8768,7 @@ export class Engine {
     // Paths are stored absolute (technical design, "Paths shown"); a leading ~ is expanded.
     if (change.worktreePath !== undefined) change = { ...change, worktreePath: expandHome(change.worktreePath) };
     if (change.workspaceFolder !== undefined) change = { ...change, workspaceFolder: expandHome(change.workspaceFolder) };
+    const chosen = change.bases;
     if (change.bases !== undefined) change = { ...change, bases: { ...this.record.settings.bases, ...change.bases } };
     for (const [field, value] of Object.entries(change)) {
       if (value !== undefined && field !== "modelChoices" && field !== "phasesRun") (this.record.settings as unknown as Record<string, unknown>)[field] = value;
@@ -8643,6 +8776,7 @@ export class Engine {
 
     // Turned on while a finished run offers new phases, Merge automatically is for the run they start: this one's pull requests stay with the person. One that is working again has its merge still to come.
     if (change.autoMerge !== undefined) {
+      delete this.record.autoMergeEndedBy;
       if (change.autoMerge && this.finished) this.record.autoMergeNextRun = true;
       else delete this.record.autoMergeNextRun;
     }
@@ -8650,20 +8784,98 @@ export class Engine {
     if (change.featureBranch !== undefined && this.record.startedAt === undefined) this.record.start ??= { ...this.startChoice };
     if (pendingLoops) this.setAuditLoops(pendingLoops);
     if (pendingSteps) this.setStepsOff(pendingSteps);
+    const ended = this.endMergePermissions(changedBases);
+    const active = this.commands?.active;
+    if (chosen && active?.instruction.action === "settings" && active.instruction.inputs.repository) {
+      active.ended = ended;
+      const { address, branch } = changedBases[0] ?? {};
+      if (ended.length) active.ended_by = { label: this.reviewRepositories.at(address!)?.label ?? address!, base_branch: branch!, early_merges_stay_on: settingValues(this.record).earlyMerges };
+    }
     this.settingsTab.note(named);
     this.saveApplied("settings");
+    if (earlyChoice !== undefined && this.record.startedAt) this.applyRequestedEarlyMerges();
     if (change.keepAwake !== undefined) this.updateKeepAwake();
     // Switched off during a wait, the phase goes to Needs you; once the end of the wait's resume
     // has begun, its failing check is that stop instead (usage-limit recovery AC-AUTO-04).
     // Every piece of work that waits side by side does (Kiln Follow Your Run UI AC-STOP-04).
     if (change.resumeAfterUsageLimit === false) this.inEachLane(() => this.stopWaitsSwitchedOff());
+    if (chosen && this.buildStage) {
+      this.reviewRepositories.showChoice(chosen);
+      void this.reviewRepositories.check("waited");
     // Only a base change makes the view say Kiln is checking the base on origin (UI-010 item 4).
-    if (fixedFields.length > 0) {
+    } else if (fixedFields.length > 0) {
       await this.runFieldChecks(change.baseBranch !== undefined || change.bases !== undefined);
     }
     this.changed();
     if (runStopCleared) this.kick();
-    return { ok: true };
+    return { ok: true, ...(ended.length ? { ended } : {}) };
+  }
+
+  /** Compare with the saved bases before applying a person's choices. Filling a blank is not a change. */
+  private changedBases(change: SettingsChange) {
+    const { settings, repository } = this.record;
+    const changed: NonNullable<PrdRecord["autoMergeEndedBy"]>[] = [];
+    const add = (address: string, before: string | undefined, branch: string) => {
+      if (before && before !== branch) changed.push({ address, branch, at: this.now().toISOString() });
+    };
+    if (change.baseBranch !== undefined) add(repository.github, settings.baseBranch, change.baseBranch);
+    for (const [name, branch] of Object.entries(change.bases ?? {})) {
+      // A page drawn before Kiln asked about a repository's checkout, or lost its folder, can still change its base; one with no address goes by its name.
+      const address = this.buildStage ? this.reviewRepositories.rows.find(row => row.name === name)?.addressPath
+        : this.plannedRepositories.find(one => one.name === name)?.github ?? this.locatingRepositories.find(row => row.name === name)?.addressPath;
+      add(address ?? Object.values(this.record.reachedNames ?? {}).find(one => one.name === name)?.address ?? name, settings.bases[name], branch);
+    }
+    return changed;
+  }
+
+  private endMergePermissions(changes: NonNullable<PrdRecord["autoMergeEndedBy"]>[]): string[] {
+    const ended = new Set<string>();
+    const record = this.record;
+    // A repository known only by name, its folder gone, had the permission for one Kiln no longer lists.
+    const listed = new Set(this.mergeBranches().flatMap(branch => branch.target ? [branch.target.repository] : []));
+    for (const change of changes) {
+      if (record.settings.autoMerge || record.autoMergeEndedBy) {
+        if (record.settings.autoMerge) ended.add("merge_automatically");
+        record.settings.autoMerge = false;
+        record.autoMergeEndedBy = change;
+      }
+      if (this.withdrawEarlyMerges(target => change.address.includes("/") ? target.repository === `github.com/${change.address}`.toLowerCase() : !listed.has(target.repository))) {
+        ended.add("early_merges");
+        // While other repositories keep theirs the setting is still on, so this change didn't turn it off.
+        if (!settingValues(record).earlyMerges) record.earlyMergesEndedBy = change;
+      } else if (record.earlyMergesEndedBy) record.earlyMergesEndedBy = change;
+    }
+    return [...ended];
+  }
+
+  /** The settings save owns the write. Remove pending grants too, even during feedback. */
+  private withdrawEarlyMerges(remove: (target: MergeTarget) => boolean): boolean {
+    const { settings, developmentAuthorization: authority, startedAt } = this.record;
+    const choice = settings.developmentDeployments;
+    if (!startedAt) {
+      if (!choice?.enabled || !choice.targets.some(one => remove(one.target))) return false;
+      choice.targets = choice.targets.filter(one => !remove(one.target));
+      choice.enabled = choice.targets.length > 0;
+      return true;
+    }
+    if (!authority) return false;
+    const { requested } = authority;
+    const lost = authority.grants.some(one => remove(one.target));
+    const pending = requested?.targets.some(remove);
+    if (!lost && !pending) return false;
+    if (pending && requested) {
+      requested.targets = requested.targets.filter(target => !remove(target));
+      if (!requested.targets.length) delete authority.requested;
+    }
+    if (lost) {
+      authority.grants = authority.grants.filter(one => !remove(one.target));
+      authority.revision++;
+      if (!authority.grants.length && !ledger(this.record).assessments.length && !ledger(this.record).checkpoints.length) {
+        authority.enabled = false;
+        delete authority.finishedWhileOff;
+      }
+    }
+    return requested ? !!pending || requested.enabled && lost : lost;
   }
 
   private setAuditLoops(loops: AuditLoopSettings): void {
@@ -8696,7 +8908,7 @@ export class Engine {
    * the run's set-up repositories at their bases, the ones the confirmation names; off, it withdraws every grant.
    * Applied at once when no session is working, otherwise before the next session's prompt is built.
    */
-  private requestEarlyMerges(enabled: boolean, named?: MergeTarget[]): CommandResult {
+  private requestEarlyMerges(enabled: boolean, named?: MergeTarget[], defer = false): CommandResult {
     const authority = this.record.developmentAuthorization;
     if (!authority) return refuse("This run has no early merges to allow.");
     if (enabled && named && !this.namesMergeBranches(named)) return refuse(MERGE_BRANCHES_CHANGED);
@@ -8707,31 +8919,41 @@ export class Engine {
     // A request that matches what is in force changes nothing, so a concurrent Needs you grant's revision stays current;
     // it only withdraws a different request still waiting.
     const inForce = enabled ? authority.enabled && targets.every(target => authority.grants.some(grant => authorizationTargetKey(grant.target) === authorizationTargetKey(target))) : !authority.grants.length;
+    if (enabled) delete this.record.earlyMergesEndedBy;
     if (inForce) {
-      if (authority.requested) { delete authority.requested; this.save(); this.changed(); }
+      if (authority.requested) { delete authority.requested; if (!defer) { this.save(); this.changed(); } }
       return { ok: true };
     }
     authority.requested = { enabled, targets, at: this.now().toISOString() };
     assertDevelopmentState(this.record);
+    if (defer) return { ok: true };
     this.save();
     if (!this.applyRequestedEarlyMerges()) this.changed();
     return { ok: true };
   }
 
   /** Allow early merges before Start: exactly the repository branches the question named, beside those already agreed to; Start turns them into the run's permissions. */
-  private chooseEarlyMerges(enabled: boolean, named?: MergeTarget[]): CommandResult {
+  private chooseEarlyMerges(enabled: boolean, named?: MergeTarget[], defer = false): CommandResult {
     const targets = named ?? this.mergeBranches().flatMap(branch => branch.target ? [branch.target] : []);
     if (enabled && (!targets.length || !this.namesMergeBranches(targets))) return refuse(MERGE_BRANCHES_CHANGED);
     const agreed = this.record.settings.developmentDeployments;
     const kept = enabled && agreed?.enabled ? agreed.targets.map(candidate => candidate.target).filter(one => !targets.some(target => authorizationTargetKey(target) === authorizationTargetKey(one))) : [];
     this.record.settings.developmentDeployments = { enabled, targets: enabled ? [...kept, ...targets].map(target => ({ target })) : [] };
-    this.save(); this.changed();
+    if (enabled) delete this.record.earlyMergesEndedBy;
+    if (!defer) { this.save(); this.changed(); }
     return { ok: true };
   }
 
   private namesMergeBranches(named: MergeTarget[]): boolean {
     const known = new Set(this.mergeBranches().flatMap(branch => branch.target && !branch.automaticOnly ? [authorizationTargetKey(branch.target)] : []));
     return named.length > 0 && named.every(target => known.has(authorizationTargetKey(target)));
+  }
+
+  /** Whether a question for Merge automatically that named these is still the one Kiln would ask: they are all the branches the PRD now merges into, and no others. None, while Kiln can read none. */
+  private areMergeBranches(named: MergeTarget[]): boolean {
+    const now = new Set(this.mergeBranches().flatMap(branch => branch.target ? [authorizationTargetKey(branch.target)] : []));
+    const agreed = new Set(named.map(authorizationTargetKey));
+    return agreed.size === now.size && [...agreed].every(key => now.has(key));
   }
 
   /**
@@ -8741,7 +8963,7 @@ export class Engine {
    */
   private dropStaleEarlyMerges(): void {
     const choice = this.record.settings.developmentDeployments;
-    if (this.record.startedAt !== undefined || !choice?.enabled || !choice.targets.length || this.startCheckFailures.length || this.existingChosen && this.startPreview!.fieldError) return;
+    if (this.record.startedAt !== undefined || !choice?.enabled || !choice.targets.length || this.startCheckFailures.length || this.existingChosen && (this.startPreview!.fieldError || this.startPreview!.repositories.some(one => one.baseProblem))) return;
     const asking = new Set(this.locatingRepositories.map(row => `github.com/${row.addressPath}`.toLowerCase()));
     const branches = this.mergeBranches().flatMap(branch => branch.target ? [branch.target] : []);
     const targets = choice.targets.filter(({ target }) => branches.some(branch => authorizationTargetKey(branch) === authorizationTargetKey(target)) || target.environment !== undefined || asking.has(target.repository));
@@ -8770,8 +8992,17 @@ export class Engine {
       const target = baseBranch && /^[\w.-]+\/[\w.-]+$/.test(github) ? normalizeMergeTarget({ repository: `github.com/${github}`, baseBranch }) : undefined;
       return { label, ...(target ? { target } : {}), covered: !!target && (every || allowed.some(one => mergeTargetKey(one) === mergeTargetKey(target))), setUp };
     };
+    const review = this.buildRepositories;
+    if (review.length) {
+      const listed = review.flatMap(row => row.addressPath ?? []);
+      const known = review.map(row => ({ row, last: row.addressPath === undefined ? this.lastReached(row.written[0]!, listed) : undefined }));
+      // One whose folder has gone is told apart from another of its short name by the repository it last reached.
+      const reached = known.flatMap(({ row, last }): Labelled[] => last ? [{ shortName: last.shortName, addressPath: last.github }] : row.addressPath === undefined ? [] : [{ shortName: shortNameOf(row), addressPath: row.addressPath }]);
+      return known.map(({ row, last }) => last ? branch(labelAmong({ shortName: last.shortName, addressPath: last.github }, reached), last.github, last.baseBranch, row.setUp)
+        : branch(row.addressPath === undefined ? row.label : labelAmong({ shortName: shortNameOf(row), addressPath: row.addressPath }, reached), row.addressPath ?? "", row.baseBranch, row.setUp));
+    }
     // While Start sets the run up, every repository it is adding is one, set up already or not.
-    const own = record.setupCompletedAt === undefined ? record.repositories.filter(entry => entry.setupCompletedAt !== undefined || entry.baseCommit !== undefined) : this.setUpRepositories;
+    const own = record.setupCompletedAt === undefined ? record.repositories.filter(entry => entry.setupCompletedAt !== undefined || entry.baseCommit !== undefined) : this.everySetUpRepository;
     if (started) {
       // Each by its label among every repository the question names, so two with one short name are told apart and neither is left out.
       const set: Labelled[] = this.labelSet();
@@ -8782,9 +9013,12 @@ export class Engine {
       const more = (rows: readonly NamedBase[], building: boolean) => {
         for (const row of rows) {
           const label = row.shortName === undefined ? row.label : among(row.shortName, row.github);
-          if (seen.some(github => sameAddressPath(github, row.github)) || listed.some(one => one.label === label)) continue;
+          // Two can be called the same, one of them by a folder that has gone, so an address settles it wherever there is one.
+          if (seen.some(github => sameAddressPath(github, row.github)) || !row.github.includes("/") && !row.ownRow && listed.some(one => one.label === label)) continue;
           seen.push(row.github);
-          listed.push({ ...branch(label, row.github, row.baseBranch, false), ...(building ? { automaticOnly: true as const } : {}) });
+          // One the person chose a base for at an earlier final review keeps it while the requirements go on.
+          const chosen = this.requirementsOpen ? this.reviewRepositories.chosenBase(row.github) : undefined;
+          listed.push({ ...branch(label, row.github, chosen ?? row.baseBranch, false), ...(building ? { automaticOnly: true as const } : {}) });
         }
       };
       more(this.namedNotSetUp, !this.requirementsOpen);
@@ -8792,24 +9026,61 @@ export class Engine {
       return listed;
     }
     const existing = this.startPreview?.from === "existing" && this.startChoice.from === "existing" ? this.startPreview : undefined;
+    const { plannedRepositories: planned, locatingRepositories: asking } = this;
+    const missing = this.missingStartRepositories.map(({ name }) => ({ name, last: this.unreachedBase(name, [...planned.map(one => one.github), ...asking.map(one => one.addressPath)]) }));
+    // One whose folder has gone is told apart from another of its short name by the repository it last reached.
+    const set: Labelled[] = [...this.labelSet(), ...missing.flatMap(({ last }) => last.shortName === undefined ? [] : [{ shortName: last.shortName, addressPath: last.github }])];
+    const among = (shortName: string, addressPath: string) => labelAmong({ shortName, addressPath }, set);
     return [
-      ...this.plannedRepositories.map(repo => branch(this.labelOf(repo.name), repo.github, existing?.repositories.find(one => one.name === repo.name)?.baseBranch ?? baseFor(repo, record.settings, this.workspaceFixed), false)),
-      ...this.locatingRepositories.map(row => branch(labelAmong({ shortName: row.shortName, addressPath: row.addressPath }, this.labelSet()), row.addressPath, "", false)),
-      ...(existing ? existing.unusable ?? [] : this.unusableRepositories).map(name => branch(name, name, "", false)),
+      // The saved base comes first: a preview is read again only after a choice, and names the old one until then.
+      ...planned.map(repo => branch(among(repo.shortName ?? repo.entry?.shortName ?? repo.name, repo.github), repo.github, this.baseBeforeStart(repo) || (existing?.repositories.find(one => one.name === repo.name)?.baseBranch ?? ""), false)),
+      // One whose checkout is being changed keeps its saved base; one never found has none.
+      ...asking.map(row => branch(among(row.shortName, row.addressPath), row.addressPath, record.settings.bases[row.name] ?? "", false)),
+      ...missing.map(({ name, last }) => branch(last.shortName === undefined ? name : among(last.shortName, last.github), last.github, last.baseBranch, false)),
     ];
+  }
+
+  /** Keeps which repository each name reached, for a later read in which the name reaches nothing. */
+  private rememberReached(rows: readonly { written: readonly string[]; name: string; address: string }[]): boolean {
+    const before = JSON.stringify(this.record.reachedNames);
+    for (const { written, name, address } of rows) {
+      for (const one of written) if (one !== this.paths.repositoryName) (this.record.reachedNames ??= {})[one] = { name, address };
+    }
+    return JSON.stringify(this.record.reachedNames) !== before;
+  }
+
+  /**
+   * The repository a name on the plan last reached, while it reaches nothing, with the base branch
+   * still saved for it: once its folder is back, that is the branch a merge there goes into (Kiln
+   * Start the Build Repositories AC-MERGE-01). None where one of `listed`, by address, is it already.
+   *
+   *   this.lastReached("returns-api", [])  // { shortName: "returns-api", github: "acme/returns-api", baseBranch: "main" }
+   */
+  private lastReached(written: string, listed: readonly string[]): { shortName: string; github: string; baseBranch: string } | undefined {
+    const known = this.record.reachedNames?.[written];
+    if (!known || listed.some(address => sameAddressPath(address, known.address))) return undefined;
+    const { bases } = this.record.settings;
+    const baseBranch = this.record.startedAt !== undefined ? this.reviewRepositories.chosenBase(known.address)
+      : [...this.plannedRepositories, ...this.locatingRepositories].some(one => one.name === known.name) ? undefined : bases[known.name];
+    return baseBranch ? { shortName: shortNameIn(known.name, known.address), github: known.address, baseBranch } : undefined;
+  }
+  /** The same as the merge questions name it: by the short name of the repository it reached, which its address tells from another of that name, or by the name alone, with no branch, where Kiln has none saved. */
+  private unreachedBase(name: string, listed: readonly string[] = []): NamedBase {
+    const last = this.lastReached(name, listed);
+    return last ? { label: name, ...last } : { label: name, github: name, baseBranch: "" };
   }
 
   /** From the moment the phases are planned until all are built: each repository the plan names that isn't set up yet, with the base branch Kiln would add it on, empty when its checkout or origin can't be read. */
   private namedNotSetUp: NamedBase[] = [];
-  private async readNamedNotSetUp(rows: readonly NamedRepositoryRow[], unusable: readonly string[], from?: string): Promise<void> {
-    const rest = rows.filter(row => !this.setUpRepositories.some(entry => sameAddressPath(entry.github, row.found?.github ?? row.addressPath)));
+  private async readNamedNotSetUp(rows: readonly NamedRepositoryRow[], unusable: readonly UnusableName[], from?: string): Promise<void> {
+    const rest = rows.filter(row => !this.everySetUpRepository.some(entry => sameAddressPath(entry.github, row.found?.github ?? row.addressPath)));
     const named = await Promise.all(rest.map(async row => {
       const origin = row.found ? await originBranches(this.git, row.found.mainCheckoutPath) : undefined;
       return { label: row.shortName, shortName: row.found?.shortName ?? row.shortName, github: row.found?.github ?? row.addressPath, baseBranch: origin?.ok ? defaultBaseBranch(origin.value) : "", ...(row.found && !origin?.ok ? { unread: row.found.mainCheckoutPath } : {}) };
     }));
     // The plan changed again while this was read: the later read is the one that counts.
     if (from !== undefined && from !== this.namedReadFrom) return;
-    this.namedNotSetUp = [...named, ...unusable.map(name => ({ label: name, github: name, baseBranch: "" }))];
+    this.namedNotSetUp = [...named, ...unusable.map(({ name }) => this.unreachedBase(name))];
     this.readUnreadBasesLater();
   }
 
@@ -8826,7 +9097,7 @@ export class Engine {
   private lookUpNamedLater(): void {
     clearTimeout(this.namedBaseTimer);
     if (this.closed) return;
-    this.namedBaseTimer = setTimeout(() => { this.namedReadFrom = "[]"; this.followNamedRepositories(); }, NAMED_BASE_RETRY_MS);
+    this.namedBaseTimer = setTimeout(() => { this.namedReadFrom = undefined; this.followNamedRepositories(); }, NAMED_BASE_RETRY_MS);
     this.namedBaseTimer.unref();
   }
   private async readUnreadBases(): Promise<void> {
@@ -8861,11 +9132,11 @@ export class Engine {
     return record.plan.filter(phase => open.some(leaf => leaf.id === phase.id || isAncestorOf(phase.id, leaf.id))).map(phase => ({ fileName: phase.file, repositories: phase.repositories }));
   }
 
-  /** What {@link namedNotSetUp} was last read from, so a change that leaves the plan's names alone reads nothing. */
-  private namedReadFrom = "[]";
+  /** What {@link namedNotSetUp} was last read from, so a change that leaves the plan's names alone reads nothing; undefined before the first read. */
+  private namedReadFrom: string | undefined;
   /** Reads the plan's names again whenever the plan, or what is set up, changes, a restart included (Kiln Follow Your Run UI AC-SETTINGS-04). */
   private followNamedRepositories(): void {
-    if (this.closed) return;
+    if (this.closed || this.buildStage) return;
     const phases = this.phasesNamingRepositories;
     // A plan that can't be read for a moment, while its files are rewritten, leaves what was read before.
     if (phases === "unreadable") return;
@@ -8873,12 +9144,26 @@ export class Engine {
     if (from === this.namedReadFrom) return;
     this.namedReadFrom = from;
     const names = planNames(phases ?? [], this.paths.repositoryName);
-    if (!phases || !names.length) { this.namedNotSetUp = []; return; }
+    if (!phases || !names.length) {
+      // Feedback that sent the work back to an earlier stage leaves no finished plan, so those the final review listed stand until there is one (Kiln Start the Build Repositories AC-MERGE-01).
+      const listed = !phases && this.requirementsOpen ? this.record.requirements!.repositories : undefined;
+      const reviewed = !phases && this.requirementsOpen ? this.reviewedNames : undefined;
+      this.namedNotSetUp = listed?.length || reviewed?.length ? this.notSetUp(unreadRepositories(this.record.repositories, { listed, names: reviewed }, this.reviewRepositories.chosenBase)) : [];
+      return;
+    }
     void resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, say: line => this.repositoryLine(line) })
       .then(result => this.readNamedNotSetUp(result.named, result.unusable, from))
       // Where they can't be looked up, the questions still name them, without a base.
-      .catch(() => { if (from === this.namedReadFrom) { this.namedNotSetUp = names.map(({ name }) => ({ label: name, github: name, baseBranch: "" })); this.lookUpNamedLater(); } })
+      .catch(() => { if (from === this.namedReadFrom) { this.namedNotSetUp = names.map(({ name }) => this.unreachedBase(name)); this.lookUpNamedLater(); } })
       .then(() => this.changed());
+  }
+
+  /** The final review's rows not set up yet, as the merge questions name them. */
+  private notSetUp(rows: readonly ReviewRepository[]): NamedBase[] {
+    return rows.filter(row => !row.setUp).map((row): NamedBase => {
+      if (row.addressPath !== undefined) return { label: shortNameOf(row), shortName: shortNameOf(row), github: row.addressPath, baseBranch: row.baseBranch };
+      return { ...this.unreachedBase(row.written[0]!, rows.flatMap(one => one.addressPath ?? [])), label: row.label, ownRow: true };
+    });
   }
 
   /** Each repository the offered new phases use that this run hasn't set up, with the base the offer read. */
@@ -8893,7 +9178,7 @@ export class Engine {
 
   /** The repository branches Allow early merges covers when switched on now: each set-up repository at its base. */
   earlyMergeTargets(): MergeTarget[] {
-    return this.setUpRepositories.map(repo => normalizeMergeTarget({ repository: `github.com/${repo.github}`, baseBranch: repo.baseBranch }));
+    return this.everySetUpRepository.map(repo => normalizeMergeTarget({ repository: `github.com/${repo.github}`, baseBranch: repo.baseBranch }));
   }
 
   /**
@@ -8959,6 +9244,7 @@ export class Engine {
     if (authority.grants.some(grant => authorizationTargetKey(grant.target) === authorizationTargetKey(target))) return { ok: true };
     if (body.authorizationRevision !== authority.revision) return refuse("Stale authorization revision; read the current targets again.");
     const before = structuredClone(authority); const beforeLedger = structuredClone(this.record.developmentDelivery);
+    const { earlyMergesEndedBy } = this.record;
     try {
       if (!authority.enabled) {
         const leaves = recordedLeaves(this.record.plan ?? []);
@@ -8974,10 +9260,12 @@ export class Engine {
         authority.activationRecovery = { ...(owner.kind === "phase" ? { stoppedPhaseId: phaseKey } : {}), stoppedOwner: owner, phaseIds, owners, repositoryNames: this.setUpRepositories.map(repo => repo.name) };
       }
       authority.enabled = true; authority.grants.push({ target, confirmedAt: this.now().toISOString(), source: "needs_you" }); authority.revision++;
+      delete this.record.earlyMergesEndedBy;
       ledger(this.record).currentComplete = false;
       assertDevelopmentState(this.record); this.save(); this.changed(); return { ok: true };
     } catch (error) {
       this.record.developmentAuthorization = before; if (beforeLedger) this.record.developmentDelivery = beforeLedger; else delete this.record.developmentDelivery;
+      if (earlyMergesEndedBy) this.record.earlyMergesEndedBy = earlyMergesEndedBy;
       return refuse(`Development authorization could not be saved: ${(error as Error).message}`);
     }
   }
@@ -10625,7 +10913,7 @@ export class Engine {
   // ---- Continue pushes the plan first (Kiln After Delivery, "Continue and the Push Session") ----
 
   /** The branch the push session pushes this PRD's documents to: the PRD repository's base. */
-  get planPushBase(): string { return this.record.repositories.find(entry => entry.kind === "prd")?.baseBranch ?? this.record.settings.baseBranch; }
+  get prdBaseBranch(): string { return this.record.repositories.find(entry => entry.kind === "prd")?.baseBranch ?? this.record.settings.baseBranch; }
 
   private planPushEntry(key: string): PlanPushActivity | undefined {
     return this.record.afterDelivery?.planPushes?.find(push => planPushKey(push.operationId) === key);
@@ -10658,7 +10946,7 @@ export class Engine {
    * from that commit. Undefined when it is ready.
    */
   private async planPushCheckoutProblem(revision: string, atPress: boolean): Promise<string | undefined> {
-    const branch = this.planPushBase;
+    const branch = this.prdBaseBranch;
     const saved = this.record.repository.mainCheckoutPath;
     const found = await findMainCheckout(this.git, saved, this.record.repository.github);
     if (!found.ok) return found.problem;
@@ -10691,7 +10979,7 @@ export class Engine {
    */
   private async planPushReading(key: string): Promise<{ done: boolean; unreadable?: string; checks: CheckResult[] }> {
     const push = this.planPushEntry(key)!;
-    const branch = this.planPushBase;
+    const branch = this.prdBaseBranch;
     const name = `origin/${branch}`;
     const failed = (problem: string) => ({ done: false, unreadable: problem, checks: [{ name, passed: false, facts: [problem] }] });
     const found = await findMainCheckout(this.git, this.record.repository.mainCheckoutPath, this.record.repository.github);
@@ -10739,7 +11027,7 @@ export class Engine {
     const push = this.planPushEntry(key)!;
     const proposal = readContinuationProposal(this.stateDirectory, push.proposalId);
     const checkout = expandHome(this.record.repository.mainCheckoutPath);
-    return planPushPrompt({ featureName: this.paths.featureName, prdFile: this.prdFile(), prdDirectory: writtenDirectory(this.record), checkout, baseBranch: this.planPushBase, commits: proposal.commits ?? [] });
+    return planPushPrompt({ featureName: this.paths.featureName, prdFile: this.prdFile(), prdDirectory: writtenDirectory(this.record), checkout, baseBranch: this.prdBaseBranch, commits: proposal.commits ?? [] });
   }
 
   /**
@@ -10909,6 +11197,7 @@ export class Engine {
       this.folderMissing = undefined; this.folderPanel = undefined; this.folderDraft = emptyDraft(); this.folderDraftSeeded = false; this.changed();
       // The phases beside the one working are set off again: their waits are watched, their conversations picked up.
       if (this.phaseLanes.size) this.askForPass();
+      await this.checkReturningReview();
       return;
     }
     this.leavingFolderMissing = true;
@@ -10917,6 +11206,7 @@ export class Engine {
       const prepared = await this.prepare();
       if (prepared.ok) await this.decide({ review: true });
     } finally { this.folderMissing = undefined; this.folderPanel = undefined; this.folderDraft = emptyDraft(); this.folderDraftSeeded = false; this.leavingFolderMissing = false; this.changed(); }
+    await this.checkReturningReview();
   }
 
   /** Whether any lane has a session running, or work of its own under way. */
@@ -11349,6 +11639,7 @@ export class Engine {
     this.resumeWhenCleared = true;
     this.changed();
     this.kick();
+    await this.checkReturningReview();
   }
 
   /** Rewrites this execution's Claude Code sessions recorded in the old folder to the new one, before the run's record is saved. */
@@ -12953,20 +13244,341 @@ export class Engine {
   /** The final review's page that no longer matches the documents, as Start the build refuses it. */
   finalPagesStale: string | undefined;
 
-  private async readFinalStartChecks() {
+  // ---- The build's repositories at the final review (Kiln Start the Build Repositories) ---------
+
+  /** Every repository the build uses as last read, the check that reads them, and what the person may change in them. */
+  readonly reviewRepositories: ReviewRepositories;
+  /** The names on the plan when it was last checked. */
+  private reviewNamesChecked: string | undefined;
+  /** Settling a setup Kiln stopped during, which every check waits for; undefined when it still has to be done. */
+  private reviewSetupSettled: Promise<boolean> | undefined;
+
+  /** While the build's repositories can still be changed: at the final review, or while its feedback is worked in or it is made again. */
+  private get buildStage(): "review" | "feedback" | undefined {
+    if (this.reviewStop === "final") return "review";
+    return this.requirementsUnderway && this.atReview()?.kind === "final" ? "feedback" : undefined;
+  }
+
+  /** Feedback on the final review is in, or its review is to be made again, and no session has begun since: nothing is rewriting the plan (AC-PLAN-01). */
+  private get planAtRest(): boolean {
+    const { requirements, phases } = this.record;
+    const last = requirements?.stages.at(-1);
+    return this.buildStage === "feedback" && !requirements!.feedback.some(message => message.state === "waiting") && (!last || phases[`req-${last.activityId}`]?.doneAt !== undefined);
+  }
+  /** The plan as it stands, at the final review and wherever no session can be rewriting it. */
+  private get settledPlan(): PlanRead | undefined {
+    return this.requirementsBuildPlan ?? (this.planAtRest && this.record.prdDirectory ? readPlanAt(this.worktreePath, this.record.prdDirectory) : undefined);
+  }
+  /** The names that plan writes for other repositories than the PRD's; undefined while it isn't read. */
+  private get reviewNames(): string[] | undefined {
+    const plan = this.settledPlan;
+    return plan?.ok ? this.otherNames(plan.plan.phases) : undefined;
+  }
+  private otherNames(phases: { fileName: string; repositories: string[] }[]): string[] {
+    return planNames(phases, this.paths.repositoryName).map(({ name }) => name).filter(name => {
+      const read = readRepositoryName(name);
+      // A folder can be another checkout of the PRD's repository (AC-CARD-02).
+      const address = read.kind === "path" ? read.addressPath : read.kind === "folder" ? besideAddressPath(this.paths.mainCheckoutPath, name, this.options.env) : undefined;
+      return address === undefined || !sameAddressPath(address, this.record.repository.github);
+    });
+  }
+  /** The same of the plan the list was last read from. */
+  private get reviewedNames(): string[] | undefined {
+    const phases = this.record.requirements?.reviewedPhases;
+    return phases && this.otherNames(phases);
+  }
+  /** Keeps the plan's phases as the final review ends: a session may rewrite them before the next check (AC-LIST-01, AC-PLAN-01). Answers whether they name repositories no check has read. */
+  private keepReviewedPhases(): boolean {
+    const { requirements } = this.record;
+    const plan = this.requirementsBuildPlan;
+    if (!requirements || !plan?.ok) return false;
+    const names = this.otherNames(plan.plan.phases);
+    if (!names.length && !requirements.repositories) return false;
+    requirements.reviewedPhases = reviewedPhases(plan.plan.phases);
+    return JSON.stringify(names) !== this.reviewNamesChecked;
+  }
+  /**
+   * The stages go on from a review. Names no check has read yet are read now. A check still running
+   * began by reading the plan, which a session may now be rewriting, so one that reads only what was
+   * reviewed replaces it (AC-LIST-01).
+   */
+  private leaveReview(state: { phase: string }): void {
+    const unread = this.keepReviewedPhases();
+    state.phase = "stages";
+    if (unread || this.reviewRepositories.busy) void this.readFinalStartChecks();
+  }
+
+  /**
+   * The feedback on a final review is in, and the run stops there or makes the review again before
+   * the build, so the list is read as the feedback left the plan. Its phases are kept first: the
+   * review's session may begin before that check reads them (AC-PLAN-01).
+   */
+  private readPlanLeftByFeedback(): void {
+    if (!this.planAtRest || !this.buildUsesSeveral) return;
+    const state = this.record.requirements!;
+    const plan = this.settledPlan;
+    if (!plan?.ok || JSON.stringify(reviewedPhases(plan.plan.phases)) === JSON.stringify(state.reviewedPhases)) return;
+    state.beforeFeedback ??= this.listedNow();
+    state.reviewedPhases = reviewedPhases(plan.plan.phases);
+    this.save();
+    void this.readFinalStartChecks();
+  }
+  /** The repositories the final review lists and the names its plan writes, to tell afterwards which one feedback added. */
+  private listedNow(): NonNullable<RequirementsState["beforeFeedback"]> {
+    const { repositories, reviewedPhases: phases } = this.record.requirements!;
+    const listed = repositories?.map(({ address }) => ({ address })) ?? (this.reviewRepositories.finished ? [{ address: this.record.repository.github }] : undefined);
+    return { ...(listed ? { repositories: listed } : {}), ...(phases ? { names: phases.flatMap(phase => phase.repositories) } : {}) };
+  }
+
+  /** The build uses more than the PRD's repository, as far as Kiln knows before reading them. */
+  private get buildUsesSeveral(): boolean {
+    return !!this.buildStage && (this.everySetUpRepository.length > 1 || this.reviewRepositories.rows.length > 1 || (this.reviewNames ?? this.reviewedNames ?? this.record.requirements?.repositories?.slice(1) ?? []).length > 0);
+  }
+
+  /** The repositories the final review lists, as last read, with any the plan names that no check has read yet; none for a PRD in one repository (AC-LIST-01). */
+  get buildRepositories(): readonly ReviewRepository[] {
+    if (!this.buildStage) return [];
+    const { rows, finished, waiting, chosenBase } = this.reviewRepositories;
+    const names = this.reviewNames ?? this.reviewedNames;
+    if (rows.length > 1) {
+      if (names === undefined || JSON.stringify(names) === this.reviewNamesChecked) return rows;
+      return withNewlyNamed(rows, this.record.repositories, names, chosenBase, name => besideAddressPath(this.paths.mainCheckoutPath, name, this.options.env));
+    }
+    // A check that read these names keeps on record what it lists, so with nothing kept there is one repository.
+    const listed = this.record.requirements?.repositories;
+    const one = finished && !waiting && !listed && (names === undefined || JSON.stringify(names) === this.reviewNamesChecked);
+    const unread = unreadRepositories(this.record.repositories, { listed, ...(one ? {} : { names }) }, chosenBase);
+    return unread.length > 1 ? unread : [];
+  }
+
+  /** Whether a repository no row holds may be on the plan all the same: by a name no check has read yet, a folder's too, which says no address. */
+  private mayBeUnread(addressPath: string): boolean {
+    if (!this.reviewRepositories.finished) return true;
+    const names = this.reviewNames ?? this.reviewedNames;
+    const unread = names === undefined || JSON.stringify(names) === this.reviewNamesChecked ? this.buildRepositories.filter(one => one.unread) : unreadRepositories(this.record.repositories, { names }, () => undefined);
+    return unread.some(one => (one.addressPath === undefined && !this.reviewRepositories.rows.some(row => row.written.includes(one.name))) || one.addressPath !== undefined && sameAddressPath(one.addressPath, addressPath));
+  }
+
+  /** The plan's phases as they are now; while a session may be rewriting them, or they can't be read, those kept from the last reading. */
+  get buildPhases(): ReviewedPhase[] {
+    const kept = this.record.requirements?.reviewedPhases;
+    const read = this.settledPlan ?? (kept ? undefined : this.plannedPhases);
+    return read?.ok ? read.plan.phases : kept ?? [];
+  }
+
+  /** While the person waits for a check, how many repositories it reads: the plan's, when it names others than those last read. */
+  get checkingRepositories(): number | undefined {
+    if (!this.reviewRepositories.waiting) return undefined;
+    const names = this.reviewNames ?? this.reviewedNames;
+    if (!names?.length || JSON.stringify(names) === this.reviewNamesChecked) return this.buildRepositories.length;
+    return unreadRepositories(this.record.repositories, { names }, () => undefined).length;
+  }
+
+  /** Whether the person can change anything in the build's repositories now; a press closes them. */
+  get buildRepositoriesOpen(): boolean { return !this.settingUp && this.buildRepositories.length > 0; }
+
+  /** The person can answer a question about a repository's checkout there, or could once the first check since Kiln opened has read them. */
+  private get reviewAsks(): boolean { return this.buildRepositoriesOpen && (!this.reviewRepositories.finished || this.reviewRepositories.rows.some(row => row.question || row.located === "answer" && !row.baseFixed)); }
+
+  /** Everything that holds Start the build of a PRD in several repositories, as last read and as the start card lists it, a check the person waits for last (AC-CLI-02). */
+  private buildHolds(): string[] {
+    const plan = this.requirementsBuildPlan;
+    const problem = plan && !plan.ok ? plan.problem : undefined;
+    const failed = this.finalStartProblems.filter(text => problem === undefined || !saysNoPhaseDocuments(problem) || !saysNoPhaseDocuments(text));
+    const checks = [...new Set([this.exitHoldReason, problem, ...failed])];
+    const { needs, waiting } = this.reviewRepositories;
+    return [...checks, ...needs.map(({ need }) => need.text), this.finalPagesStale, ...this.buildRouteHolds(), waiting ? "Kiln is still checking the repositories." : undefined].filter(one => one !== undefined);
+  }
+
+  /** Reads what holds Start the build, and each repository of a PRD in several, and ends once that has been read. */
+  private async readFinalStartChecks(): Promise<void> { await this.reviewRepositories.check("waited"); }
+  /** The same as the review opens: several repositories take a while to read, so the review is shown first, saying it is checking them. */
+  private async checkOpeningReview(): Promise<void> {
+    const read = this.readFinalStartChecks();
+    if (!this.buildUsesSeveral) await read;
+  }
+
+  /**
+   * The PRD's folder is back. Nothing could be read while it was gone, so a final review is checked
+   * as one that opens is (AC-HOLD-04), and while its feedback is worked in the listed repositories
+   * are read again, so their needs aren't the ones read then (AC-CLI-01).
+   */
+  private async checkReturningReview(): Promise<void> {
+    if (this.stopping) return;
+    if (this.buildStage === "review") await this.checkOpeningReview();
+    else if (this.buildUsesSeveral) void this.readFinalStartChecks();
+  }
+
+  /**
+   * The reading behind every check at the final review: today's start checks, with each
+   * repository beside them when the plan names more than the PRD's. While feedback is worked in
+   * its session may be rewriting the plan, so only the repositories already listed are read, until the feedback is in.
+   */
+  private async readReview(kind: CheckKind, signal: AbortSignal): Promise<() => void> {
+    const settling = this.reviewSetupSettled ??= settleUnfinishedSetup(this.buildSetupHost, kind === "press");
+    if (!await settling.catch(error => { this.reviewSetupSettled = undefined; throw error; })) this.reviewSetupSettled = undefined;
+    const stage = this.buildStage;
+    const git: GitContext = { ...this.git, signal: AbortSignal.any([this.abort.signal, signal]) };
+    const prd = { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github };
+    const listed = this.record.requirements?.repositories;
+    const changing = [...this.reviewRepositories.changing];
+    const inputFor = (reached: PlanRepositories): RepositoryCheckInput => ({
+      git, prd, entries: this.record.repositories, reached, settings: this.record.settings, chosenBase: this.reviewRepositories.chosenBase,
+      existingBranch: this.record.start?.from === "existing", others: otherStartedBranches(this.stateDirectory), mark: madeBranchMark(this.record.executionId!), adding: this.additionsUnderway.size > 0,
+      toldWhere: (address, folder) => {
+        const told = readRememberedLocation(this.options.env, address);
+        return told.kind === "remembered" && comparable(told.location.folder) === comparable(folder);
+      },
+    });
+    /** The repositories already listed, from the names and phases the record keeps of the plan as it was last read; undefined when there are none to read. */
+    const readListed = async (): Promise<(() => void) | undefined> => {
+      // With feedback in and no session under way, the plan is read as the feedback left it.
+      const plan = stage === "feedback" ? this.settledPlan : undefined;
+      const kept = plan?.ok ? plan.plan.phases : this.record.requirements?.reviewedPhases;
+      // One a session added to a PRD of one repository is listed though no plan named it.
+      if (!listed && !kept && this.everySetUpRepository.length < 2) return undefined;
+      const phases: ReviewedPhase[] = kept ?? [{ id: "", fileName: "", repositories: (listed ?? []).map(({ name, address }) => name === prd.name || sameAddressPath(besideAddressPath(prd.mainCheckoutPath, name, this.options.env) ?? "", address) ? name : address) }];
+      const reached = await resolvePlanRepositories({ git, env: this.options.env, prd, entries: this.record.repositories, phases, lookAgain: true, changing, ...(listed ? { listed } : {}), say: line => this.repositoryLine(line), said: this.repositoryLinesSaid });
+      if (reached.unnamed) return undefined;
+      const rows = await checkRepositories(inputFor(reached));
+      return () => {
+        if (kept) this.reviewNamesChecked = JSON.stringify(this.otherNames(kept));
+        if (this.rememberReached(rows.flatMap(row => row.addressPath === undefined ? [] : [{ written: row.written, name: row.name, address: row.addressPath }]))) this.save();
+        this.reviewRepositories.take(rows, reached.kept, kept);
+      };
+    };
+    if (stage !== "review") return stage && await readListed() || (() => {});
+    // The rows shown can still be answered and changed while the plan can't be read, so they are read without it (AC-LIST-04).
+    const withoutPlan = async () => this.buildUsesSeveral && existsSync(this.worktreePath) ? await readListed() : undefined;
     const dir = this.record.prdDirectory!;
     const location = await resolvePrdPath(join(this.worktreePath, dir), this.worktreePath, this.git.git, this.git.env);
-    if ("problem" in location) { this.finalStartReport = undefined; this.finalStartProblems = [location.problem]; return; }
+    if ("problem" in location) {
+      const readRows = await withoutPlan();
+      return () => { this.finalStartReport = undefined; this.finalStartProblems = [location.problem]; readRows?.(); };
+    }
     // The build carries on in this worktree, so any uncommitted file in it holds Start the build (AC-DIRTY-04).
-    const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree" });
-    this.finalStartReport = report;
-    // While the plan doesn't read, the checks name no repository, and what was read of it before stands.
-    if (report.plan && !report.plan.problems.length) await this.readNamedNotSetUp(report.named, report.unusableRepositories ?? []);
-    const offBranch = (await Promise.all(this.setUpRepositories.map(entry => this.offFeatureBranch(entry)))).filter(one => one !== undefined);
-    this.finalStartProblems = [...missingDocumentLines(report, dir), ...report.problems, ...offBranch, ...await this.branchesBehindOrigin()];
-    this.finalPagesStale = await this.stalePages(dir);
-    this.readMissingBilling();
-    return report;
+    const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree", entries: this.record.repositories, changing, ...(listed ? { listed } : {}), said: this.repositoryLinesSaid, signal: git.signal! });
+    // Why a checkout wasn't found is said as before a start from finished documents, whichever check found it out (AC-HOLD-02).
+    for (const line of report.lines) this.repositoryLine(line);
+    const { reached } = report;
+    const input = reached && !reached.unnamed ? inputFor(reached) : undefined;
+    const rows = input && listRepositories(input).length > 1 ? await checkRepositories(input) : undefined;
+    const readRows = input ? undefined : await withoutPlan();
+    // Each repository's own row says these for a PRD in several, also while the plan's repositories can't be read.
+    const ownRows = rows !== undefined || readRows !== undefined || !input && this.reviewRepositories.rows.length > 1;
+    const problems = [...missingDocumentLines(report, dir), ...report.problems.filter(problem => !rows || !reached!.problems.includes(problem)),
+      ...(ownRows ? [] : [...(await Promise.all(this.setUpRepositories.map(entry => this.offFeatureBranch(entry)))).filter(one => one !== undefined), ...await this.branchesBehindOrigin()])];
+    const stale = await this.stalePages(dir);
+    return () => {
+      this.finalStartReport = report;
+      this.finalStartProblems = problems;
+      this.finalPagesStale = stale;
+      if (input) {
+        this.reviewNamesChecked = JSON.stringify(this.otherNames(report.plan!.phases));
+        if (!input.reached.unusable.length && !input.reached.kept.length) {
+          const present = new Set([prd.github, ...(rows ?? []).flatMap(row => row.addressPath ?? [])].map(address => `github.com/${address}`.toLowerCase()));
+          if (this.withdrawEarlyMerges(target => !present.has(target.repository))) this.save();
+        }
+        if (this.rememberReached((rows ?? []).flatMap(row => row.addressPath === undefined ? [] : [{ written: row.written, name: row.name, address: row.addressPath }]))) this.save();
+        this.reviewRepositories.take(rows ?? [], input.reached.kept, report.plan!.phases);
+        this.namedNotSetUp = this.notSetUp(rows ?? []);
+        this.readUnreadBasesLater();
+      } else if (readRows) readRows();
+      else if (reached && !ownRows) this.namedNotSetUp = reached.unusable.map(({ name }) => this.unreachedBase(name));
+      this.readMissingBilling();
+    };
+  }
+
+  private get buildSetupHost(): BuildSetupHost {
+    return {
+      git: this.git, record: this.record, mark: madeBranchMark(this.record.executionId!), stopping: () => !!this.stopping || this.closed || this.abort.signal.aborted, adding: () => this.additionsUnderway.size > 0, now: this.now, save: () => this.save(), changed: () => this.changed(),
+      setUpExisting: (entry, branch, maker) => this.setUpExistingEntry(entry, branch, maker),
+      settleCatchUp: (entry, branch) => this.settleCatchUp(entry, branch, undefined),
+      labelOf: entry => this.reviewRepositories.at(entry.github)?.label ?? this.labelOf(entry.name),
+    };
+  }
+
+  /** Why the base branches named can't be chosen at the final review now, judged on what was last read from each origin; reading them first when nothing has been (AC-LIST-02, AC-LIST-03). */
+  private async baseChoiceRefusal(bases: Record<string, string>): Promise<Extract<CommandResult, { ok: false }> | undefined> {
+    await this.reviewRepositories.read();
+    if (this.settingUp) return { ok: false, status: 409, reason: SETTING_UP };
+    if (!this.buildRepositoriesOpen) return { ok: false, status: 409, code: "setting_fixed", reason: "Branch can’t be changed now: Set when the run started." };
+    for (const [name, base] of Object.entries(bases)) {
+      const problem = this.reviewRepositories.choiceProblem(name, base);
+      if (!problem) continue;
+      const listed = this.buildRepositories.find(row => row.name === name);
+      const label = listed?.label ?? name;
+      if (problem.kind === "unknown" && listed?.unread) return { ok: false, status: 503, code: "check_unavailable", reason: `${label}’s base branch can’t be changed yet. Kiln hasn’t read its branches yet.` };
+      if (problem.kind === "unknown") return { ok: false, status: 422, reason: `The phase plan names no repository called ${name}.`, baseErrors: { [name]: `The phase plan names no repository called ${name}.` } };
+      if (problem.kind === "fixed") return { ok: false, status: 409, code: "setting_fixed", reason: `${label}’s base branch can’t be changed now: ${BASE_SET[problem.set]}.` };
+      if (problem.kind === "asking") return { ok: false, status: 409, code: "control_unavailable", reason: `${label}’s base branch can’t be changed yet. ${problem.reason}` };
+      if (problem.kind === "unread") return { ok: false, status: 503, code: "check_unavailable", reason: `${label}’s base branch can’t be changed yet. ${problem.reason}` };
+      return { ok: false, status: 422, reason: `${base} isn’t on ${label}’s origin.`, baseErrors: { [name]: `${base} isn’t on origin.` } };
+    }
+    return undefined;
+  }
+
+  /** Change, on a repository found by a remembered answer: its row asks again, until the next check the person asks for or a page that connects puts the answer back. */
+  private async changeLocationAtReview(repository: string): Promise<CommandResult> {
+    if (this.settingUp) return refuse(ALREADY_SETTING_UP);
+    await this.reviewRepositories.read();
+    const row = this.reviewRepositories.at(repository);
+    if (!this.buildRepositoriesOpen || !row || row.located !== "answer") return refuse(`Kiln isn’t using a remembered answer for ${repository}.`);
+    if (row.baseFixed) return refuse("A repository's checkout is fixed once Kiln has made its branch.");
+    this.reviewRepositories.changing.add(row.addressPath!.toLowerCase());
+    this.reviewRepositories.answerErrors.delete(row.addressPath!.toLowerCase());
+    await this.reviewRepositories.check("waited");
+    return { ok: true };
+  }
+
+  /** An answer to a question a repository's row asks at the final review: checked and remembered as before Start (AC-HOLD-02). */
+  private async locateAtReview(repository: string, folder: string, receipt: Receipt): Promise<LocateAnswer> {
+    await this.reviewRepositories.read();
+    const asking = () => this.buildRepositoriesOpen ? this.reviewRepositories.rows.find(row => (row.question || row.located === "answer" && !row.baseFixed) && row.addressPath !== undefined && sameAddressPath(row.addressPath, repository)) : undefined;
+    const refused: LocateAnswer = { ok: false, code: "control_unavailable", reason: this.settingUp ? ALREADY_SETTING_UP : `The final review isn’t asking where ${repository} is.`, status: 409 };
+    const address = asking()?.addressPath;
+    if (!address) return refused;
+    const check = await checkAnswer(this.git, folder, address);
+    // A check meanwhile may have replaced the row, or a press closed it.
+    const row = asking();
+    if (!row) return refused;
+    if (!check.ok && "unavailable" in check) return { ok: false, code: "check_unavailable", reason: `Couldn't read ${folder}'s checkout: ${check.unavailable}`, status: 503 };
+    const key = address.toLowerCase();
+    if (!check.ok) {
+      // Only a question has a field to show it beside.
+      if (row.question) { this.reviewRepositories.answerErrors.set(key, check.message); row.question.fieldError = check.message; }
+      this.changed();
+      return { ok: true, outcome: "folder_not_accepted", reason: check.message, located: { repository: address, folder } };
+    }
+    rememberLocation(this.options.env, address, check.folder, this.now());
+    this.reviewRepositories.answerErrors.delete(key);
+    this.reviewRepositories.changing.delete(key);
+    this.repositoryLine(`Located ${address}`, ` at ${displayPath(check.folder)}. Kiln will remember that on this computer.`);
+    this.reviewRepositories.showAnswer(row, check.folder);
+    const checked = this.reviewRepositories.check("waited");
+    this.saveApplied("locate-repository", "located");
+    this.letOthersIn(receipt);
+    await checked;
+    return { ok: true, outcome: "located", located: { repository: address, folder: check.folder } };
+  }
+
+  /** An instruction whose change is saved gives up control while it waits for the check of the repositories, which whatever the person does next replaces (AC-HOLD-02). */
+  private letOthersIn(receipt: Receipt): void {
+    this.commands.defer(receipt);
+    if (this.applyingTo?.receipt === receipt) this.applyingTo = undefined;
+    this.changed();
+    queueMicrotask(() => this.takeHeldKicks());
+  }
+
+  /** An answer a session's own stop took answers the list's question about the same repository too, and that repository is checked with it (AC-HOLD-02, AC-HOLD-04). */
+  private answerRowToo(repository: string, folder: string): void {
+    const { reviewRepositories: review } = this;
+    const row = review.at(repository);
+    if (!this.buildStage || !this.buildUsesSeveral || !row?.question && !review.busy) return;
+    review.changing.delete(repository.toLowerCase());
+    review.answerErrors.delete(repository.toLowerCase());
+    if (row?.question) review.showAnswer(row, folder);
+    void review.check("waited");
   }
 
   /**
@@ -13040,33 +13652,82 @@ export class Engine {
     return this.spendingTargets().some(t => { const read = this.choiceBilling(t.agentId, t.model); return read.state === "unusable" && read.about === "reading"; });
   }
 
-  async startRequirementsBuild(confirmed: boolean): Promise<CommandResult> {
+  /**
+   * Start the build, pressed, asked for in a terminal, or gone on to once feedback is worked in
+   * (`afterFeedback`). With several repositories the run counts as setting up from here until the
+   * review closes or the build doesn't start (Kiln Start the Build Repositories, "Starting the Build").
+   */
+  async startRequirementsBuild(confirmed: boolean, afterFeedback = false): Promise<CommandResult> {
     if (this.reviewStop !== "final") return refuse("Start the build is available only at the final review.");
+    if (this.settingUp) return refuse(ALREADY_SETTING_UP);
+    if (!this.buildUsesSeveral) return this.startBuildNow(confirmed);
+    if (!afterFeedback && this.reviewRepositories.waiting) return refuse(this.buildHolds().join("\n"));
+    this.settingUp = true;
+    this.changed();
+    let started: CommandResult & { setupStopped?: true };
+    try { started = await this.startBuildNow(confirmed, afterFeedback); }
+    finally { this.settingUp = false; this.changed(); }
+    // What Kiln made before it stopped changes what each repository needs next.
+    if ("setupStopped" in started) void this.reviewRepositories.check("waited");
+    this.kick();
+    return started;
+  }
+
+  private async startBuildNow(confirmed: boolean, afterFeedback = false): Promise<CommandResult & { setupStopped?: true }> {
     delete this.record.requirements?.finalBuildRefusal;
+    delete this.record.requirements?.finalBuildNeeds;
     const dir = this.record.prdDirectory;
     const plan = this.requirementsBuildPlan;
-    if (!dir || !plan?.ok) return refuse(plan && !plan.ok ? plan.problem : "No phase documents. Kiln builds from phase documents.");
-    if (this.needsRefinementConfirmation && !confirmed) return { ok: false, status: 400, reason: "Confirm the documents have been through requirements refinement first." };
-    const report = await this.readFinalStartChecks();
-    if (!report?.plan || this.finalStartProblems.length) { this.changed(); return refuse(this.finalStartProblems.join("\n")); }
+    if (!dir || !plan?.ok) return refuse(plan && !plan.ok ? this.buildUsesSeveral ? this.buildHolds().join("\n") : plan.problem : "No phase documents. Kiln builds from phase documents.");
+    const unconfirmed = this.needsRefinementConfirmation && !confirmed ? { ok: false as const, status: 400 as const, reason: "Confirm the documents have been through requirements refinement first." } : undefined;
+    // After feedback nobody is there to tick it, so what the repositories need is read first and said with it (Kiln Start the Build Repositories AC-PLAN-02).
+    if (unconfirmed && !afterFeedback) return unconfirmed;
+    // The build runs the plan this press checks, whatever is written while it is under way.
+    const documents = () => { try { return observePlan(this.worktreePath, dir).digest; } catch { return undefined; } };
+    const checked = documents();
+    await this.reviewRepositories.check("press");
+    if (this.stopping) return refuse("Kiln is stopping.");
+    // The feedback can leave a PRD in one repository, which is told this first, as before (AC-CARD-02).
+    if (unconfirmed && this.reviewRepositories.rows.length < 2) return unconfirmed;
+    // With several, a press refused for one thing says everything the start card lists (AC-CLI-02).
+    const uses = this.buildUsesSeveral;
+    const stale = uses && this.finalPagesStale !== undefined;
+    if (!this.finalStartReport?.plan || this.finalStartProblems.length || this.reviewRepositories.needs.length || stale) { this.changed(); return refuse((uses ? this.buildHolds() : this.finalStartProblems).join("\n")); }
+    const paused = this.reviewRepositories.paused;
+    if (paused) return { ok: false, status: 409, code: "start_changed", paused, reason: `${paused.headline}. ${paused.detail} ${paused.caution}` };
+    if (unconfirmed) return unconfirmed;
     if (this.billing.busy) return refuse("Kiln is saving a billing approval. Press Start the build again once it’s saved.");
     // Every build activity needs a permitted route, read fresh, as Start requires (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
     await this.refreshBilling(true);
     const routeHold = this.buildRouteHold();
-    if (routeHold) { this.changed(); return refuse(routeHold); }
+    if (routeHold) { this.changed(); return refuse(uses ? this.buildHolds().join("\n") : routeHold); }
     if (this.finalPagesStale) { this.changed(); return refuse(this.finalPagesStale); }
     const committed = await this.requirementsCommitted();
     if (!committed.passed) return refuse(committed.facts.join("\n"));
     // The person's own commits at the review go to the feature branch before the build (AC-STAGE-02).
     const unpushed = await this.pushLeavingReview();
     if (unpushed) return unpushed;
+    const prepared = await this.preparePlan();
+    if (!prepared.ok) { prepared.keep(); return refuse(prepared.read.problem); }
+    const several = this.reviewRepositories.rows.length > 1;
+    if (several && (checked === undefined || documents() !== checked)) return refuse("The documents changed while Kiln was checking them. Press Start the build again.");
+    if (several) {
+      this.reviewSetupSettled = undefined;
+      const setUp = await setUpForBuild(this.buildSetupHost, this.reviewRepositories.rows);
+      if (!setUp.ok) {
+        if (setUp.reason === undefined) return refuse("Kiln is stopping.");
+        this.reviewRepositories.showSetUp();
+        this.emit({ kind: "message", text: setUp.reason });
+        return { ...refuse(setUp.reason), setupStopped: true };
+      }
+    }
+    // One save records the plan and closes the review, so a setup that stopped leaves no plan of a build that never started.
     const at = this.now().toISOString();
-    const baseline = await this.readPlan();
-    if (!baseline.ok) return refuse(baseline.problem);
-    this.record.requirements!.phase = "closed";
-    this.record.refinementConfirmedAt = at;
-    setPreflightDue(this.record, "start", at);
-    this.save();
+    prepared.record(() => {
+      this.record.requirements!.phase = "closed";
+      this.record.refinementConfirmedAt = at;
+      setPreflightDue(this.record, "start", at);
+    });
     this.changed();
     this.kick();
     return { ok: true };
@@ -13076,7 +13737,9 @@ export class Engine {
     const kind = this.reviewStop;
     if (!kind || !resume && kind !== "early") return refuse("Continue is available at the early review.");
     const state = this.record.requirements!;
+    if (this.settingUp) return refuse(ALREADY_SETTING_UP);
     delete state.finalBuildRefusal;
+    delete state.finalBuildNeeds;
     if (resume) {
       const committed = await this.requirementsCommitted();
       if (!committed.passed) return refuse(committed.facts.join("\n"));
@@ -13086,12 +13749,12 @@ export class Engine {
       const unpushed = await this.pushLeavingReview();
       if (unpushed) {
         // The card names a branch that moved on on origin, with what brings it up to date (Kiln Follow Your Run UI AC-START-07).
-        if (kind === "early") await this.readEarlyBranches(); else await this.readFinalStartChecks();
+        if (kind === "early") await this.readEarlyBranches(); else await this.checkOpeningReview();
         this.changed();
         return unpushed;
       }
       const review = await reviewPagesState(this.git, this.worktreePath, dir);
-      if (kind === "final" && review.current) { await this.readFinalStartChecks(); this.changed(); return { ok: true, outcome: "advanced" }; }
+      if (kind === "final" && review.current) { await this.checkOpeningReview(); this.changed(); return { ok: true, outcome: "advanced" }; }
       if (kind === "early" && !review.current) state.refreshAsked = true;
     } else {
       // Continue moves on too, with whatever the person committed at the review (AC-STAGE-02).
@@ -13100,7 +13763,7 @@ export class Engine {
       const unpushed = await this.pushLeavingReview();
       if (unpushed) return unpushed;
     }
-    state.phase = "stages";
+    this.leaveReview(state);
     this.saveApplied("continue", "advanced");
     this.kick();
     return { ok: true, outcome: "advanced" };
@@ -13153,6 +13816,7 @@ export class Engine {
     if (!state.afterFinalFeedback || state.feedback.some(message => message.state === "waiting") || reviewDue(milestones, state, this.hasRequirementsDesign()) === "final") return false;
     delete state.afterFinalFeedback;
     delete state.afterFinalFeedbackConfirmed;
+    delete state.beforeFeedback;
     return true;
   }
 
@@ -13768,7 +14432,7 @@ export class Engine {
     const pending = last && !this.record.phases[`req-${last.activityId}`]?.doneAt ? last : undefined;
     if (!pending && this.dropPassedFinalChoice()) { this.save(); this.changed(); }
     // Before the next requirements stage an exit hold comes first: no plan read and no review stop until it lifts.
-    if (!pending && this.holdsHere()) return false;
+    if (!pending && this.holdsHere()) { this.readPlanLeftByFeedback(); return false; }
     if (!pending) {
       // A changed method is read, and waited for, at a stage boundary; a stage already running finished on its copy (AC-PLAN-07).
       // At Start nothing waits, and a PRD that shows no plan yet waits for nothing: its session runs as the Next stage row and the plan fills in (AC-PLAN-05).
@@ -13788,7 +14452,7 @@ export class Engine {
       const review = pages && pages.current ? pages.review : undefined;
       this.noteReviewAgain(due, !!review);
       // Pause after still holds before launching the build (AC-STAGE-04). The review keeps its feedback until then, so the page says it is worked in.
-      if (review && due === "final" && state.afterFinalFeedback === "build" && this.pauseDue) { this.activatePause(); return false; }
+      if (review && due === "final" && state.afterFinalFeedback === "build" && this.pauseDue) { this.activatePause(); this.readPlanLeftByFeedback(); return false; }
       if (!review) { task = "review"; reviewPage = pages && pages.review.commit ? "out_of_date" : "missing"; }
       else {
         const at = this.now().toISOString();
@@ -13817,13 +14481,26 @@ export class Engine {
           delete state.afterFinalFeedback;
           delete state.afterFinalFeedbackConfirmed;
           delete state.finalBuildRefusal;
+          delete state.finalBuildNeeds;
+          const { repositories: listedBefore, names: namesBefore } = state.beforeFeedback ?? this.listedNow();
+          delete state.beforeFeedback;
+          const checksBefore = this.reviewRepositories.count;
           state.phase = "final_review";
-          const started = await this.startRequirementsBuild(confirmed);
+          const several = this.buildUsesSeveral;
+          const started = await this.startRequirementsBuild(confirmed, true);
           if (started.ok) return true;
           // If the build can't start (a start check fails), Kiln stops at the final review and says why (AC-FINAL-03).
+          const { needs, rows, busy, count } = this.reviewRepositories;
           state.finalBuildRefusal = started.reason;
+          if (started.paused) {
+            started.paused.detail = `Your feedback is in. ${started.paused.detail}`;
+            state.finalBuildRefusal = `${started.paused.detail} ${started.paused.caution}`;
+          }
+          // What a repository needs is asked for in one line, the repository the feedback added first (Kiln Start the Build Repositories AC-PLAN-02).
+          if (count !== checksBefore && needs.length) { state.finalBuildRefusal = feedbackWaits(rows, listedBefore, namesBefore); state.finalBuildNeeds = true; }
           this.record.pause = {};
-          await this.readFinalStartChecks();
+          // The build's own check serves, unless it was refused before one ran or its setup stopped.
+          if (!several || count === checksBefore && !busy) await this.checkOpeningReview();
           this.save();
           this.changed();
           await this.options.openStakeholderReview?.();
@@ -13833,9 +14510,11 @@ export class Engine {
           delete state.stopAgain;
           delete state.afterFinalFeedback;
           delete state.afterFinalFeedbackConfirmed;
+          delete state.beforeFeedback;
           state.phase = due === "final" ? "final_review" : "early_review";
           this.record.pause = {};
-          if (due === "final") await this.readFinalStartChecks(); else await this.readEarlyBranches();
+          if (due === "early") await this.readEarlyBranches();
+          else await this.checkOpeningReview();
           this.save();
           this.changed();
           await this.options.openStakeholderReview?.();
@@ -13843,6 +14522,8 @@ export class Engine {
         }
       }
     }
+    // Also when the review is made again next: its session may take a while, and the plan is as the feedback left it.
+    this.readPlanLeftByFeedback();
     if (this.pauseDue) { this.activatePause(); return false; }
     // The expected stage is the plan's entry at the cursor; without a plan, the standing's next (technical design, "What a session is told").
     const plan = this.requirementsPlan;
@@ -13915,12 +14596,14 @@ export class Engine {
     const unavailable = (reason: string): FeedbackAnswer => ({ ok: false, status: 409, code: "feedback_unavailable", reason });
     if (!this.record.requirements || this.record.startedAt === undefined) return unavailable("Feedback is taken once the run has started.");
     if (!this.requirementsOpen) return unavailable("The build has started. Feedback goes to the requirements before the build.");
+    if (this.settingUp) return unavailable(ALREADY_SETTING_UP);
     const choice = this.feedbackChoice;
     if (stopAgain && choice !== "early") return unavailable("Stop here again is offered only at the early review.");
     if (startBuild && choice !== "final") return unavailable("Start the build after feedback is offered only at the final review.");
     const state = this.record.requirements;
     const at = this.now().toISOString();
     const message: FeedbackMessage = { id: `m-${state.feedback.length + 1}`, text: text as string, at, state: "waiting", ...(operationId ? { operationId } : {}) };
+    this.reviewRepositories.paused = undefined;
     state.feedback.push(message);
     // Feedback sent while the review is made again is feedback at that review too; more of it, while the first is worked in, keeps the choice made then.
     if (choice) {
@@ -13931,10 +14614,11 @@ export class Engine {
         if (startBuild && refinementConfirmed) state.afterFinalFeedbackConfirmed = true;
         else delete state.afterFinalFeedbackConfirmed;
         delete state.finalBuildRefusal;
+        delete state.finalBuildNeeds;
       }
     }
     if (this.reviewStop) {
-      state.phase = "stages";
+      this.leaveReview(state);
       this.save();
       this.changed();
       this.kick();
@@ -13954,6 +14638,7 @@ export class Engine {
   setAfterFinalFeedback(after: "review" | "build", refinementConfirmed = false): CommandResult {
     const state = this.record.requirements;
     if (this.changeRefusal) return this.changeRefusal;
+    if (this.settingUp) return refuse(ALREADY_SETTING_UP);
     if (!state || !this.requirementsOpen) return refuse("The build has already started.");
     if (this.reviewStop === "final") return refuse("Kiln has already stopped at the final review.");
     if (state.afterFinalFeedback === undefined) return refuse("Changing what happens after feedback is offered only while feedback from the final review is being worked in.");
@@ -15760,7 +16445,7 @@ export class Engine {
       ...(refusal !== undefined && endedOnItsOwn ? { usageLimit: label === UNKNOWN_LIMIT_LABEL || label === undefined ? "" : limitSentence(label) } : {}),
       ...(endedOnItsOwn ? { endedOnItsOwn: true } : recorded ? { cause: recorded } : {}),
       time: time.replace(/\.\d+Z$/, "Z"),
-      ...(activityKeyKind(phaseKey) === "requirements" ? { requirementsStage: true } : phaseKey === MERGE_KEY ? { mergeTask: { pullRequests: this.mergePullRequests(this.record.afterDelivery?.merge?.pullRequests) } } : isPlanPushKey(phaseKey) ? { planPushTask: { checkout: cwd, baseBranch: this.planPushBase } } : auditTask ? { auditTask } : this.preflightActivity(phaseKey) ? { preflightTask: { prdFile: this.pathFrom(cwd, this.prdFile()), skillPath: this.preflightActivity(phaseKey)!.skill?.path ?? PREFLIGHT_SKILL } } : phaseKey === PR_PHASE_KEY ? {} : { phaseDoc: this.pathFrom(cwd, `${this.paths.prdDirectoryFromRoot}/${this.fileOf(phaseKey) ?? ""}`, place.prdWorktree) }),
+      ...(activityKeyKind(phaseKey) === "requirements" ? { requirementsStage: true } : phaseKey === MERGE_KEY ? { mergeTask: { pullRequests: this.mergePullRequests(this.record.afterDelivery?.merge?.pullRequests) } } : isPlanPushKey(phaseKey) ? { planPushTask: { checkout: cwd, baseBranch: this.prdBaseBranch } } : auditTask ? { auditTask } : this.preflightActivity(phaseKey) ? { preflightTask: { prdFile: this.pathFrom(cwd, this.prdFile()), skillPath: this.preflightActivity(phaseKey)!.skill?.path ?? PREFLIGHT_SKILL } } : phaseKey === PR_PHASE_KEY ? {} : { phaseDoc: this.pathFrom(cwd, `${this.paths.prdDirectoryFromRoot}/${this.fileOf(phaseKey) ?? ""}`, place.prdWorktree) }),
       multiRepository: phaseKey === PR_PHASE_KEY ? this.pullRequestRepositories().length > 1 : multi,
       ...(request?.note === undefined ? {} : { note: request.note }),
       ...(block === undefined ? {} : { deliveryBlock: block }),
@@ -16628,7 +17313,7 @@ export class Engine {
     return {
       executable: this.options.tools.codex!, cwd, writableRoots,
       // A push session's one assigned checkout is the main checkout, on the base branch it pushes (Kiln After Delivery, "Gates").
-      repositories: openPlanPush(this.record) ? [{ path: expandHome(this.record.repository.mainCheckoutPath), branch: this.planPushBase }] : place.given.map(entry => ({ path: expandHome(entry.worktreePath), branch: place.branch })),
+      repositories: openPlanPush(this.record) ? [{ path: expandHome(this.record.repository.mainCheckoutPath), branch: this.prdBaseBranch }] : place.given.map(entry => ({ path: expandHome(entry.worktreePath), branch: place.branch })),
       env: this.sessionEnv(), signal: this.abort.signal,
     };
   }
@@ -19310,10 +19995,25 @@ export class Engine {
   private readonly locationErrors = new Map<string, string>();
   /** Problems the latest resolution before Start found: a remembered folder Kiln couldn't check, a folder name gone. */
   repositoryProblems: string[] = [];
-  /** The names, as the start plan writes them, of the repositories those problems are about. */
-  private unusableRepositories: string[] = [];
+  /** The repositories those problems are about, by the names the start plan writes, each with its own. */
+  private unusableRepositories: UnusableName[];
+  /** The phases of the checkout's plan as it was last readable, whose names stand while it has a problem; the same of the chosen branch's plan, while that is what the page lists (Kiln Start the Build Repositories AC-SAME-01). */
+  private readablePhases: PhasePlan["phases"] | undefined;
+  private branchPhases: PhasePlan["phases"] | undefined;
+  readonly startClones = new Map<string, { command: string; folder: string }>();
+  /** The clone command for each question about a repository Kiln can't find, read whenever the questions are: a press of Start and Change ask without the field checks. */
+  private async readStartClones(rows: readonly NamedRepositoryRow[]): Promise<void> {
+    // Added, not replaced: a check and a press can ask at once, each for the questions it knows of.
+    const clones = await cloneOffers(this.git, this.paths.mainCheckoutPath, rows.flatMap(row => row.question?.kind === "where" && row.question.field === undefined ? [row.question.repository] : []));
+    for (const [repository, clone] of clones) this.startClones.set(repository, clone);
+  }
+  get missingStartRepositories(): UnusableName[] {
+    return this.existingChosen ? this.startPreview?.unusable ?? [] : this.unusableRepositories;
+  }
   /** Every problem with the chosen existing branch, when there is more than its field says. */
   branchProblems: string[] | undefined;
+  /** Why the PRD's repository's origin couldn't be read, while its base field says something else. */
+  prdOriginUnread: string | undefined;
   private resolveRun = 0;
 
   /** One line about finding a repository, in the terminal. */
@@ -19327,32 +20027,78 @@ export class Engine {
    * a row being changed back to its remembered answer (`resetChanges`).
    */
   async resolveRepositoriesBeforeStart(resetChanges = false): Promise<void> {
-    if (this.record.startedAt !== undefined || this.settingUp || !this.options.startPlan) return;
+    if (this.record.startedAt !== undefined || this.settingUp || !this.lastReadPhases()) return;
     // A view connecting asks again from the store: a row being changed returns to its answer, and a refused answer's message goes.
     if (resetChanges) { this.changingLocations.clear(); this.locationErrors.clear(); }
     await this.resolveNamesNow();
   }
 
+  /** The phases whose names are reached before Start: the checkout's plan's, or, while that has a problem, as it was last readable. */
+  private lastReadPhases(): PhasePlan["phases"] | undefined {
+    const { startPlan } = this.options;
+    if (startPlan?.problems.length === 0) this.readablePhases = startPlan.phases;
+    else if (this.requirementsOpen) this.readablePhases = undefined;
+    return this.readablePhases;
+  }
+
   /** Reaches the start plan's names; at Start too, while setup holds the page. */
   private async resolveNamesNow(): Promise<void> {
-    if (!this.options.startPlan) return;
+    const phases = this.lastReadPhases();
+    if (!phases) return;
     const run = ++this.resolveRun;
-    const result = await resolvePlanRepositories({
-      git: this.git,
-      env: this.options.env,
-      prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github },
-      entries: this.record.repositories,
-      phases: this.options.startPlan.phases,
-      say: (line) => this.repositoryLine(line),
-      said: this.repositoryLinesSaid,
-      changing: [...this.changingLocations],
-    });
+    const result = await this.reachNames(phases);
+    if (run !== this.resolveRun) return;
+    await this.forgetLostEntries(result.named);
+    // With an existing branch chosen the questions are its own plan's, whose commands are read with its preview.
+    if (!this.existingChosen) await this.readStartClones(result.named);
     if (run !== this.resolveRun) return;
     this.setNamedRows(result.named, result.problems, result.unusable);
   }
 
+  /** What a plan's names reach before Start, each repository listed before keeping its name while one of them reaches nothing. */
+  private reachNames(phases: PhasePlan["phases"]): Promise<PlanRepositories> {
+    const { repositoryName: name, mainCheckoutPath } = this.paths;
+    return resolvePlanRepositories({
+      git: this.git,
+      env: this.options.env,
+      prd: { name, mainCheckoutPath, github: this.record.repository.github },
+      entries: this.record.repositories,
+      phases,
+      lookAgain: true,
+      say: (line) => this.repositoryLine(line),
+      said: this.repositoryLinesSaid,
+      changing: [...this.changingLocations],
+      listed: reachedBefore(this.record.reachedNames, phases, name),
+    });
+  }
+
+  /** What stands in for the chosen branch's plan while that can't be read: what the checkout's plan names, or, while that can't be read either, the repositories listed last. */
+  private async listedWithoutBranchPlan(): Promise<Pick<PlanRepositories, "named" | "problems" | "unusable">> {
+    const { startPlan, named = [] } = this.options;
+    if (this.branchPhases && startPlan?.problems.length !== 0) return this.reachNames(this.branchPhases);
+    this.branchPhases = undefined;
+    return { named, problems: this.repositoryProblems, unusable: this.unusableRepositories };
+  }
+
+  /** Before a start on a new branch, takes over the names the checkout's plan gives its repositories, each with its base branch; an existing branch's own plan gives them with its preview. */
+  private takeNames(): boolean {
+    return this.startChoice.from === "new" && takeReached(this.record, this.paths.repositoryName, reachedRows(this.options.named ?? []));
+  }
+
+  /** What an earlier Start left is forgotten once the checkout found doesn't have the branch: a clone made since, in the same folder or another, holds nothing of it, so its base branch can be chosen (AC-HOLD-03). */
+  private async forgetLostEntries(named: readonly NamedRepositoryRow[]): Promise<void> {
+    for (const { found } of named) {
+      const entry = found && this.record.repositories.find(one => sameAddressPath(one.github, found.github));
+      if (!entry?.createdBranch || entry.setupCompletedAt !== undefined) continue;
+      const branch = await readLocalBranch(this.git, found!.mainCheckoutPath, entry.createdBranch.name, madeBranchMark(this.record.executionId ?? ""));
+      if (!branch.ok || branch.tip !== undefined && (branch.tip === entry.createdBranch.commit || !lostCheckout(entry)) || this.record.startedAt !== undefined) continue;
+      this.record.repositories = this.record.repositories.filter(one => one !== entry);
+      this.save();
+    }
+  }
+
   /** The named rows the start checks or a resolution gave, with any field message a refused answer left. */
-  setNamedRows(named: NamedRepositoryRow[], problems: string[] = [], unusable: string[] = []): void {
+  setNamedRows(named: NamedRepositoryRow[], problems: string[] = [], unusable: UnusableName[] = []): void {
     for (const row of named) {
       const error = row.question ? this.locationErrors.get(row.question.repository.toLowerCase()) : undefined;
       if (row.question && error !== undefined) row.question.fieldError = error;
@@ -19361,6 +20107,7 @@ export class Engine {
     this.options.namedRepositories = named.flatMap((row) => (row.found ? [row.found] : []));
     this.repositoryProblems = problems;
     this.unusableRepositories = unusable;
+    if (this.record.startedAt === undefined && this.takeNames()) this.save();
     this.changed();
   }
 
@@ -19393,19 +20140,25 @@ export class Engine {
     this.repositoryLine(`Located ${question.repository}`, ` at ${displayPath(check.folder)}. Kiln will remember that on this computer.`);
     await this.resolveRepositoriesBeforeStart();
     if (this.startPreview?.from === "existing") await this.refreshStartPreview();
-    this.checkBase();
+    // A check already running took its list before this answer, so another reads the repository just found.
+    if (this.record.startedAt === undefined && !this.settingUp && !this.stopping) void this.runFieldChecks(true);
     return { ok: true, repository: question.repository, folder: check.folder };
   }
 
   /** `POST /api/repository-location/change`: puts a row whose checkout came from a remembered answer back to asking, before Start (AC-ASK-05). */
   async changeRepositoryLocation(repository: string): Promise<CommandResult> {
+    if (this.buildStage) return this.changeLocationAtReview(repository);
     if (this.record.startedAt !== undefined || this.settingUp) return refuse("A repository's checkout is fixed once the run has started.");
     if (this.resetCheckFailing) return refuse(FIX_WHAT_FAILED);
     const row = this.namedRows.find((one) => one.found?.located === "answer" && sameAddressPath(one.addressPath, repository));
     if (!row) return refuse(`Kiln isn’t using a remembered answer for ${repository}.`);
     this.changingLocations.add(row.addressPath.toLowerCase());
     await this.resolveRepositoriesBeforeStart();
-    if (this.startPreview?.from === "existing") await this.refreshStartPreview();
+    if (this.startPreview?.from === "existing") {
+      await this.refreshStartPreview();
+      await this.readStartClones(this.locatingRepositories);
+      this.changed();
+    }
     return { ok: true };
   }
 
@@ -19492,16 +20245,28 @@ export class Engine {
     return true;
   }
 
+  /** The checkouts the last finished field checks read: a repository found since has been read by none. */
+  startRepositoriesRead: ReadonlySet<string> = new Set();
+  /** The repositories the running field checks read, so a list that has changed since is read again. */
+  private fieldChecksRead = "";
+  private get startRepositoryList(): string {
+    return JSON.stringify([this.plannedRepositories.map(({ name, mainCheckoutPath }) => [name, mainCheckoutPath]), this.locatingRepositories.map(row => row.name), this.missingStartRepositories.map(one => one.name)]);
+  }
+
   checkBase(): void {
-    if (this.record.startedAt !== undefined || this.settingUp || this.fieldChecksRunning > 0 || this.stopping) return;
+    if (this.record.startedAt !== undefined || this.settingUp || this.fieldChecksRunning > 0 && this.fieldChecksRead === this.startRepositoryList || this.stopping) return;
     void this.runFieldChecks(true);
   }
 
   /**
    * The field checks, the base check among them, asking each repository's origin directly, in
-   * parallel. Only the latest run's result is shown; while any runs, Start is unavailable.
+   * parallel. Only the latest run's result is shown; while any runs, Start is unavailable. One
+   * that a newer run has replaced ends at its next read, and gives that run's result: the
+   * repositories it began with may be on no list any more.
    */
-  private async runFieldChecks(announce = true) {
+  private runFieldChecks(announce = true): Promise<FieldCheckOutcome> { return this.fieldCheck = this.readFields(announce); }
+  private fieldCheck: Promise<FieldCheckOutcome> | undefined;
+  private async readFields(announce: boolean): Promise<FieldCheckOutcome> {
     const run = ++this.fieldCheckRun;
     this.fieldChecksRunning++;
     if (announce) {
@@ -19511,36 +20276,49 @@ export class Engine {
     try {
       if (this.record.startedAt === undefined && this.startsFromSource) await this.readSource();
       const { settings } = this.record;
+      // A person may just have chosen a new branch, whose repositories have the names the checkout's plan gives them.
+      if (this.record.startedAt === undefined && this.takeNames()) this.save();
       const repositories = this.plannedRepositories;
-      const reads = await Promise.all(repositories.map((repository) => originBranches(this.git, repository.mainCheckoutPath)));
-      const origins = new Map<string, OriginRead>(repositories.map((repository, index) => [repository.name, reads[index]!]));
-      if (run === this.fieldCheckRun) {
-        if (reads[0]?.ok) this.sharedBranch = defaultBaseBranch(reads[0].value);
-        repositories.forEach((repository, index) => {
-          const origin = reads[index]!;
-          const isPrd = repository.kind === "prd";
-          const current = isPrd ? settings.baseBranch : (settings.bases[repository.name] ?? "");
-          const choices = origin.ok ? baseBranchChoices(origin.value) : current === "" ? [] : [current];
-          if (isPrd) this.baseBranches = choices;
-          else this.repositoryBaseBranches[repository.name] = choices;
-          // A base left empty, because origin couldn't be read when it was first shown, is chosen now.
-          if (!origin.ok || current !== "" || this.record.startedAt !== undefined || repository.entry?.setupCompletedAt !== undefined) return;
-          const base = defaultBaseBranch(origin.value);
-          if (base === "") return;
-          if (isPrd) settings.baseBranch = base;
-          else settings.bases[repository.name] = base;
-          this.save();
-        });
-      }
+      if (run === this.fieldCheckRun) this.fieldChecksRead = this.startRepositoryList;
+      const worktreeErrors: Record<string, string> = {};
+      const several = this.multiRepository && !this.requirementsOpen;
+      const reads = await Promise.all(repositories.map(async ({ name, entry, mainCheckoutPath }): Promise<OriginRead | undefined> => {
+        if (!several || entry?.setupCompletedAt === undefined) return originBranches(this.git, mainCheckoutPath);
+        const worktree = await readWorktree(this.git, entry);
+        if ("problem" in worktree) worktreeErrors[name] = worktree.problem;
+        return worktree.from === undefined ? undefined : originBranches(this.git, worktree.from);
+      }));
+      if (run !== this.fieldCheckRun) return this.fieldCheck!;
+      const origins = new Map<string, OriginRead>(repositories.flatMap((repository, index) => reads[index] ? [[repository.name, reads[index]] as const] : []));
+      if (reads[0]?.ok) this.sharedBranch = defaultBaseBranch(reads[0].value);
+      repositories.forEach((repository, index) => {
+        const origin = reads[index];
+        const isPrd = repository.kind === "prd";
+        const current = isPrd ? settings.baseBranch : (settings.bases[repository.name] ?? "");
+        const choices = origin?.ok ? baseBranchChoices(origin.value) : current === "" ? [] : [current];
+        if (isPrd) this.baseBranches = choices;
+        else this.repositoryBaseBranches[repository.name] = choices;
+        // A base left empty, because origin couldn't be read when it was first shown, is chosen now.
+        if (!origin?.ok || current !== "" || this.record.startedAt !== undefined || repository.entry?.setupCompletedAt !== undefined) return;
+        const base = defaultBaseBranch(origin.value);
+        if (base === "") return;
+        if (isPrd) settings.baseBranch = base;
+        else settings.bases[repository.name] = base;
+        this.save();
+      });
       // Documents found is computed for the starting point (run restart "The preview").
       const preview = await this.refreshStartPreview();
+      // An existing branch's own plan can name others than the checkout's, and its preview has just read them.
+      if (run === this.fieldCheckRun && preview?.from === "existing") this.fieldChecksRead = this.startRepositoryList;
+      await this.readStartClones(this.locatingRepositories);
       // A repository the preview found through the start commit's plan gets its base list now, not at the next check.
       if (preview?.from === "existing") {
         const found = preview.repositories.filter(repository => repository.kind === "named" && !repositories.some(one => one.name === repository.name));
         const lists = await Promise.all(found.map(repository => originBranches(this.git, repository.mainCheckoutPath)));
         found.forEach((repository, index) => { const origin = lists[index]!; if (origin.ok) this.repositoryBaseBranches[repository.name] = baseBranchChoices(origin.value); });
       }
-      const outcome = preview?.from === "existing" ? await this.existingBranchFields(preview) : await checkFields({
+      if (run !== this.fieldCheckRun) return this.fieldCheck!;
+      const outcome: FieldCheckOutcome = preview?.from === "existing" ? await this.existingBranchFields(preview) : await checkFields({
         git: this.git,
         paths: this.paths,
         settings,
@@ -19549,14 +20327,18 @@ export class Engine {
         ...(this.startsFromSource && this.sourceMaterial ? { material: this.sourceMaterial } : {}),
         repositories: repositories.map(repository => ({ ...repository, label: this.labelOf(repository.name) })),
         origins,
-        multiRepository: repositories.length > 1,
+        multiRepository: this.multiRepository,
         workspaceFixed: this.workspaceFixed,
       });
+      outcome.worktreeErrors = worktreeErrors;
       if (run === this.fieldCheckRun) {
         this.passOverMergedDefault(outcome, preview?.from);
         this.fieldErrors = outcome.errors;
+        this.startRepositoriesRead = new Set((preview?.from === "existing" ? preview.repositories : repositories).map(one => one.mainCheckoutPath));
         this.takenBranch = (outcome as FieldCheckOutcome).takenBranch;
         this.baseErrors = outcome.baseErrors;
+        this.worktreeErrors = worktreeErrors;
+        this.prdOriginUnread = (outcome as FieldCheckOutcome).prdOriginUnread;
         this.branchProblems = (outcome as FieldCheckOutcome).branchProblems;
         // A PRD repository already set up is checked against its feature branch, not the base, so that match doesn't count.
         const prdSetUp = this.record.repositories.some(entry => entry.kind === "prd" && entry.setupCompletedAt !== undefined);
@@ -19609,7 +20391,8 @@ export class Engine {
     const list = record.repositories.filter((entry) => entry.setupCompletedAt !== undefined || entry.baseCommit !== undefined);
     for (const entry of list) {
       if (entry.setupCompletedAt !== undefined) continue;
-      const outcome = entry.runStartCommit !== undefined ? await this.setUpExistingEntry(entry, branch) : await addEntryWorktree(this.git, entry, branch, `then press ${startButtonOf(record)} again.`, true, this.labelOf(entry.name));
+      const mark = entry.baseCommit === undefined ? undefined : gitMadeMark(entry.baseCommit);
+      const outcome = entry.runStartCommit !== undefined ? await this.setUpExistingEntry(entry, branch) : await addEntryWorktree(this.git, entry, branch, `then press ${startButtonOf(record)} again.`, true, this.labelOf(entry.name), mark);
       // A step stopped by Ctrl+C, a closed terminal or a signal hasn't failed: the record is kept.
       if (this.stopping) return { ok: false, error: "Kiln is stopping." };
       if (outcome.ok) {
@@ -19618,7 +20401,7 @@ export class Engine {
         this.save();
         continue;
       }
-      if (entry.runStartCommit === undefined) await undoEntry(this.git, entry, branch);
+      if (entry.runStartCommit === undefined) await undoEntry(this.git, entry, branch, mark);
       for (const later of list.slice(list.indexOf(entry) + 1)) if (later.runStartCommit === undefined) delete later.baseCommit;
       this.clearStart(list);
       this.startError = "catchUp" in outcome ? (list.length > 1 ? `Couldn’t bring ${this.labelOf(entry.name)}’s branch up to date: ${outcome.error}` : `Couldn’t bring the branch up to date: ${outcome.error}`)
@@ -19765,9 +20548,15 @@ export class Engine {
     this.save();
   }
 
+  /** A repository's base branch before Start. While an existing branch is chosen its own plan's names are the ones a base branch is saved under, so each is found by its address. */
+  baseBeforeStart(repository: PlannedRepository): string {
+    const { settings } = this.record;
+    return baseFor(repository, { ...settings, bases: { [repository.name]: baseSavedFor(this.record, { name: repository.name, address: repository.github }) ?? "" } }, this.workspaceFixed);
+  }
+
   /** Today's repositories as the branch list reads them: the PRD's first, each with the base it would use. */
   private startRepositories(): StartRepository[] {
-    return this.checkoutRepositories.map(repository => ({ name: repository.name, kind: repository.kind, mainCheckoutPath: repository.mainCheckoutPath, github: repository.github, baseBranch: baseFor(repository, this.record.settings, this.workspaceFixed), ...(repository.entry?.setupCompletedAt !== undefined ? { setUp: true as const } : {}), label: this.labelOf(repository.name) }));
+    return this.checkoutRepositories.map(repository => ({ name: repository.name, ...(repository.shortName === undefined ? {} : { shortName: repository.shortName }), kind: repository.kind, mainCheckoutPath: repository.mainCheckoutPath, github: repository.github, baseBranch: this.baseBeforeStart(repository), ...(repository.entry?.setupCompletedAt !== undefined ? { setUp: true as const, ...(existsSync(join(expandHome(repository.mainCheckoutPath), ".git")) ? {} : { lostWorktree: expandHome(repository.entry.worktreePath) }) } : {}), label: this.labelOf(repository.name) }));
   }
 
   /**
@@ -19800,8 +20589,14 @@ export class Engine {
       preview = await existingBranchPreview({
         git: this.git, gh: this.options.tools.gh, env: this.options.env, prdDirectoryFromRoot: this.paths.prdDirectoryFromRoot, ...(this.requirementsOpen ? { requirements: true } : {}), ...(this.startsFromSource ? { sourceMaterial: true } : {}), ...(this.startsFromSource && this.sourceMaterial ? { material: this.sourceMaterial } : {}),
         branch: this.record.settings.featureBranch, bringUpToDate: choice.bringUpToDate, repositories, refs, others,
-        resolve: (phases) => resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, say: (line) => this.repositoryLine(line), said: this.repositoryLinesSaid, changing: [...this.changingLocations] }),
-        baseOf: name => this.record.settings.bases[name] ?? "",
+        resolve: async (phases) => {
+          this.branchPhases = phases;
+          const reached = await this.reachNames(phases);
+          await this.forgetLostEntries(reached.named);
+          return reached;
+        },
+        ...(this.options.named && !this.requirementsOpen ? { checkout: () => this.listedWithoutBranchPlan() } : {}),
+        baseOf: (name, address) => baseSavedFor(this.record, { name, address }) ?? "",
         label: name => this.labelOf(name),
       });
       // Which audits run by hand Start will count, for a branch whose every phase is closed (AC-HAND-01).
@@ -19811,6 +20606,7 @@ export class Engine {
         if (handRun.length) preview.handRun = handRun;
       }
     } else {
+      this.branchPhases = undefined;
       const { local, origin } = refs.get(prd.name)!;
       const tip = origin?.branches.get(prd.baseBranch);
       // With the requirements to write, a new branch is cut from the local tip of the base, whose commits may not be pushed (technical design, "Every Choice Before Anything Runs").
@@ -19821,15 +20617,16 @@ export class Engine {
     if (run !== this.previewRun) return this.startPreview;
     if (stands && setWhereItStands(this.record.requirements!, stands.files, this.paths.folderName, stands.cancelled)) this.save();
     this.startPreview = preview;
+    const learned = preview.from === "existing" && takeReached(this.record, this.paths.repositoryName, reachedRows(preview.named ?? []));
     this.shownPreviews.delete(preview.previewId);
     this.shownPreviews.set(preview.previewId, preview);
     for (const id of [...this.shownPreviews.keys()].slice(0, -8)) this.shownPreviews.delete(id);
     // A repository only the start commit's plan names keeps the base the preview gave it, shown in its row.
     let based = false;
     for (const repository of preview.repositories) {
-      if (repository.kind === "named" && this.record.settings.bases[repository.name] === undefined && repository.baseBranch !== "") { this.record.settings.bases[repository.name] = repository.baseBranch; based = true; }
+      if (repository.kind === "named" && !this.record.settings.bases[repository.name] && repository.baseBranch !== "") { this.record.settings.bases[repository.name] = repository.baseBranch; based = true; }
     }
-    if (based) this.save();
+    if (based || learned) this.save();
     this.changed();
     return preview;
   }
@@ -19878,6 +20675,12 @@ export class Engine {
   }
 
   async changeStart(start: { from: "new" | "existing"; bringUpToDate: boolean }): Promise<CommandResult> {
+    if (this.buildRepositoriesOpen && this.record.start?.from === "existing" && start.from === "existing") {
+      this.record.start.bringUpToDate = start.bringUpToDate;
+      this.save();
+      this.changed();
+      return { ok: true };
+    }
     if (this.record.startedAt !== undefined || this.settingUp) return refuse("Where Kiln starts from is fixed once the run has started.");
     if (this.workspaceFixed) return refuse("The workspace folder and feature branch are fixed once a repository is set up.");
     this.record.start = { from: start.from, bringUpToDate: start.bringUpToDate };
@@ -19892,7 +20695,8 @@ export class Engine {
     const errors: FieldErrors = {};
     const baseErrors: Record<string, string> = {};
     const startCommits: Record<string, string> = {};
-    const multi = preview.repositories.length > 1;
+    // One asked about, or whose folder is gone, makes it several as well, and the page then shows the workspace folder.
+    const multi = preview.repositories.length + (preview.asking?.length ?? 0) + (preview.unusable?.length ?? 0) > 1;
     if (!multi) {
       const prd = preview.repositories[0]!;
       if (!prd.worktree) { const error = await checkWorktreePath(this.git, prd.mainCheckoutPath, settings.worktreePath); if (error) errors.worktreePath = error; }
@@ -19906,6 +20710,11 @@ export class Engine {
     }
     if (preview.fieldError) errors.featureBranch = preview.fieldError;
     for (const repository of preview.repositories) {
+      if (repository.baseProblem) {
+        if (repository.kind === "prd") errors.baseBranch = repository.baseProblem;
+        else baseErrors[repository.name] = repository.baseProblem;
+        continue;
+      }
       if (repository.hasBranch) { if (repository.mergeBase) startCommits[repository.name] = repository.mergeBase; continue; }
       // Its preview already says that its base isn't on origin.
       if (!repository.baseTip) continue;
@@ -19926,13 +20735,13 @@ export class Engine {
   /**
    * One existing-branch entry's setup at Start (run restart "Start"), each step skipped when its
    * effect is already there: the local branch, the branch check and the worktree, then the
-   * catch-up while one is saved or this Start's is not yet pushed.
+   * catch-up while one is saved or this Start's is not yet pushed. `maker`: the final review's.
    */
-  private async setUpExistingEntry(entry: RepositoryEntry, branch: string): Promise<{ ok: true } | { ok: false; error: string; catchUp?: true }> {
+  private async setUpExistingEntry(entry: RepositoryEntry, branch: string, maker?: BranchMaker): Promise<{ ok: true } | { ok: false; error: string; catchUp?: true }> {
     const main = expandHome(entry.mainCheckoutPath);
     const path = expandHome(entry.worktreePath);
     try {
-      const set = await setUpExistingBranch(this.git, entry, branch, this.labelOf(entry.name), { again: `then press ${startButtonOf(this.record)} again.`, refresh: "Press Check again to see it as it stands." });
+      const set = await setUpExistingBranch(this.git, entry, branch, this.labelOf(entry.name), { again: `then press ${startButtonOf(this.record)} again.`, refresh: "Press Check again to see it as it stands." }, maker);
       if (!set.ok) return set;
       const { local } = set;
       const pushPending = (this.record.branchCatchUps ?? []).some(row => row.repository === entry.name && row.to === local && row.at >= (this.record.startedAt ?? ""));
@@ -19980,23 +20789,27 @@ export class Engine {
     const branch = this.record.settings.featureBranch;
     const atStop = Object.values(this.record.phases).some(facts => facts.sessionIds.length > 0);
     for (const entry of this.setUpRepositories) {
-      const saved = entry.catchUp;
-      if (!saved) continue;
-      const main = expandHome(entry.mainCheckoutPath);
-      const tip = await runGit(this.git, main, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
-      if (tip.exitCode !== 0) throw new Error(`Kiln couldn't read ${branch} in ${this.labelOf(entry.name)} to settle a catch-up: ${gitError(tip)}`);
-      const local = tip.stdout.trim();
-      let landed = local === saved.to;
-      if (!landed) {
-        const ancestor = await runGit(this.git, main, ["merge-base", "--is-ancestor", saved.to, local]);
-        if (ancestor.exitCode !== 0 && ancestor.exitCode !== 1) throw new Error(`Kiln couldn't read ${this.labelOf(entry.name)}'s history to settle a catch-up: ${gitError(ancestor)}`);
-        landed = ancestor.exitCode === 0;
-      }
-      if (landed) {
-        const counted = await runGit(this.git, main, ["rev-list", "--count", `${saved.from}..${saved.to}`]);
-        this.recordCatchUp(entry, branch, saved.from, saved.to, counted.exitCode === 0 ? Number.parseInt(counted.stdout.trim(), 10) : 0, atStop ? this.stoppedPhaseKey() ?? this.nextKeyFromRecordedPlan() : undefined);
-      } else { delete entry.catchUp; this.save(); }
+      if (entry.catchUp) await this.settleCatchUp(entry, branch, atStop ? this.stoppedPhaseKey() ?? this.nextKeyFromRecordedPlan() : undefined);
     }
+  }
+
+  /** Settles one entry's saved `catchUp` from where its local branch is; `phaseKey` as `recordCatchUp` takes it. */
+  private async settleCatchUp(entry: RepositoryEntry, branch: string, phaseKey: string | undefined): Promise<void> {
+    const saved = entry.catchUp!;
+    const main = expandHome(entry.mainCheckoutPath);
+    const tip = await runGit(this.git, main, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+    if (tip.exitCode !== 0) throw new Error(`Kiln couldn't read ${branch} in ${this.labelOf(entry.name)} to settle a catch-up: ${gitError(tip)}`);
+    const local = tip.stdout.trim();
+    let landed = local === saved.to;
+    if (!landed) {
+      const ancestor = await runGit(this.git, main, ["merge-base", "--is-ancestor", saved.to, local]);
+      if (ancestor.exitCode !== 0 && ancestor.exitCode !== 1) throw new Error(`Kiln couldn't read ${this.labelOf(entry.name)}'s history to settle a catch-up: ${gitError(ancestor)}`);
+      landed = ancestor.exitCode === 0;
+    }
+    if (landed) {
+      const counted = await runGit(this.git, main, ["rev-list", "--count", `${saved.from}..${saved.to}`]);
+      this.recordCatchUp(entry, branch, saved.from, saved.to, counted.exitCode === 0 ? Number.parseInt(counted.stdout.trim(), 10) : 0, phaseKey);
+    } else { delete entry.catchUp; this.save(); }
   }
 
   /** The stopped phase's catch-up offer, read with its work (run restart "Catching a Branch Up"); a held phase gets none. */
@@ -20039,7 +20852,7 @@ export class Engine {
    * while an adopted worktree has uncommitted files and no run working there has begun a conversation, how many.
    */
   private async promptAdditions(sessionId: string, phaseKey: string): Promise<string> {
-    const rows = (this.record.branchCatchUps ?? []).map((row, index) => ({ row, index })).filter(({ row }) => row.toldSessionId === undefined);
+    const rows = (this.record.branchCatchUps ?? []).map((row, index) => ({ row, index })).filter(({ row }) => this.toTell(row));
     const multi = this.setUpRepositories.length > 1;
     const parts = rows.map(({ row }) => catchUpSentence(row, multi));
     let files = false;
@@ -20047,21 +20860,27 @@ export class Engine {
     if (adopted.length && !this.placeOf(phaseKey).own && !this.anyConversationBegan()) {
       const counts = await Promise.all(adopted.map(async entry => ({ entry, files: await uncommittedFiles(this.git, expandHome(entry.worktreePath)) })));
       const lines = counts.filter(one => one.files?.length).map(one => `${displayPath(expandHome(one.entry.worktreePath))} has ${one.files!.length} uncommitted ${one.files!.length === 1 ? "file" : "files"}`);
-      if (lines.length) { files = true; parts.push(`This run started in a worktree that already existed, and ${lines.join("; ")}. Look at them before building: they may be work someone began.`); }
+      if (lines.length) { files = true; parts.push(`${this.record.requirements?.phase === "closed" ? "This build uses" : "This run started in"} a worktree that already existed, and ${lines.join("; ")}. Look at them before building: they may be work someone began.`); }
     }
     this.pendingTell = rows.length || files ? { sessionId, rows: rows.map(({ index }) => index), files } : undefined;
     return parts.join("\n\n");
   }
 
+  /** A catch-up a session starting now is told: until the final review closes, one a setup that stopped made elsewhere than in the PRD's repository waits for the build (Kiln Start the Build Repositories AC-SETUP-04). */
+  private toTell(row: BranchCatchUp): boolean {
+    return row.toldSessionId === undefined && (!this.requirementsUnderway || this.setUpRepositories.some(entry => entry.name === row.repository));
+  }
+
   /** Whether a prompt would carry anything: a catch-up not yet told, or an adopted worktree before any conversation began. */
   private hasPromptAdditions(phaseKey: string): boolean {
-    if ((this.record.branchCatchUps ?? []).some(row => row.toldSessionId === undefined)) return true;
+    if (this.record.requirements && (isPreflightKey(phaseKey) || this.placeOf(phaseKey).own)) return false;
+    if ((this.record.branchCatchUps ?? []).some(row => this.toTell(row))) return true;
     return this.setUpRepositories.some(entry => entry.adoptedWorktree) && !this.placeOf(phaseKey).own && !this.anyConversationBegan();
   }
 
   /** Whether any run of the sessions that work in the PRD's worktrees has reported Claude `init` or a Codex turn. */
   private anyConversationBegan(): boolean {
-    for (const key of Object.keys(this.record.phases)) if (!this.placeOf(key).own && this.conversationBegan(key)) return true;
+    for (const key of Object.keys(this.record.phases)) if (!(this.record.requirements?.phase === "closed" && (isPreflightKey(key) || activityKeyKind(key) === "requirements")) && !this.placeOf(key).own && this.conversationBegan(key)) return true;
     return false;
   }
 
@@ -20108,10 +20927,12 @@ export class Engine {
       return this.addToPhaseWorkspace(phaseKey, "result" in reached ? reached.result : await this.addOne(reached.name, phaseKey, reached.found));
     });
     this.additionsUnderway.set(request, addition);
-    this.additionChain = addition.then(
-      () => this.additionsUnderway.delete(request),
-      () => this.additionsUnderway.delete(request),
-    );
+    const ended = () => {
+      this.additionsUnderway.delete(request);
+      // What each repository needs was read before this one was added, or while it was (Kiln Start the Build Repositories AC-LIST-03).
+      if (this.buildStage && !this.stopping) void this.reviewRepositories.recheck();
+    };
+    this.additionChain = addition.then(ended, ended);
     return addition;
   }
 
@@ -20241,9 +21062,11 @@ export class Engine {
   /** Why `locate-repository` for this address path is refused at admission, or undefined (find repositories anywhere, "The command"). */
   private locateAdmission(repository: string): string | undefined {
     if (this.record.startedAt === undefined) return `${this.paths.featureName} hasn’t started. Tell Kiln where ${repository} is on the start page, in the browser.`;
+    return this.stopAsks(repository) || this.reviewAsks ? undefined : `No stop is asking where ${repository} is.`;
+  }
+  private stopAsks(repository: string): boolean {
     const key = this.stoppedPhaseKey();
-    const asks = key !== undefined && this.questionHolder(key)?.locate?.some((question) => sameAddressPath(question.repository, repository));
-    return asks ? undefined : `No stop is asking where ${repository} is.`;
+    return key !== undefined && !!this.questionHolder(key)?.locate?.some((question) => sameAddressPath(question.repository, repository));
   }
 
   /**
@@ -20345,6 +21168,9 @@ export class Engine {
       added,
     });
     const refuse422 = (reason: string): AddRepositoryResult => ({ ok: false, status: 422, reason });
+    // Before the build, a run on a new branch takes only a branch Kiln made there, as its row on the list does (Kiln Start the Build Repositories AC-TAKEN-03).
+    const onlyKilns = this.requirementsOpen && record.start?.from !== "existing";
+    const markOf = (entry: RepositoryEntry) => onlyKilns ? branchMarkOf(entry, madeBranchMark(record.executionId!)) : undefined;
 
     const existing = record.repositories.find((entry) => entry.name === name);
     if (existing?.setupCompletedAt !== undefined) return answer(existing, false);
@@ -20364,10 +21190,14 @@ export class Engine {
       const there = worktrees.worktrees.find((worktree) => comparable(worktree.path) === target);
       // Git refuses another add at a worktree left half made, even after its folder is deleted; Kiln removes nothing.
       if (there?.locked === "initializing") return refuse422(halfMadeMessage(existing, "then ask again.", label));
+      const refused = onlyKilns ? await this.begunBranchRefusal(existing, branch, label, worktrees.worktrees.find((worktree) => worktree.branch === branch && worktree !== there)) : undefined;
+      if (refused) return refuse422(refused);
       if (there && there.branch === branch) {
         // The phase's commits there start where the branch was made.
         const start = existing.baseCommit ?? existing.createdBranch?.commit ?? (await localBranchCommit(this.git, existing.mainCheckoutPath, branch));
         if (start !== undefined) existing.baseCommit = start;
+        // One a setup that stopped left on an existing branch may hold work since, which the build's first session is told of (Kiln Start the Build Repositories AC-SETUP-04).
+        if (record.start?.from === "existing" && existing.createdBranch) existing.adoptedWorktree = true;
         return this.finishAdd(existing, phaseKey, answer);
       }
     }
@@ -20375,7 +21205,7 @@ export class Engine {
     let entry: RepositoryEntry;
     const interrupted = existing?.baseCommit !== undefined;
     if (existing?.baseCommit !== undefined) {
-      // An interrupted add: finished from its recorded base and commit, without asking origin.
+      // An interrupted add: finished from its recorded base and commit, whatever its base branch is on origin now.
       entry = existing;
     } else {
       const origin = await originBranches(this.git, found.repository.mainCheckoutPath);
@@ -20395,7 +21225,7 @@ export class Engine {
       if (!ownBranch) {
         const local = await localBranchCommit(this.git, found.repository.mainCheckoutPath, branch);
         if (local !== undefined || (origin.ok && origin.value.branches.has(branch))) {
-          return refuse422(`That branch already exists in ${label}. Kiln adds a repository only where ${branch} is free.`);
+          return refuse422(branchTaken(label, branch));
         }
       }
       // Check 3: the worktree path is new or empty, and not inside a checkout, this repository's or any of the PRD's.
@@ -20410,14 +21240,26 @@ export class Engine {
         baseBranch = existing!.baseBranch;
         baseCommit = existing!.createdBranch!.commit;
       } else {
-        // Check 4: develop on its origin, else origin's default branch (REPO-003).
+        // Check 4: before the build, the base branch chosen for it at the final review (Kiln Start the Build Repositories AC-LIST-02); else develop on its origin, else origin's default branch (REPO-003).
         if (!origin.ok) return refuse422(`Couldn’t reach origin: ${origin.error}`);
-        baseBranch = defaultBaseBranch(origin.value);
-        if (baseBranch === "") return refuse422(`${label}'s origin has no develop and no default branch.`);
-        baseCommit = origin.value.branches.get(baseBranch)!;
-        const fetched = await fetchIfMissing(this.git, found.repository.mainCheckoutPath, baseBranch, baseCommit);
-        if (fetched) return refuse422(fetched);
+        const { github } = found.repository;
+        const chosen = () => this.requirementsOpen ? this.reviewRepositories.chosenBase(github) : undefined;
+        let asked: string | undefined;
+        do {
+          asked = chosen();
+          baseBranch = asked ?? defaultBaseBranch(origin.value);
+          if (baseBranch === "") return refuse422(`${label}'s origin has no develop and no default branch.`);
+          const tip = origin.value.branches.get(baseBranch);
+          if (tip === undefined) return refuse422(`${label}'s base branch, ${baseBranch}, isn’t on origin. ${this.buildRepositoriesOpen ? "Choose another in Kiln's Settings tab" : "Put it back there, or choose another at the final review"}, then ask again.`);
+          baseCommit = tip;
+          const fetched = await fetchIfMissing(this.git, found.repository.mainCheckoutPath, baseBranch, baseCommit);
+          if (fetched) return refuse422(fetched);
+          // The person can still choose another until the entry is saved.
+        } while (chosen() !== asked);
       }
+      const baseSet = ownBranch ? baseSetAt(existing!) : "session";
+      // One recorded earlier is gone, or this add would have been refused, so what git makes now is known by its own mark.
+      if (!ownBranch) delete existing?.createdBranch;
       entry = existing ?? { name, kind: "added", mainCheckoutPath: found.repository.mainCheckoutPath, github: found.repository.github, ...(found.repository.shortName === undefined ? {} : { shortName: found.repository.shortName }), baseBranch, worktreePath };
       Object.assign(entry, {
         kind: "added",
@@ -20429,24 +21271,44 @@ export class Engine {
         addedAt: this.now().toISOString(),
         baseCommit,
       });
+      // The kind says a session fixed the base branch. A press that had made the branch did.
+      if (baseSet === "build_start") entry.baseSet = baseSet; else delete entry.baseSet;
       if (!existing) record.repositories.push(entry);
       // Recorded before the worktree is added, as setup at Start records first.
       this.save();
+      this.reviewRepositories.showAddition(entry.github);
     }
 
-    // An interrupted add (an entry that already held its commit) is finished without asking origin.
-    const outcome = await addEntryWorktree(this.git, entry, branch, "then ask again.", !interrupted, label);
+    // An interrupted add (an entry that already held its commit) doesn't ask origin again here.
+    const mark = markOf(entry);
+    const outcome = await addEntryWorktree(this.git, entry, branch, "then ask again.", !interrupted, label, mark);
     if (this.stopping) return { ok: false, status: 409, reason: "Kiln is stopping." };
     if (!outcome.ok) {
       // A worktree Git left half made changes nothing: the person removes it as the message says.
       if (outcome.error !== halfMadeMessage(entry, "then ask again.", label)) {
-        await undoEntry(this.git, entry, branch);
+        await undoEntry(this.git, entry, branch, mark);
         record.repositories = record.repositories.filter((candidate) => !entryHoldsNothing(candidate));
         this.save();
+        this.reviewRepositories.showAddition(entry.github);
       }
       return refuse422(outcome.error);
     }
     return this.finishAdd(entry, phaseKey, answer);
+  }
+
+  /**
+   * Before the build, why a session can't go on from what Kiln began in a repository, judged as its row
+   * on the list is: the name is another's or on origin, or `elsewhere` has Kiln's own branch open (AC-TAKEN-03).
+   */
+  private async begunBranchRefusal(entry: RepositoryEntry, branch: string, label: string, elsewhere: WorktreeEntry | undefined): Promise<string | undefined> {
+    const local = await readLocalBranch(this.git, entry.mainCheckoutPath, branch, branchMarkOf(entry, madeBranchMark(this.record.executionId!)));
+    if (!local.ok) return `Kiln couldn’t read whether it had made ${branch} in ${label}: ${local.error}`;
+    const taken = branchTaken(label, branch);
+    if (local.tip !== undefined && ownBranchTip(entry, branch, local) === undefined) return taken;
+    const origin = await originBranches(this.git, entry.mainCheckoutPath);
+    if (!origin.ok) return `Couldn’t reach origin: ${origin.error}`;
+    if (origin.value.branches.has(branch)) return taken;
+    return elsewhere && openElsewhere(entry.mainCheckoutPath, elsewhere, "then ask again.");
   }
 
   /** An added repository's worktree is there: it joins the PRD's repositories from this phase on. */
@@ -20460,6 +21322,8 @@ export class Engine {
     const facts = this.phaseFacts(phaseKey);
     facts.repositories[name] = { startCommit: entry.baseCommit! };
     this.save();
+    this.reviewRepositories.showAddition(entry.github);
+    this.changed();
     // The added line names the session's judged leaf, from the latest read of the plan.
     const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
     const judged = read.ok ? judgedPhase(read.plan.phases, phaseKey)?.id ?? phaseKey : this.judgedId(phaseKey);
@@ -20545,6 +21409,7 @@ export class Engine {
       prdFile: this.pathFrom(folder, this.prdFile(), place.prdWorktree),
       worktreePath: place.prdWorktree,
       branch: place.branch,
+      baseBranch: this.prdBaseBranch,
       parentFolder: displayPath(this.parentFolder),
       ...(workspace ? { workspace: { folder: parallel?.workspaceFolder ?? this.workspaceFolder, repositories } } : {}),
       ...(parallel ? { parallel: { featureBranch: this.record.settings.featureBranch, prdWorktreePath: this.worktreePath, workspaceFolder: parallel.workspaceFolder } } : {}),
@@ -20959,15 +21824,29 @@ export class Engine {
       if (read.ok) this.plan = read.plan;
       return read;
     }
+    const prepared = await this.preparePlan(options);
+    if (prepared.ok) return prepared.record();
+    prepared.keep();
+    return prepared.read;
+  }
+
+  /**
+   * Reads and reconciles the plan, and leaves what the record takes of it to the caller: `record`
+   * accepts the plan, in one save with whatever `also` changes, and `keep` saves why it can't be
+   * accepted. A build that starts at the final review does so only once its repositories are set
+   * up (Kiln Start the Build Repositories, "Starting the Build").
+   */
+  private async preparePlan(options: { workingFiles?: boolean } = {}): Promise<{ ok: true; digest: string; record: (also?: () => void) => PlanRead } | { ok: false; read: Extract<PlanRead, { ok: false }>; keep: () => void }> {
     const attemptedAt = this.now().toISOString();
+    const failed = (problem: string, how: Omit<Extract<PlanRead, { ok: false }>, "ok" | "problem">) => ({
+      ok: false as const, read: { ok: false as const, problem, ...how },
+      keep: () => { this.record.planReconciliation = { ...this.record.planReconciliation, check: { status: "failed", attemptedAt, problem } }; this.save(); },
+    });
     let commit: { revision: string; origin?: string } | undefined;
     if (this.readsPlanAtCommit && !options.workingFiles) {
       const chosen = await choosePlanCommit(this.workspaceContext(), this.prdEntry);
       if (!chosen.ok) {
-        const problem = chosen.problem.check.facts.join(" ");
-        this.record.planReconciliation = { ...this.record.planReconciliation, check: { status: "failed", attemptedAt, problem } };
-        this.save();
-        return { ok: false, problem, ...(chosen.problem.unavailable ? { unavailable: true as const } : { featureBranch: true as const }) };
+        return failed(chosen.problem.check.facts.join(" "), chosen.problem.unavailable ? { unavailable: true } : { featureBranch: true });
       }
       commit = { revision: chosen.revision, ...(chosen.origin === undefined ? {} : { origin: chosen.origin }) };
     }
@@ -21104,14 +21983,17 @@ export class Engine {
         }
         catch { this.planCommit = undefined; }
       }
-      this.record.planReconciliation = { ...this.record.planReconciliation, check: { status: "failed", attemptedAt, problem } };
-      this.save();
       // Only a read that could not happen is a check that could not finish; a structural or
       // reconciliation problem is a failing Phase plan reads row, which can be waived (waivers "Failing Items").
       const io = typeof (error as NodeJS.ErrnoException).code === "string" || (error as Error).name === "AbortError" || signal.aborted || commit !== undefined && error instanceof GitReadError;
       const partly = io && (commit ? !!this.planCommit?.files.length : readablePhaseFiles(join(this.worktreePath, ...this.paths.prdDirectoryFromRoot.split("/"))).length > 0);
-      return { ok: false, problem, ...(io ? { unavailable: true as const, ...(partly ? { partly: true as const } : {}) } : {}) };
+      return failed(problem, io ? { unavailable: true, ...(partly ? { partly: true } : {}) } : {});
     }
+    return { ok: true, digest: baseline.active.digest, record: also => this.recordPlan(baseline, added, attemptedAt, also) };
+  }
+
+  /** Accepts a plan {@link preparePlan} read; `also`: what else changes in the save that records it. */
+  private recordPlan(baseline: Omit<PlanBaseline, "id">, added: string[], attemptedAt: string, also?: () => void): PlanRead {
     const retained = this.writeContinuationMetadata(() => retainBaseline(this.stateDirectory, baseline));
     const earlier = this.record.planReconciliation;
     this.record.planReconciliation = { baselineId: retained.id, check: { status: "accepted", attemptedAt },
@@ -21120,6 +22002,7 @@ export class Engine {
     this.takeRecordedPlan(this.plan);
     this.syncNeededAgents();
     this.record.planReadAt = attemptedAt;
+    also?.();
     try { this.save(); }
     catch (error) { this.commands.fault = "Accepted plan could not be durably saved. Restart Kiln to reconcile before advancing."; throw error; }
     if (added.length) this.emit({ kind: "plan_updated", at: this.now(), addedPhaseIds: added, remainingCount: this.record.planReconciliation.handback!.remainingCount, source: baseline.active.path });
@@ -21184,7 +22067,7 @@ export class Engine {
    */
   private saveApplied(action: JournalAction, outcome = "completed"): void {
     const instruction = this.commands?.active;
-    if (instruction?.instruction.action === action) this.record.controlApplied = { operationId: instruction.id, outcome, ...(action === "settings" ? { settings: this.runtimeControlSettings() } : {}) };
+    if (instruction?.instruction.action === action) this.record.controlApplied = { operationId: instruction.id, outcome, ...(instruction.ended ? { ended: instruction.ended } : {}), ...(instruction.ended_by ? { ended_by: instruction.ended_by } : {}), ...(action === "settings" ? { settings: this.runtimeControlSettings() } : {}) };
     this.save();
   }
   /** Keeps what the Models tab's rows that are over ran with (Kiln Follow Your Run UI AC-MODELS-04), judged for the run as a whole, whichever lane's work is being saved. */
@@ -21320,6 +22203,8 @@ function settingsNamed(inputs: Record<string, unknown>): [SettingsChange, Partia
 
 const MERGE_BRANCHES_CHANGED = "The repositories or base branches changed since the question was shown. Nothing was saved. Look at them again, then agree.";
 const SETTING_UP = "Kiln is preparing the accepted workspace. Wait before changing settings.";
+const branchTaken = (label: string, branch: string) => `That branch already exists in ${label}. Kiln adds a repository only where ${branch} is free.`;
+const ALREADY_SETTING_UP = "Kiln is already setting up this run. This page shows it when it’s ready.";
 
 /** What session selection keeps of one session record; `ran`: an agent's process of it ran. */
 interface SessionSummary { stamp: string; firstStartedAt?: string; lastStartedAt?: string; runs: number; ran: boolean; began: boolean; firstResponseAt?: string }

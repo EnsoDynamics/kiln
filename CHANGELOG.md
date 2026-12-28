@@ -14,14 +14,43 @@ section to the new version.
 
 ### Highlights
 
+- A PRD whose plan spans several repositories lets you choose each one's base branch before the
+  build starts, and says everything any of them still needs, all at once.
 - When Antigravity CLI reaches its usage limit, Kiln says so and resumes the work by itself once the
   limit resets.
 - When a phase stops because files are not committed, Kiln names the files.
 - Antigravity CLI works on Linux servers that can't run its sandbox, such as Ubuntu 24.04, with
   nothing to change on the server.
 
+### Added
+
+- At the final review or before starting from finished documents, Settings lists every repository
+  the phase plan names. Choose the branch each one starts from and its pull request merges into. The
+  card beside **Start the build** says in one line where they stand, such as "3 from develop, 1 from
+  main", and lists everything any of them still needs, each linked to its row. **Start the build**
+  waits until nothing is needed.
+- At either start, when Kiln can't find a repository, it gives you a clone command, the folder
+  that command creates and **Check again**.
+- At the final review, `kiln status` lists the repositories and the commands to settle each need.
+  You can choose a base branch or checkout from the terminal.
+- When a repository already has a branch with the feature branch's name, its row says where the
+  branch is, how many commits it has and when the last one was made, and gives one command that
+  renames it to a free name, on origin too, without losing a commit. If that name has been taken
+  meanwhile, the command changes nothing. If the branch belongs to another PRD that Kiln has
+  started, the row says so.
+
 ### Changed
 
+- Changing a saved base branch turns off automatic merging for the PRD and ends early merges
+  for that repository. You can give permission again in Settings.
+- If a repository or base branch named in the question for **Merge automatically** changed after the
+  question appeared, agreeing saves nothing, and Kiln asks you to look at the branches again.
+- On an existing branch, **Start the build** uses the worktree that already holds it, even outside
+  the workspace. If the branch or worktree changed since your last check, Kiln asks before going on.
+- **Start the build** makes the branch and worktree of every repository the phase plan names, from
+  the base branches you chose, instead of adding each one just before its first phase. If one can't
+  be set up, or Kiln stops partway, Kiln says why, and the next press makes only what's missing. A
+  branch someone else made under that name meanwhile is left alone.
 - A failed **Everything committed** check on a phase names what is uncommitted and tells new files
   from changed ones, with a folder of new files as one item, such as "18 new files in .remotion/,
   not committed". It gave only a count.
@@ -31,6 +60,12 @@ section to the new version.
 
 ### Fixed
 
+- When you start on an existing branch and one of the plan's repositories no longer has it, Kiln
+  makes it there from the base branch, even if an earlier PRD used the same name. It used to refuse
+  the start.
+- After a Start that set up only some of the plan's repositories, you can still tell Kiln where another
+  one is. The folder field and **Check again** were greyed out. A folder on this computer that Kiln
+  can't read no longer hides what the other repositories need.
 - Antigravity CLI sessions no longer end at launch with "Auto mode is not available" on Linux
   computers that block unprivileged user namespaces, as Ubuntu 24.04 does by default.
 - Work on Antigravity CLI that stops with "Individual quota reached" now waits for the limit and

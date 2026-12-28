@@ -41,7 +41,8 @@ import type { RequirementsOrigin, RequirementsState } from "../requirements/stag
 // Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
 // Schema 36: the bar's furthest position, the requirements rows done before Kiln, and a PRD's own settings and the models of work that is over (Kiln Follow Your Run UI, "Data Models").
 // Schema 37: a run's place in a series of launches, what it knows of its handoff, and why it failed (Kiln Run It Again, "Data Models").
-export const SCHEMA_VERSION = 37;
+// Schema 38: the repositories the final review listed and the base branch chosen for each, which an older Kiln would leave out of the build (Kiln Start the Build Repositories, "Data Models").
+export const SCHEMA_VERSION = 38;
 
 export type Effort = string;
 import { AGENT_IDS, type AgentId } from "./agent-ids.js";
@@ -439,6 +440,8 @@ export interface RepositoryEntry {
    * before its first catch-up at a stop. An entry not yet set up that has it is an existing-branch entry.
    */
   runStartCommit?: string;
+  /** What fixed the base branch, where `kind` says otherwise: a press of Start the build went on from a branch a session's addition had made, or the other way round (Kiln Start the Build Repositories AC-LIST-03). */
+  baseSet?: "build_start" | "session";
   /** The worktree existed before Start, and Kiln adopted it. */
   adoptedWorktree?: true;
   /** A catch-up begun in this repository and not yet recorded (run restart "Catching a Branch Up"). */
@@ -476,6 +479,9 @@ export interface CompatibilityNotice {
 /** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
 export interface ControlSettingsEcho { phases_run?: PhasesRunChoice; at_most?: ParallelMaximum; keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
 
+/** What ended a merge permission: the repository whose base branch changed, the branch it merges into now, and whether Allow early merges stays on for others. */
+export interface PermissionsEndedBy { label: string; base_branch: string; early_merges_stay_on: boolean }
+
 /** `pending_check`: the run is still to be read again. `check_failed`: it couldn't be, and why. `ready`: it was, and waits for Resume Kiln. */
 export interface RestartReviewBarrier { releasedReceiptId: string; releaseOperationId: string; state: "pending_check" | "check_failed" | "ready"; error?: string }
 
@@ -506,7 +512,7 @@ export interface PrdRecord {
   controlEpoch?: string;
   controlRevision?: number;
   controlFingerprint?: string;
-  controlApplied?: { operationId: string; outcome: string; settings?: ControlSettingsEcho };
+  controlApplied?: { ended?: string[]; ended_by?: PermissionsEndedBy; operationId: string; outcome: string; settings?: ControlSettingsEcho };
   /**
    * Stop waiting for a held instruction leaves the run in a restart review until a person lets it go
    * on (Kiln Run It Again, "Stop waiting and check the run"). Saved before that instruction is
@@ -575,6 +581,10 @@ export interface PrdRecord {
   savingSettingsOver?: string;
   /** Merge automatically was turned on while this finished run offered new phases: it is for the run they start, never for this one's pull requests (schema 36; Kiln Follow Your Run UI AC-SETTINGS-01). */
   autoMergeNextRun?: true;
+  autoMergeEndedBy?: { address: string; branch: string; at: string };
+  earlyMergesEndedBy?: { address: string; branch: string; at: string };
+  /** Each name a phase document writes for another repository, with the repository it last reached: Kiln's name for it and its address. A name that reaches nothing for now still has the base branch saved for that one (schema 38; Kiln Start the Build Repositories AC-MERGE-01). */
+  reachedNames?: Record<string, { name: string; address: string }>;
   /** Before Start, how much of the requirements the last save found done by hand: 0 none that closes a row, 1 the design, which closes the early review, 2 all of them (Kiln Follow Your Run UI AC-DEFAULTS-03). */
   overBeforeStart?: 0 | 1 | 2;
   /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */

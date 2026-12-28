@@ -193,6 +193,8 @@ A resumed session gets `resume-carry-on-merge.txt`, the same rules with the curr
 
 ## Auto Merge When Done (AC-MERGE-10, AC-MERGE-11)
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Permissions to Merge (a changed base branch turns the setting off).
+
 **The setting** is `settings.autoMerge`, a boolean that is absent for off, so older records need nothing. It is saved through the settings route like Keep awake: before Start from Start the build and Documents found, and after Start from Settings for this PRD until `completedAt` is written, when the engine refuses a change with the line that the pull request is open and Merge with {agent} is the way to merge (MERGE-004). Unlike Allow early merges it grants nothing to a session and changes no prompt, so a change applies at once, whatever is running. The confirmation before switching it on is the page's; the route takes the boolean either way. A continuation's acceptance copies the settings, so the setting carries into a build Continue starts.
 
 **The decision.** When a drive ends on a finished run (`currentlyComplete`) with the setting on and no merge activity, Kiln decides once, and records the decision as `afterDelivery.autoMerge`, which a later reading keeps as it keeps `merge`:

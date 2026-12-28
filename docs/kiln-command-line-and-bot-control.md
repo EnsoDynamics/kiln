@@ -90,6 +90,52 @@ With no Kiln running for the PRD these are refused with `controller_unreachable`
 
 Existing-run control commands require a caller-generated command ID and the status token returned by a fresh status read. Keep both when retrying the same instruction; inspect `kiln command-status <PRD-path> --command-id <id> --json` after a lost response. A new intention needs a new ID. Reply accepts a literal UTF-8 file or stdin. A reply or resume that discovers an already-complete phase never advances it: use explicit `verify-and-advance`, acknowledging any retained unsent reply with `--without-sending-reply`. See `kiln reply --help` and `kiln verify-and-advance --help` for complete examples and error handling.
 
+## Repositories at the final review
+
+Run `kiln status <PRD-path>` to see each repository's phases, checkout, base branch and what
+it needs before the build can start. With `--json`, `review_repositories` gives the card's
+`line`, `checking` and `repositories`. It is null outside a final review and its feedback,
+or for a single repository. Use `address_path` to identify a row. A fixed base has `base_set`
+and `base_can_change: false`. With `base_set: null`, false means not now: Kiln is asking where the
+checkout is, hasn't read the origin's branches yet, or the origin has none. With Kiln closed you can read saved choices. Then, and until
+a check has read the repository, `needs: null` means unchecked. An empty list means nothing is needed.
+
+Each need gives `next_argv` and `next_command` when an answer can run. Replace the placeholders.
+For `where`, you can first run `git_command` to clone into `clone_folder`, or supply an existing
+checkout. For `which`, pick a listed checkout. For `taken`, read the warning about `other_prd`
+and `taken_branch` before running the rename command. `taken_branch` says where the branch is and how
+many commits it holds that the base branch doesn't. When `renames_on_origin` is true, the command
+renames the branch on GitHub too, which closes any pull request open from it. Check again after
+making the change.
+
+```sh
+kiln locate-repository "$prd" acme/api "$HOME/code/api" --only-if-status-matches "$token" --command-id "$id"
+kiln settings "$prd" --repository acme/api --base-branch main --only-if-status-matches "$token" --command-id "$id"
+kiln check-again "$prd" --only-if-status-matches "$token" --command-id "$id"
+kiln start-build "$prd" --only-if-status-matches "$token" --command-id "$id"
+```
+
+Use a fresh status and a new ID for each instruction. Location and base choices can also change
+while Kiln works in feedback. The two settings flags go together, alone. Restart an older
+controller if it lacks `final_review_repositories`. A missing branch returns `invalid_input`
+with the available branches. An unreadable origin, or a repository Kiln hasn't read yet, returns
+`check_unavailable`: try again once it has. A repository whose checkout Kiln is asking about
+returns `control_unavailable`: answer that first. The receipt's `operation.ended` names
+permissions the change ended, and `operation.ended_by` the repository, its new base branch and
+whether early merges stay on for others. Give them again in the browser.
+
+At the review itself, `check-again` also works in a single repository. Its completion means
+the check finished. Read status for any remaining needs.
+
+`start-build` doesn't wait for a clear review. While anything holds the build it is refused with
+`control_unavailable`, and when the check it makes itself finds something, its receipt fails. In a
+PRD in several repositories the reason gives every sentence the start card lists: each need, failed
+checks, documents that changed since their review, what holds the models, and a check still running.
+Settle those, then send a new instruction. The build follows the browser's choice about bringing an
+existing branch up to date. If the branch or its worktree changed, read the reason in status. Once
+you are sure it is safe, use a new `start-build` instruction to go ahead. If setup stopped partway,
+fix the reported problem first.
+
 ## When the conversation can't be reopened
 
 Two commands start a new session for a stopped phase, where the browser offers the matching button; `kiln status <PRD-path> --json` lists each among the controls with whether it is available and why not.

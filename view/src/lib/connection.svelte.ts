@@ -38,6 +38,7 @@ export class Connection {
     source.addEventListener("snapshot", (event) => {
       this.snapshot = JSON.parse((event as MessageEvent<string>).data) as Snapshot;
       this.config.controlToken = this.snapshot.controlToken;
+      this.config.started = this.snapshot.feature.startedAt !== undefined;
       this.config.statusOrder = Number((event as MessageEvent<string>).lastEventId);
       // Each phase in progress carries its own token; actions go to the phase a card or page is about, else the shown one (Kiln Parallel Phases AC-PAGE-01).
       const inProgress = piecesInProgress(this.snapshot);

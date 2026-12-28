@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "executionId": "75377f24-a964-47c5-9a2e-7d686e29c0ac",
+  "activityId": "fb09f5d9-0bb0-416a-9175-e22ef0b773cd",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The audit found gaps in 16 of 26 acceptance criteria, most of them in unusual states such as a setup that stopped partway or an origin that can't be read. Phase 6 covers what each repository needs and the way out of it. Phase 7 covers what the start card, merge settings and terminal status say. The fourth assessment round still confirmed new gaps.",
+  "completionPhases": [
+    "6",
+    "7"
+  ],
+  "needsYou": []
+}

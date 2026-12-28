@@ -135,6 +135,8 @@ Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-ad
 
 ### Settings before Start (AC-SPACE-01, AC-REPO-03)
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Start Card (an origin that can't be read is said also with no base branch filled in).
+
 Superseded in part by: [Kiln Run Restart technical design](../kiln-run-restart/kiln-run-restart-technical-design.md), §Starting From a Branch, Several repositories (a repository that has the chosen branch uses it; existing worktrees fix the workspace folder).
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Asking Before Start (a repository's row can ask, and shows its address path and checkout)
 
@@ -236,6 +238,7 @@ An added repository's base is fixed as [Data Models](#data-models) gives.
 ### Named after Start (AC-ADD-04)
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Normal Order Under a Waived Problem (skipping a phase whose repository cannot be added).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Starting the Build (a repository the plan names at the final review is set up by Start the build).
 
 Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Where a Feature Stands (engine loop: names are added before a phase starts)
 

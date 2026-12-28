@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { defaultWorkspaceFolder, type CreatedBranch, type RepositoryEntry, type RepositoryKind, type Settings } from "../state/records.js";
 import { defaultLoopSettings } from "../state/audit-loops.js";
+import { ownBranchTip, readLocalBranch } from "./made-branch.js";
 import { gitError, listWorktrees, localBranchCommit, originBranches, runGit, type GitContext, type OriginBranches, type WorktreeEntry } from "./git-reads.js";
 
 /** Thirty minutes: the base check's fetch and `git worktree add`, which can download a lot (technical design, "Dependencies"). */
@@ -130,10 +131,14 @@ export interface FieldCheckOutcome {
   errors: FieldErrors;
   /** Each repository's base message other than the PRD's repository's, which is `errors.baseBranch`. */
   baseErrors: Record<string, string>;
+  /** Why each repository set up already can't be read where it works, by name. */
+  worktreeErrors?: Record<string, string>;
   /** Per repository not yet set up: the commit its branch would start from (the base's tip, or Kiln's own branch's commit). */
   startCommits: Record<string, string>;
   /** When the feature branch name is taken: the next free name, and whether the PRD repository's branch of that name is merged into its base (AC-BEGIN-06). */
   takenBranch?: TakenBranch;
+  /** Why the PRD's repository's origin couldn't be read, while its base message says something else. */
+  prdOriginUnread?: string;
   /** Every problem with a chosen existing branch, when there is more than the one its field says. */
   branchProblems?: string[];
 }
@@ -173,6 +178,7 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
   const errors: FieldErrors = {};
   const baseErrors: Record<string, string> = {};
   const startCommits: Record<string, string> = {};
+  let prdOriginUnread: string | undefined;
   const { settings, repositories, multiRepository } = input;
   const prd = repositories[0]!;
   const pending = repositories.filter((repository) => repository.entry?.setupCompletedAt === undefined);
@@ -208,12 +214,20 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
         const differs = await checkSetUpPrdTree(input, repository);
         if (differs) errors.baseBranch = differs;
       }
+      // Every repository's origin is reached before Start, one an earlier Start set up too (Kiln Start the Build Repositories AC-SAME-01).
+      const read = input.origins.get(repository.name);
+      if (multiRepository && read?.ok === false) {
+        const unread = `Couldn’t reach origin: ${read.error}`;
+        if (!isPrd) baseErrors[repository.name] = unread;
+        else if (errors.baseBranch === undefined) errors.baseBranch = unread;
+        else prdOriginUnread = unread;
+      }
       continue;
     }
     const base = baseFor(repository, settings, input.workspaceFixed);
     const origin = input.origins.get(repository.name);
     let message: string | undefined;
-    if (base === "") message = "Choose a base branch.";
+    if (base === "" && (!input.multiRepository || origin?.ok)) message = "Choose a base branch.";
     else if (!origin || !origin.ok) message = `Couldn’t reach origin: ${origin?.ok === false ? origin.error : "not read"}`;
     else {
       const tip = origin.value.branches.get(base);
@@ -235,7 +249,7 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
     if (isPrd) errors.baseBranch = message;
     else baseErrors[repository.name] = message;
   }
-  return { errors, baseErrors, startCommits, ...(branch?.taken ? { takenBranch: branch.taken } : {}) };
+  return { errors, baseErrors, startCommits, ...(prdOriginUnread === undefined ? {} : { prdOriginUnread }), ...(branch?.taken ? { takenBranch: branch.taken } : {}) };
 }
 
 /** Why a base can't start a PRD begun by hand: it doesn't hold the PRD, or not the copy on the shared branch, which is the one the page shows. */
@@ -346,7 +360,8 @@ export async function isOwnBranchAt(
   prdTree: { prdDirectoryFromRoot: string; tree: string } | undefined,
 ): Promise<boolean> {
   if ((await localBranchCommit(git, mainCheckoutPath, branch)) !== commit) return false;
-  if (origin === undefined || origin.branches.has(branch)) return false;
+  // One that couldn't be read says nothing of whose branch it is, and is reported as unread by itself.
+  if (origin?.branches.has(branch)) return false;
   const worktrees = await listWorktrees(git, mainCheckoutPath);
   if (!worktrees.ok || worktrees.worktrees.some((worktree) => worktree.branch === branch)) return false;
   if (prdTree === undefined) return true;
@@ -388,9 +403,7 @@ export async function checkWorkspaceFolder(git: GitContext, repositories: { name
   if (folder.trim() === "") return "Enter a workspace folder.";
   const expanded = expandHome(folder);
   if (!isAbsolute(expanded)) return "Enter a full path, starting with / or ~.";
-  if (existsSync(expanded) && (!statSync(expanded).isDirectory() || readdirSync(expanded).length > 0)) {
-    return "That folder already exists and isn’t empty. Choose a new one.";
-  }
+  if (holdsSomething(expanded)) return "That folder already exists and isn’t empty. Choose a new one.";
   return checkWorkspaceFolderPlacement(git, repositories, expanded, staleAbsent);
 }
 
@@ -411,13 +424,24 @@ export async function checkWorkspaceFolderPlacement(git: GitContext, repositorie
  * as absent while nothing is at the path, since Start clears that record first (missing worktree
  * recovery, "Path checks with a stale record"); a record whose path holds anything still counts.
  */
-async function insideCheckout(git: GitContext, mainCheckoutPath: string, path: string, staleAbsent: string[] = []): Promise<boolean | "error"> {
+export async function insideCheckout(git: GitContext, mainCheckoutPath: string, path: string, staleAbsent: string[] = []): Promise<boolean | "error"> {
+  const holding = await checkoutHolding(git, mainCheckoutPath, path, staleAbsent);
+  return holding === "error" ? "error" : holding !== undefined;
+}
+
+/** The checkout or worktree of a repository that a path is inside, as git lists it: `insideCheckout`, with which one it is. */
+export async function checkoutHolding(git: GitContext, mainCheckoutPath: string, path: string, staleAbsent: string[] = []): Promise<WorktreeEntry | "error" | undefined> {
   const worktrees = await listWorktrees(git, mainCheckoutPath);
   if (!worktrees.ok) return "error";
   const candidate = comparable(realPathOfNearestAncestor(resolve(path)));
   const cleared = new Set(staleAbsent.map((stale) => comparable(realPathOfNearestAncestor(resolve(expandHome(stale))))));
-  const absent = (worktree: WorktreeEntry) => worktree.prunable !== undefined && (cleared.has(comparable(worktree.path)) || cleared.has(comparable(realPathOfNearestAncestor(resolve(worktree.path))))) && !pathPresent(worktree.path);
-  return worktrees.worktrees.some((worktree) => !absent(worktree) && isWithin(candidate, comparable(worktree.path)));
+  const absent = (worktree: WorktreeEntry) => worktree.prunable !== undefined && (cleared.has(comparable(worktree.path)) || [...cleared].some((stale) => isFolderAt(worktree.path, stale))) && !pathPresent(worktree.path);
+  return worktrees.worktrees.find((worktree) => !absent(worktree) && isWithin(candidate, comparable(worktree.path)));
+}
+
+/** A path a worktree can't be made at: a file, or a folder that isn't empty. */
+export function holdsSomething(path: string): boolean {
+  return existsSync(path) && (!statSync(path).isDirectory() || readdirSync(path).length > 0);
 }
 
 function pathPresent(path: string): boolean {
@@ -437,9 +461,7 @@ export async function checkWorktreePath(git: GitContext, mainCheckoutPath: strin
   if (worktreePath.trim() === "") return "Enter a worktree path.";
   const expanded = expandHome(worktreePath);
   if (!isAbsolute(expanded)) return "Enter a full path, starting with / or ~.";
-  if (existsSync(expanded) && (!statSync(expanded).isDirectory() || readdirSync(expanded).length > 0)) {
-    return "That folder already exists and isn’t empty. Choose a new one.";
-  }
+  if (holdsSomething(expanded)) return "That folder already exists and isn’t empty. Choose a new one.";
   const inside = await insideCheckout(git, mainCheckoutPath, expanded, staleAbsent);
   if (inside === "error") {
     const worktrees = await listWorktrees(git, mainCheckoutPath);
@@ -466,26 +488,47 @@ export function realPathOfNearestAncestor(path: string): string {
   }
 }
 
+/**
+ * Whether a path a record holds is the folder at `at`, given as `comparable` makes it. A folder
+ * this computer won't let Kiln read is some other one: the folder at `at` was just read.
+ */
+export function isFolderAt(path: string, at: string): boolean {
+  try { return comparable(realPathOfNearestAncestor(resolve(expandHome(path)))) === at; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === undefined) throw error;
+    return comparable(expandHome(path)) === at;
+  }
+}
+
 export function comparable(path: string): string {
   const normalized = resolve(path);
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
-export type SetupOutcome = { ok: true } | { ok: false; error: string };
+/** `gitSaid`: the error is git's own words. */
+export type SetupOutcome = { ok: true } | { ok: false; error: string; gitSaid?: true };
 
 /**
  * Adds one repository's worktree once its entry holds `baseCommit`, or finishes one that was
  * interrupted: a worktree at the path on the branch is done, unless Git left it `locked
  * initializing`; Kiln's own branch with no worktree gets `git worktree add <path> <branch>`; no
  * branch gets `git worktree add --no-track -b <branch> <path> <baseCommit>`. `again` ends the
- * half-made message: "then press Start the build again." or "then ask again.".
+ * half-made message: "then press Start the build again." or "then ask again.". With `mark`, a
+ * branch already there is Kiln's only when it was recorded, or its first reflog line says so:
+ * someone else's can stand at the same commit (Kiln Start the Build Repositories AC-TAKEN-03).
  */
-export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, branch: string, again: string, askOrigin = true, label = entry.name): Promise<SetupOutcome> {
+export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, branch: string, again: string, askOrigin = true, label = entry.name, mark?: string): Promise<SetupOutcome> {
   const path = expandHome(entry.worktreePath);
   const worktrees = await listWorktrees(git, entry.mainCheckoutPath);
-  if (!worktrees.ok) return { ok: false, error: worktrees.error };
+  if (!worktrees.ok) return { ok: false, error: worktrees.error, gitSaid: true };
   const existing = worktrees.worktrees.find((worktree) => comparable(worktree.path) === comparable(realPathOfNearestAncestor(resolve(path))));
   if (existing?.locked === "initializing") return { ok: false, error: halfMadeMessage(entry, again, label) };
+  const notKilns: SetupOutcome = { ok: false, error: entry.kind === "prd" ? `${branch} already exists and isn't the branch Kiln made.` : `${branch} already exists in ${label} and isn't the branch Kiln made.` };
+  if (mark !== undefined) {
+    const local = await readLocalBranch(git, entry.mainCheckoutPath, branch, mark);
+    if (!local.ok) return { ok: false, error: local.error, gitSaid: true };
+    if (local.tip !== undefined && ownBranchTip(entry, branch, local) === undefined) return notKilns;
+  }
   if (existing && existing.branch === branch) return { ok: true };
 
   const baseCommit = entry.baseCommit;
@@ -493,7 +536,8 @@ export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, 
   const branchCommit = await localBranchCommit(git, entry.mainCheckoutPath, branch);
   let result;
   if (branchCommit === undefined) {
-    result = await runGit(git, entry.mainCheckoutPath, ["worktree", "add", "--no-track", "-b", branch, path, baseCommit], SETUP_TIMEOUT_MS);
+    // The reflog line is what tells the branch for Kiln's afterwards, also where the person's git keeps none.
+    result = await runGit(git, entry.mainCheckoutPath, [...(mark === undefined ? [] : ["-c", "core.logAllRefUpdates=true"]), "worktree", "add", "--no-track", "-b", branch, path, baseCommit], SETUP_TIMEOUT_MS);
   } else {
     const ownCommit = entry.createdBranch?.name === branch ? entry.createdBranch.commit : baseCommit;
     let own: boolean;
@@ -506,23 +550,32 @@ export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, 
       const worktrees = await listWorktrees(git, entry.mainCheckoutPath);
       own = branchCommit === ownCommit && worktrees.ok && !worktrees.worktrees.some((worktree) => worktree.branch === branch);
     }
-    if (!own) return { ok: false, error: entry.kind === "prd" ? `${branch} already exists and isn't the branch Kiln made.` : `${branch} already exists in ${label} and isn't the branch Kiln made.` };
+    if (!own) return notKilns;
     result = await runGit(git, entry.mainCheckoutPath, ["worktree", "add", path, branch], SETUP_TIMEOUT_MS);
   }
-  if (result.exitCode !== 0) return { ok: false, error: gitError(result) };
+  if (result.exitCode !== 0) return { ok: false, error: gitError(result), gitSaid: true };
   return { ok: true };
 }
 
-export function halfMadeMessage(entry: RepositoryEntry, again: string, label = entry.name): string {
+export function halfMadeMessage(entry: Pick<RepositoryEntry, "name" | "mainCheckoutPath" | "worktreePath">, again: string, label = entry.name): string {
   const path = expandHome(entry.worktreePath);
   return `${label}’s worktree at ${displayPath(path)} was left half made. Remove it with git -C ${displayPath(entry.mainCheckoutPath)} worktree remove -f -f ${displayPath(path)}, ${again}`;
 }
 
 /**
  * v1's undo for one entry after its `git worktree add` failed: a branch Kiln made at the entry's
- * `baseCommit` stays as its `createdBranch`, and `baseCommit` is cleared.
+ * `baseCommit` stays as its `createdBranch`, and `baseCommit` is cleared. With `mark`, being at
+ * that commit isn't enough, as in {@link addEntryWorktree}; while git can't say, the entry stays as it is.
  */
-export async function undoEntry(git: GitContext, entry: RepositoryEntry, branch: string): Promise<void> {
+export async function undoEntry(git: GitContext, entry: RepositoryEntry, branch: string, mark?: string): Promise<void> {
+  if (mark !== undefined) {
+    const local = await readLocalBranch(git, entry.mainCheckoutPath, branch, mark);
+    if (!local.ok) return;
+    const own = ownBranchTip(entry, branch, local);
+    if (own !== undefined) entry.createdBranch = { name: branch, commit: own, baseBranch: entry.baseBranch } satisfies CreatedBranch;
+    delete entry.baseCommit;
+    return;
+  }
   const commit = await localBranchCommit(git, entry.mainCheckoutPath, branch);
   const madeByKiln = commit !== undefined && (commit === entry.baseCommit || entry.createdBranch?.commit === commit);
   if (madeByKiln) entry.createdBranch = { name: branch, commit, baseBranch: entry.baseBranch } satisfies CreatedBranch;
@@ -532,6 +585,11 @@ export async function undoEntry(git: GitContext, entry: RepositoryEntry, branch:
 /** True when an entry holds nothing worth keeping: no setup, no commit to start from, no branch of Kiln's. */
 export function entryHoldsNothing(entry: RepositoryEntry): boolean {
   return entry.setupCompletedAt === undefined && entry.baseCommit === undefined && entry.createdBranch === undefined;
+}
+
+/** True when a press of Start the build, or a session adding the repository, began setting an entry up and what it made there hasn't been read since (Kiln Start the Build Repositories AC-LIST-03, AC-SETUP-03). */
+export function isUnsettled(entry: RepositoryEntry): boolean {
+  return entry.kind !== "prd" && entry.setupCompletedAt === undefined && entry.baseCommit !== undefined;
 }
 
 /** The PRD directory's tree in the checkout, `git rev-parse HEAD:<PRD directory>`. */

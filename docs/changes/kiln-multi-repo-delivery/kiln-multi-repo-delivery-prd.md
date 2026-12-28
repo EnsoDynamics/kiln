@@ -100,6 +100,7 @@ When a session finds it needs a repository nobody named, Kiln adds it and the ph
 - [ ] **AC-ADD-04 — A repository named after Start is added before its phase.** When a phase about to start, or a split parent above it, names a repository the workspace doesn't have, because a session split its phase or a person edited the plan, Kiln adds it as AC-ADD-01 does before starting that phase's session. When it can't, the phase stops at Needs you as a broken plan does, naming the repository and the failed check; Check again and `kiln run` try the addition again.
   - Superseded in part by: AC-WAIVE-04 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (a repository Kiln cannot add can be waived, and the phase needing it is skipped).
   - Replaces in part: AC-RUN-04 and AC-STOP-07 in `docs/prds/kiln-v1/kiln-v1-prd.md` (a named repository Kiln can't add is a broken-plan stop, including one a session's own split names)
+  - Superseded in part by: AC-SETUP-01 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (a repository the plan names at the final review is set up when the build starts, not before its phase; one the plan gains after that is still added before its phase).
 
 ### Stop When a Session Works Outside the Workspace
 
@@ -196,6 +197,7 @@ The PRD ends with each changed repository ready for review or already merged int
   - Superseded in part by: AC-MERGE-08 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (merging stays forbidden except on the press of Merge with {agent}, and the statement names Continue's push of this PRD's documents; the rest remains)
   - Superseded in part by: AC-BACK-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (Continue may push this PRD's documents to the base branch; touching other branches stays forbidden).
   - Superseded in part by: AC-START-05 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where a person reads what Kiln may do; what Kiln may do is unchanged)
+  - Superseded in part by: AC-LIST-02 in `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md` (at the final review and while its feedback is worked in, the settings mark a base branch as fixed only once Kiln has made the feature branch there; the rest remains).
 
 ### Look Like This Change's Mockups
 

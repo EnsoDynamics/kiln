@@ -238,6 +238,34 @@ describe("the README's guide to the requirements stages (Kiln Requirements Stage
     expect(source).toContain("**The early review**");
     expect(source).toContain("**The final review**, always");
     expect(source).toContain("only **Start the build** begins it");
+    expect(source).toContain("the final review lists them under **Settings → Branch**. Choose each repository’s base branch there");
+    const repositories = guide.split("## Repositories at the final review")[1]!.split("\n## ")[0]!;
+    expect(repositories).toContain("`review_repositories`");
+    for (const example of ['locate-repository "$prd" acme/api "$HOME/code/api"', 'settings "$prd" --repository acme/api --base-branch main', 'check-again "$prd"', 'start-build "$prd"']) {
+      expect(repositories).toContain(`kiln ${example} --only-if-status-matches "$token" --command-id "$id"`);
+    }
+    // What status says of each repository, and what its values mean (Kiln Start the Build Repositories AC-CLI-01, AC-GUIDE-01).
+    const says = repositories.replace(/\s+/g, " ");
+    for (const meaning of [
+      "to see each repository's phases, checkout, base branch and what it needs before the build can start",
+      "`review_repositories` gives the card's `line`, `checking` and `repositories`. It is null outside a final review and its feedback, or for a single repository.",
+      "Use `address_path` to identify a row. A fixed base has `base_set` and `base_can_change: false`.",
+      "With `base_set: null`, false means not now: Kiln is asking where the checkout is, hasn't read the origin's branches yet, or the origin has none.",
+      "`needs: null` means unchecked. An empty list means nothing is needed.",
+      // The command that settles each need, and what a rename does before it is run.
+      "Each need gives `next_argv` and `next_command` when an answer can run.",
+      "For `where`, you can first run `git_command` to clone into `clone_folder`, or supply an existing checkout. For `which`, pick a listed checkout. For `taken`, read the warning about `other_prd` and `taken_branch` before running the rename command.",
+      "`taken_branch` says where the branch is and how many commits it holds that the base branch doesn't. When `renames_on_origin` is true, the command renames the branch on GitHub too, which closes any pull request open from it. Check again after making the change.",
+      // When each command can be given, and how it is refused (AC-CLI-02).
+      "Use a fresh status and a new ID for each instruction. Location and base choices can also change while Kiln works in feedback.",
+      "A missing branch returns `invalid_input` with the available branches. An unreadable origin, or a repository Kiln hasn't read yet, returns `check_unavailable`: try again once it has. A repository whose checkout Kiln is asking about returns `control_unavailable`: answer that first.",
+      "At the review itself, `check-again` also works in a single repository. Its completion means the check finished. Read status for any remaining needs.",
+      // Which permission to merge a base branch ended, and where it is given again.
+      "The receipt's `operation.ended` names permissions the change ended, and `operation.ended_by` the repository, its new base branch and whether early merges stay on for others. Give them again in the browser.",
+      // Start the build is refused with everything the card says.
+      "`start-build` doesn't wait for a clear review. While anything holds the build it is refused with `control_unavailable`, and when the check it makes itself finds something, its receipt fails. In a PRD in several repositories the reason gives every sentence the start card lists: each need, failed checks, documents that changed since their review, what holds the models, and a check still running. Settle those, then send a new instruction.",
+      "If the branch or its worktree changed, read the reason in status. Once you are sure it is safe, use a new `start-build` instruction to go ahead. If setup stopped partway, fix the reported problem first.",
+    ]) expect(says).toContain(meaning);
     expect(source).toContain("**Giving feedback.** Say it whenever it comes to mind");
     expect(source).toContain("**A PRD started by hand** continues from where it stands.");
     expect(section("Quick start")).toContain("kiln run source-material/<name>");

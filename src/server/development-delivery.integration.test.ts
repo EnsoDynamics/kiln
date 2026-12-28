@@ -68,10 +68,11 @@ describe("development delivery HTTP and CLI authority",()=>{
     }
     if (!legacy) {
       git(h.sandbox, h.repository, "push", "origin", "develop:preview");
-      expect(await h.engine.changeSettings({ baseBranch: "preview" })).toEqual({ ok: true });
-      expect(h.engine.record.settings.developmentDeployments?.targets).toEqual([]);
+      // The failed Start preserved the blanket permission. Changing the base now ends it (AC-MERGE-03).
+      expect(await h.engine.changeSettings({ baseBranch: "preview" })).toEqual({ ok: true, ended: ["early_merges"] });
+      expect(h.engine.record.settings.developmentDeployments).toMatchObject({ enabled: false, targets: [] });
     }
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true }); await h.engine.settled();
-    expect(readPrdRecord(h.stateDirectory)!.developmentAuthorization?.grants.map(one => one.target)).toEqual([legacy ? target : { repository: target.repository, baseBranch: "preview" }]);
+    expect(readPrdRecord(h.stateDirectory)!.developmentAuthorization?.grants.map(one => one.target)).toEqual(legacy ? [target] : []);
   });
 });

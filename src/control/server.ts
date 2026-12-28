@@ -52,7 +52,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "stop_waiting", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "run_audit_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", "settings_defaults", "resume_all", ...(saveModelDefaults ? ["model_defaults", "model_follow_defaults"] : [])] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "final_review_repositories", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "stop_waiting", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "run_audit_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", "settings_defaults", "resume_all", ...(saveModelDefaults ? ["model_defaults", "model_follow_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
@@ -283,7 +283,14 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       }
       // The bot guard runs inside journal admission, after deduplication and
       // before exact-target admission; valid refusals are durable receipts too.
-      const answer = withPhases(current().commands.submit(body, "caller", true, "command_line"), action, given);
+      const engine = current();
+      const review = action === "settings" && given?.repository !== undefined
+        || engine.atReview()?.kind === "final" && (action === "locate-repository" || action === "check-again" || action === "start-build");
+      let answer = withPhases(engine.commands.submit(body, "caller", true, "command_line"), action, given);
+      if (review && commandId && answer.ok) {
+        await engine.commands.settled(commandId);
+        answer = engine.commands.lookup(commandId, false);
+      }
       return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
     } catch (error) { return send(c, withPhases({ ...failed(error), ...(error instanceof ControlFailure ? heldIn(error) : {}), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action, given)); }
   });

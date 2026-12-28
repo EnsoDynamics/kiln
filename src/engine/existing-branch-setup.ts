@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import type { RepositoryEntry } from "../state/records.js";
 import { checkFolder } from "./folder-check.js";
 import { ensureObjects, gitError, isAncestor, listWorktrees, localBranchCommit, originBranches, runGit, shortSha, type GitContext } from "./git-reads.js";
+import { makeBranch, type BranchMaker } from "./made-branch.js";
 import { comparable, displayPath, expandHome, halfMadeMessage, realPathOfNearestAncestor, SETUP_TIMEOUT_MS } from "./worktree-setup.js";
 
 /** What the person does next, in the words of the page that started this. */
@@ -13,12 +14,13 @@ export interface SetupWords { /** “then press Start the build again.” */ aga
 
 /**
  * Makes the local branch when only origin has it, checks that it is where Kiln read it, and puts its
- * worktree at the entry's path, each step skipped when its effect is already there.
+ * worktree at the entry's path, each step skipped when its effect is already there. `maker`: the
+ * final review's setup, which marks and records the local branch it makes as Kiln's.
  *
  *   await setUpExistingBranch(git, entry, "feature/return-labels", "product", { again: "then press Start the build again.", refresh: "Press Check again to see it as it stands." })
  *   // { ok: true, local: "4c1e7a2…" }
  */
-export async function setUpExistingBranch(git: GitContext, entry: RepositoryEntry, branch: string, label: string, words: SetupWords): Promise<{ ok: true; local: string } | { ok: false; error: string }> {
+export async function setUpExistingBranch(git: GitContext, entry: RepositoryEntry, branch: string, label: string, words: SetupWords, maker?: BranchMaker): Promise<{ ok: true; local: string } | { ok: false; error: string }> {
   const main = expandHome(entry.mainCheckoutPath);
   const path = expandHome(entry.worktreePath);
   const expected = new Set([entry.runStartCommit!, ...(entry.catchUp ? [entry.catchUp.to] : [])]);
@@ -30,11 +32,18 @@ export async function setUpExistingBranch(git: GitContext, entry: RepositoryEntr
     if (originTip === undefined || !expected.has(originTip)) return { ok: false, error: `${branch} on origin moved since Kiln read it${originTip ? `: it is now at ${shortSha(originTip)}` : ""}. ${words.refresh}` };
     const failed = await ensureObjects(git, main, originTip, SETUP_TIMEOUT_MS);
     if (failed) return { ok: false, error: `Couldn’t fetch ${branch} from origin: ${gitError(failed)}` };
-    const made = await runGit(git, main, ["branch", "--no-track", branch, originTip]);
-    if (made.exitCode !== 0) return { ok: false, error: gitError(made) };
+    // Its upstream first, so a local branch that is there has it, wherever an earlier setup stopped.
     for (const [key, value] of [[`branch.${branch}.remote`, "origin"], [`branch.${branch}.merge`, `refs/heads/${branch}`]] as const) {
       const set = await runGit(git, main, ["config", key, value]);
       if (set.exitCode !== 0) return { ok: false, error: gitError(set) };
+    }
+    if (maker) {
+      const failed = await makeBranch(git, main, branch, originTip, maker.mark);
+      if (failed !== undefined) return { ok: false, error: failed };
+      maker.made(originTip);
+    } else {
+      const made = await runGit(git, main, ["branch", "--no-track", branch, originTip]);
+      if (made.exitCode !== 0) return { ok: false, error: gitError(made) };
     }
     local = originTip;
   }

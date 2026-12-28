@@ -247,3 +247,20 @@ describe("agent lists in command help", () => {
     for (const text of lists) expect(text).toContain("Antigravity");
   });
 });
+
+describe("the final review's answers in command help (Kiln Start the Build Repositories AC-CLI-02)", () => {
+  const contract = (name: string) => commandContracts.find(one => one.path.join(" ") === name)! as unknown as { errors: string[]; error_meanings: Record<string, string>; result_fields: Record<string, string>; limits: string[]; arguments: { name: string; source: string }[] };
+
+  it("gives every refusal of a base branch, and what ended a merge permission", () => {
+    const settings = contract("settings");
+    expect(settings.errors).toEqual(expect.arrayContaining(["setting_fixed", "check_unavailable"]));
+    expect(settings.error_meanings).toMatchObject({ setting_fixed: expect.stringMatching(/^Exit 3:/), check_unavailable: expect.stringMatching(/^Exit 4:/) });
+    for (const field of ["label", "base_branch", "early_merges_stay_on"]) expect(settings.result_fields["operation.ended_by"]).toContain(field);
+  });
+
+  it("says a repository is answered for at the final review and during its feedback, not only at a stop", () => {
+    const locate = contract("locate-repository");
+    const said = [locate.limits.find(one => one.startsWith("Accepted "))!, locate.error_meanings.control_unavailable!, locate.arguments.find(one => one.name === "address-path")!.source];
+    for (const text of said) for (const words of ["final review", "feedback", "review_repositories"]) expect(text).toContain(words);
+  });
+});
