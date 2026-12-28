@@ -465,6 +465,13 @@ describe("a run with phases in parallel", () => {
     expect(h.engine.stoppedPhaseKey()).toBe("run");
     expect(buildSnapshot(h.engine).needsYou!.checks![0]!.facts.join(" ")).toContain("isn't on origin yet");
     run(prd, "push", "-q", "origin", FEATURE);
+    // Files another tool left in the PRD's worktree hold it too, named (Kiln v1 AC-STOP-03).
+    mkdirSync(join(prd, ".remotion"));
+    for (const name of ["a.bin", "b.bin"]) writeFileSync(join(prd, ".remotion", name), name);
+    await h.engine.checkAgain({});
+    await h.engine.settled();
+    expect(buildSnapshot(h.engine).needsYou!.checks![0]!.facts.join(" ")).toContain("2 new files in .remotion/, not committed");
+    rmSync(join(prd, ".remotion"), { recursive: true });
     expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.claudeCalls()).toHaveLength(2);

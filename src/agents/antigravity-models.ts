@@ -268,6 +268,17 @@ export function parseSignIn(log: string): { email?: string; authMethod?: string 
 }
 
 /**
+ * Why this computer can't run Antigravity's terminal sandbox, from the `/config` read's log, without the
+ * fix `agy` adds in brackets; undefined when the log doesn't say so (technical design, "Without the terminal sandbox").
+ *
+ *   parseSandboxProblem("W1227 … Terminal sandbox unavailable: AppArmor restricts unprivileged user namespaces (kernel… = 1; fix: …)")
+ *   // "AppArmor restricts unprivileged user namespaces"
+ */
+export function parseSandboxProblem(log: string): string | undefined {
+  return /Terminal sandbox unavailable:[ \t]*([^\r\n(]*[^\r\n(\s])/.exec(log)?.[1];
+}
+
+/**
  * How the account signed in, as far as the rules for how it pays tell sign-ins apart: with a Gemini
  * API key, through Google Cloud, or with a Google account.
  *

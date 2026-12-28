@@ -15,6 +15,8 @@ export interface AgyFacts {
   signIn?: { email: string; authMethod: string } | null;
   tier?: { name: string; id: string } | null;
   acpNotSignedIn?: boolean;
+  /** Why the terminal sandbox can't run, as `agy` logs it: `auto` mode is then refused. */
+  noSandbox?: string;
   refuseConfig?: string;
   readsBack?: Record<string, string>;
   resumeError?: { code: number; message: string };

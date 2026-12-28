@@ -147,7 +147,7 @@ A phase can land in several repositories, so the done check looks in each of the
   - Superseded in part by: AC-DEV-03 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` (for phases requiring development delivery, Closed, Committed and Pushed are insufficient without the required deployment and verification evidence; their existing checks remain).
   - Replaces in part: AC-DONE-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Committed and Pushed cover every repository)
   - Superseded in part by: AC-MERGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (for a parallel phase, Committed is judged in its own workspace, and Pushed is that the phase's work is in the PRD's feature branch on origin, in each repository; the rest remains).
-- [ ] **AC-CHECK-02 — Each failed fact names its repository.** Needs you shows each failed fact with the repository it is in, for example "returns-api: a41c9e2 isn't on origin yet" or "storefront: 3 files changed, not committed".
+- [ ] **AC-CHECK-02 — Each failed fact names its repository.** Needs you shows each failed fact with the repository it is in, for example "returns-api: a41c9e2 isn't on origin yet" or "storefront: 1 changed file (README.md), not committed".
   - Replaces in part: AC-STOP-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` (facts name their repository)
 
 ### Finish With One Pull Request per Repository

@@ -3,7 +3,7 @@
 // person says it is done is marked complete only after a failed recheck, only on exactly the
 // items it showed, and the waiver is saved with the completion and never reads as passed.
 
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readPrdRecord, type CheckResult } from "../state/records.js";
@@ -150,11 +150,20 @@ describe("Mark complete after a failed recheck (AC-WAIVE-01 to 04)", () => {
     expect(second.checkRunId).not.toBe(first.checkRunId);
     expect((await submit(h.engine, "waive-and-advance", { check_run_id: first.checkRunId, via: "browser" })).outcome).toBe("stale_check_run");
 
+    // Another file in its place, still one: not what was offered, so nothing is waived, and `kiln status` names the file.
+    renameSync(join(h.engine.worktreePath, "stray.txt"), join(h.engine.worktreePath, "other.txt"));
+    const swapped = await submit(h.engine, "waive-and-advance", { check_run_id: second.checkRunId, via: "browser" });
+    expect(swapped).toMatchObject({ outcome: "check_results_changed", changes: [{ check: "Everything committed", change: "text_changed", before: "1 new file (stray.txt), not committed", after: "1 new file (other.txt), not committed" }] });
+    const { stop } = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as unknown as { stop: { failed_checks: { name: string; facts: string[] }[] } };
+    expect(stop.failed_checks.find(check => check.name === "Everything committed")!.facts).toEqual(["1 new file (other.txt), not committed"]);
+    const third = h.engine.markCompleteOffer();
+    if (!third.offered) throw new Error("not offered");
+
     // Pushing everything by hand: the rerun passes and Kiln advances as Check again would, with no waiver.
     git(h.sandbox, h.engine.worktreePath, "add", "-A");
     git(h.sandbox, h.engine.worktreePath, "commit", "-q", "-m", "chore: stray");
     git(h.sandbox, h.engine.worktreePath, "push", "-q", "-u", "origin", "feature/customer-returns");
-    const passed = await submit(h.engine, "waive-and-advance", { check_run_id: second.checkRunId, via: "browser" });
+    const passed = await submit(h.engine, "waive-and-advance", { check_run_id: third.checkRunId, via: "browser" });
     expect(passed.outcome).toBe("checks_passed");
     expect(h.engine.record.waivers ?? []).toEqual([]);
     expect(h.engine.record.phases["1"]).toMatchObject({ doneAt: expect.any(String) });

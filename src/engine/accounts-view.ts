@@ -60,6 +60,8 @@ export interface AccountEntry {
    * card's own line says something else, and Cursor's on-demand setting is only in its account reading.
    */
   billingLine?: string;
+  /** Why Antigravity CLI's terminal sandbox can't run on this computer, so its sessions run in always-approve mode (Kiln Antigravity CLI AC-RUN-02). */
+  sandboxProblem?: string;
   /** When the entry's latest attempt finished; absent before its first read. */
   readAt?: string;
   /** The latest attempt failed: `at` is that attempt, so it equals `readAt`. */

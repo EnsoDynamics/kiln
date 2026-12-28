@@ -105,8 +105,16 @@ export async function homeItem(h: Harness, engine: Engine = h.engine) {
   try { return await homeLine(h); } finally { hosted.release(); await hosted.server.close(); }
 }
 
-/** The home screen's line for a run whose controller already answers. */
+/**
+ * The home screen's line for a run whose controller already answers. A probe the run is too busy to
+ * answer in time is asked again, since the home keeps the last answer rather than show it unreadable.
+ */
 export async function homeLine(h: Harness) {
-  const work = readWork(stateRoot(h.env), h.stateDirectory);
-  return (await scanRepository({ git: { git: "git", env: h.env }, repository: { name: "acme-shop", path: h.repository }, works: [work], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } })).items[0]!;
+  const read = async () => {
+    const work = readWork(stateRoot(h.env), h.stateDirectory);
+    return (await scanRepository({ git: { git: "git", env: h.env }, repository: { name: "acme-shop", path: h.repository }, works: [work], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } })).items[0]!;
+  };
+  let line = await read();
+  await waitFor(async () => line.state?.kind !== "unreadable" || (line = await read()).state?.kind !== "unreadable");
+  return line;
 }

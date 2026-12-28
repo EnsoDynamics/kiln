@@ -274,6 +274,7 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
     ...(top ? { headline: { label: top.label, percent: top.percent!, ...(top.resetsAt ? { resetsAt: top.resetsAt } : {}), ...(top.resetsOn ? { resetsOn: top.resetsOn } : {}) } } : {}),
     ...(usageProblem ? { usageProblem } : {}),
     ...(billingLine ? { billingLine } : {}),
+    ...(reading?.sandboxProblem ? { sandboxProblem: reading.sandboxProblem } : {}),
     ...(reading?.readAt ? { readAt: reading.readAt } : {}),
     ...(reading?.failed ? { failed: reading.failed } : {}),
     ...(reading?.reading ? { reading: true as const } : {}),

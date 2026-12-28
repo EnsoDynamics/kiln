@@ -101,7 +101,7 @@ function planLines(plan: NonNullable<GoingOn["plan"]>, audited: boolean): string
 /**
  * The question asked once before going on: its title, its sentences and the button that says yes.
  *
- *   goingOnWords({ kind: "phase", name: "phase 3", checks: [{ name: "Phase doc closed", found: ["Not yet"] }, { name: "Everything committed", found: ["12 files"] }], phase: { waiting: ["5", "7"], … }, resume: true })
+ *   goingOnWords({ kind: "phase", name: "phase 3", checks: [{ name: "Phase doc closed", found: ["Not yet"] }, { name: "Everything committed", found: ["12 new files in src/store-credit/"] }], phase: { waiting: ["5", "7"], … }, resume: true })
  *   // { title: "Mark phase 3 done with 2 checks waived?",
  *   //   lines: ["Kiln passes over two checks: Phase document closed and Everything committed.", "Phases 5 and 7 start without phase 3’s work.", …, "To finish it instead, resume phase 3."],
  *   //   confirm: "Yes, mark it done" }

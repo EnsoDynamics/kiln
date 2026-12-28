@@ -23,7 +23,7 @@ describe("what stopped work lacks", () => {
     expect(shown).toMatchObject({ heading: "It ended before the phase was done", resume: true, checkAgain: true });
     expect(shown.missing).toEqual([
       expect.objectContaining({ name: "Phase document closed", facts: ["No Closed line in phase-2b-store-credit.md"] }),
-      expect.objectContaining({ name: "Everything committed", facts: ["12 files changed, not committed"] }),
+      expect.objectContaining({ name: "Everything committed", facts: ["12 new files in src/store-credit/, not committed"] }),
     ]);
     expect(shown.checked).toBeUndefined();
   });

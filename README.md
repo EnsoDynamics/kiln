@@ -2,7 +2,7 @@
 
 **Plan it together. Then walk away.**
 
-Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex, Cursor CLI or Antigravity CLI session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
+Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another or up to three at once, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex, Cursor CLI or Antigravity CLI session. Git confirms a phase landed before any phase that depends on it starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
 
 You come back when it's done, or when a phase genuinely needs you.
 
@@ -389,6 +389,21 @@ A personal Google account, free or on a Google AI plan, is used without asking: 
 A Gemini API key or a Google Cloud project has no plan behind it, and Google bills every request. Kiln shows the warning and asks, as for any separately billed account, and makes no request on it until you allow it for that run. A Google Workspace account, Gemini Enterprise, or an account Kiln can't identify as a personal one can't be used; the entry says why and what works instead. A conversation that started on an account Kiln uses carries on at resume and hand-back, unless Antigravity has since been signed in with an API key or a Cloud project, which asks first again.
 
 Kiln runs the installed `agy` program and never reads its sign-in credentials or changes your Antigravity settings.
+
+Kiln runs Antigravity in its `auto` mode, which reviews risky commands and needs Antigravity's terminal sandbox. Some Linux computers can't run that sandbox: Ubuntu 24.04 blocks it by default, and some containers may. Kiln works there with nothing to change. It starts Antigravity in always-approve mode, with no sandbox and no safety review of Antigravity's own, and the **Always-approve** tag on its account says so. Your own `deny` rules in Antigravity still block what they name; your `ask` rules don't, since the action runs without asking.
+
+To have the sandbox and the review on Ubuntu, let `agy` alone create user namespaces, one of the two fixes Antigravity itself names. Kiln hasn't tested it with Antigravity yet. Save this as `/etc/apparmor.d/agy`, with the full path `readlink -f "$(which agy)"` prints:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile agy /home/you/.local/bin/agy flags=(unconfined) {
+  userns,
+}
+```
+
+Then run `sudo apparmor_parser -r /etc/apparmor.d/agy` and press **Refresh** in the Accounts card. The tag goes away once Antigravity finds its sandbox; if it stays, the profile didn't take effect.
 
 ## Troubleshooting
 

@@ -231,7 +231,7 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
         if (signal.aborted) return "unavailable";
         if (launchHeld()) return beside({ outcome: "unavailable", held: true });
         options.reading?.(homeRoute(ranOn));
-        const result = await runPlanRead({ agentId: picked.agentId, choice: { ...choice, ...(picked.agentId === "antigravity" ? { base: infos.get("antigravity")?.state.models?.find(entry => entry.value === choice.model)?.resolvedModel } : {}) }, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), ...(tools.antigravity ? { antigravity: tools.antigravity } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: method.folder, signal, launch, billing: summary });
+        const result = await runPlanRead({ agentId: picked.agentId, choice: { ...choice, ...(picked.agentId === "antigravity" ? { base: infos.get("antigravity")?.state.models?.find(entry => entry.value === choice.model)?.resolvedModel } : {}) }, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), ...(tools.antigravity ? { antigravity: tools.antigravity } : {}), ...(infos.get("antigravity")?.sandboxProblem ? { withoutSandbox: true } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: method.folder, signal, launch, billing: summary });
         const at = new Date().toISOString();
         const failed = (reason: string): HomePlanResult => {
           const failure: PlanFailure = { reason, at, ranOn };

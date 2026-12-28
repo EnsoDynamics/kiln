@@ -296,7 +296,7 @@ Four checks. The first is v1's Closed check, run in the PRD's repository's workt
 | Check | Predicate | Facts |
 |---|---|---|
 | Phase doc closed | v1's | v1's |
-| Everything committed | `git status --porcelain --untracked-files=all` prints nothing in every worktree | Failing: one per dirty repository, `storefront: 3 files changed, not committed`. Passing: `Clean in product, returns-api and storefront` |
+| Everything committed | `git status --porcelain --untracked-files=all` prints nothing in every worktree | Failing: one per dirty repository, `storefront: 1 changed file (README.md), not committed`. Passing: `Clean in product, returns-api and storefront` |
 | Pushed | In every repository, v1's predicate. A repository whose worktree is on the feature branch and whose branch tip equals its `baseCommit` passes with no origin read; a worktree on another branch fails with v1's `The worktree is on <other>, not <branch>` either way | Failing: v1's facts prefixed `<name>: `. Passing: one line per repository, `returns-api: 7f3d9a0 on origin`; a repository with no commits of its own, `notifications: no commits yet` |
 | Stayed in the workspace | No change outside the workspace that no confirmation covers ([below](#stayed-in-the-workspace-ac-outside-01-to-04)) | Failing: one per uncovered change, then "Kiln changed nothing in that checkout, since it may hold other work too."; one per uncovered missing or unreadable transcript. Passing: shown only as a passed row when it has failed earlier in this stop, with the fact `The changes outside the workspace have been dealt with`; otherwise left out of Needs you (AC-OUTSIDE-01) |
 

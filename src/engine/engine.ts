@@ -201,6 +201,7 @@ import {
   type AuditRecoveryTask,
   type PromptRepository,
 } from "../session/prompts.js";
+import { quotaNotice } from "../session/antigravity-quota.js";
 import { agentMessage, isModelResponse } from "../session/run-verdict.js";
 import type { OutputLine, PartialText, SessionOutputReader } from "../session/session-output.js";
 import { AgentActivity, type AgentActivityFacts } from "../session/agent-activity.js";
@@ -247,7 +248,7 @@ import { compareToMinimum } from "../agents/tooling-minimums.js";
 import { ANTIGRAVITY_ENV, readSkills, removeLeftoverReadings } from "../agents/antigravity.js";
 import { antigravityConversationExists, antigravityFolder, requireNoAntigravityTerminal } from "../agents/antigravity-conversation.js";
 import { antigravityInputEvidence, closeAntigravityGate, runAntigravitySession, SAVED_CONVERSATION_UNOPENED } from "../session/antigravity-session.js";
-import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, reportedRefusalOf, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
 import { commitsIn, firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext, type WorktreeEntry } from "./git-reads.js";
@@ -1047,7 +1048,7 @@ export class Engine {
         if (target.agentId === "antigravity") {
           const reader = this.readers.antigravity;
           return inspectAntigravity(this.options.tools.antigravity ?? "agy", cwd, env, this.abort.signal,
-            fresh ? { earlier: () => [reader.state.account, reader.accountAttempt?.lastGood?.account] } : { panel: () => reader.readAntigravityAccount() });
+            fresh ? { earlier: () => [reader.state.account, reader.accountAttempt?.lastGood?.account], landed: reading => reader.noteSandbox(reading) } : { panel: () => reader.readAntigravityAccount() });
         }
         if (target.agentId === "cursor" && args.includes("--resume")) return inspectCursorContinuation(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal);
         if (target.agentId === "cursor") {
@@ -5260,7 +5261,7 @@ export class Engine {
    *   engine.accountReadings()  // [{ agentId: "cursor", needed: false, status: "read", plan: "Pro", limits: [{ label: "Cursor models", state: "read", percent: 4, resetsAt, … }], onDemand: { state: "off" }, readAt, reading: false }]
    */
   accountReadings(): AccountReading[] {
-    return this.installedAgents().map(agentId => accountReadingOf(agentId, this.readers[agentId].accountAttempt, { needed: this.isNeeded(agentId), reading: this.refreshReading(agentId) }));
+    return this.installedAgents().map(agentId => accountReadingOf(agentId, this.readers[agentId].accountAttempt, { needed: this.isNeeded(agentId), reading: this.refreshReading(agentId), sandboxProblem: this.readers[agentId].sandboxProblem }));
   }
 
   /** Puts each installed agent's reader on the existing schedule, once, including an agent installed after Kiln started. */
@@ -14285,7 +14286,7 @@ export class Engine {
         if (!this.readers.antigravity.state.models) await this.readers.antigravity.refresh();
         base = this.readers.antigravity.state.models?.find(entry => entry.value === choice.model)?.resolvedModel;
       }
-      const result = await runPlanRead({ agentId, choice: base ? { ...choice, base } : choice, ...this.skillTools, ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
+      const result = await runPlanRead({ agentId, choice: base ? { ...choice, base } : choice, ...this.skillTools, ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), ...(this.readers.antigravity.sandboxProblem ? { withoutSandbox: true } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
         launch: decided.launch, billing: billing.summary, checkSpending: () => { if (!this.billing.stillPermitted(billing.summary, billing.target)) throw new Error(`The billing route changed. ${this.billingRemedy(billing.summary, "before Kiln reads the plan")}`); } });
       if (!result.ok && result.refused) return result.refused;
       this.planForced = false;
@@ -16000,6 +16001,7 @@ export class Engine {
     } catch (error) {
       if (this.commands.fault) throw error;
       state.reason = (error as Error).message;
+      if (session.agentId === "antigravity") await this.readAntigravityLimit(session, session.runs.length - 1, "not_done");
       if (!this.stopping) this.recordStop(key, "done_check", [{ name: "Prerequisite preparation", passed: false, facts: [state.reason] }], undefined, this.endedAtLimit(key));
       return { kind: "stopped" };
     } finally { this.lane.endedRun = undefined; this.checking = false; this.current = undefined; this.changed(); }
@@ -16971,7 +16973,7 @@ export class Engine {
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
       } : undefined;
       await runAntigravitySession({ executable, stateDirectory: this.stateDirectory, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env, session, cause, prompt, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry },
-        model: session.antigravity!.base, ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
+        model: session.antigravity!.base, ...(this.readers.antigravity.sandboxProblem ? { withoutSandbox: true } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
         askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [], mergesBack: this.placeOf(phaseKey).own, billing, ...(antigravityLive ? { live: antigravityLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         // Spending is checked before every prompt, a follow-up's included: a Gemini API key or Cloud project asks first (AC-BILL-01).
@@ -19732,11 +19734,12 @@ export class Engine {
   }
 
   /**
-   * Antigravity CLI reports no limit in its session, so a fresh usage reading decides why a turn
-   * ended (Kiln Antigravity CLI AC-LIMIT-04, "Reaching a Limit During Work"): taken when the turn
-   * ended in an error (`ended`), or ended normally with the activity not done (`not_done`), once
-   * for a run. A counted limit at 100% makes the run a usage-limit stop. With AI credits on or
-   * unknown a normal end is never one, and a reading that fails leaves an ordinary failed session.
+   * Decides whether a used-up limit ended an Antigravity CLI turn (Kiln Antigravity CLI AC-LIMIT-04,
+   * "Reaching a Limit During Work"), with a fresh usage reading: taken when the turn ended in an
+   * error (`ended`), or ended normally with the activity not done (`not_done`), once for a run.
+   * Antigravity's own quota message makes the run a usage-limit stop whatever the reading says.
+   * Without one, a counted limit at 100% does; with AI credits on or unknown a normal end is then
+   * never one, and a reading that fails leaves an ordinary failed session.
    */
   private async readAntigravityLimit(session: SessionRecord, runIndex: number, when: "ended" | "not_done"): Promise<void> {
     const run = session.runs[runIndex];
@@ -19749,20 +19752,22 @@ export class Engine {
     await reader.refresh();
     // A reading already under way when the turn ended says nothing about it: one taken after it is read.
     if (reader.accountAttempt && Date.parse(reader.accountAttempt.account.startedAt) < Date.parse(run.endedAt)) await reader.refresh();
-    const reading = reader.accountAttempt?.account;
+    const latest = reader.accountAttempt?.account;
     if (this.stopping) { delete facts.limitRead; return; }
-    if (reading && Date.parse(reading.startedAt) >= Date.parse(run.endedAt)) {
-      this.recordAntigravityGroup(session, reading);
-      const refusal = when === "ended" || normalEndCanBeLimit(reading) ? limitRefusalOf(reading, session.antigravity?.group, run.endedAt) : undefined;
-      if (refusal) run.limitRefusal = { ...refusal, ...(reading.email ? { account: { email: reading.email } } : {}) };
-    }
+    const reading = latest && Date.parse(latest.startedAt) >= Date.parse(run.endedAt) ? latest : undefined;
+    if (reading) this.recordAntigravityGroup(session, reading);
+    const group = session.antigravity?.group;
+    const notice = facts.quotaNotice ?? quotaNotice(run.result?.text, run.endedAt);
+    const refusal = notice ? reportedRefusalOf(notice, reading, group, run.endedAt)
+      : reading && (when === "ended" || normalEndCanBeLimit(reading)) ? limitRefusalOf(reading, group, run.endedAt) : undefined;
+    if (refusal) run.limitRefusal = { ...refusal, ...(reading?.email ? { account: { email: reading.email } } : {}) };
     writeSessionRecord(this.stateDirectory, session);
   }
 
   /**
    * A reading of Antigravity CLI's account during a wait or a usage-limit stop ("The wait"): the
-   * wait resumes at the first reading taken after the stop that shows neither counted limit at
-   * 100%. One that fails can't decide, and follows the rule for the other agents' readings: it
+   * wait resumes at the first reading taken after the stop that shows usage left on both counted
+   * limits (`waitVerdict`). One that fails can't decide, and follows the rule for the other agents' readings: it
    * resumes past the reset, and goes to Needs you when there is no reset and it is the wait's first.
    */
   private antigravityReadingArrived(reading: AgentAccount): void {
@@ -19783,7 +19788,7 @@ export class Engine {
     const first = watch.readings === 0;
     watch.readings++;
     this.armResetReading();
-    const verdict = waitVerdict(reading, found.session.antigravity?.group);
+    const verdict = waitVerdict(reading, found.session.antigravity?.group, found.refusal);
     if (verdict === "no_usage_left") return;
     const reset = found.refusal.resetsAt;
     const resetPassed = reset !== undefined && this.now().getTime() >= Date.parse(reset) + RESET_BUFFER_MS;

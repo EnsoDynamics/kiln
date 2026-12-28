@@ -76,12 +76,12 @@ describe("labels in the done check and the waiver wording (AC-FOLDER-02)", () =>
     await h.engine.checkAgain(recoveryRequest(h.engine, "verify"));
     await h.engine.settled();
     facts = factsOf(h.engine.record.phases["1"]!.stop!.checks);
-    expect(facts).toContain("acme-labs/admin: 1 file changed, not committed");
+    expect(facts).toContain("acme-labs/admin: 1 new file (scratch.txt), not committed");
     const offer = buildSnapshot(h.engine).needsYou!.markComplete!;
     expect(offer.offered).toBe(true);
     const { markCompletePreview, previewLines } = await import("../control/waiver-facts.js");
     const printed = previewLines(markCompletePreview(offer, "/p", "token"), new Date().toISOString());
-    expect(printed).toContain("    acme-labs/admin: 1 file changed, not committed");
+    expect(printed).toContain("    acme-labs/admin: 1 new file (scratch.txt), not committed");
     expect(`${facts.join(" ")} ${printed.join(" ")}`).not.toMatch(CLASH);
   });
 });

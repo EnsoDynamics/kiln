@@ -64,7 +64,7 @@ import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, usageWaitMs, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
-import { antigravityWaitSchedule, stoppingAndBlocking, RESET_BUFFER_MS } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, limitsHolding, stoppingAndBlocking, RESET_BUFFER_MS } from "./antigravity-limits.js";
 import { missingDocumentLines, type StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, presentReadings, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
@@ -2426,8 +2426,10 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
     if (!reading || !view.account) return view;
     const { row, blocking } = stoppingAndBlocking(reading, refusal, group);
     if (row?.percent !== undefined) {
-      view.account.percent = row.percent;
-      if (row.percent >= 100 && row.resetsAt !== undefined && Date.parse(row.resetsAt) > now) view.account.atLimitUntil = row.resetsAt;
+      // A limit Antigravity refused work on shows as used up, though its report reads a little under.
+      const held = limitsHolding(reading, group, refusal).includes(row);
+      view.account.percent = held ? 100 : row.percent;
+      if (held && row.resetsAt !== undefined && Date.parse(row.resetsAt) > now) view.account.atLimitUntil = row.resetsAt;
     }
     if (waitingScreen && view.resetPassed && blocking) view.blockingLimit = { label: blocking.label, ...optional("resetsAt", blocking.resetsAt) };
     return view;

@@ -126,6 +126,20 @@ describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
     expect(h.claudeCalls()).toEqual([]);
   }, 300_000);
 
+  it("reads the requirements plan in always-approve mode where the terminal sandbox can't run (AC-RUN-02)", async () => {
+    const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+    const made = await antigravityHarness([{ turns: [[{ text: plan }]] }], { noSandbox: "AppArmor restricts unprivileged user namespaces" }, { sourceBrief: "# Count boxes\n", folder: "count-boxes", planSessions: [], choose: false, skills: ["prd-writing-standards", "phase-split", "stakeholder-review-package"] });
+    ({ h, agy } = made);
+    await waitFor(() => h!.engine.planView().status !== "reading" && !h!.engine.planReadingSince);
+    writeSettings(h.env, { rows: { requirements: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });
+    updatePlanFile(dirname(modelDefaultsPath(h.env)), file => { file.failures = {}; });
+    const engine = h.reopenFromDisk();
+    await engine.refreshAgents();
+    await waitFor(() => engine.planView().status === "read", 60_000);
+    expect(agy.prompts()).toHaveLength(1);
+    expect(agy.prompts()[0]).toMatchObject({ mode: "default", args: expect.arrayContaining(["--dangerously-skip-permissions"]) });
+  }, 120_000);
+
   it("reads the requirements plan and runs a requirements stage, ending each with what Kiln reads", async () => {
     const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
     const made = await antigravityHarness([{ turns: [[{ permission: { name: "run_command", rawInput: { CommandLine: "curl https://example.com" } } }], [{ text: plan }]] }, { turns: [[{ skill: "prd-writing-standards" }, { permission: { name: "run_command", rawInput: { CommandLine: "git push --force" } } }], [{ text: "I need a moment." }]] }], {}, { sourceBrief: "# Count boxes\n", folder: "count-boxes", planSessions: [], choose: false, skills: ["prd-writing-standards", "phase-split", "stakeholder-review-package"] });

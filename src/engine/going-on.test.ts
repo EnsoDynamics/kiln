@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { goingOnWords, type GoingOn } from "./going-on.js";
 
-const checks = [{ name: "Phase doc closed", found: ["Not yet"] }, { name: "Everything committed", found: ["12 files changed"] }];
+const checks = [{ name: "Phase doc closed", found: ["Not yet"] }, { name: "Everything committed", found: ["12 new files in src/store-credit/, not committed"] }];
 const words = (facts: Partial<GoingOn>) => goingOnWords({ kind: "phase", name: "phase 3", checks, resume: false, ...facts });
 const work = (more: Partial<NonNullable<GoingOn["phase"]>> = {}): NonNullable<GoingOn["phase"]> => ({ waiting: [], commits: 0, notPushed: false, uncommittedFiles: 0, notClosed: false, built: "something", place: "prd_folder", ...more });
 

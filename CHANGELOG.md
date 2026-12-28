@@ -14,20 +14,80 @@ section to the new version.
 
 ### Highlights
 
-- A run has one page from start to finish, with a bar for how far the PRD has got and one card for
-  each piece of work.
-- One start page offers every model and setting before anything runs, through to the merge.
-- A PRD can build its phases two or three at a time, and Kiln says what that saves and costs.
 - A PRD whose plan spans several repositories lets you choose each one's base branch before the
   build starts, and says everything any of them still needs, all at once.
-- Settings and models can be saved as your defaults from any PRD.
-- A pull request that waits or merges shows what GitHub itself says of it.
-- When a session ends before the agent has its instructions, which can happen on a busy computer,
-  Kiln starts it again by itself instead of stopping the run.
-- A step shows as working only while its session is running, and when Kiln can't tell whether an
-  instruction finished, the page names it and lets you stop waiting for it.
+- When Antigravity CLI reaches its usage limit, Kiln says so and resumes the work by itself once the
+  limit resets.
+- When a phase stops because files are not committed, Kiln names the files.
+- Antigravity CLI works on Linux servers that can't run its sandbox, such as Ubuntu 24.04, with
+  nothing to change on the server.
+
+### Added
+
+- At the final review or before starting from finished documents, Settings lists every repository
+  the phase plan names. Choose the branch each one starts from and its pull request merges into. The
+  card beside **Start the build** says in one line where they stand, such as "3 from develop, 1 from
+  main", and lists everything any of them still needs, each linked to its row. **Start the build**
+  waits until nothing is needed.
+- At either start, when Kiln can't find a repository, it gives you a clone command, the folder
+  that command creates and **Check again**.
+- At the final review, `kiln status` lists the repositories and the commands to settle each need.
+  You can choose a base branch or checkout from the terminal.
+- When a repository already has a branch with the feature branch's name, its row says where the
+  branch is, how many commits it has and when the last one was made, and gives one command that
+  renames it to a free name, on origin too, without losing a commit. If that name has been taken
+  meanwhile, the command changes nothing. If the branch belongs to another PRD that Kiln has
+  started, the row says so.
+
+### Changed
+
+- Changing a saved base branch turns off automatic merging for the PRD and ends early merges
+  for that repository. You can give permission again in Settings.
+- If a repository or base branch named in the question for **Merge automatically** changed after the
+  question appeared, agreeing saves nothing, and Kiln asks you to look at the branches again.
+- On an existing branch, **Start the build** uses the worktree that already holds it, even outside
+  the workspace. If the branch or worktree changed since your last check, Kiln asks before going on.
+- **Start the build** makes the branch and worktree of every repository the phase plan names, from
+  the base branches you chose, instead of adding each one just before its first phase. If one can't
+  be set up, or Kiln stops partway, Kiln says why, and the next press makes only what's missing. A
+  branch someone else made under that name meanwhile is left alone.
+- A failed **Everything committed** check on a phase names what is uncommitted and tells new files
+  from changed ones, with a folder of new files as one item, such as "18 new files in .remotion/,
+  not committed". It gave only a count.
+- Where a computer can't run Antigravity CLI's terminal sandbox, Kiln starts its sessions in
+  always-approve mode, without Antigravity's own safety review, and its account shows an
+  **Always-approve** tag that says why. The README says how to turn the sandbox on instead.
+
+### Fixed
+
+- When you start on an existing branch and one of the plan's repositories no longer has it, Kiln
+  makes it there from the base branch, even if an earlier PRD used the same name. It used to refuse
+  the start.
+- After a Start that set up only some of the plan's repositories, you can still tell Kiln where another
+  one is. The folder field and **Check again** were greyed out. A folder on this computer that Kiln
+  can't read no longer hides what the other repositories need.
+- Antigravity CLI sessions no longer end at launch with "Auto mode is not available" on Linux
+  computers that block unprivileged user namespaces, as Ubuntu 24.04 does by default.
+- Work on Antigravity CLI that stops with "Individual quota reached" now waits for the limit and
+  resumes by itself, as it does on the other agents. Antigravity can refuse work while its usage
+  report still shows a little left, so Kiln took the stop for unfinished work and asked you to
+  resume it.
+
+## [1.8.0] - 2026-12-26
+
+### Highlights
+
+- Kiln has a new interface: one page follows a run from its requirements to its merge, with a bar
+  for how far the PRD has got and a card for each piece of work.
+- A PRD can build its phases in parallel, two or three at once, and Kiln shows how much time that
+  saves and how many more tokens it uses before you choose.
+- One start page offers every model and setting before anything runs, and any PRD's choices can be
+  saved as your defaults.
+- When a session ends before the agent has its instructions, Kiln starts it again by itself, and a
+  step shows as working only while its session is running.
 - When an audit stops and its conversation can't be reopened, one button has Kiln run it again, on
   another agent or model if you like.
+- A pull request that waits or merges shows what GitHub itself says of it.
 
 ### Added
 
@@ -107,34 +167,9 @@ section to the new version.
   conversation can be reopened, its card offers **Resume** as before.
 - `kiln run-audit-again` does the same from the command line, with an optional note and
   `--agent`, `--model` and `--effort`.
-- At the final review or before starting from finished documents, Settings lists every repository
-  the phase plan names. Choose the branch each one starts from and its pull request merges into. The
-  card beside **Start the build** says in one line where they stand, such as "3 from develop, 1 from
-  main", and lists everything any of them still needs, each linked to its row. **Start the build**
-  waits until nothing is needed.
-- At either start, when Kiln can't find a repository, it gives you a clone command, the folder
-  that command creates and **Check again**.
-- At the final review, `kiln status` lists the repositories and the commands to settle each need.
-  You can choose a base branch or checkout from the terminal.
-- When a repository already has a branch with the feature branch's name, its row says where the
-  branch is, how many commits it has and when the last one was made, and gives one command that
-  renames it to a free name, on origin too, without losing a commit. If that name has been taken
-  meanwhile, the command changes nothing. If the branch belongs to another PRD that Kiln has
-  started, the row says so.
 
 ### Changed
 
-- Changing a saved base branch turns off automatic merging for the PRD and ends early merges
-  for that repository. You can give permission again in Settings.
-- If a repository or base branch named in the question for **Merge automatically** changed after the
-  question appeared, agreeing saves nothing, and Kiln asks you to look at the branches again.
-- On an existing branch, **Start the build** uses the worktree that already holds it, even outside
-  the workspace. If the branch or worktree changed since your last check, Kiln asks before going on.
-
-- **Start the build** makes the branch and worktree of every repository the phase plan names, from
-  the base branches you chose, instead of adding each one just before its first phase. If one can't
-  be set up, or Kiln stops partway, Kiln says why, and the next press makes only what's missing. A
-  branch someone else made under that name meanwhile is left alone.
 - One start page with **Plan**, **Models** and **Settings** tabs replaces Documents found, the
   requirements plan and the review screens, and the run's page keeps the same three tabs. At a
   review a fourth, **Review**, holds the review and your feedback. Settings that can't change any
@@ -173,9 +208,9 @@ section to the new version.
 
 ### Fixed
 
-- When you start on an existing branch and one of the plan's repositories no longer has it, Kiln
-  makes it there from the base branch, even if an earlier PRD used the same name. It used to refuse
-  the start.
+- Reading an Antigravity CLI account's plan now works on Linux and other setups where `agy` keeps
+  its sign-in token in a file instead of a system keyring, so the account no longer stays at
+  **Plan unknown**.
 - A long message you sent, such as a review reply pasted as feedback, no longer stretches the page. It
   scrolls in its own box, with all of its text there, and what your feedback changed still shows in
   full.
@@ -183,17 +218,12 @@ section to the new version.
   no longer stops before its audits with "Path escapes assigned repository or is not a regular
   file". Kiln records the link itself and never follows it. A run already stopped there carries on
   with **Check again** once it is on this version.
-- Starting two phases together no longer stops one because Git is still creating the
-  other phase's worktree.
-- Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
-  while checking where the new phase belongs.
 - **Update Kiln** waits until the page can tell you which builds will keep running.
 - The terminal and `kiln status` name a requirements stage by its number, such as "stage 2", and no
   longer by the key Kiln saves it under.
 - A pause set for the end of a phase takes hold there even when the next step can't start: a phase
   whose repository Kiln can't add, a plan or GitHub it can't read, an audit it can't get ready, or
   an item for you before the final pull request.
-- **Pause** can be chosen while one phase still runs beside a stop of the whole run.
 - Claude Code's own notice that a usage limit is reached, or that its API failed, no longer takes the
   place of what Claude last said.
 - A pause that is set takes hold even when a pull request that is already open would complete the
@@ -237,8 +267,6 @@ section to the new version.
 - A home screen page whose Kiln has stopped answering says so within 15 seconds, instead of showing
   its runs as working with their times going up. A page that has lost its Kiln no longer names a
   step, a pause or an exit as still under way.
-- With **In parallel** chosen and one phase in progress, `kiln status` no longer says that phase is
-  being implemented after Kiln has stopped.
 - When Kiln can't save an instruction you give it, such as on a full disk, the run's page and
   `kiln status` now say that Kiln has to be started again, once the step it is on ends. The page used
   to go on showing that step as working.
@@ -306,7 +334,6 @@ section to the new version.
   while it is running for the PRD, and the command says when it has to be.
 - A finished run that is working again lets you change the models of what is still to run, and the
   Accounts card shows the account the next work uses.
-- Two phases that start at the same moment on one account both start. One of them sometimes never did.
 - A question from the session that prepares a phase's prerequisites is shown on its card.
 - When Kiln itself found the problem, the stop's terminal command always starts a session that is told
   of it, where some reopened a conversation that knew nothing of it.
@@ -325,9 +352,6 @@ section to the new version.
   them as an item to settle, and **Check Preflight again** reported it again. The preflight is now
   told which repositories Kiln sets up before which phase, and which phase will stop on one Kiln
   can't find.
-- After a Start that set up only some of the plan's repositories, you can still tell Kiln where another
-  one is. The folder field and **Check again** were greyed out. A folder on this computer that Kiln
-  can't read no longer hides what the other repositories need.
 
 ## [1.7.1] - 2026-12-21
 
