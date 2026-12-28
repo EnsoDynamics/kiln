@@ -70,6 +70,9 @@ section to the new version.
   change was saved, but nothing on the page said so.
 - Antigravity CLI sessions no longer end at launch with "Auto mode is not available" on Linux
   computers that block unprivileged user namespaces, as Ubuntu 24.04 does by default.
+- Antigravity CLI no longer shows as not ready with "Kiln couldn't read the skills Antigravity CLI
+  loads" before a run starts, or after a worktree is removed. Kiln was looking in a worktree that
+  wasn't there, so **Refresh** couldn't clear it.
 - Work on Antigravity CLI that stops with "Individual quota reached" now waits for the limit and
   resumes by itself, as it does on the other agents. Antigravity can refuse work while its usage
   report still shows a little left, so Kiln took the stop for unfinished work and asked you to

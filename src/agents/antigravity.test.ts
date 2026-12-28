@@ -270,6 +270,20 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
     expect(info.sandboxProblem).toBeUndefined();
   });
 
+  it("ends a refresh queued behind another when Kiln closes, rather than asking again without end", async () => {
+    const agy = standIn({});
+    const info = new AgentInfo({ agentId: "antigravity", executable: { claude: "claude", antigravity: agy.executable }, cwd: tmpdir(), claudeCwd: tmpdir(), env: process.env });
+    infos.push(info);
+    const running = info.refresh();
+    let asked = 0;
+    // Asking without end would never let the event loop run, so the test's own limit couldn't stop it: the throw does.
+    const queued = info.refresh(() => { if (++asked > 5) throw new Error("asked again without end"); return [tmpdir(), "/another/folder"]; });
+    info.close();
+    await running;
+    await queued;
+    expect(asked).toBeLessThanOrEqual(2);
+  });
+
   it("explains how to fix strict tool permissions", async () => {
     expect((await blockers({ config: command("config", { config: { toolPermission: "strict" } }) })).blockers).toEqual([STRICT_TOOL_PERMISSION]);
   });

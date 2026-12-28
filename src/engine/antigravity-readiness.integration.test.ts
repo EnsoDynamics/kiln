@@ -2,7 +2,7 @@
 // check holds Start where Antigravity does work, with what is wrong and how to fix it, keeps Start
 // with a warning where it is only a fallback, as for the other agents, and a saved choice the
 // account no longer offers stays in view. Real engine, real Git, the stand-in `agy`; no session runs.
-import { rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 import { METHOD_ENTRY_SKILL, METHOD_SKILLS } from "../agents/codex-metadata.js";
 import { antigravityHarness } from "../test-support/antigravity-engine.js";
@@ -72,4 +72,30 @@ it("keeps a saved family the account no longer offers in view, and holds Start u
   expect(buildSnapshot(engine).settings.models.audits).toMatchObject({ choice: { agent: "Antigravity CLI", modelName: "Gemini Carbon", effort: "high" }, choices: [{ slot: 0, choice: { modelName: "Gemini Carbon" }, standing: "skipped", why }] });
   expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: false, status: 409, reason: `The audits run on Antigravity CLI · Gemini Carbon · high from Model defaults (Audits row): ${why} Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan.` });
   expect(engine.record.startedAt).toBeUndefined();
+});
+
+it("finds the skills in the repository while the run's worktree isn't there, before Start makes it or once it is removed, when the plan read checks Antigravity CLI as a fallback", async () => {
+  const made = await antigravityHarness([], {}, { sourceBrief: "# Count boxes\n", folder: "count-boxes", choose: false });
+  h = made.h; const engine = made.engine;
+  writeSettings(h.env, { mode: "recommended", fallback: { use: "threshold" }, rows: Object.fromEntries(["requirements", "refining_design", ...ROWS].map(row => [row, { first: OPUS, fallbacks: [NEON] }])) });
+  engine.modelChoicesChanged();
+  await engine.refreshAgents();
+  await engine.refreshBilling();
+  await engine.refreshRequirementsPlan({ force: true });
+  expect(existsSync(engine.worktreePath)).toBe(false);
+  expect(engine.readers.antigravity.state.blockers).toEqual([]);
+  /** Presses Refresh and gives the folders it read the skills in, having found them there. */
+  const refreshedIn = async () => {
+    const before = made.agy.runs().length;
+    await engine.refreshAgents();
+    expect(engine.readers.antigravity.state).toMatchObject({ blockers: [], entrySkill: true });
+    expect(buildSnapshot(engine).settings.models.fallback.warning).toBeUndefined();
+    return made.agy.runs().slice(before).filter(run => run.args[1] === "/skills").map(run => run.cwd);
+  };
+  expect(await refreshedIn()).toEqual([h.repository]);
+  // Each read looks again, so a worktree is read while it is there and never once it is gone.
+  mkdirSync(engine.worktreePath, { recursive: true });
+  expect(await refreshedIn()).toEqual([engine.worktreePath]);
+  rmSync(engine.worktreePath, { recursive: true });
+  expect(await refreshedIn()).toEqual([h.repository]);
 });

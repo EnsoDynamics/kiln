@@ -226,14 +226,15 @@ export class AgentInfo {
     await pending;
     return this.state.models?.filter(item => item.cursor?.model === group) ?? [];
   }
-  private contexts: string[];
+  /** The folders skills are read in, asked for at each read, since a worktree can be made or removed between two. */
+  private contexts: () => string[];
   private readonly abort = new AbortController();
   private offClaude;
   private lastClaudeAccount: AccountView | undefined;
   /** The Claude Code reading last noted as an attempt. */
   private notedClaude: AccountView | undefined;
   constructor(private options: { agentId: AgentId; cursorChoices?: import("../models/cursor-choice.js").CursorChoice[]; savedCursorChoices?: () => import("../models/cursor-choice.js").CursorChoice[]; generation?: number; claude?: ClaudeInfoSource; executable: { claude: string; codex?: string; cursor?: string; antigravity?: string }; cwd: string; claudeCwd: string; env: NodeJS.ProcessEnv }) {
-    this.contexts = [options.cwd];
+    this.contexts = () => [options.cwd];
     this.state = { agentId: options.agentId, generation: options.generation ?? 0, pending: true, blockers: [] };
     this.ownClaude = !options.claude;
     this.claude = options.claude ?? new ClaudeInfo({ claude: options.executable.claude, cwd: options.claudeCwd, env: options.env });
@@ -253,18 +254,24 @@ export class AgentInfo {
     if (this.state.agentId !== "claude_code") return this.refresh();
     // The optional build-preflight skill is read too: a planned Preflight row on a finished run's Continue offer needs it.
     const state = this.state;
-    const [, skills] = await Promise.all([this.refreshClaudeModels(), Promise.all(this.contexts.map(cwd => readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal })))]);
+    const [, skills] = await Promise.all([this.refreshClaudeModels(), Promise.all([...new Set(this.contexts())].map(cwd => readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal })))]);
     if (state !== this.state || this.abort.signal.aborted) return;
     state.auditSkills = auditSkills(skills.map(result => result.ok ? result.skills : []));
     state.entrySkill = entrySkill(skills.map(result => result.ok ? result.skills : undefined));
     state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(result => result.ok && listsOneSkill(result.skills, "build-preflight")) };
     this.changed();
   }
-  refresh(directories = this.contexts): Promise<void> {
-    const cwds = [...new Set(directories)];
+  /** Reads everything again; `directories` are the folders this read and later ones check skills in, else the last given. */
+  refresh(directories?: () => string[]): Promise<void> {
+    // Once closed nothing is read again, a refresh queued behind the last read included.
+    if (this.abort.signal.aborted) return Promise.resolve();
+    const contexts = directories ?? this.contexts;
+    const cwds = [...new Set(contexts())];
     const contextKey = JSON.stringify(cwds);
-    if (this.reading) return this.readingContexts === contextKey ? this.reading : this.reading.then(() => this.refresh(cwds));
-    this.contexts = cwds;
+    if (this.reading && this.readingContexts !== contextKey) return this.reading.then(() => this.refresh(directories));
+    // A read that joins one of the same folders still sets where later ones look: these can name other folders by then.
+    this.contexts = contexts;
+    if (this.reading) return this.reading;
     this.readingContexts = contextKey;
     const state = this.state;
     const previous = state.account;
@@ -446,7 +453,7 @@ export class AgentInfo {
     const [auth, , skills, versionBlocker] = await Promise.all([
       readAuthStatus({ claude: this.options.executable.claude, cwd, env, signal }).then(auth => { authObservedAt = new Date().toISOString(); return auth; }),
       this.claude.refreshModels?.(),
-      Promise.all([...new Set([cwd, ...this.contexts])].map(async directory => ({ directory, result: await readLaunchCatalogue({ claude: this.options.executable.claude, cwd: directory, env, signal }) }))),
+      Promise.all([...new Set([cwd, ...this.contexts()])].map(async directory => ({ directory, result: await readLaunchCatalogue({ claude: this.options.executable.claude, cwd: directory, env, signal }) }))),
       claudeVersionBlocker(this.options.executable.claude, cwd, env, signal),
     ]);
     // A switch to another agent before or during this read leaves that agent's catalogue and account alone.

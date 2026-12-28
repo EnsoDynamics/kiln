@@ -6196,10 +6196,16 @@ export class Engine {
     }
   }
 
-  /** The folders an agent's readiness is read in for an activity: where its session starts and its worktrees. */
-  private agentFolders(key: string | undefined): string[] {
+  /**
+   * The folders an agent's readiness is read in for an activity: where its session starts and its
+   * worktrees. One that isn't there when a read begins, as before Start makes it or once it is
+   * removed, is read in its repository's main checkout: Antigravity CLI lists its skills from inside
+   * the folder, so it can't be asked in a missing one.
+   */
+  private agentFolders(key: string | undefined): () => string[] {
     const place = this.placeOf(key);
-    return [place.folder, ...place.given.map(entry => expandHome(entry.worktreePath))];
+    const folders = [{ folder: place.folder, mainCheckout: this.paths.mainCheckoutPath }, ...place.given.map(entry => ({ folder: expandHome(entry.worktreePath), mainCheckout: expandHome(entry.mainCheckoutPath) }))];
+    return () => folders.map(({ folder, mainCheckout }) => existsSync(folder) ? folder : mainCheckout);
   }
 
   /** The folder the PRD's repositories sit in. */
@@ -21527,7 +21533,8 @@ export class Engine {
     if (session.workingDirectory === undefined || !this.isUnderway || this.record.completedAt) return false;
     const recorded = comparable(realPathOfNearestAncestor(resolve(expandHome(session.workingDirectory))));
     const own = Object.entries(this.record.phases).find(([, facts]) => facts.sessionIds.includes(session.sessionId))?.[0];
-    const current = [this.sessionFolder, ...this.setUpRepositories.map(entry => expandHome(entry.worktreePath)), ...this.agentFolders(own)].map(path => comparable(realPathOfNearestAncestor(resolve(path))));
+    const place = this.placeOf(own);
+    const current = [this.sessionFolder, place.folder, ...[...this.setUpRepositories, ...place.given].map(entry => expandHome(entry.worktreePath))].map(path => comparable(realPathOfNearestAncestor(resolve(path))));
     return !current.includes(recorded);
   }
 

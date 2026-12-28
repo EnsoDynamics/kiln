@@ -341,7 +341,7 @@ async function inspect(options: HomePlanOptions, executable: Record<AgentId, str
 /** One agent's usage, read for this read: the threshold policy decides on it (AC-ROUTE-01). */
 async function usageOf(options: HomePlanOptions, infos: Map<AgentId, AgentInfo>, agentId: AgentId, inspection: Inspection): Promise<AgentAccount | undefined> {
   if (agentId === "cursor") return inspection.cursorUsage && cursorAccountOf(inspection.cursorUsage);
-  if (agentId === "codex") { await infos.get("codex")!.refresh([options.repository]); return infos.get("codex")!.state.account; }
+  if (agentId === "codex") { await infos.get("codex")!.refresh(() => [options.repository]); return infos.get("codex")!.state.account; }
   if (agentId === "antigravity") return infos.get("antigravity")!.state.account;
   const account = await readAccount({ claude: options.tools.claude, cwd: options.homeState, env: inspection.launchEnv, signal: options.signal, usageTimeoutMs: 5_000 });
   return { ...account, agentId: "claude_code" };
