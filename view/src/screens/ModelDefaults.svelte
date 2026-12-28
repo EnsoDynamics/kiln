@@ -3,8 +3,8 @@
   // AC-DEFAULTS-01): the models every PRD without choices of its own uses, in the Models tab's table,
   // each change saved as it is made; every account in full with its place among the choices; and
   // Restore Kiln's defaults. The page says in one line whether the PRD it was opened from follows
-  // them. Its way back leads to that PRD's Models tab. A file that can't be read gives way to its
-  // reason and the one write it allows.
+  // them, and after each change that it was saved (AC-VIEW-08). Its way back leads to that PRD's
+  // Models tab. A file that can't be read gives way to its reason and the one write it allows.
   import type { SettingsChange } from "../../../src/models/settings-change.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AccountsCard from "../components/AccountsCard.svelte";
@@ -15,6 +15,7 @@
   import { modelDefaultsSaves } from "../lib/model-defaults-saves.js";
   import { modelCatalogKey } from "../lib/models.js";
   import { tabPath } from "../lib/router.svelte.js";
+  import { defaultsLine } from "../lib/tab-line.js";
   import { viewContext } from "../lib/view-context.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
@@ -24,6 +25,8 @@
   let unreadable = $state<{ reason: string; canRestore: boolean } | undefined>(undefined);
   let problem = $state<string | undefined>(undefined);
   let notice = $state<string | undefined>(undefined);
+  /** The last change was saved: said until the next one (Kiln Accounts and Usage AC-VIEW-08). */
+  let justSaved = $state(false);
   let confirming = $state(false);
   let restoring = $state(false);
   let mounted = true;
@@ -32,7 +35,7 @@
   function read(answer: ModelDefaultsAnswer) {
     if (!mounted) return;
     if (answer.ok) { shown = answer; unreadable = undefined; problem = undefined; }
-    else if (answer.unreadable) { shown = undefined; unreadable = { reason: answer.reason, canRestore: answer.canRestore }; problem = undefined; }
+    else if (answer.unreadable) { shown = undefined; justSaved = false; unreadable = { reason: answer.reason, canRestore: answer.canRestore }; problem = undefined; }
     else problem = answer.reason;
   }
   const reread = async () => read(await modelDefaults(config, "every_prd"));
@@ -47,10 +50,10 @@
   });
 
   async function save(change: SettingsChange) {
-    notice = undefined;
+    notice = undefined; justSaved = false;
     const answer = await saveModelDefaults(config, "every_prd", change);
     if (answer.ok || answer.unreadable) read(answer);
-    if (answer.ok) notice = answer.notice;
+    if (answer.ok) { notice = answer.notice; justSaved = true; }
     return answer.ok ? { ok: true as const } : { ok: false as const, reason: answer.reason };
   }
   async function restore() {
@@ -62,6 +65,7 @@
 
   const own = $derived(snapshot.settings.models.source === "prd");
   const prd = $derived(snapshot.feature.name);
+  const line = $derived(defaultsLine(prd, { own, justSaved }));
   const table = $derived(shown?.table);
   // A provider is marked against its percentage only while one is used (Kiln Accounts and Usage AC-VIEW-05).
   const thresholds = $derived(table?.mode === "recommended" && table.use === "threshold" ? Object.fromEntries(table.marks.map(mark => [mark.agentId, mark.percent])) : undefined);
@@ -73,7 +77,7 @@
   <section class="card" aria-label="Model defaults" data-model-defaults>
     <fieldset disabled={!connected || restoring}>
       <div class="scope">
-        <span class="line" role="status" data-scope-line>Every PRD without choices of its own uses these, from the next thing it starts. {own ? `${prd} has choices of its own and keeps them.` : `${prd} is one of them.`} A change saves right away.</span>
+        <span class="line" role="status" data-scope-line>{#if line.done}<span class="done"><Icon name="check" size={14} strokeWidth={2} /></span>{/if}<span class="words">{line.text}</span></span>
         <button type="button" class="linkbtn" aria-expanded={confirming} disabled={!shown && !unreadable?.canRestore} onclick={() => (confirming = !confirming)}>Restore Kiln’s defaults</button>
       </div>
       {#if confirming}
@@ -100,7 +104,9 @@
   .card { padding: 4px 24px 20px; }
   fieldset { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .scope { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 20px; min-height: 44px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-  .line { flex: 1 1 320px; min-width: 0; padding: 8px 0; line-height: 1.45; }
+  .line { display: flex; align-items: center; gap: 8px; flex: 1 1 320px; min-width: 0; padding: 8px 0; line-height: 1.45; }
+  .words { min-width: 0; overflow-wrap: anywhere; }
+  .done { display: inline-flex; flex: none; color: var(--green); }
   .linkbtn { min-height: 40px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13.5px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .linkbtn:hover:not(:disabled) { color: var(--text); }
   .linkbtn:disabled { opacity: 0.4; cursor: not-allowed; }

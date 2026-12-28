@@ -46,6 +46,8 @@ const cursorQuiet = ({ engine }: Harness) => waitFor(() => !engine.readers.curso
 const field = `document.querySelector('[data-mark="claude_code"] input')`;
 const note = (page: BrowserPage, scope: string, provider: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(`${scope} [data-value="${provider}"] small`)})?.textContent.trim() ?? ""`);
 const noted = (scope: string, provider: string, text: string) => `document.querySelector(${JSON.stringify(`${scope} [data-value="${provider}"] small`)})?.textContent.trim() === ${JSON.stringify(text)}`;
+/** Whether the page's line has the green check and says the last change was saved, and where. */
+const savedLine = (standing: string) => `(() => { const line = document.querySelector("[data-scope-line]"); return !!line.querySelector("svg") && line.innerText.trim() === ${JSON.stringify(`Saved as your defaults. Every PRD without choices of its own uses them from the next thing it starts. ${standing}`)}; })()`;
 const PRESET = "claude-opus-4-8[context=300k,fast=false]";
 const PRESET_1M = "claude-opus-4-8[context=1m,fast=false]";
 
@@ -64,12 +66,44 @@ it("shows the person's defaults and nothing about one PRD, and saves the one mod
   await pick(page, ONE, "high");
   await waitFor(() => one().effort === "high");
   expect(json(defaults)).toEqual({ schemaVersion: 6, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" } });
+  await page.waitFor(savedLine("Customer returns has choices of its own and keeps them."));
   await pick(page, ONE, "sonnet");
   await waitFor(() => one().family === "sonnet");
   await pick(page, ONE, "codex");
   await waitFor(() => one().agentId === "codex");
   expect(json(defaults)).toMatchObject({ mode: "one_model", oneModel: { agentId: "codex", family: "sol" } });
   expect(readFileSync(own, "utf8")).toBe(ownFile);
+  expect(page.problems).toEqual([]);
+});
+
+it("says each change was saved and where, a percentage and when a fallback is used included, until the next one, and never for one that was refused (AC-VIEW-08)", async () => {
+  const { page, defaults, json } = await opened(h => { installCodex(h); writeSettings(h.env, { fallback: { use: "threshold" } }); });
+  const unsaved = `(() => { const line = document.querySelector("[data-scope-line]"); return !line.querySelector("svg") && line.innerText.trim() === "Every PRD without choices of its own uses these, from the next thing it starts. Customer returns is one of them. A change saves right away."; })()`;
+  const saved = savedLine("Customer returns is one of them.");
+  expect(await page.evaluate<boolean>(unsaved)).toBe(true);
+  await typeMark(page, "codex", "90", "leave");
+  await page.waitFor(saved);
+  expect(json(defaults).fallback.thresholds.codex).toBe(90);
+  // It stays while the page reads the defaults again, as it does after every save.
+  const reads = `performance.getEntriesByType("resource").filter(one => one.name.includes("/api/model-defaults?view=")).length`;
+  const before = await page.evaluate<number>(reads);
+  await refresh(page);
+  await page.waitFor(`${reads} > ${before}`);
+  expect(await page.evaluate<boolean>(saved)).toBe(true);
+
+  // The next change ends it until that one is saved, and a refused one doesn't bring it back.
+  await gate(page, { hold: true });
+  await pick(page, FALLBACK, "everything");
+  await held(page, 1);
+  await page.waitFor(unsaved);
+  await release(page);
+  await page.waitFor(saved);
+  expect(json(defaults).fallback.use).toBe("everything");
+  await gate(page, { hold: false, refuse: "Kiln could not write your defaults." });
+  await press(page, `${FALLBACK} [data-value="never"]`);
+  await page.waitFor(`document.querySelector("[data-model-defaults] [role=alert]")?.textContent === "Kiln could not write your defaults."`);
+  expect(await page.evaluate<boolean>(unsaved)).toBe(true);
+  expect(json(defaults).fallback.use).toBe("everything");
   expect(page.problems).toEqual([]);
 });
 
@@ -169,12 +203,14 @@ it("gives way to the reason when Model defaults can't be read, with Restore as i
   expect(json(defaults)).toEqual({ schemaVersion: 6 });
   await page.waitFor(`document.querySelector("[data-model-defaults] .notice") !== null && document.querySelectorAll("[data-row]").length === 8`);
   expect(await words(page, "[data-model-defaults] .notice")).toBe("Kiln's defaults are restored, and the fallback is now off.");
+  await page.waitFor(savedLine("Customer returns is one of them."));
   expect(await inForce(page, FALLBACK)).toBe("never");
 
   // A file a newer Kiln wrote is never written over.
   writeFileSync(defaults, JSON.stringify({ schemaVersion: 99 }));
   await page.waitFor(`document.querySelector("[data-unreadable]") !== null`);
   expect(await words(page, "[data-unreadable]")).toMatch(/update Kiln/i);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-scope-line] svg") === null`)).toBe(true);
   expect(await page.evaluate<boolean>(`[...document.querySelectorAll("[data-model-defaults] button")].every(one => one.matches(":disabled"))`)).toBe(true);
   // The browser logs each read of an unreadable file, which the route answers 409; nothing else went wrong.
   expect(page.problems.filter(problem => !/status of 409 \(Conflict\)/.test(problem))).toEqual([]);

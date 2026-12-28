@@ -66,6 +66,8 @@ section to the new version.
 - After a Start that set up only some of the plan's repositories, you can still tell Kiln where another
   one is. The folder field and **Check again** were greyed out. A folder on this computer that Kiln
   can't read no longer hides what the other repositories need.
+- **Model defaults** says each change was saved, with a check mark, as it did before 1.8.0. The
+  change was saved, but nothing on the page said so.
 - Antigravity CLI sessions no longer end at launch with "Auto mode is not available" on Linux
   computers that block unprivileged user namespaces, as Ubuntu 24.04 does by default.
 - Work on Antigravity CLI that stops with "Individual quota reached" now waits for the limit and
