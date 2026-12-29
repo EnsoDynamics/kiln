@@ -6,6 +6,7 @@ import type { AgentAccount } from "../agents/metadata.js";
 import { creditWords } from "../agents/usage-figures.js";
 import type { ModelEntry } from "../account/model-list.js";
 import type { BillingCard } from "../billing/cards.js";
+import { codexPlanName } from "../billing/codex.js";
 import { CURSOR_OTHER_LABEL, countedFor, recordedLimit } from "../models/counted-limits.js";
 import { installRemedy, signInRemedy } from "./activity-models.js";
 import { shownPercent } from "../agents/antigravity-models.js";
@@ -258,7 +259,8 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
   const identity = separatePayer ?? (payer ? card?.reading?.route === "metered" && card.reading.orgId ? `Organization ${card.reading.orgId}` : card?.identity : signedIn ? reading?.email ?? unreadSignIn : undefined);
   // Its plan reads as unknown too when the plan read gave none: Model defaults' entry has no billing line to say so.
   const unreadPlan = agentId === "antigravity" && !!reading && reading.status !== "unread" ? ANTIGRAVITY_PLAN_UNKNOWN : undefined;
-  const plan = separatePayer ?? (payer ? card?.plan : signedIn ? reading?.plan ?? unreadPlan : undefined);
+  const reportedPlan = agentId === "codex" && reading?.plan ? codexPlanName(reading.plan) : reading?.plan;
+  const plan = separatePayer ?? (payer ? card?.plan : signedIn ? reportedPlan ?? unreadPlan : undefined);
   const billingLine = billingLineOf(agentId, signedIn ? reading : undefined, card);
   const billingSummary = !payer && plan && billingLine && reading ? billingSummaryOf(agentId, reading) : undefined;
   // A failed attempt has its own line; any other reason the limits read Unknown is told here.

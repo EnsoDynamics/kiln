@@ -15,6 +15,7 @@ section to the new version.
 ### Highlights
 
 - See usage, billing and fallback thresholds for every agent in the run at a glance.
+- Codex works with a ChatGPT Business (formerly Team) login.
 - A PRD whose plan spans several repositories lets you choose each one's base branch before the
   build starts, and says everything any of them still needs, all at once.
 - When Antigravity reaches its usage limit, Kiln says so and resumes the work by itself once the
@@ -25,6 +26,9 @@ section to the new version.
 
 ### Added
 
+- Kiln runs Codex on a ChatGPT Business (formerly Team) workspace seat, including one that pays with
+  workspace credits. It used to accept only personal Plus and Pro plans. ChatGPT Enterprise and Edu
+  still aren't supported, and the message now says which plans are.
 - At the final review or before starting from finished documents, Settings lists every repository
   the phase plan names. Choose the branch each one starts from and its pull request merges into. The
   card beside **Start the build** says in one line where they stand, such as "3 from develop, 1 from

@@ -2,6 +2,7 @@
 // Cards"): what the page and `kiln status` say about how that account is billed. The cards are
 // put together in the snapshot from the readings Kiln already takes for each activity's choices.
 import type { AgentId } from "../state/records.js";
+import { codexPlanName } from "./codex.js";
 import type { BillingSummary } from "./inspection.js";
 import type { ReviewedCharge } from "./spending.js";
 
@@ -49,7 +50,7 @@ export function cardReading(next: BillingSummary & { readingId?: string; canAppr
 
 /** How a billing reading is headed: the account, its plan and how it is billed. */
 export function billingHeading(s: BillingSummary): Pick<BillingCard, "title" | "identity" | "organization" | "plan" | "line" | "settingsUrl"> {
-  if (s.agentId === "codex") return { title: "ChatGPT account", identity: s.email ?? "Account identity unavailable", plan: s.plan ?? "Plan unavailable", line: "Billing follows your ChatGPT account settings.", settingsUrl: "https://chatgpt.com/codex/settings/usage" };
+  if (s.agentId === "codex") return { title: "ChatGPT account", identity: s.email ?? "Account identity unavailable", plan: s.plan ? codexPlanName(s.plan) : "Plan unavailable", line: "Billing follows your ChatGPT account settings.", settingsUrl: "https://chatgpt.com/codex/settings/usage" };
   // A Gemini API key or a Google Cloud project is headed by who bills, with Google's own page for that billing (Kiln Antigravity CLI AC-BILL-02).
   if (s.agentId === "antigravity" && s.route === "metered") return { title: s.provider ?? "Antigravity billing", identity: s.accountId ?? (s.provider === "Gemini API" ? "Gemini API key" : "Payer identity unavailable"),
     line: "Charged separately from a subscription. Google's billing settings apply.", settingsUrl: s.provider === "Gemini API" ? "https://aistudio.google.com/usage" : "https://console.cloud.google.com/billing" };

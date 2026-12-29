@@ -376,8 +376,8 @@ it("launches again after Codex's check got no answer, its server couldn't start 
   expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
   await h.engine.settled();
   // Nor does a billing hold, which ends with the launch it let through.
-  fixture.set({ ...ready, planType: "team" });
-  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed", effects: { session: "not_started" } });
+  fixture.set({ ...ready, planType: "enterprise" });
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed", reason: expect.stringContaining("ChatGPT Plus, Pro or Business (formerly Team)"), effects: { session: "not_started" } });
   await h.engine.settled();
   expect(h.engine.record.billing!.hold).toMatchObject({ phaseKey: "1", action: "resume" });
   fixture.set(ready);

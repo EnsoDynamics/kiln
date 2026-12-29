@@ -168,7 +168,7 @@ it("keeps launched billing separate from the next account in Details and freezes
       await page.waitFor(`${details}.includes('Billing at the last launch')`);
       expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("next@example.test · pro");
       const shown = await page.evaluate<string>(details);
-      for (const expected of ["Billing at the last launch", "ChatGPT account, business, launch@example.test, account launch-workspace", "Account ID", "next-workspace"]) expect(shown).toContain(expected);
+      for (const expected of ["Billing at the last launch", "ChatGPT account, Enterprise, launch@example.test, account launch-workspace", "Account ID", "next-workspace"]) expect(shown).toContain(expected);
       expect(shown).toMatch(/Workspace credits at the last launch \[codex\]\s*50 · workspace account launch-workspace/);
       // The next reading has no credits of its own: the launch's are never shown as the next account's.
       expect(shown).not.toMatch(/Workspace credits \[codex\]/);
@@ -182,7 +182,7 @@ it("keeps launched billing separate from the next account in Details and freezes
       fixture.send("snapshot", entryOf(creditOnly));
       await page.waitFor(`/Workspace credits \\[codex\\]\\s*75 ·/.test(${details})`);
       expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("launch@example.test · pro");
-      expect(await page.evaluate<string>(details)).toContain("ChatGPT account, business");
+      expect(await page.evaluate<string>(details)).toContain("ChatGPT account, Enterprise");
       // The launch's own credits stay beside the next reading's.
       expect(await page.evaluate<string>(details)).toMatch(/Workspace credits at the last launch \[codex\]\s*50 ·/);
       fixture.send("snapshot", snapshot);

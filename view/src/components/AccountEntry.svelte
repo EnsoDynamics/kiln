@@ -11,6 +11,7 @@
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { creditWords } from "../../../src/agents/usage-figures.js";
   import { billingHeading } from "../../../src/billing/cards.js";
+  import { codexPlanName } from "../../../src/billing/codex.js";
   import { ACCOUNT_OF, alwaysApproveOf, closenessWords, failedLine, fallsLine, handedOverLine, headlineLine, identityLine, thresholdCaption, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
   import { clockTime } from "../lib/time.js";
   import { fallsBackWords } from "../../../src/models/thresholds.js";
@@ -138,7 +139,7 @@
           {#if launched && billing?.reading?.route === "metered" && !separate}<span class="fact"><span>Approval</span><span class="v">{billing.reading.approved ? "Billing approved for this PRD execution." : "Approval needed before AI work can start."}</span></span>{/if}
           {#if history}
             {@const heading = billingHeading(history)}
-            <span class="fact" data-last-launch><span>{connected ? "Billing at the last launch" : "Last known billing at the last launch"}</span><span class="v">{[heading.title, history.plan, history.email, history.orgId ? `organization ${history.orgId}` : undefined, history.accountId ? `account ${history.accountId}` : undefined].filter(Boolean).join(", ")}, read {clockTime(history.observedAt, nowDate, { afterWord: true })}. Settings are checked before the next launch.</span></span>
+            <span class="fact" data-last-launch><span>{connected ? "Billing at the last launch" : "Last known billing at the last launch"}</span><span class="v">{[heading.title, history.agentId === "codex" && history.plan ? codexPlanName(history.plan) : history.plan, history.email, history.orgId ? `organization ${history.orgId}` : undefined, history.accountId ? `account ${history.accountId}` : undefined].filter(Boolean).join(", ")}, read {clockTime(history.observedAt, nowDate, { afterWord: true })}. Settings are checked before the next launch.</span></span>
             {#each history.credits ?? [] as credit (credit.bucketId)}
               <span class="fact"><span>{connected ? "Workspace credits at the last launch" : "Last known workspace credits at the last launch"} [{credit.bucketId}]</span><span class="v">{credit.balance !== undefined ? creditWords(credit.balance) : (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId}</span></span>
             {/each}

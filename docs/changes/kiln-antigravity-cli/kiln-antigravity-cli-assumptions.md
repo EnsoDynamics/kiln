@@ -133,7 +133,7 @@ Plans without Neon (Free, Google AI Plus and a standard Pro trial) have no Carbo
 
 **Basis**: The owner wants Gemini used through a plan already paid for, 2026-12-16: "We're adding in support for Anti Gravity primarily so that you can use the Gemini models where the economics are in favor of you using it through that subscription." The owner's own is a personal Google AI plan.
 
-Kiln refuses managed seats on every agent today: Claude Code runs only on personal Pro and Max plans, Codex only on personal Plus and Pro, and Cursor CLI turns team seats away as not qualified. Nobody on the project has a Google work account to test with. Leaving them out spends nothing, and adding them later changes nothing for personal plans.
+Kiln refuses most managed seats today: Claude Code runs only on personal Pro and Max plans, Codex on personal Plus and Pro and, since 2026-12-29, ChatGPT Business, and Cursor CLI turns team seats away as not qualified. Nobody on the project has a Google work account to test with. Leaving them out spends nothing, and adding them later changes nothing for personal plans.
 
 **Researched**: 2026-12-16; reframed from letting a work account's organization pay without asking. Tried: the owner's messages; Kiln's billing code; Google's plans and billing guide bundled with `agy`; the Claude Code, Codex and Cursor CLI requirements.
 

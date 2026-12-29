@@ -50,7 +50,8 @@ const routes: { row: RegExp; decide: () => Promise<boolean> | boolean }[] = [
   { row: /^Claude Code, Bedrock, Vertex, Foundry, other cloud provider or unidentified API organization$/, decide: () => accepted(summary({ agentId: "claude_code", route: "metered", provider: "Amazon Bedrock" })) || accepted(summary({ agentId: "claude_code", route: "metered", plan: "Anthropic API", provider: "Anthropic API" })) },
   { row: /^Claude Code, Team, Enterprise or other unqualified seat$/, decide: () => accepted(summary({ agentId: "claude_code", route: "subscription", plan: "Team plan" })) },
   { row: /^Codex, personal ChatGPT Plus or Pro$/, decide: () => accepted(summary({ agentId: "codex", route: "subscription", plan: "plus" })) },
-  { row: /^Codex, managed workspace or other unqualified plan$/, decide: () => accepted(summary({ agentId: "codex", route: "subscription", plan: "team" })) },
+  { row: /^Codex, ChatGPT Business \(formerly Team\) workspace$/, decide: () => accepted(summary({ agentId: "codex", route: "subscription", plan: "team" })) },
+  { row: /^Codex, ChatGPT Enterprise, Edu or other unqualified plan$/, decide: () => ["business", "enterprise", "edu"].some(plan => accepted(summary({ agentId: "codex", route: "subscription", plan }))) },
   { row: /^Codex, API-key-only sign-in$/, decide: () => accepted(summary({ agentId: "codex", route: "settings" })) },
 ];
 

@@ -225,6 +225,22 @@ it("resumes a saved Codex thread after restart when both servers cannot read the
   expect(f.calls().filter(call => call.method === "turn/start")).toEqual(turns);
 });
 
+// A credit-only seat with credits to spend is the Business seat most like separate billing (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-01).
+// It has no included allowance, so Codex may say included usage isn't allowed.
+it("starts and resumes on a ChatGPT Business workspace seat with no spending decision", async () => {
+  const usage = { accountId: "proof-account", ordinaryUsageAllowed: false, rateLimitsByLimitId: { codex: { credits: { balance: "50", hasCredits: true, unlimited: false } } } };
+  await setup({ planType: "self_serve_business_usage_based", usage });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  await h.engine.resume({ ...recoveryRequest(h.engine), note: "Carry on." }); await h.engine.settled();
+  expect(h.engine.latestSession("1")?.runs).toHaveLength(2);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(2);
+  expect(h.engine.record.billing?.lastLaunch?.codex).toMatchObject({ route: "subscription", plan: "self_serve_business_usage_based", spending: { permitted: true, charges: [{ required: "subscription", route: "ChatGPT workspace credits" }] } });
+  expect(h.engine.record.billing?.spending?.decisions ?? []).toEqual([]);
+  expect(h.engine.record.billing?.hold).toBeUndefined();
+  expect(buildSnapshot(h.engine).accounts.entries.find(entry => entry.agentId === "codex")?.plan).toBe("Business");
+});
+
 it("permits explicit resume without a confinement audit obligation", async () => {
   await setup(); await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   const session = h.engine.latestSession("1")!;

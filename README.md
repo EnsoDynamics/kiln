@@ -27,7 +27,7 @@ Kiln is optional. Everything it does, a person can do by hand with the same skil
 | Node.js | 22.15 or later |
 | Git | 2.29 or later |
 | [GitHub CLI](https://cli.github.com/) | Signed in to github.com (`gh auth login`). The repository's `origin` must be on GitHub. |
-| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT, or [Grok Build](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Grok Build sessions on Grok Build 2.x (tested with CLI 2.0.15) and on Composer 2.5 only, or Antigravity 1.5.32 or later, signed in (`agy login`); a personal Google account is used without asking |
+| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT on a Plus, Pro or Business (formerly Team) plan, or [Grok Build](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Grok Build sessions on Grok Build 2.x (tested with CLI 2.0.15) and on Composer 2.5 only, or Antigravity 1.5.32 or later, signed in (`agy login`); a personal Google account is used without asking |
 | PowerShell | 7.5.2 or later, for Codex on Windows only |
 | [Enso Method](https://github.com/EnsoDynamics/enso-method#get-started) skills | Installed in that agent |
 | Platform | macOS is validated. Linux and Windows are best effort; please [open an issue](https://github.com/EnsoDynamics/kiln/issues) if something breaks. |
@@ -374,7 +374,7 @@ These checks run before each model-consuming launch or resume, including recover
 
 ### Codex
 
-Kiln shows the reported account email and plan, and **ChatGPT plan.** Billing follows your ChatGPT account settings. Check your [ChatGPT usage and spending settings](https://chatgpt.com/codex/settings/usage). ChatGPT sign-in does not guarantee included-only or zero-extra-cost usage: eligible work may use account or workspace credits under those settings.
+Kiln runs Codex on a personal ChatGPT Plus or Pro plan, or on a seat in a ChatGPT Business (formerly Team) workspace. Kiln shows the reported account email and plan, and **ChatGPT plan.** Billing follows your ChatGPT account settings, or your workspace's, which its owner controls. A Business seat that pays only with workspace credits may report no usage limits. Under **Near a usage limit**, Kiln then passes over Codex as a fallback, because it can't read how much is left. Check your [ChatGPT usage and spending settings](https://chatgpt.com/codex/settings/usage). ChatGPT sign-in does not guarantee included-only or zero-extra-cost usage: eligible work may use account or workspace credits under those settings.
 
 When Codex reports attributable workspace credits, Kiln shows each reported bucket separately, as a balance or availability fact. A balance is not a dollar amount or proof that paid usage or auto-reload is enabled, and it does not mean this run is using credits. Missing, stale or unattributable optional credits add no warning or confirmation and do not prevent Start or Resume. Existing usage gauges and Codex's recovery permission, credit and administrative restrictions still apply. Kiln never buys credits, changes spending preferences or redeems usage resets.
 
