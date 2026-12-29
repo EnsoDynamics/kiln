@@ -12,18 +12,17 @@ section to the new version.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-29
+
 ### Highlights
 
-- See usage, billing and fallback thresholds for every agent in the run at a glance.
-- Codex works with a ChatGPT Business (formerly Team) login, and Grok Build (formerly Cursor) with an
-  individual Pro+ or Ultra plan.
 - A PRD whose plan spans several repositories lets you choose each one's base branch before the
   build starts, and says everything any of them still needs, all at once.
-- When Antigravity reaches its usage limit, Kiln says so and resumes the work by itself once the
-  limit resets.
-- When a phase stops because files are not committed, Kiln names the files.
-- Antigravity works on Linux servers that can't run its sandbox, such as Ubuntu 24.04, with
-  nothing to change on the server.
+- Codex works with a ChatGPT Business (formerly Team) login, and Grok Build (formerly Cursor) with an
+  individual Pro+ or Ultra plan.
+- Antigravity resumes by itself once a usage limit it reached resets, and works on Linux servers that
+  can't run its sandbox, such as Ubuntu 24.04.
+- Accounts shows usage, billing and fallback thresholds for every agent in the run at a glance.
 
 ### Added
 
@@ -51,7 +50,6 @@ section to the new version.
 
 - Accounts shows fallback usage bars immediately. Only unused accounts start collapsed.
 - Kiln now calls Cursor CLI **Grok Build** and Antigravity CLI **Antigravity**. Existing settings and commands still work.
-
 - Changing a saved base branch turns off automatic merging for the PRD and ends early merges
   for that repository. You can give permission again in Settings.
 - If a repository or base branch named in the question for **Merge automatically** changed after the
