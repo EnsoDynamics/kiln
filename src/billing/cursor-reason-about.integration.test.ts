@@ -2,7 +2,7 @@
 // reading says whether its reason is about the whole account, for the account's card, or about
 // the selected model, for the rows of the activities that chose it. Each cause is read from the
 // native-CLI stand-in by `inspectCursor` itself.
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CURSOR_SESSIONS_UNSUPPORTED, inspectCursor, inspectCursorContinuation, readCursorAccount } from "./cursor.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
@@ -22,7 +22,7 @@ describe("a Grok Build reason about the account", () => {
     ["an API key routes Grok Build elsewhere", { CURSOR_API_KEY: "fixture-key" }, /^CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Grok Build through an API connection/],
     ["an API endpoint routes Grok Build elsewhere", { CURSOR_API_ENDPOINT: "https://example.invalid" }, /^CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Grok Build through an API connection/],
     ["an agent host is set", { KILN_CURSOR_FIXTURE_HOST: "fixture-host" }, /uses an agent host/],
-    ["the plan isn't Pro", { KILN_CURSOR_FIXTURE_TIER: "Business" }, /this account's Business plan has not been qualified/],
+    ["Kiln doesn't run on the plan", { KILN_CURSOR_FIXTURE_TIER: "Business" }, /^Kiln runs Grok Build on an individual Pro, Pro\+ or Ultra plan\. This account is on the Business plan\.$/],
     ["the CLI reports no version", { KILN_CURSOR_FIXTURE_NO_VERSION: "1" }, /didn't report its version/],
   ])("is marked about the account when %s, even for a qualified model", async (_, env, reason) => {
     const read = await inspect(env);
@@ -35,6 +35,55 @@ describe("a Grok Build reason about the account", () => {
     const read = await inspect({ CURSOR_API_KEY: "fixture-key" }, "gpt-5.5");
     expect(read.readinessError).toMatch(/^CURSOR_API_KEY/);
     expect(read).not.toHaveProperty("reasonAbout");
+  });
+});
+
+// Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-01: signing in on a supported plan is enough to launch and to resume.
+describe("Grok Build plans", () => {
+  const on = (tier: string, more: NodeJS.ProcessEnv = {}) => ({ ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_TIER: tier, ...more });
+
+  it.each(["Pro", "Pro+", "Ultra"])("launches, resumes and reads usage on an individual %s plan", async plan => {
+    const [launch, resume, reading] = await Promise.all([
+      inspect({ KILN_CURSOR_FIXTURE_TIER: plan }),
+      inspectCursorContinuation(cursor, sandbox.root, on(plan), AbortSignal.timeout(20000)),
+      readCursorAccount(cursor, sandbox.root, on(plan), AbortSignal.timeout(20000)),
+    ]);
+    expect(launch.readinessError).toBeUndefined();
+    expect(launch).toMatchObject({ summary: { route: "subscription", plan }, evidence: { subscription: true, charges: [{ plan, status: "overflow-off" }] } });
+    expect(resume.readinessError).toBeUndefined();
+    expect(resume.summary).toMatchObject({ route: "subscription", plan });
+    expect(reading).toMatchObject({ account: { plan }, usage: { limit: { percent: 97 }, onDemand: { state: "off" } } });
+    expect(reading).not.toHaveProperty("problem");
+  });
+
+  it("launches on an Ultra plan whose usage is weekly, with its usage unknown", async () => {
+    const report = `${sandbox.root}/weekly-usage.json`;
+    writeFileSync(report, JSON.stringify({ status: "ok", plan: "Ultra", period: "weekly", usedPercent: 12, resetsAt: "2026-12-31T00:00:00Z", payAsYouGo: { mode: "disabled" }, partialFailure: null }));
+    const weekly = { KILN_CURSOR_FIXTURE_TIER: "Ultra", KILN_CURSOR_USAGE_REPORT: report };
+    const [launch, reading] = await Promise.all([inspect(weekly), readCursorAccount(cursor, sandbox.root, on("Ultra", weekly), AbortSignal.timeout(20000))]);
+    expect(launch.readinessError).toBeUndefined();
+    expect(reading).toMatchObject({ usageProblem: "Grok Build reported no monthly usage percent for this plan." });
+    expect(reading).not.toHaveProperty("problem");
+    expect(reading).not.toHaveProperty("failed");
+  });
+
+  it("refuses a launch when the plan changes to one Kiln doesn't run on while its usage is read", async () => {
+    const read = await inspect({ KILN_CURSOR_FIXTURE_TIER: "Ultra", KILN_CURSOR_USAGE_SWITCH_TIER: `${sandbox.root}/switched-tier.txt` });
+    expect(read.readinessError).toBe("The effective Grok Build billing route changed. Check the new route before using it.");
+    expect(read.evidence).toBeUndefined();
+  });
+
+  it.each(["Free", "Hobby", "Premium", "Super", "Enterprise"])("refuses to launch or resume on the %s plan, naming the plans that work", async plan => {
+    const reason = `Kiln runs Grok Build on an individual Pro, Pro+ or Ultra plan. This account is on the ${plan} plan.`;
+    const [launch, resume] = await Promise.all([inspect({ KILN_CURSOR_FIXTURE_TIER: plan }), inspectCursorContinuation(cursor, sandbox.root, on(plan), AbortSignal.timeout(20000))]);
+    expect([launch.readinessError, resume.readinessError]).toEqual([reason, reason]);
+  });
+
+  it("refuses to launch or resume on a team's seat, whatever its plan", async () => {
+    const team = { KILN_CURSOR_FIXTURE: "managed" };
+    const [launch, resume] = await Promise.all([inspect({ KILN_CURSOR_FIXTURE_TIER: "Ultra", ...team }), inspectCursorContinuation(cursor, sandbox.root, on("Ultra", team), AbortSignal.timeout(20000))]);
+    expect(launch.readinessError).toMatch(/^Ask the workspace owner/);
+    expect(resume.readinessError).toMatch(/seat has not been qualified/);
   });
 });
 

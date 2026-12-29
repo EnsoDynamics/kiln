@@ -27,7 +27,7 @@ Kiln is optional. Everything it does, a person can do by hand with the same skil
 | Node.js | 22.15 or later |
 | Git | 2.29 or later |
 | [GitHub CLI](https://cli.github.com/) | Signed in to github.com (`gh auth login`). The repository's `origin` must be on GitHub. |
-| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT on a Plus, Pro or Business (formerly Team) plan, or [Grok Build](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Grok Build sessions on Grok Build 2.x (tested with CLI 2.0.15) and on Composer 2.5 only, or Antigravity 1.5.32 or later, signed in (`agy login`); a personal Google account is used without asking |
+| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT on a Plus, Pro or Business (formerly Team) plan, or [Grok Build](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Grok Build sessions on Grok Build 2.x (tested with CLI 2.0.15) and on Composer 2.5 only, with an individual Pro, Pro+ or Ultra plan, or Antigravity 1.5.32 or later, signed in (`agy login`); a personal Google account is used without asking |
 | PowerShell | 7.5.2 or later, for Codex on Windows only |
 | [Enso Method](https://github.com/EnsoDynamics/enso-method#get-started) skills | Installed in that agent |
 | Platform | macOS is validated. Linux and Windows are best effort; please [open an issue](https://github.com/EnsoDynamics/kiln/issues) if something breaks. |

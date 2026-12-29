@@ -315,13 +315,13 @@ it("keeps a provider's percentage when another account signs in to it, whatever 
   await refresh(page);
   await page.waitFor(`${entry}?.innerText.includes("other-user@example.test") && ${entry}.querySelectorAll(".tick").length > 0`);
   expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Pro · Grok Build models at 60% now", ticks: ["80"] });
-  // An account on another plan: still 80. Kiln hasn't qualified Cursor's Ultra plan, so its usage reads unknown.
+  // An account on another plan: still 80. Kiln doesn't run on Cursor's Business plan, so its usage reads unknown.
   await cursorQuiet(h);
-  writeFileSync(userFile, "ultra-user");
-  Object.assign(h.env, { KILN_CURSOR_FIXTURE_TIER: "Ultra" });
+  writeFileSync(userFile, "business-user");
+  Object.assign(h.env, { KILN_CURSOR_FIXTURE_TIER: "Business" });
   await refresh(page);
-  await page.waitFor(`${entry}?.innerText.includes("ultra-user@example.test · Ultra")`);
-  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Ultra · usage unknown", ticks: [] });
+  await page.waitFor(`${entry}?.innerText.includes("business-user@example.test · Business")`);
+  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Business · usage unknown", ticks: [] });
   expect(readFileSync(defaults, "utf8")).toBe(saved);
   expect(page.problems).toEqual([]);
 });

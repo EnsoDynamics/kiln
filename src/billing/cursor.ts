@@ -8,6 +8,16 @@ import type { Inspection, BillingSummary } from "./inspection.js";
 
 /** CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection billed apart from the subscription. */
 export const cursorApiConnection = (env: NodeJS.ProcessEnv): boolean => !!(env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT);
+/** The individual plans Kiln runs Grok Build on, by the `subscriptionTier` its `about` command reports. */
+const CURSOR_PLANS = /^(?:pro|pro[ _-]?(?:\+|plus)|ultra)$/i;
+/**
+ * Whether Kiln runs Grok Build on this plan. A team's seat is refused by its team, whatever its plan.
+ *
+ *   cursorPlanSupported("Ultra")     // true
+ *   cursorPlanSupported("Business")  // false
+ */
+export const cursorPlanSupported = (plan: string): boolean => CURSOR_PLANS.test(plan.trim());
+const cursorPlanUnsupported = (plan: string): string => `Kiln runs Grok Build on an individual Pro, Pro+ or Ultra plan. This account is on the ${plan} plan.`;
 /** Native resume uses the saved conversation and its current CLI credentials. An
  * unavailable account detail is optional. Positive evidence of a different route is not. */
 export async function inspectCursorContinuation(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<Inspection> {
@@ -26,7 +36,8 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
   const login = parsed(auth), info = parsed(about), teams = parsed(membership)?.teams;
   if (login?.isAuthenticated === false) return refuse("Sign in to Grok Build and resume this conversation.");
   if (/^Enabled: yes\s*$/mi.test(bedrock?.stdout ?? "") || info?.agentHost) return refuse("The current Grok Build connection uses an unqualified external billing route.");
-  if (Array.isArray(teams) && teams.length || info?.subscriptionTier && info.subscriptionTier !== "Pro") return refuse("The current Grok Build seat has not been qualified for this billing route.");
+  if (Array.isArray(teams) && teams.length) return refuse("The current Grok Build seat has not been qualified for this billing route.");
+  if (info?.subscriptionTier && !cursorPlanSupported(String(info.subscriptionTier))) return refuse(cursorPlanUnsupported(String(info.subscriptionTier)));
   if (info?.cliVersion !== undefined && !cursorSessionsSupported(info.cliVersion)) return refuse(CURSOR_SESSIONS_UNSUPPORTED);
   if (typeof info?.subscriptionTier === "string") summary.plan = info.subscriptionTier;
   const email = info?.userEmail ?? login?.userInfo?.email;
@@ -96,7 +107,7 @@ function cursorAccountReader(executable: string, cwd: string, env: NodeJS.Proces
 
 /**
  * The passive checks that decide whether Kiln reads usage and launches on this account, for any
- * model: Bedrock off, no managed team, no API connection or agent host, the Pro plan, a reported
+ * model: Bedrock off, no managed team, no API connection or agent host, a supported plan, a reported
  * version. The reason the first that fails gives is about the account (AC-BILL-06).
  */
 async function cursorAccountProblem(first: CursorLogin, executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string | undefined> {
@@ -105,7 +116,7 @@ async function cursorAccountProblem(first: CursorLogin, executable: string, cwd:
   if (first.team !== null) return "Ask the workspace owner to verify the member’s seat, payer and spending terms. This managed Grok Build route has not been qualified.";
   if (cursorApiConnection(env)) return "CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Grok Build through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.";
   if (first.host !== null) return "The current Grok Build connection uses an agent host, an unqualified external billing route. Use the signed-in subscription without an agent host.";
-  if (first.plan !== "Pro") return `Kiln has qualified Grok Build's Pro plan only; this account's ${first.plan} plan has not been qualified.`;
+  if (!cursorPlanSupported(first.plan)) return cursorPlanUnsupported(first.plan);
   if (typeof first.version !== "string" || !first.version.length) return "Grok Build didn't report its version, so Kiln can't confirm its billing. Update Grok Build and recheck.";
   return undefined;
 }
@@ -113,7 +124,7 @@ async function cursorAccountProblem(first: CursorLogin, executable: string, cwd:
 /** Whether the route the checks passed on still holds after the usage read. */
 async function routeStillQualified(final: CursorLogin, executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<boolean> {
   const bedrock = await runHelper(executable, ["bedrock", "status"], { cwd, env, signal, timeoutMs: 5_000 });
-  return bedrock.exitCode === 0 && /^Enabled: no\s*$/m.test(bedrock.stdout) && final.host === null && final.team === null && final.plan === "Pro";
+  return bedrock.exitCode === 0 && /^Enabled: no\s*$/m.test(bedrock.stdout) && final.host === null && final.team === null && cursorPlanSupported(final.plan);
 }
 
 /**

@@ -28,6 +28,8 @@ const result = data => process.stdout.write(JSON.stringify(data) + "\n");
 // KILN_CURSOR_FIXTURE_USER_FILE names a file that, once it exists, holds the signed-in user in place of KILN_CURSOR_FIXTURE_USER.
 const userFile = process.env.KILN_CURSOR_FIXTURE_USER_FILE;
 const user = userFile && existsSync(userFile) ? readFileSync(userFile, "utf8").trim() : process.env.KILN_CURSOR_FIXTURE_USER;
+// KILN_CURSOR_USAGE_SWITCH_TIER names a file the usage read writes the Business plan into, as a plan that changed during it.
+const switchedTier = process.env.KILN_CURSOR_USAGE_SWITCH_TIER;
 // KILN_CURSOR_FIXTURE_ACCOUNT_FAILS makes every optional account read exit 1, as when the native account commands are unavailable.
 if (process.env.KILN_CURSOR_FIXTURE_ACCOUNT_FAILS && ["status", "about", "team"].includes(process.argv[2])) process.exit(1);
 // `--trust --cwd <folder> status`: Cursor CLI 2.x records the folder as trusted, then answers the read.
@@ -48,7 +50,7 @@ switch (process.argv[2]) {
   case "status": result({ isAuthenticated: signedIn, userInfo: { userId: user ?? "fixture-user" } }); break;
   // KILN_CURSOR_FIXTURE_TIER, KILN_CURSOR_FIXTURE_HOST and KILN_CURSOR_FIXTURE_NO_VERSION change the plan, set an agent host and drop the CLI version;
   // KILN_CURSOR_FIXTURE_VERSION reports another version, such as the older "2026.11.22-e9042b2". The default is the 2.x form Kiln's session driver was qualified on.
-  case "about": result({ ...(process.env.KILN_CURSOR_FIXTURE_NO_VERSION ? {} : { cliVersion: process.env.KILN_CURSOR_FIXTURE_VERSION ?? "2.0.13" }), ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: process.env.KILN_CURSOR_FIXTURE_TIER ?? "Pro", agentHost: process.env.KILN_CURSOR_FIXTURE_HOST ?? null, userEmail: (user ?? "cursor") + "@example.test" } : {}) }); break;
+  case "about": result({ ...(process.env.KILN_CURSOR_FIXTURE_NO_VERSION ? {} : { cliVersion: process.env.KILN_CURSOR_FIXTURE_VERSION ?? "2.0.13" }), ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: switchedTier && existsSync(switchedTier) ? readFileSync(switchedTier, "utf8") : process.env.KILN_CURSOR_FIXTURE_TIER ?? "Pro", agentHost: process.env.KILN_CURSOR_FIXTURE_HOST ?? null, userEmail: (user ?? "cursor") + "@example.test" } : {}) }); break;
   // KILN_CURSOR_FIXTURE_TEAM_FAILS names a file holding how many team reads exit 1 first, as the native CLI now and then does.
   case "team": {
     const fails = process.env.KILN_CURSOR_FIXTURE_TEAM_FAILS;
@@ -64,6 +66,7 @@ switch (process.argv[2]) {
     if (process.env.KILN_CURSOR_USAGE_COUNT) appendFileSync(process.env.KILN_CURSOR_USAGE_COUNT, "read\n");
     if (process.env.KILN_CURSOR_USAGE_FAILS) process.exit(1);
     if (process.env.KILN_CURSOR_USAGE_SWITCH_USER) writeFileSync(process.env.KILN_CURSOR_USAGE_SWITCH_USER, "other-user");
+    if (switchedTier) writeFileSync(switchedTier, "Business");
     const report = process.env.KILN_CURSOR_USAGE_REPORT ?? (build ? join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-usage.json") : undefined);
     if (report && existsSync(report)) process.stdout.write(readFileSync(report, "utf8"));
     else if (build) process.exit(1);

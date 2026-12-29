@@ -43,7 +43,8 @@ const cursorRoute = async (fixture: string, env: NodeJS.ProcessEnv = {}) => {
 const routes: { row: RegExp; decide: () => Promise<boolean> | boolean }[] = [
   { row: /^Grok Build, personal Pro subscription, on-demand disabled$/, decide: () => cursorRoute("personal") },
   { row: /^Grok Build, personal Pro subscription, on-demand enabled$/, decide: () => cursorRoute("personal") },
-  { row: /^Grok Build, managed, prepaid or other non-Pro seat$/, decide: () => cursorRoute("managed") },
+  { row: /^Grok Build, individual Pro\+ or Ultra subscription$/, decide: async () => await cursorRoute("personal", { KILN_CURSOR_FIXTURE_TIER: "Pro+" }) && await cursorRoute("personal", { KILN_CURSOR_FIXTURE_TIER: "Ultra" }) },
+  { row: /^Grok Build, team seat or any other plan$/, decide: async () => await cursorRoute("managed") || await cursorRoute("personal", { KILN_CURSOR_FIXTURE_TIER: "Business" }) },
   { row: /^Grok Build, external or unidentified billing$/, decide: async () => await cursorRoute("external") || await cursorRoute("personal", { CURSOR_API_KEY: "fixture-key" }) },
   { row: /^Claude Code, personal Pro or Max$/, decide: () => accepted(summary({ agentId: "claude_code", route: "subscription", plan: "Max plan", email: "person@example.test" })) },
   { row: /^Claude Code, identified Anthropic API organization$/, decide: () => accepted(summary({ agentId: "claude_code", route: "metered", orgId: "org", plan: "Anthropic API", provider: "Anthropic API" })) },
