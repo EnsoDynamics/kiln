@@ -3,5 +3,5 @@
 export type AgentId = "claude_code" | "codex" | "cursor" | "antigravity";
 export const AGENT_NAMES: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex", cursor: "Grok Build", antigravity: "Antigravity" };
 /** An agent as its button and its own messages name it: "Merge with Claude". */
-export const AGENT_SAID: Record<AgentId, string> = { claude_code: "Claude", codex: "Codex", cursor: "Grok Build", antigravity: "Antigravity" };
+export const AGENT_SAID: Record<AgentId, string> = { ...AGENT_NAMES, claude_code: "Claude" };
 export const AGENT_IDS: readonly AgentId[] = ["claude_code", "codex", "cursor", "antigravity"];

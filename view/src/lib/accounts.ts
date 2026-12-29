@@ -136,7 +136,7 @@ export function closenessWords(entry: Pick<AccountEntry, "agent" | "closeness">)
 }
 
 /** Whose account signs in, on the button that offers another (AC-ACCOUNTS-02): "Claude", "Codex". */
-export const ACCOUNT_OF: Record<AgentId, string> = { claude_code: "Claude", codex: "Codex", cursor: "Grok Build", antigravity: "Antigravity" };
+export { AGENT_SAID as ACCOUNT_OF } from "../../../src/state/agent-ids.js";
 
 /**
  * The first choice's line when an activity started on a fallback (AC-NEXT-03).

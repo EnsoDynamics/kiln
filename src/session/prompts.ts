@@ -2,7 +2,7 @@
 // design, "The prompts"). Everything in them is something a person could type (AC-RUN-06).
 
 import { readFileSync } from "node:fs";
-import { AGENT_NAMES, type AgentId } from "../state/records.js";
+import { AGENT_NAMES, AGENT_SAID, type AgentId } from "../state/agent-ids.js";
 import type { UnfollowedLink } from "../engine/plan-reconciliation.js";
 import type { CompletionPhase } from "../engine/stopped-audit.js";
 import type { PendingRepository } from "../engine/preflight.js";
@@ -462,7 +462,7 @@ export interface ResumePromptValues {
  */
 export function resumePrompt(values: ResumePromptValues): string {
   const opening = values.usageLimit !== undefined
-    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: values.agentId === "codex" ? "Codex" : values.agentId === "cursor" ? "Grok Build" : values.agentId === "antigravity" ? "Antigravity" : "Claude", limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
+    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: AGENT_SAID[values.agentId ?? "claude_code"], limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
     : values.endedOnItsOwn
     ? fill(template("resume-opening-stopped.txt"), { time: values.time })
     : values.cause === undefined
