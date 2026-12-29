@@ -129,7 +129,7 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
     expect(words).toContain("Opening the pull request");
     expect(words).toContain("Now · the pull request Final pull request");
     // The Accounts card says how close the account is (Kiln Follow Your Run UI AC-ACCOUNTS-02).
-    expect(words).toContain("5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account Claude subscription.");
+    expect(words).toContain("Claude subscription. Details 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account");
     expect(words).toContain("Ctrl+C there interrupts the pull-request session");
     // The card says why it can't be messaged or paused, and offers neither (Kiln Follow Your Run UI AC-MESSAGE-01).
     expect(words).toContain("The pull request’s session can’t be messaged or paused.");

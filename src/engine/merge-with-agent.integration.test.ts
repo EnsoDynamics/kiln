@@ -327,7 +327,7 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(h!.engine.record.afterDelivery!.merge).toMatchObject({ summary: SUMMARY, closedAt: expect.any(String) });
   });
 
-  it("holds a merged pull request until the Cursor attempt accounts for its last tool", async () => {
+  it("holds a merged pull request until the Grok Build attempt accounts for its last tool", async () => {
     await finished([stopping("Waiting on a review.")]);
     await control("merge");
     const engine = h!.engine;
@@ -436,13 +436,13 @@ describe("the press from the page (AC-MERGE-02)", () => {
   });
 
   // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: the user-directed merge runs on Cursor when Cursor is chosen.
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("with Cursor chosen, the press starts one Cursor merge session that merges, and Kiln shows Merged from GitHub", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("with Grok Build chosen, the press starts one Grok Build merge session that merges, and Kiln shows Merged from GitHub", async () => {
     await finished([]);
     const root = h!.sandbox.root;
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", finalText: SUMMARY, shell: mergeStep.bash }));
     const engine = await configureCursorOnly(h!);
     await engine.checkCompletedPlan();
-    expect(buildSnapshot(engine).mergeAgent).toBe("Cursor CLI");
+    expect(buildSnapshot(engine).mergeAgent).toBe("Grok Build");
     expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
     await engine.settled();
     const turns = existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string; cwd: string; model: string }) : [];

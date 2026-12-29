@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { cursorPromptText } from "./prompts.js";
 
-describe("the prompt text Kiln sends Cursor", () => {
-  it("is already in the form Cursor saves, so Cursor changes nothing", () => {
+describe("the prompt text Kiln sends Grok Build", () => {
+  it("is already in the form Grok Build saves, so Grok Build changes nothing", () => {
     expect(cursorPromptText("line with trailing spaces   \n\tline starting with a tab\nA\n\n\n\nB after three blank lines\nC\r\nD after CRLF\n  indented line"))
       .toBe("line with trailing spaces   \n  line starting with a tab\nA\n\nB after three blank lines\nC\n\nD after CRLF\n  indented line");
   });

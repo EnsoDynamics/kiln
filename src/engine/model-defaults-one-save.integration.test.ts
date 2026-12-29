@@ -144,7 +144,7 @@ describe("one save writes one file, and its answer says where it was saved (AC-V
   });
 });
 
-describe("the audits' and the pull request's rows before Start (AC-MODELS-03, MODELS-004; Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05)", () => {
+describe("the audits' and the pull request's rows before Start (AC-MODELS-03, MODELS-004; Kiln Grok Build and Ordered Fallbacks AC-ROUTE-05)", () => {
   it("lists the Delivery audit, Test audit and Pull request rows with what each will run on and Change (Kiln Follow Your Run UI AC-PLAN-02)", async () => {
     const h = await fixture();
     const planned = rows(h.engine).filter(one => one.plannedActivity);

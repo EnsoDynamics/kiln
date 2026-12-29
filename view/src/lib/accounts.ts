@@ -76,14 +76,12 @@ export function noAccountLine(noAccount: NonNullable<AccountEntry["noAccount"]>)
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/**
- * An account's limits on one line, for one of the PRD's other choices (Kiln Follow Your Run UI AC-ACCOUNTS-01).
- *
- *   limitsLine(codexEntry)  // "5-hour 7% · Weekly 31%"
- */
-export function limitsLine(entry: Pick<AccountEntry, "usage" | "limits">): string {
-  if (entry.usage === "separate") return "Charged separately from a subscription";
-  return entry.limits.filter(limit => limit.state === "read").map(limit => `${limit.label} ${limit.percent}%`).join(" · ") || "Usage unknown";
+/** Name the action at the tick. A last fallback must itself be below its mark to take new work. */
+export function thresholdCaption(entry: Pick<AccountEntry, "falls" | "threshold" | "tag" | "lastFallback">): string | undefined {
+  if (entry.threshold === undefined || entry.falls === "skipped") return undefined;
+  if (typeof entry.falls === "object") return `Fall back to ${entry.falls.agent} at`;
+  if (entry.falls === "nowhere") return entry.lastFallback || entry.tag === "fallback" ? "Eligible below" : undefined;
+  return "Fallback at";
 }
 
 const COUNTS = ["", "one phase", "two phases", "three phases", "four phases", "five phases", "six phases"];
@@ -138,7 +136,7 @@ export function closenessWords(entry: Pick<AccountEntry, "agent" | "closeness">)
 }
 
 /** Whose account signs in, on the button that offers another (AC-ACCOUNTS-02): "Claude", "Codex". */
-export const ACCOUNT_OF: Record<AgentId, string> = { claude_code: "Claude", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" };
+export const ACCOUNT_OF: Record<AgentId, string> = { claude_code: "Claude", codex: "Codex", cursor: "Grok Build", antigravity: "Antigravity" };
 
 /**
  * The first choice's line when an activity started on a fallback (AC-NEXT-03).
@@ -280,9 +278,9 @@ export interface AlwaysApproveExplanation { heading: string; body: string; sourc
 
 /** The always-approve tag's explanation on Cursor CLI's account entry (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08). */
 export const ALWAYS_APPROVE = {
-  heading: "Cursor sessions approve their own actions",
-  body: "Cursor CLI's auto-review stops for a person on some ordinary commands, such as a commit written with `$(…)`, so an unattended phase would wait at Needs you. Kiln starts Cursor in always-approve mode instead: no Cursor safety review, though Kiln's own checks still apply.",
-  source: "A later Kiln release goes back to auto-review once Cursor CLI can approve these commands.",
+  heading: "Grok Build sessions approve their own actions",
+  body: "Grok Build's auto-review stops for a person on some ordinary commands, such as a commit written with `$(…)`, so an unattended phase would wait at Needs you. Kiln starts Grok Build in always-approve mode instead: no Grok Build safety review, though Kiln's own checks still apply.",
+  source: "A later Kiln release goes back to auto-review once Grok Build can approve these commands.",
 } as const;
 
 /**

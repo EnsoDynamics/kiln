@@ -275,7 +275,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : required ? undefined : current().forPhase(scope.phase, () => current().liveTarget());
           if (command.action === "message" || command.action === "take-over") {
             if (inputs.target === undefined) inputs.target = target;
-            if (!inputs.target) refuseNow(current(), required ? "phase_required" : "control_unavailable", required ?? "No active supported Claude, Cursor or Antigravity CLI attempt is available. Refresh status.", () => ({ ...command, inputs: { ...inputs, target: NO_SESSION } }));
+            if (!inputs.target) refuseNow(current(), required ? "phase_required" : "control_unavailable", required ?? "No active supported Claude, Grok Build or Antigravity attempt is available. Refresh status.", () => ({ ...command, inputs: { ...inputs, target: NO_SESSION } }));
           } else if (["resume", "verify-and-advance", "reply", "waive-and-advance", "carry-on"].includes(String(command.action)) && target) {
             if (inputs.live_target === undefined) inputs.live_target = target;
           }

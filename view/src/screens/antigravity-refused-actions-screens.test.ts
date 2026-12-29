@@ -17,7 +17,7 @@ const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 const NOW = new Date(RUNNING_NOW);
-const HEADING = "Refused by Antigravity CLI in this session";
+const HEADING = "Refused by Antigravity in this session";
 const REFUSED = [
   { tool: "run_command", action: "git push origin prd/customer-returns", at: "2026-10-17T13:05:00Z" },
   { tool: "run_command", action: "gh pr create --fill", at: "2026-10-17T13:19:00Z" },
@@ -29,8 +29,8 @@ function refused(snapshot: Snapshot, change: Partial<NonNullable<Snapshot["needs
 }
 
 it("says why Kiln ended the session beside what the agent last said, on a phase's page and on any other step's", () => {
-  const failure = "Antigravity CLI exited before answering.";
-  const ended = (snapshot: Snapshot) => { Object.assign(snapshot.needsYou!, { agentId: "antigravity", agent: "Antigravity CLI", finalMessage: "Which table?", failure }); return snapshot; };
+  const failure = "Antigravity exited before answering.";
+  const ended = (snapshot: Snapshot) => { Object.assign(snapshot.needsYou!, { agentId: "antigravity", agent: "Antigravity", finalMessage: "Which table?", failure }); return snapshot; };
   const stage = needsYouMessageSnapshot(); stage.needsYou!.phaseId = "pr"; stage.feature.currentPhaseId = "pr";
   for (const page of [text(needsYou(ended(stage))), text(needsYou(ended(needsYouMessageSnapshot())))]) { expect(page).toContain("Which table?"); expect(page.split(failure)).toHaveLength(2); }
 });
@@ -77,10 +77,10 @@ describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)
 describe("the agent's name on what a session wrote (AC-RUN-05)", () => {
   const line = { at: "2026-10-17T13:05:00Z", source: "antigravity" as const, text: "Pushed the branch." };
 
-  it("labels its lines Antigravity CLI", () => {
+  it("labels its lines Antigravity", () => {
     const row = strip(render(OutputRow, { props: { line, now: NOW } }).body);
-    expect(row).toMatch(/<span class="source red[^"]*"[^>]*>Antigravity CLI<\/span>/);
-    expect(text(row)).toContain("Antigravity CLI Pushed the branch.");
+    expect(row).toMatch(/<span class="source red[^"]*"[^>]*>Antigravity<\/span>/);
+    expect(text(row)).toContain("Antigravity Pushed the branch.");
   });
 
   it("keeps its last message ahead of a stop's tail of tool output, as any agent's", () => {
@@ -90,16 +90,16 @@ describe("the agent's name on what a session wrote (AC-RUN-05)", () => {
     expect(tail.hidden).toBe(true);
   });
 
-  it("names the conversation Antigravity CLI's in a session's details", () => {
-    const rows = detailRows({ from: "2026-10-17T13:00:00Z", agentId: "antigravity", agent: "Antigravity CLI", sessionId: "kiln-1", providerSessionId: "7f3a-conversation", model: "Gemini 4 Neon", effort: "high" } as never, NOW);
-    expect(rows.find(row => row.value === "7f3a-conversation")?.term).toBe("Antigravity CLI conversation");
-    expect(rows.find(row => row.term === "Agent")?.value).toBe("Antigravity CLI");
+  it("names the conversation Antigravity's in a session's details", () => {
+    const rows = detailRows({ from: "2026-10-17T13:00:00Z", agentId: "antigravity", agent: "Antigravity", sessionId: "kiln-1", providerSessionId: "7f3a-conversation", model: "Gemini 4 Neon", effort: "high" } as never, NOW);
+    expect(rows.find(row => row.value === "7f3a-conversation")?.term).toBe("Antigravity conversation");
+    expect(rows.find(row => row.term === "Agent")?.value).toBe("Antigravity");
   });
 
   it("shows why a conversation couldn't be opened on the session's details, not on the stopped page", () => {
-    const facts = { agentId: "antigravity" as const, agent: "Antigravity CLI", resumeError: "agy: conversation 7f3a not found" };
+    const facts = { agentId: "antigravity" as const, agent: "Antigravity", resumeError: "agy: conversation 7f3a not found" };
     expect(text(strip(render(CodexSessionFacts, { props: { facts, details: true } }).body))).toBe("agy: conversation 7f3a not found");
     expect(text(strip(render(CodexSessionFacts, { props: { facts } }).body))).toBe("");
-    expect(text(strip(render(CodexSessionFacts, { props: { facts: { agentId: "antigravity" as const, agent: "Antigravity CLI" }, details: true } }).body))).toBe("");
+    expect(text(strip(render(CodexSessionFacts, { props: { facts: { agentId: "antigravity" as const, agent: "Antigravity" }, details: true } }).body))).toBe("");
   });
 });

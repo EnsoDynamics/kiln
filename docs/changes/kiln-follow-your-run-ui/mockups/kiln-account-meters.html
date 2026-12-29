@@ -1,0 +1,242 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Kiln · Accounts comparison</title>
+<style>
+/* The Enso Method website's dark theme (PRD AC-LOOK-04): Instrument Serif headings, Inter body
+   text, JetBrains Mono for code. Each color has one role: red is Kiln's accent, amber what needs
+   the person, green done, passed or connected. */
+:root {
+  --bg: #12110e;
+  --panel: #1b1a16;
+  --deep: #0d0c0a;
+  --field: #12110e;
+  --text: #ede8dd;
+  --muted: #bdb6a8;
+  --dim: #8c8577;
+  --red: #e2694f;
+  --red-hover: #f0866e;
+  --amber: #e6b450;
+  --amber-border: rgba(230, 180, 80, 0.55);
+  --green: #9cc49a;
+  --line: rgba(237, 232, 221, 0.12);
+  --line-strong: rgba(237, 232, 221, 0.18);
+  --line-stronger: rgba(237, 232, 221, 0.24);
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+}
+html, body { margin: 0; background: var(--bg); }
+body {
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  /* A name with nowhere to break it wraps rather than pushing the page sideways on a phone. */
+  overflow-wrap: break-word;
+}
+a { color: var(--red); }
+a:hover { color: var(--red-hover); }
+input, select, button { font: inherit; }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.mono { font-family: var(--mono); }
+
+/* Shared by the progress screens (the Running, Paused, Needs you, Phase detail and Complete mockups). */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: clamp(20px, 3vw, 28px); display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
+.eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 999px; font-family: var(--sans); font-size: 14.5px; font-weight: 600; text-decoration: none; cursor: pointer; box-sizing: border-box; white-space: nowrap; background: transparent; color: var(--text); border: 1px solid var(--line-stronger); }
+.button:hover { color: var(--text); }
+.button.solid { background: var(--text); color: var(--bg); border-color: var(--text); }
+.button.solid:hover { color: var(--bg); }
+.button.wide { width: 100%; }
+.button.small { min-height: 36px; padding: 0 14px; font-size: 13px; }
+.button:disabled { opacity: 0.4; cursor: not-allowed; }
+/* A pressed button whose action is under way keeps full contrast and shows a spinner in place
+   of its icon, so it never reads as unusable (BusyStatus.svelte carries the line beneath it).
+   The aria-busy attribute lifts this rule over the components' own :disabled opacity. */
+button.busy[aria-busy="true"], button.busy[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
+button.busy[aria-busy="true"] > svg { display: none; }
+button.busy[aria-busy="true"]::before { content: ""; flex: none; width: 15px; height: 15px; box-sizing: border-box; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: kiln-spin 0.8s linear infinite; }
+@keyframes kiln-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { button.busy[aria-busy="true"]::before { animation-duration: 2.4s; } }
+.code-inline { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+/* A repository's quiet label: "PRD’s repository", "added in phase 2b" (the multi-repo mockups). */
+.tag { padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 12px; font-weight: 400; color: var(--dim); white-space: nowrap; }
+.page-main { max-width: 1120px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
+.page-main.roomy { gap: 40px; }
+.columns-main { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.column-wide { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 28px; }
+.column-side { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+
+  /* It fills its column: beside the cards, or across a narrow page. */
+  .accounts { gap: 0; padding: 22px; }
+  /* On Model defaults the card spans the page, its entries side by side (mockups 5 to 8). */
+  .accounts.defaults { gap: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 24px 36px; }
+  .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding-bottom: 8px; }
+  .read, .reading { display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--dim); }
+  .reading { gap: 8px; min-height: 36px; color: var(--muted); }
+  .spin { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transform-origin: center; animation: accounts-spin 1s linear infinite; }
+  @keyframes accounts-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .linkbtn { display: inline-flex; align-items: center; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .every { align-self: flex-start; }
+  .linkbtn:hover { color: var(--text); }
+  .linkbtn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .error { margin: 0 0 8px; font-size: 12.5px; color: var(--amber); }
+
+  .acct { display: flex; flex-direction: column; gap: 10px; padding: 18px 0; border-top: 1px solid var(--line); }
+  .acct.plain { padding: 0; border-top: 0; min-width: 0; }
+  .acct-head { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  .aname-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .aname { font-size: 16px; font-weight: 600; }
+  .tag { display: inline-flex; align-items: center; border-color: var(--line-stronger); color: var(--muted); }
+  .tag.on { border-color: var(--text); background: var(--text); color: var(--bg); font-weight: 600; }
+  .tag.dash { border-style: dashed; color: var(--dim); }
+  .body { display: flex; flex-direction: column; gap: 10px; }
+  .aemail { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .quiet { font-size: 12.5px; color: var(--dim); }
+  p.quiet { margin: 0; }
+  .limits { display: flex; flex-direction: column; gap: 12px; }
+  .limit { display: flex; flex-direction: column; gap: 6px; }
+  .lhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .llabel { font-size: 13.5px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+  .lreset { font-size: 12.5px; color: var(--dim); margin-left: 3px; }
+  .lpct { font-size: 13.5px; font-weight: 600; white-space: nowrap; color: var(--text); }
+  .lpct.near { color: var(--amber); }
+  .lpct.quiet { color: var(--dim); font-weight: 600; }
+  .meter { position: relative; display: block; height: 6px; border-radius: 999px; background: rgba(237, 232, 221, 0.16); }
+  .fill { display: block; height: 100%; border-radius: 999px; background: var(--muted); }
+  .fill.near { background: var(--amber); }
+  .tick { position: absolute; top: -3px; width: 2px; height: 12px; border-radius: 1px; background: var(--text); }
+  .key { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+  .keytick { display: inline-block; width: 2px; height: 12px; border-radius: 1px; background: var(--text); }
+  .note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--amber); }
+  .bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .headline { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+  .linkbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .linkbtn:hover { color: var(--text); }
+  .facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); }
+  .fact { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+  .fact .v { font-size: 12.5px; color: var(--muted); }
+  .facts a { font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; }
+  .closeness { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .closeness.boxed { padding: 12px 14px; border: 1px solid var(--amber-border); border-radius: 12px; }
+  .points { font-size: 13.5px; font-weight: 600; color: var(--amber); }
+  .closeness p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
+
+  /* The explanation spans the nearest positioned ancestor, the account entry's head row, so it stays inside the narrow Accounts card. */
+  .aa { display: inline-flex; flex: none; }
+  .aa .tag { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 999px; border: 1px solid var(--amber-border); font-size: 12px; font-weight: 600; color: var(--amber); white-space: nowrap; }
+  .info { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 22px; margin: -2px 0; padding: 0; border: 0; background: transparent; color: var(--amber); cursor: pointer; }
+  .info:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; border-radius: 6px; }
+  .explanation { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 5; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; background: #0d0c0a; border: 1px solid rgba(237, 232, 221, 0.24); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); flex-direction: column; gap: 6px; white-space: normal; text-align: left; font-weight: 400; }
+  .aa .heading { font-size: 13px; font-weight: 600; color: var(--text); }
+  .aa .body { font-size: 13px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+  .source { font-size: 12.5px; color: var(--dim); }
+  .aa:hover .explanation, .aa:focus-within .explanation, .aa.open .explanation { display: flex; }
+
+main{max-width:1200px;margin:32px auto;padding:0 14px}
+nav,header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px}
+nav{padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:24px}
+nav span,footer{font-size:12.5px;color:var(--dim)}
+nav div{display:flex;gap:6px}
+section{min-width:0}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,586px));gap:28px;justify-content:center}
+#cards.narrow{grid-template-columns:repeat(2,minmax(0,320px))}
+header{font-weight:600;margin-bottom:10px}
+footer{margin:20px 0}
+.new .acct{padding:12px 0;gap:7px}
+.new .body,.new .limits{gap:7px}
+.new .limit{display:grid;grid-template-columns: minmax(130px, 36%) 1fr 42px;align-items:center;gap:10px}
+.new .lpct{text-align:right}
+.new .missing{grid-column:2/4}
+.new .lreset{display:inline;margin-left:3px;font-size:12px}
+.new .linkbtn.extra{min-height:28px;align-self:flex-start;font-size:12.5px}
+.new .limits{container-type:inline-size}
+@container(max-width:420px){.new .limit{grid-template-columns:1fr auto;gap:5px}.new .meter{grid-row:2;grid-column:1/3}.new .missing{grid-column:2}.new .lreset{display:inline;margin-left:3px}}
+@media(max-width:780px){#cards,#cards.narrow{grid-template-columns:minmax(0,586px)}#cards.narrow{grid-template-columns:minmax(0,320px)}.new{order:-1}}
+
+.new .acct{gap:3px;padding:10px 0}
+.new .body{gap:6px}
+.new .route{display:flex;align-items:center;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:2px}
+.route .linkbtn{min-height:26px;font-size:12.5px}
+.route .key{font-size:13px;color:var(--muted)}
+.route strong{font-weight:600;color:var(--text)}
+.new .bill{margin-bottom:3px}
+.new .minor{font-size:12px;color:var(--dim);display:flex;flex-wrap:wrap;gap:2px 12px}
+.new .minor b{color:var(--muted);font-weight:500}
+.new .accounts{padding-bottom:16px;container-type:inline-size}
+@container(max-width:340px){.new .read{gap:7px;font-size:12px}.new .eyebrow{letter-spacing:.04em;font-size:11px}.new .heading{gap:4px}}
+.new .every{border-top:1px solid var(--line);width:100%;padding-top:10px}
+
+.new .bill .linkbtn{min-height:24px}
+.new .target{position:absolute;right:calc(5% - 13px);bottom:100%;padding-bottom:8px;font-size:12.5px;line-height:18px;white-space:nowrap;color:var(--muted)}
+.target strong{color:var(--text);font-weight:600}
+.new .marked{padding-top:18px}
+.new .marked .tick{top:-5px;height:14px}
+@container(max-width:420px){
+ .new .marked{padding-top:0}
+ .new .marked .meter{margin-top:24px}
+}
+</style>
+<main><nav><div><button class="button small solid" aria-pressed=true onclick="size(false)">Screenshot width</button><button class="button small" aria-pressed=false onclick="size(true)">Narrow sidebar</button></div><span>Accounts preview · Offline sample</span></nav>
+<div id=cards><section id=current></section><section id=proposal class=new></section></div>
+<footer>Usage from the screenshot. Codex and Antigravity thresholds, billing examples and unused accounts are illustrative. Refresh simulates a read.</footer></main>
+<script>
+function size(narrow){
+ document.querySelector('#cards').classList.toggle('narrow',narrow)
+ document.querySelectorAll('nav button').forEach((b,i)=>{b.classList.toggle('solid',!!i===narrow);b.setAttribute('aria-pressed',!!i===narrow)})
+}
+const rows=[[['Weekly',36,'5d'],['Weekly · Fable',0,'5d'],['5-hour',null]],[['Weekly',15]],[['5-hour · Gemini',1],['Weekly · Gemini',1],['5-hour · Claude and GPT',0],['Weekly · Claude and GPT',0]]]
+const agents=['Claude Code','Codex','Antigravity CLI']
+function draw(modern){
+ const root=document.querySelector(modern?'#proposal':'#current')
+ let all=false,unused=false,details=new Set()
+ function link(action,title,state,cls=''){return `<button class="linkbtn ${cls}" data-id="${action}" ${state===undefined?'':'aria-expanded="'+state+'"'}>${title}</button>`}
+ function limit([name,n,reset],i,first){
+ const marked=modern&&first&&n!==null
+ const caption=marked?'<span class=target>'+['Fall back to Codex at ','Fall back to Antigravity at ','Eligible below '][i]+'<strong>95%</strong></span>':''
+ const label=`<span><span class="llabel">${name}</span>${reset?' <span class="lreset">resets in '+reset+'</span>':''}</span>`
+ const value=n===null?'<span class="lpct quiet missing">Not reported</span>':`<span class=lpct>${n}%</span>`
+ const meter=n===null?'':`<span class=meter role=meter aria-label="${name} used" aria-valuenow="${n}">${caption}<span class=fill style="width:${n}%"></span><span class=tick style="left:calc(95% - 1px)"></span></span>`
+ return '<div class="limit '+(marked?'marked':'')+'">'+(modern?label+meter+value:'<div class=lhead>'+label+value+'</div>'+meter)+'</div>'
+ }
+ function entry(name,i){
+ if(modern&&i===2)name='Antigravity'
+ const full=!i||all
+ let html=`<div class=acct><div class=acct-head><span class=aname-row><span class=aname>${name}</span>${i===2?'<span class="aa"><span class="tag">Always-approve<button class="info" aria-label="About always-approve"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 7.2v4M8 4.8v.2"></path></svg></button></span><span class="explanation" role="tooltip">Antigravity CLI runs with automatic approval because its terminal sandbox is unavailable.</span></span>':''}</span><span class=tag>${i?'Fallback '+i:'First choice'}</span></div>`
+ if(!full&&!modern)return html+'<span class=headline>'+rows[i].map(([a,b])=>a+' '+b+'%').join(' · ')+'</span></div>'
+ html+='<div class=body>'
+ if(full&&!modern)html+='<span class=aemail>'+['sam@acme.example · Max plan','ChatGPT subscription','Google AI plan'][i]+'</span>'
+ if(modern)html+='<div class=bill><span>'+['sam@acme.example · Max plan · Usage credits off','ChatGPT plan · Workspace credits available','Google AI Pro · AI credits off'][i]+'</span>'+link('details'+i,details.has(i)?'Hide details':'Details',details.has(i))+'</div>'
+ html+='<div class=limits>'+rows[i].slice(0,modern&&i===2?2:4).map((row,j)=>limit(row,i,j===0)).join('')+'</div>'
+ if(modern){
+ if(i===2)html+='<div class=minor><b>Claude and GPT</b><span>5-hour 0%</span><span>Weekly 0%</span></div>'
+ if(details.has(i))html+='<div class=facts>'+['sam@acme.example · Claude subscription · Max plan','ChatGPT subscription · Credit availability does not indicate whether paid usage is enabled.','Google AI Pro · Gemini and Claude/GPT have separate limits. Only the selected model’s limits count.'][i]+'</div>'
+ }else if(full){
+ html+='<span class=key><span class=keytick></span>'+['Falls back to Codex at 95%','Falls back to Antigravity CLI at 95%','Waits for the reset at a usage limit'][i]+'</span>'
+ html+='<div class=bill><span>'+['Claude subscription. Usage credits are off.','ChatGPT plan. Workspace credits available.','Google AI subscription.'][i]+'</span>'+link('details'+i,details.has(i)?'Hide details':'Details',details.has(i))+'</div>'
+ if(details.has(i))html+='<div class=facts><span class=fact>'+['Usage credits','Billing','Billing'][i]+'<span class=v>'+['Off.','ChatGPT subscription','Google AI subscription'][i]+'</span></span></div>'
+ }
+ return html+'</div></div>'
+ }
+ function render(){
+ root.innerHTML=`<header>${modern?'Proposed · Inline threshold':'Current'}</header><div class="card accounts"><div class=heading><h2 class=eyebrow>Accounts${modern?' · % used':''}</h2><span class=read><span>Read 2 min ago</span>${link('refresh','Refresh')}</span></div>`+agents.map(entry).join('')+
+ (all?'<div class=acct><div class=acct-head><span class=aname>'+(modern?'Grok Build':'Cursor CLI')+'</span><span class="tag dash">Not used by this run</span></div><div class=bill>Usage unknown'+link('unused',unused?'Hide usage':'Show usage',unused)+'</div>'+(unused?'<span class=quiet>Cursor subscription · No usage reading available</span>':'')+'</div>':'')+
+ link('all',modern?(all?'Hide unused accounts':'Unused accounts (1)'):(all?'Show less':'Show every limit'),all,'every')+'</div>'
+ }
+ root.onclick=e=>{
+ const id=e.target.closest('button')?.dataset.id
+ if(!id)return
+ if(id==='refresh'){const s=e.target.previousElementSibling;s.textContent='Reading usage…';setTimeout(()=>s.textContent='Read just now',600);return}
+ if(id==='all')all=!all
+
+ if(id==='unused')unused=!unused
+ if(id.startsWith('details')){let i=+id.at(-1);if(details.has(i))details.delete(i);else details.add(i)}
+ render();root.querySelector('[data-id="'+id+'"]').focus({preventScroll:true})
+ }
+ render()
+}
+draw(false);draw(true)
+</script></html>

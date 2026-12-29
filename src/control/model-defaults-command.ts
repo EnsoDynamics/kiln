@@ -35,7 +35,7 @@ import { ControlFailure, errorFact, result, type Result } from "./result.js";
 const AGENT_FLAG_VALUES = "claude_code, codex, cursor or antigravity";
 
 /** What Antigravity CLI's entry says when the command didn't wait for its reading (Kiln Antigravity CLI AC-CHOOSE-07). */
-export const ANTIGRAVITY_NOT_READ = "Antigravity CLI's models weren't read: no model choice here names it, so Kiln didn't wait for them.";
+export const ANTIGRAVITY_NOT_READ = "Antigravity's models weren't read: no model choice here names it, so Kiln didn't wait for them.";
 
 /**
  * Each installed agent's model list and readiness, read now, all at once. A command whose choices
@@ -123,7 +123,7 @@ function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | "
   if (typeof agent !== "string" || typeof model !== "string") throw new ControlFailure("invalid_input", `--${name("agent")} and --${name("model")} go together.`, 2);
   if (agent === "cursor") {
     const choice = parseCursorSpec(model);
-    if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
+    if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Grok Build preset, including its parameters.", 2);
     return choice;
   }
   if (agent !== "claude_code" && agent !== "codex" && agent !== "antigravity") throw new ControlFailure("invalid_input", `--${name("agent")} takes ${AGENT_FLAG_VALUES}.`, 2);
@@ -160,7 +160,7 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
     // Cursor takes the quoted complete preset, as `set` does (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-03).
     if (agent === "cursor") {
       const choice = parseCursorSpec(model);
-      if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
+      if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Grok Build preset, including its parameters.", 2);
       return { remember: { skill, choice } };
     }
     if (agent !== "claude_code" && agent !== "codex" && agent !== "antigravity") throw new ControlFailure("invalid_input", `--agent takes ${AGENT_FLAG_VALUES}.`, 2);

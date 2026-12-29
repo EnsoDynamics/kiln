@@ -48,7 +48,7 @@
   // Which of the precedence list applies, each replacing what follows it.
   const shown = $derived(page.choice ? "choice" : stop.sessionId && live.reviewRequired?.length ? "review" : heldCarryOn ? "carry" : "card");
   const terminalInUse = $derived(pauseNow.obstacle?.code === "terminal_in_use");
-  const terminalAgent = $derived(pauseNow.agent === "Antigravity" ? "Antigravity CLI" : pauseNow.agent ?? "Claude");
+  const terminalAgent = $derived(pauseNow.agent ?? "Claude");
   const outputLink = $derived(phasePath(config.base, card.key));
   const work = $derived(stop.workspace ? workspaceNote(stop.workspace, `Phase ${stop.phaseId}`, snapshot.feature.multiRepository) : undefined);
   const resuming = $derived(page.pending === "resume" || page.pending === "reply");
@@ -92,7 +92,7 @@
     <TerminalWays answer={card.terminal} after={terminalInUse ? `${terminalAgent} is open on this conversation; exit it, then press Resume.` : undefined}>
       {#if card.terminal?.kind === "reopens"}
         <details><summary>When you’re done there</summary>
-          <p>Exit {terminalAgent}, then press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.{#if pauseNow.agent === "Cursor"}{" "}Kiln waits for a Cursor terminal it can see on this conversation; one opened another way may not be seen, so exit it first.{/if}</p>
+          <p>Exit {terminalAgent}, then press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.{#if pauseNow.agent === "Grok Build"}{" "}Kiln waits for a Grok Build terminal it can see on this conversation; one opened another way may not be seen, so exit it first.{/if}</p>
           <p>Changed the plan? Ask {pauseNow.agent ?? "Claude"} to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p></details>
       {/if}
     </TerminalWays>

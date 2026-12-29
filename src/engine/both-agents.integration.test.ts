@@ -84,7 +84,7 @@ describe("Kiln checks every agent the run can use before Start (AC-AGENTS-01)", 
     writeSettings(h.env, { rows: { ...CODEX_MECHANICAL, audits: { first: { agentId: "cursor", model: "composer-2.5", parameters: {} }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } });
     h.engine.modelChoicesChanged();
     const { problem, otherHolds } = buildSnapshot(h.engine).settings.models;
-    expect([problem, ...otherHolds ?? []]).toEqual([expect.stringMatching(/^Codex isn't ready: .* Needed by Phase 2b\.$/), expect.stringMatching(/^Cursor CLI isn't ready: .*Needed by the delivery audit/)]);
+    expect([problem, ...otherHolds ?? []]).toEqual([expect.stringMatching(/^Codex isn't ready: .* Needed by Phase 2b\.$/), expect.stringMatching(/^Grok Build isn't ready: .*Needed by the delivery audit/)]);
   });
 
   it("keeps Start available, with the warning, when only a fallback names an agent that isn't installed", async () => {

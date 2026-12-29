@@ -65,7 +65,7 @@ export function cursorReadingCurrent(observedAt: string, now = Date.now()): bool
   const age = now - Date.parse(observedAt);
   return age >= 0 && age <= CURSOR_READING_CURRENT_MS;
 }
-export const CURSOR_READING_TOO_OLD = "Cursor's usage reading is too old to use; it is read again while the Accounts card shows.";
+export const CURSOR_READING_TOO_OLD = "Grok Build's usage reading is too old to use; it is read again while the Accounts card shows.";
 
 /**
  *   accountReadingOf("codex", attempt, { needed: false, reading: false })

@@ -53,7 +53,7 @@ function installCursor(harness: Harness, percent: number): void {
 const cursorTurns = (harness: Harness) => readFileSync(join(harness.sandbox.root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { model: string; prompt: string });
 const composer = { agentId: "cursor" as const, model: "composer-2.5", parameters: { fast: false } };
 
-it.skipIf(!tmux)("under Threshold, reads on Cursor CLI's Fallback 1 when Claude Code's limit is at or above it, and says why (AC-ROUTE-01, AC-MODEL-06, AC-MODEL-02)", async () => {
+it.skipIf(!tmux)("under Threshold, reads on Grok Build's Fallback 1 when Claude Code's limit is at or above it, and says why (AC-ROUTE-01, AC-MODEL-06, AC-MODEL-02)", async () => {
   const engine = await openRequirements({ rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: composer } }, fallback: { use: "threshold", threshold: 95 } }, harness => {
     const fixture = readFileSync(new URL("../../test/fixtures/proof-gate-1/usage-report-idle.jsonl", import.meta.url), "utf8");
     writeFileSync(join(harness.sandbox.root, "claude-usage.jsonl"), fixture.replaceAll('"kind": "weekly_all", "group": "weekly", "percent": 42', '"kind": "weekly_all", "group": "weekly", "percent": 97'));
@@ -61,7 +61,7 @@ it.skipIf(!tmux)("under Threshold, reads on Cursor CLI's Fallback 1 when Claude 
     installCursor(harness, 10);
   });
   await waitFor(() => engine.planView().status === "read", 60_000);
-  expect(engine.planView()).toMatchObject({ agent: "Cursor CLI", fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, first: { agentId: "claude_code" } } });
+  expect(engine.planView()).toMatchObject({ agent: "Grok Build", fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, first: { agentId: "claude_code" } } });
   expect(Object.values(readPlanFile(dirname(modelDefaultsPath(h!.env))).plans.cursor ?? {})).toHaveLength(1);
   // The exact saved configuration, never Cursor's default or Auto (AC-MODEL-02).
   expect(cursorTurns(h!).map(turn => turn.model)).toEqual(["composer-2.5[fast=false]"]);
@@ -76,18 +76,18 @@ it.skipIf(!tmux)("under Threshold, reads on Cursor CLI's Fallback 1 when Claude 
 it.skipIf(!tmux)("under Always, passes over an unready Fallback 1 and reads on Fallback 2 (AC-ROUTE-01)", async () => {
   const engine = await openRequirements({ rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallbacks: [{ agentId: "codex", family: "gpt-5.5", effort: "high" }, composer] } }, fallback: { use: "everything" } }, harness => installCursor(harness, 10));
   await waitFor(() => engine.planView().status === "read", 60_000);
-  expect(engine.planView()).toMatchObject({ agent: "Cursor CLI", fallback: { used: true, slot: 2, skipped: [expect.stringContaining("Codex")] } });
+  expect(engine.planView()).toMatchObject({ agent: "Grok Build", fallback: { used: true, slot: 2, skipped: [expect.stringContaining("Codex")] } });
   expect(cursorTurns(h!)).toHaveLength(1);
   expect(h!.planReadCalls()).toHaveLength(0);
 });
 
-it.skipIf(!tmux)("reads the plan on Cursor CLI on a Cursor-only installation (AC-MODEL-08)", async () => {
+it.skipIf(!tmux)("reads the plan on Grok Build on a Grok Build-only installation (AC-MODEL-08)", async () => {
   const engine = await openRequirements({ mode: "one_model", oneModel: composer }, harness => {
     installCursor(harness, 10);
     harness.tools.claude = join(harness.sandbox.root, "missing-claude");
   });
   await waitFor(() => engine.planView().status === "read", 60_000);
-  expect(engine.planView()).toMatchObject({ status: "read", agent: "Cursor CLI" });
+  expect(engine.planView()).toMatchObject({ status: "read", agent: "Grok Build" });
   expect(engine.planView().fallback).toBeUndefined();
   expect(cursorTurns(h!)).toHaveLength(1);
   expect(cursorTurns(h!)[0]!.prompt).toContain("using-the-enso-method");
@@ -145,7 +145,7 @@ it.skipIf(!tmux)("moves to the next permitted position when the first choice is 
     installCodex(harness, false);
   });
   await waitFor(() => engine.planView().status === "read", 60_000);
-  expect(engine.planView()).toMatchObject({ ranOnAgent: "Cursor CLI", ranOn: { model: "composer-2.5" }, fallback: { used: true, slot: 2, limit: { label: expect.stringContaining("refused the first request") }, skipped: [expect.stringContaining("using-the-enso-method")] } });
+  expect(engine.planView()).toMatchObject({ ranOnAgent: "Grok Build", ranOn: { model: "composer-2.5" }, fallback: { used: true, slot: 2, limit: { label: expect.stringContaining("refused the first request") }, skipped: [expect.stringContaining("using-the-enso-method")] } });
   expect(h!.planReadCalls()).toHaveLength(1);
   expect(cursorTurns(h!)).toHaveLength(1);
   expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
@@ -205,7 +205,7 @@ it.skipIf(!tmux)("follows a choice changed while the read waits for billing (AC-
   writeSettings(h!.env, { rows: { requirements: { first: composer } } });
   engine.modelChoicesChanged();
   await waitFor(() => engine.planView().status === "read", 60_000);
-  expect(engine.planView()).toMatchObject({ ranOnAgent: "Cursor CLI" });
+  expect(engine.planView()).toMatchObject({ ranOnAgent: "Grok Build" });
   expect(h!.planReadCalls()).toHaveLength(0);
 });
 
@@ -317,7 +317,7 @@ it.skipIf(!tmux)("under Always, moves past a fallback that refused the read befo
     installCodex(harness, true, plan, { mismatch: true });
   });
   await waitFor(() => engine.planView().status === "read", 60_000);
-  expect(engine.planView()).toMatchObject({ ranOnAgent: "Cursor CLI", fallback: { used: true, slot: 2, skipped: [expect.stringContaining("different-model")] } });
+  expect(engine.planView()).toMatchObject({ ranOnAgent: "Grok Build", fallback: { used: true, slot: 2, skipped: [expect.stringContaining("different-model")] } });
   expect(cursorTurns(h!)).toHaveLength(1);
   expect(h!.planReadCalls()).toHaveLength(0);
 });

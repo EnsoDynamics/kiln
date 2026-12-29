@@ -24,8 +24,8 @@ const page = (snapshot: Snapshot) => text(renderPage({ snapshot, connected: true
 const header = (snapshot: Snapshot) => headerOf(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body);
 
 const OPUS_CHOICE: ChoiceView = { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" };
-const DECISION: FallbackView = { used: true, slot: 2, forEverything: true, from: "model_defaults", first: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" }, skipped: ["Fallback 1 (Codex): Codex isn't signed in."] };
-const WHY = "This session started on the fallback (Fallback 2) The fallback is set to be used for everything, so the session began on it without reading usage. The first choice was Cursor CLI · Composer 2.5.";
+const DECISION: FallbackView = { used: true, slot: 2, forEverything: true, from: "model_defaults", first: { agentId: "cursor", agent: "Grok Build", model: "composer-2.5", modelName: "Composer 2.5" }, skipped: ["Fallback 1 (Codex): Codex isn't signed in."] };
+const WHY = "This session started on the fallback (Fallback 2) The fallback is set to be used for everything, so the session began on it without reading usage. The first choice was Grok Build · Composer 2.5.";
 
 describe("the pull request card after delivery", () => {
   it("offers Merge with {agent} beside the link to GitHub, with what it would do, what GitHub says and the waiting line", () => {
@@ -39,7 +39,7 @@ describe("the pull request card after delivery", () => {
     // What it would run on, told apart from its first choice (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
     const forecast = page(finished({ mergeModel: { state: "will_run_on", choice: OPUS_CHOICE, fallback: DECISION, choices: [{ slot: 0, choice: DECISION.first!, standing: "skipped" }, { slot: 2, choice: OPUS_CHOICE, standing: "used" }] } }));
     expect(forecast).toContain("Will run on Claude Code · Opus 5.5 · high Fallback 2");
-    expect(forecast).toContain("Cursor CLI · Composer 2.5");
+    expect(forecast).toContain("Grok Build · Composer 2.5");
   });
   it("says how long it has waited, and links the pull request on GitHub (Kiln Follow Your Run UI AC-MERGE-01)", () => {
     const snapshot = mergeSnapshot();

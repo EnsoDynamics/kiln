@@ -24,7 +24,7 @@ const NEON_MEDIUM = { agentId: "antigravity", model: "gemini-neon", effort: "med
 const HYDROGEN_HIGH = { agentId: "antigravity", model: "gemini-hydrogen", effort: "high" };
 /** A phase's work as the stand-in `agy` does it. */
 const landing = (file: string): AgySession => ({ turns: [[{ skill: "implement-from-requirements" }, { write: { path: file, content: "work\n" } }, { close: true }, { commit: `feat: ${file}` }, { push: true }, { text: "Phase landed." }]] });
-const shownAs = (name: string, effort: string) => ({ from: "changed", choice: { agentId: "antigravity", agent: "Antigravity CLI", modelName: name, effort } });
+const shownAs = (name: string, effort: string) => ({ from: "changed", choice: { agentId: "antigravity", agent: "Antigravity", modelName: name, effort } });
 
 /** The engine served as a running Kiln is, with the page's API and `kiln` reaching it from a terminal. */
 async function serve(engine: Engine, folder: string, prdPath: string) {
@@ -41,7 +41,7 @@ async function serve(engine: Engine, folder: string, prdPath: string) {
   return { post, model };
 }
 
-it("picks Antigravity CLI for one phase from the page and from a terminal, and each phase launches on its pick (AC-CHOOSE-01)", async () => {
+it("picks Antigravity for one phase from the page and from a terminal, and each phase launches on its pick (AC-CHOOSE-01)", async () => {
   // Phase 1 runs on Claude Code, held until the picks are made; 2b and 3 then run on Antigravity CLI.
   const release1 = join(tmpdir(), `antigravity-choice-${process.pid}-${Date.now()}`);
   const held = landingSession("src/one.txt"); held.actions.unshift({ waitForFile: release1 });
@@ -72,7 +72,7 @@ it("picks Antigravity CLI for one phase from the page and from a terminal, and e
   expect(engine.latestSession("1")).toMatchObject({ agentId: "claude_code" });
 }, 180_000);
 
-it("picks Antigravity CLI for one requirements stage and remembers it for a skill, from the page and from a terminal (AC-CHOOSE-01)", async () => {
+it("picks Antigravity for one requirements stage and remembers it for a skill, from the page and from a terminal (AC-CHOOSE-01)", async () => {
   const folder = "count-boxes";
   const stages = [["prd-writing-standards", "Write the PRD", []], ["technical-design-writing-standards", "Technical design", []], ["review-technical-design", "Design review", []], ["autonomous-design-refinement", "Refine the design", ["design_ready"]], ["phase-split", "Phase plan", ["requirements_finished"]]] as const;
   const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
@@ -97,6 +97,6 @@ it("picks Antigravity CLI for one requirements stage and remembers it for a skil
   const kept = await model("--stage", "phase-split#1", "--agent", "antigravity", "--model", "gemini-neon", "--effort", "medium", "--remember");
   expect(kept.code, kept.log).toBe(0);
   expect(remembered()).toEqual({ "review-technical-design": { agentId: "antigravity", family: "gemini-hydrogen", effort: "high" }, "phase-split": { agentId: "antigravity", family: "gemini-neon", effort: "medium" } });
-  expect(row("review-technical-design#1")).toMatchObject({ from: "saved", choice: { agent: "Antigravity CLI", modelName: "Gemini 4 Hydrogen", effort: "high" } });
-  expect(row("phase-split#1")).toMatchObject({ from: "saved", choice: { agent: "Antigravity CLI", modelName: "Gemini 4 Neon", effort: "medium" } });
+  expect(row("review-technical-design#1")).toMatchObject({ from: "saved", choice: { agent: "Antigravity", modelName: "Gemini 4 Hydrogen", effort: "high" } });
+  expect(row("phase-split#1")).toMatchObject({ from: "saved", choice: { agent: "Antigravity", modelName: "Gemini 4 Neon", effort: "medium" } });
 }, 180_000);

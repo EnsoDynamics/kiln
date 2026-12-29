@@ -59,7 +59,7 @@ describe("a stop over what Kiln itself found (AC-STOP-02)", () => {
     for (const name of ["Preparation recovery", "Prepared checkpoint"]) found("1", name, "done_check");
     expect(found("1", "Main checkout", "done_check").told).toContain(engine.record.repository.mainCheckoutPath);
     // One about the conversation itself goes back to it.
-    for (const name of ["Recovered conversation", "Cursor recovery"]) {
+    for (const name of ["Recovered conversation", "Grok Build recovery"]) {
       engine.record.phases["1"] = { ...structuredClone(before), stop: { ...structuredClone(before.stop!), checks: [{ name, passed: false, facts: ["Review the saved conversation."] }] } };
       expect(terminalOffer(engine, "1")).toMatchObject({ kind: "reopens" });
     }

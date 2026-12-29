@@ -233,7 +233,7 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
       || stage !== undefined && (typeof stage !== "string" || !/^[\w.:#-]{1,200}$/.test(stage))) throw new ControlFailure("invalid_input", "Choose one target: --phase <id>, --stage <row key or id>, --audits, --preflight or --pull-request.", 2);
     if (inputs.remember !== undefined && (inputs.remember !== true || stage === undefined || inputs.use_default === true)) throw new ControlFailure("invalid_input", "--remember goes with --stage and a choice.", 2);
     if (choice === (inputs.use_default === true) || inputs.use_default !== undefined && inputs.use_default !== true) throw new ControlFailure("invalid_input", "Give --agent and --model, with --effort when needed, or --use-default.", 2);
-    if (choice && !controlModelChoice(inputs)) throw new ControlFailure("invalid_input", "Give a supported agent and model. Cursor takes a quoted complete preset.", 2);
+    if (choice && !controlModelChoice(inputs)) throw new ControlFailure("invalid_input", "Give a supported agent and model. Grok Build takes a quoted complete preset.", 2);
   } else if (r.action === "merge") {
     if (inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Merge takes the entry point that pressed it: browser or command_line.", 2);
   } else if (r.action === "exit") {
@@ -242,7 +242,7 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
     if (inputs.mode !== undefined && !["after_current_step", "now", "nothing_working"].includes(inputs.mode as string)) throw new ControlFailure("invalid_input", "Exit's mode is after_current_step, now or nothing_working.", 2);
   } else if (r.action === "carry-on" || r.action === "run-audit-again") {
     // An audit run again takes one model choice, as `kiln model` does (Kiln Run It Again AC-AGAIN-03).
-    if (r.action === "run-audit-again" && keys.some(k => k !== "message") && !controlModelChoice(inputs)) throw new ControlFailure("invalid_input", "Give a supported agent and model together. Cursor takes a quoted complete preset.", 2);
+    if (r.action === "run-audit-again" && keys.some(k => k !== "message") && !controlModelChoice(inputs)) throw new ControlFailure("invalid_input", "Give a supported agent and model together. Grok Build takes a quoted complete preset.", 2);
     // The reply is optional (AC-CARRY-05); when given it is a literal reply, as `kiln reply` takes.
     if (inputs.message !== undefined && (typeof inputs.message !== "string" || inputs.message.includes("\0") || inputs.message.trim().length > 4000)) throw new ControlFailure("invalid_input", "A literal reply of at most 4,000 characters is required.", 2);
     if (typeof inputs.message === "string") { if (inputs.message.trim()) inputs.message = inputs.message.trim(); else delete inputs.message; }

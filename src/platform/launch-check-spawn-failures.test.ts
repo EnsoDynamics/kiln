@@ -33,7 +33,7 @@ it.each<[string, () => Promise<unknown>, unknown]>([
   ["Claude Code's billing details", () => boundedRead("agent", [], { cwd, env }), { diagnostic: "inspection_spawn_failed" }],
   ["Claude Code's models and skills", () => readModelList({ claude: "agent", cwd, env }), { ok: false, error: expect.stringContaining("too many files are open") }],
   ["a Codex conversation", () => codexHistoryStart({ executable: "agent", cwd, env, session: conversation, signal }), { state: "unreadable", reason: expect.stringContaining("too many files are open") }],
-  ["Antigravity CLI's plan", () => readPlan("agent", cwd, env, signal), undefined],
+  ["Antigravity's plan", () => readPlan("agent", cwd, env, signal), undefined],
 ])("answers that %s couldn't be read when the computer has no file handles left", async (_what, read, answer) => {
   const found = await read();
   if (answer === undefined) expect(found).toBeUndefined(); else expect(found).toMatchObject(answer as object);

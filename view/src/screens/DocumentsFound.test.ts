@@ -54,7 +54,7 @@ describe("Documents found", () => {
     expect(says(documentsFoundRepositoriesSnapshot())).toContain("Holds a worktree of each repository, all on the feature branch. Every phase works here in turn.");
     const words = text(page);
     // The account is the Accounts card's entry, not a line under the models (Kiln Accounts and Usage AC-ACCT-01).
-    expect(words).toMatch(/Accounts Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription\. Details/);
+    expect(words).toMatch(/Accounts · % used Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan · Claude subscription\. Details 5-hour 13% Weekly 22% Weekly · Fable 0%/);
     expect(words).not.toMatch(/Used: 5-hour|Refresh agent information/);
     expect(text(tabOf(page, "models"))).toContain("Listed models do not guarantee account access.");
   });

@@ -66,7 +66,7 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   it("shows each needed agent's account in one Accounts card, with no billing cards beside it (Kiln Accounts and Usage AC-ACCT-01)", () => {
     const page = documentsFound(twoAgents());
     const words = text(page);
-    expect(words).toMatch(/Accounts Not read yet Refresh Claude Code First choice sam@acme\.example · Max plan [^]*Codex Used later 5-hour 12% · Weekly 31% Show every limit/);
+    expect(words).toMatch(/Accounts · % used Not read yet Refresh Claude Code First choice sam@acme\.example · Max plan [^]*Codex Used later [^]*5-hour resets in 2h 10m 12% [^]*Weekly [^]*31%/);
     expect(words).toContain("Claude subscription. Usage credits apply past the plan allowance.");
     expect(page).not.toMatch(/aria-label="(Claude|Codex) billing"/);
     expect(words).not.toMatch(/Codex account|in use now|Refresh agent information|Refresh Codex information|Recheck billing/);
@@ -78,7 +78,7 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
     const paying = { ...accountsSample("separate_charges").entries[0]!, tag: "fallback" as const, slot: 1 as const, billing: { ...API_CARD, separate: { ...API_CARD.separate!, usedBy: [{ activity: "Phase 1", as: "Fallback 1" }] } } };
     snapshot.accounts.entries = [snapshot.accounts.entries[1]!, paying];
     const words = text(documentsFound(snapshot));
-    expect(words).toContain("Claude Code Fallback 1 Organization acme-engineering · Anthropic API key Charged separately from a subscription Anthropic bills this API account");
+    expect(words).toContain("Claude Code Fallback 1 Organization acme-engineering · Anthropic API key · Anthropic API. Billed for each request. Details Charged separately from a subscription Anthropic bills this API account");
     expect(words).toContain("Used by: Phase 1, as Fallback 1. They wait for this choice.");
     expect(words).toContain("Allow separate charges for this run");
     expect(holds(snapshot)).toEqual([]);
@@ -118,8 +118,8 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   it("marks each limit at its own agent's threshold before Start, and none while fallbacks are off (Kiln Accounts and Usage AC-NEXT-01)", () => {
     const snapshot = twoAgents();
     const page = documentsFound(snapshot);
-    expect(page.match(/class="tick[^"]*" data-threshold="95"/g)).toHaveLength(2);
-    expect(text(page)).toContain("Falls back to Codex at 95%");
+    expect(page.match(/class="tick[^"]*" data-threshold="95"/g)).toHaveLength(4);
+    expect(text(page)).toContain("Fall back to Codex at 95%");
     snapshot.accounts = accountsSample("fallback_never");
     expect(documentsFound(snapshot)).not.toContain('data-threshold');
     expect(text(documentsFound(snapshot))).not.toMatch(/Falls back (at|to)/);
@@ -145,7 +145,7 @@ describe("the Accounts card on Running (Kiln Accounts and Usage AC-ACCT-01, AC-A
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account), codexAgent()];
     snapshot.accounts = accountsSample("near_limit");
     const page = running(snapshot);
-    expect(text(page)).toMatch(/Accounts Read 2 min ago Refresh Claude Code In use now sam@acme\.example[^]*Codex Fallback 1 5-hour 12% · Weekly 31% Show every limit/);
+    expect(text(page)).toMatch(/Accounts · % used Read 2 min ago Refresh Claude Code In use now sam@acme\.example[^]*Codex Fallback 1 [^]*5-hour resets in 2h 10m 12% [^]*Weekly [^]*31%/);
     expect(text(page)).not.toMatch(/the Claude account|Your Claude account|Codex account/);
   });
 
@@ -215,8 +215,8 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
 describe("what an activity runs on, and why, on its own row (AC-PLAN-02, AC-BILL-05, AC-BILL-06)", () => {
   const claude = { agentId: "claude_code" as const, agent: "Claude Code", model: "claude-fable-5-2", modelName: "Fable 5.2", effort: "high" };
   const codex = { agentId: "codex" as const, agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" };
-  const cursor = { agentId: "cursor" as const, agent: "Cursor CLI", model: "other-model", modelName: "Other Model" };
-  const modelReason = "Cursor has not established every payer for other-model.";
+  const cursor = { agentId: "cursor" as const, agent: "Grok Build", model: "other-model", modelName: "Other Model" };
+  const modelReason = "Grok Build has not established every payer for other-model.";
   const withRow = (model: Snapshot["phases"][number]["model"]) => {
     const snapshot = twoAgents();
     const plan = snapshot.documents!.plan!;
@@ -245,15 +245,15 @@ describe("what an activity runs on, and why, on its own row (AC-PLAN-02, AC-BILL
     }
   });
 
-  it("names a Cursor configuration's distinguishing settings on the row (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-01)", () => {
-    const composer = { agentId: "cursor" as const, agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5 · fast=false", parameters: { fast: false }, launchSpec: "composer-2.5[fast=false]" };
-    expect(runsOn(withRow({ state: "will_run_on", choice: composer, choices: [{ slot: 0, choice: composer, standing: "used" }] }), "2b")).toBe("Composer 2.5 · fast=false Cursor CLI");
+  it("names a Grok Build configuration's distinguishing settings on the row (Kiln Grok Build and Ordered Fallbacks AC-MODEL-01)", () => {
+    const composer = { agentId: "cursor" as const, agent: "Grok Build", model: "composer-2.5", modelName: "Composer 2.5 · fast=false", parameters: { fast: false }, launchSpec: "composer-2.5[fast=false]" };
+    expect(runsOn(withRow({ state: "will_run_on", choice: composer, choices: [{ slot: 0, choice: composer, standing: "used" }] }), "2b")).toBe("Composer 2.5 · fast=false Grok Build");
   });
 
   it("says nothing about a row whose choice is simply used, and why where none of its choices can be", () => {
     expect(modelNotes(withRow({ state: "will_run_on", choice: claude, choices: [{ slot: 0, choice: claude, standing: "used" }] }), "2b")).toEqual({});
     const skipped = withRow({ state: "will_run_on", choice: cursor, choices: [{ slot: 0, choice: cursor, standing: "skipped", why: modelReason }, { slot: 1, choice: codex, standing: "skipped", why: "Codex isn't signed in." }] });
-    expect(runsOn(skipped, "2b")).toBe("Other Model Cursor CLI");
+    expect(runsOn(skipped, "2b")).toBe("Other Model Grok Build");
     expect(modelNotes(skipped, "2b")).toEqual({ "choice-0": modelReason, "choice-1": "Fallback 1: Codex isn't signed in." });
   });
 });

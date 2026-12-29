@@ -29,8 +29,8 @@ describe("busy feedback on slow buttons", () => {
     expect(text(page)).not.toContain("Launching");
   });
 
-  it("says why a Cursor conversation can't be reopened", () => {
-    const props = { agent: "Cursor", activity: "Phase 2", work, reopen: { state: "unavailable", reason: "cursor" } as const, control: { available: true }, pending: false, checking: false, disabled: false, onpress: () => {}, oncheck: () => {} };
+  it("says why a Grok Build conversation can't be reopened", () => {
+    const props = { agent: "Grok Build", activity: "Phase 2", work, reopen: { state: "unavailable", reason: "cursor" } as const, control: { available: true }, pending: false, checking: false, disabled: false, onpress: () => {}, oncheck: () => {} };
     expect(html(render(CarryOnCard, { props }).body)).toContain(reopenSentence(props.reopen));
   });
   it("gives the command that clears an unsafe folder with an icon that copies it (Kiln Follow Your Run UI AC-SAME-02)", () => {

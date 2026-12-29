@@ -249,7 +249,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
   });
 
   // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, the push session runs on Cursor in the main checkout and the build follows on Cursor.
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pushes the plan on Cursor alone, from the main checkout, and starts the build on Cursor", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pushes the plan on Grok Build alone, from the main checkout, and starts the build on Grok Build", async () => {
     await finished([]);
     const root = h!.sandbox.root;
     // The push waits for a gate, briefly, so the running Cursor session is observed.

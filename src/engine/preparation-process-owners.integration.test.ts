@@ -153,7 +153,7 @@ nativeIt("rechecks retained process owners after native verification before impl
   } finally { vi.restoreAllMocks(); child.stdin.end(); await exit; }
 }, 120_000);
 
-nativeIt("verifies Antigravity CLI preparation by its own cleanup and goes on to the implementation turn in the same conversation (Kiln Antigravity CLI AC-RUN-01)", async () => {
+nativeIt("verifies Antigravity preparation by its own cleanup and goes on to the implementation turn in the same conversation (Kiln Antigravity AC-RUN-01)", async () => {
   const f = await fixture();
   const { installAgy, methodSkillFiles, usageWith } = await import("../test-support/agy-stand-in.js");
   const { GEMINI_NEON_HIGH } = await import("../test-support/antigravity-engine.js");

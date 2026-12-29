@@ -36,11 +36,11 @@ describe("the refused actions a stop names (AC-RUN-03)", () => {
   });
 });
 
-describe("an Antigravity CLI session's identity (AC-RUN-05)", () => {
+describe("an Antigravity session's identity (AC-RUN-05)", () => {
   it("names the agent, its conversation, and the model and effort asked for and confirmed", () => {
     const confirmed = { model: "gemini-4-neon", effort: "high", mode: "agent" };
     expect(sessionIdentity(session([run(facts({ confirmed }))]))).toEqual({
-      agentId: "antigravity", agent: "Antigravity CLI", providerSessionId: "5f0c2a9e",
+      agentId: "antigravity", agent: "Antigravity", providerSessionId: "5f0c2a9e",
       requested: { model: "Gemini 4 Neon", effort: "high" }, effective: { model: "gemini-4-neon", effort: "high" },
     });
   });
@@ -55,8 +55,8 @@ describe("an Antigravity CLI session's identity (AC-RUN-05)", () => {
   });
 
   it("carries Kiln's reason for ending a run, which isn't the agent's last message, and no error the provider gave", () => {
-    const ended = (subtype: string) => sessionIdentity(session([{ ...run(facts({})), result: { subtype, isError: true, text: "Antigravity CLI exited before answering." } } as SessionRun])).failure;
-    expect(ended("antigravity_stop")).toBe("Antigravity CLI exited before answering.");
+    const ended = (subtype: string) => sessionIdentity(session([{ ...run(facts({})), result: { subtype, isError: true, text: "Antigravity exited before answering." } } as SessionRun])).failure;
+    expect(ended("antigravity_stop")).toBe("Antigravity exited before answering.");
     expect(ended("error_during_execution")).toBeUndefined();
   });
 
@@ -66,7 +66,7 @@ describe("an Antigravity CLI session's identity (AC-RUN-05)", () => {
   });
 });
 
-describe("the terminal commands for an Antigravity CLI session (\"Take over and hand back\")", () => {
+describe("the terminal commands for an Antigravity session (\"Take over and hand back\")", () => {
   it("starts a fresh session with agy in the worktree", () => {
     expect(antigravityCommand("/work/acme shop", [], "darwin")).toBe("cd '/work/acme shop' && agy");
     expect(antigravityCommand("C:\\work\\acme", [], "win32")).toBe("cd 'C:\\work\\acme'; agy");
@@ -79,7 +79,7 @@ describe("the terminal commands for an Antigravity CLI session (\"Take over and 
 
   it("refuses a session with no conversation to reopen", () => {
     const never = session([], { antigravity: { family: "gemini-4-neon", base: "gemini-4-neon", group: "gemini", skills: [] } } as never);
-    expect(() => antigravityResumeCommand("/work/acme-shop", never, "darwin")).toThrow("Antigravity CLI conversation identity is missing.");
+    expect(() => antigravityResumeCommand("/work/acme-shop", never, "darwin")).toThrow("Antigravity conversation identity is missing.");
   });
 });
 

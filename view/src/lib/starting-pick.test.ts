@@ -13,7 +13,7 @@ describe("the model a provider starts on", () => {
     expect(startingPick(agents, "codex", undefined)).toEqual({ agentId: "codex", value: "sol", effort: "medium" });
   });
 
-  it("is none while its models aren't known or it can't be used, and always for Cursor CLI, whose model the person picks", () => {
+  it("is none while its models aren't known or it can't be used, and always for Grok Build, whose model the person picks", () => {
     const start = { value: "astra", effort: "high" };
     expect(startingPick([agent("codex", [])], "codex", start)).toBeUndefined();
     expect(startingPick([], "codex", start)).toBeUndefined();

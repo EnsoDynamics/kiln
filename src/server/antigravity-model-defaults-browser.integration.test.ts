@@ -30,13 +30,13 @@ async function opened(path: string, facts: Parameters<typeof antigravityHarness>
   return { a, ...pages };
 }
 
-it("saves Antigravity CLI as a fallback, a first choice and the one model, for every PRD and for one, and carries it through the mode and fallback saves (AC-CHOOSE-01, AC-CHOOSE-02, AC-CHOOSE-04, AC-MODELS-03)", async () => {
+it("saves Antigravity as a fallback, a first choice and the one model, for every PRD and for one, and carries it through the mode and fallback saves (AC-CHOOSE-01, AC-CHOOSE-02, AC-CHOOSE-04, AC-MODELS-03)", async () => {
   const { a, page, defaults, own, json, open } = await opened("/model-defaults");
   // An empty place fills with Antigravity CLI, the one installed provider the row doesn't use, on Gemini Neon at high.
   const standard = await openCell(page, "standard", 2);
   await waitFor(() => existsSync(defaults));
   expect(json(defaults).rows.standard.fallbacks[1]).toEqual(NEON);
-  expect(await editor(page, standard)).toMatchObject({ providers: [{ name: "Claude Code", disabled: true }, { name: "Antigravity CLI", on: true }], model: "gemini-neon", effort: "high" });
+  expect(await editor(page, standard)).toMatchObject({ providers: [{ name: "Claude Code", disabled: true }, { name: "Antigravity", on: true }], model: "gemini-neon", effort: "high" });
   // The models are listed under the pair of limits each draws on, Gemini's first, then Claude and GPT's, and a model in neither last (AC-CHOOSE-02).
   expect(await page.evaluate<[string, string[]][]>(`[...document.querySelectorAll('${standard} [role="group"][aria-label^="Model, "]')].map(group => [group.getAttribute("aria-label").slice(7), [...group.querySelectorAll("[data-value]")].map(one => one.dataset.value)])`))
     .toEqual([["Gemini limits", ["gemini-hydrogen", "gemini-neon"]], ["Claude and GPT limits", ["claude-opus"]], ["Limits unknown", ["gpt-astra"]]]);
@@ -51,7 +51,7 @@ it("saves Antigravity CLI as a fallback, a first choice and the one model, for e
   await pick(page, standard, "gemini-neon");
   await page.waitFor(`/% used$/.test(${headline})`);
   await waitFor(() => json(defaults).rows.standard.fallbacks[1]?.family === "gemini-neon");
-  expect((await choices(page, "standard"))[2]).toMatch(/^Antigravity CLI · Gemini 4 Neon · high$/);
+  expect((await choices(page, "standard"))[2]).toMatch(/^Antigravity · Gemini 4 Neon · high$/);
 
   // In place of a row's Codex fallback, on the same start.
   const demanding = await openCell(page, "demanding", 1);
@@ -90,7 +90,7 @@ it("saves Antigravity CLI as a fallback, a first choice and the one model, for e
   expect(tab.problems).toEqual([]);
 });
 
-it("says which command to run wherever Antigravity CLI is signed out, saves nothing for it, and saves the held pick once the person signs in and refreshes (AC-READY-01, AC-CHOOSE-01)", async () => {
+it("says which command to run wherever Antigravity is signed out, saves nothing for it, and saves the held pick once the person signs in and refreshes (AC-READY-01, AC-CHOOSE-01)", async () => {
   const { a, page, defaults, json } = await opened("/model-defaults", { signedOut: true });
   // The Accounts entry reads the sentence once.
   expect(await words(page, `[data-accounts] [data-account="antigravity:"] [data-no-account]`)).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
@@ -124,21 +124,21 @@ it("says which command to run wherever Antigravity CLI is signed out, saves noth
 
 it("offers nothing to pick in a row's Change while the row's own Antigravity choice is signed out (AC-READY-01)", async () => {
   const { a, page } = await opened("?tab=plan", { signedOut: true });
-  // The run doesn't need Antigravity CLI yet, so its account waits behind Show every limit (Kiln Follow Your Run UI
+  // The run doesn't need Antigravity CLI yet, so its account waits behind Unused accounts (Kiln Follow Your Run UI
   // AC-ACCOUNTS-01); its one line there is the sentence, once.
-  await pressText(page, "Show every limit", "[data-accounts]");
+  await page.click("[data-every-limit]");
   expect(await words(page, `[data-accounts] [data-account="antigravity:"] [data-no-account]`)).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
 
   // Every activity is set to Gemini Neon, as a choice saved before the sign-out would be.
   await runPrdOn(a.engine, GEMINI_NEON_HIGH);
   const row = `li[data-plan-row][data-phase="1"]`;
   const beneath = `${row} [data-model-editor]`;
-  await page.waitFor(`(document.querySelector(${JSON.stringify(`${row} [data-model-state]`)})?.innerText ?? "").includes("Antigravity CLI")`);
+  await page.waitFor(`(document.querySelector(${JSON.stringify(`${row} [data-model-state]`)})?.innerText ?? "").includes("Antigravity")`);
   await pressText(page, "Change", row);
   await page.waitFor(`document.querySelector(${JSON.stringify(beneath)}) !== null`);
   expect(await words(page, `${beneath} [role="status"]`)).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
   const shown = await editor(page, beneath);
-  expect(shown.providers.find(one => one.on)?.name).toBe("Antigravity CLI");
+  expect(shown.providers.find(one => one.on)?.name).toBe("Antigravity");
   expect([shown.models, shown.efforts]).toEqual([[], 0]);
 
   // Picked again after another provider it is held, and saved on its start once the person signs in and refreshes (Kiln Follow Your Run UI AC-MODELS-03).
@@ -150,19 +150,19 @@ it("offers nothing to pick in a row's Change while the row's own Antigravity cho
   expect(model().agent).toBe("Claude Code");
   a.agy.setFacts(a.facts({ models: MODELS }));
   await refresh(page);
-  await waitFor(() => model().agent === "Antigravity CLI");
+  await waitFor(() => model().agent === "Antigravity");
   expect(await editor(page, beneath)).toMatchObject({ model: "gemini-neon", effort: "high" });
   expect(page.problems).toEqual([]);
 });
 
-it("shows Antigravity CLI's own percentage once the table names it, at 95% until changed, and saves a change to it alone (AC-LIMIT-03, AC-MODELS-01)", async () => {
+it("shows Antigravity's own percentage once the table names it, at 95% until changed, and saves a change to it alone (AC-LIMIT-03, AC-MODELS-01)", async () => {
   const { a, page, defaults, json } = await opened("/model-defaults");
   await pick(page, FALLBACK, "threshold");
   await page.waitFor(`document.querySelectorAll("[data-mark]").length === 2`);
   expect((await marks(page)).map(one => [one.agent, one.value])).toEqual([["claude_code", "95"], ["codex", "95"]]);
   await press(page, cell("standard", 2));
   await page.waitFor(`document.querySelector('[data-mark="antigravity"] input') !== null`);
-  expect(await words(page, '[data-mark="antigravity"] label')).toBe("Antigravity CLI at %");
+  expect(await words(page, '[data-mark="antigravity"] label')).toBe("Antigravity at %");
   expect((await marks(page)).map(one => [one.agent, one.value])).toEqual([["claude_code", "95"], ["codex", "95"], ["antigravity", "95"]]);
   await typeMark(page, "antigravity", "70", "leave");
   await waitFor(() => json(defaults).fallback?.thresholds?.antigravity === 70);

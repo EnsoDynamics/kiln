@@ -47,9 +47,9 @@ export function effortToSave(entry: ModelEntry, effort: string | undefined): { e
 }
 
 function listRefusal(agentId: AgentId, list: ModelList | undefined): string | undefined {
-  if (agentId === "cursor" && (!list || list.installed === false)) return "Install Cursor CLI on PATH, sign in with agent login, then press Refresh in the Accounts card.";
-  if (agentId === "cursor" && list?.models?.length === 0) return "Cursor offers no verified named models on this account. Check team access and press Refresh in the Accounts card.";
-  if (agentId === "antigravity" && (!list || list.installed === false)) return "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card.";
+  if (agentId === "cursor" && (!list || list.installed === false)) return "Install Grok Build on PATH, sign in with agent login, then press Refresh in the Accounts card.";
+  if (agentId === "cursor" && list?.models?.length === 0) return "Grok Build offers no verified named models on this account. Check team access and press Refresh in the Accounts card.";
+  if (agentId === "antigravity" && (!list || list.installed === false)) return "Install Antigravity on PATH, sign in with agy login, then press Refresh in the Accounts card.";
   if (list?.models) return undefined;
   if (list?.pending) return `Reading ${AGENT_NAMES[agentId]} models… Try again in a moment.`;
   return list?.error ?? `${AGENT_NAMES[agentId]}'s model list can't be read.`;
@@ -100,7 +100,7 @@ export function checkFamilyChoice(choice: FamilyChoice, lists: Partial<Record<Ag
 
 function checkedCursor(choice: CursorChoice, models: ModelEntry[]): { ok: true; choice: CursorChoice } | Refusal {
   const found = newestOfFamily(choice, models);
-  if (!found.entry?.cursor || choice.launchSpec !== undefined && found.entry.cursor.launchSpec !== choice.launchSpec) return { ok: false, status: 422, reason: found.problem ?? "Refresh the Cursor catalog and choose this preset again." };
+  if (!found.entry?.cursor || choice.launchSpec !== undefined && found.entry.cursor.launchSpec !== choice.launchSpec) return { ok: false, status: 422, reason: found.problem ?? "Refresh the Grok Build catalog and choose this preset again." };
   return { ok: true, choice: found.entry.cursor };
 }
 
@@ -144,7 +144,7 @@ function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): 
   const settings = change.restore ? shippedDefaults() : held;
   const raw = heldFields(settings);
   if (change.mode !== undefined) raw.mode = change.mode;
-  if (change.mode === "one_model" && !change.oneModel && !settings.oneModel && cursorOnlyInstallation(lists)) return { ok: false, status: 422, reason: "Choose a named Cursor model to finish setup." };
+  if (change.mode === "one_model" && !change.oneModel && !settings.oneModel && cursorOnlyInstallation(lists)) return { ok: false, status: 422, reason: "Choose a named Grok Build model to finish setup." };
   if (change.oneModel) {
     const checked = checkFamilyChoice(change.oneModel, lists);
     if (!checked.ok) return checked;
@@ -445,7 +445,7 @@ export function heldFields(settings: ModelDefaults): RawFile {
 export interface DefaultsSideView { model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; agentId: AgentId; agent: string; family: string; familyName: string; effort?: string; modelName?: string; problem?: string; set: boolean }
 
 /** A family an agent offers, for the page's editor: its newest model, that model's ID (which the counted-limits rule compares with a limit), and the efforts it takes. */
-export interface FamilyOption { /** Where an Antigravity CLI picker lists it: under its pair of limits, Limits unknown, or no heading. */ group?: import("../agents/antigravity-models.js").AntigravityPlace; model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string }
+export interface FamilyOption { /** Where an Antigravity picker lists it: under its pair of limits, Limits unknown, or no heading. */ group?: import("../agents/antigravity-models.js").AntigravityPlace; model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string }
 
 /** The settings a page or command shows, each choice with the model it resolves to now. */
 export interface SettingsValuesView {

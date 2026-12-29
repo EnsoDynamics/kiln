@@ -409,8 +409,8 @@ One press leads to everything a session said and did, and the way back is easy t
 
 The accounts a run uses stay in view beside its work.
 
-- [ ] **AC-ACCOUNTS-01 — The Accounts card stands in the same place on the start page and the run page.** It is in the right-hand column from before the start to the merged page (mockups 1.1, 4.5, 7.1 and 7.5). For each account in use it shows every limit, with how much is used, when it resets and its fallback mark. The PRD's other choices have one line each. **Show every limit** opens those in full, and adds one line for an account that none of the choices name. The card says when the limits were last read, with **Refresh**.
-  - Replaces in part: AC-ACCT-01, AC-ACCT-03 and AC-ACCT-04 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md`, AC-WATCH-08 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-LIMIT-01 in `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md` and AC-CARD-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (what an entry shows before **Show every limit** is pressed, and where an account the PRD doesn't use is listed; the rest remains).
+- [ ] **AC-ACCOUNTS-01 — The Accounts card stands in the same place on the start page and the run page.** It is in the right-hand column from before the start to the merged page (mockups 1.1, 4.5, 7.1 and 7.5). Every named account shows its plan, reported credit status, usage bars, reset times and applicable fallback threshold without a click. The label above the first bar names the next agent and lines up with the threshold mark. The last fallback says below what percentage it is eligible. Unreported limits have no bar. Antigravity shows Gemini bars and smaller Claude and GPT figures. **Details** opens billing facts. **Unused accounts** gives the count and opens only the remaining accounts. Warnings stay visible. The card says when the limits were last read, with **Refresh**.
+  - Replaces in part: AC-ACCT-01, AC-ACCT-03 and AC-ACCT-04 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md`, AC-WATCH-08 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-LIMIT-01 in `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md` and AC-CARD-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (what an entry shows before **Unused accounts** is pressed, and where an account the PRD doesn't use is listed; the rest remains).
 
 - [ ] **AC-ACCOUNTS-02 — An account close to its fallback says so and offers another account.** Only the accounts the next work would use say so, whether or not work runs on them now. Once the fullest limit that counts for that work is at 80%, or within 5 points of its fallback mark if that comes first, the account's entry says how many points are left, and which agent new work then goes to. Past the mark, it says where the next work starts. **Use another Claude account**, named for the agent, shows the command that signs in to one (mockups 4.11 and 6.7).
   - Replaces in part: AC-NEXT-02 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` and AC-CARD-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (how the line is worded, when it first shows and which entry has it; the rest remains).
@@ -500,6 +500,9 @@ A person who has learned one page of a PRD knows the others.
 
 ## Design to Build
 
+- [Accounts card](mockups/kiln-account-meters.html) — use the proposed card on every run page at both widths. The comparison controls, current card and sample values are context only. Earlier drawings show the surrounding page.
+- Across Kiln, use **Antigravity** and **Grok Build** in place of Antigravity CLI and Cursor CLI. Keep the commands and saved choices compatible.
+
 The mockups start from the design the owner approved on 2026-12-22.
 
 **Design.** These are built in the mockups' arrangement, on the pages named:
@@ -534,7 +537,7 @@ The mockups depart from the approved design in these places:
 - The pages are set a little closer, the cards of phases at once can be narrower, and the note about a phase being brought in stands below the agent's message, so that more shows without scrolling (AC-NOW-03).
 - A paused run says that nothing is running and the conversations are kept, not that the sessions are still open (AC-PAUSE-03). It isn't called paused while a phase on Codex is still finishing, and **Pause now** stays while a later pause is set (AC-PAUSE-02).
 - After a restart, a phase that was waiting for usage has the command that signs in to another account, not the one that reopens its conversation (AC-STOP-04).
-- An account that none of the PRD's choices name shows under **Show every limit** (AC-ACCOUNTS-01). Signing in to another Claude account uses the command Kiln gives today.
+- An account that none of the PRD's choices name shows under **Unused accounts** (AC-ACCOUNTS-01). Signing in to another Claude account uses the command Kiln gives today.
 - The facts from GitHub are only what GitHub itself says, so they don't count the files that conflict (AC-MERGE-03).
 - Picking Antigravity CLI or Cursor CLI doesn't start on a model for that kind of work (AC-MODELS-03). Kiln recommends one Antigravity CLI model for all work, and a Cursor CLI model is always the person's to pick.
 - A plan row says why a phase runs alone, and **Waits for you** leaves a row once Kiln gets there (AC-PLAN-04). A setting that can no longer be changed says why, and isn't only greyed out (AC-SETTINGS-01). Work that is over keeps its row when **One for everything** is chosen (AC-MODELS-04).

@@ -209,7 +209,7 @@ describe("one reading", () => {
     });
   });
 
-  it("is too old below Antigravity CLI 1.5.32, and runs nothing after the version (AC-READY-02)", async () => {
+  it("is too old below Antigravity 1.5.32, and runs nothing after the version (AC-READY-02)", async () => {
     const agy = standIn({ version: "1.4.0" });
     expect(await readAntigravity(agy.executable, tmpdir(), process.env, signal())).toMatchObject({ tooOld: true, problem: tooOldProblem("1.4.0") });
     expect(agy.runs()).toHaveLength(1);
@@ -243,7 +243,7 @@ describe("an `agy -p` command that comes back as something other than that comma
   });
 });
 
-describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
+describe("Antigravity's readiness (AC-READY-02, AC-RUN-04)", () => {
   async function blockers(facts: StandIn): Promise<{ blockers: string[]; hooks: (string | undefined)[]; cwd: string }> {
     const agy = standIn(facts);
     const cwd = mkdtempSync(join(tmpdir(), "agy-work-"));
@@ -295,7 +295,7 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
   });
 
   it("explains how to retry an unreadable skills list", async () => {
-    expect((await blockers({ skills: "{}" })).blockers).toEqual([expect.stringMatching(/^Kiln couldn't read the skills Antigravity CLI loads in .*Press Refresh in the Accounts card\.$/)]);
+    expect((await blockers({ skills: "{}" })).blockers).toEqual([expect.stringMatching(/^Kiln couldn't read the skills Antigravity loads in .*Press Refresh in the Accounts card\.$/)]);
   });
 
   it("names the required upgrade for an old CLI", async () => {

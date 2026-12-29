@@ -2411,12 +2411,12 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
     view.agentId = "cursor";
     // Cursor's own refusal is waited out to its reset.
     if (waitingScreen) view.automaticResume = { label, ...optional("at", resetsAt) };
-    readingOf("Cursor", engine.readers.cursor.state.account);
+    readingOf("Grok Build", engine.readers.cursor.state.account);
     return view;
   }
   if (found && watched === "antigravity") {
     view.agentId = "antigravity";
-    readingOf("Antigravity CLI", engine.readers.antigravity.state.account);
+    readingOf("Antigravity", engine.readers.antigravity.state.account);
     if (found.session.agentId !== "antigravity" || !refusal) return view;
     // The engine's own schedule: the latest reading after the stop, else the stop's reset; a limit with no reset time is waited out on the 5-minute readings alone.
     const group = found.session.antigravity?.group;
@@ -3487,7 +3487,7 @@ export interface AgentView {
   readinessErrors?: string[];
   neededBy: { activities: string[]; fallbackOnly: boolean };
   /** Each model the agent offers, with the efforts it takes (none for one that takes no effort), for Change's editor. */
-  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true; /** Antigravity CLI: the pair of limits the picker lists it under (AC-CHOOSE-02). */ group?: import("../agents/antigravity-models.js").AntigravityPlace }[];
+  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true; /** Antigravity: the pair of limits the picker lists it under (AC-CHOOSE-02). */ group?: import("../agents/antigravity-models.js").AntigravityPlace }[];
   modelListError?: string;
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above its agent's fallback threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };

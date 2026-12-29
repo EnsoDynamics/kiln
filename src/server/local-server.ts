@@ -695,11 +695,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const unread = (refusal: Refusal) => ({ source: refusal.source, reason: refusal.reason, path: refusal.path, canRestore: refusal.canRestore, revision: refusal.revision });
   app.get("/api/cursor-presets", async c => {
     const group = c.req.query("model");
-    if (!group || group.length > 128) return refuse(c, 400, "Give a named Cursor model ID.");
+    if (!group || group.length > 128) return refuse(c, 400, "Give a named Grok Build model ID.");
     try {
       const entries = await engine.readers.cursor.cursorPresets(group);
       return c.json({ entries: entries.map(one => ({ value: one.value, name: one.displayName, efforts: [] })) });
-    } catch (error) { return refuse(c, 422, `Could not refresh Cursor presets. ${(error as Error).message}`); }
+    } catch (error) { return refuse(c, 422, `Could not refresh Grok Build presets. ${(error as Error).message}`); }
   });
   app.get("/api/model-defaults", (c) => {
     const asked = c.req.query("view");
@@ -1437,7 +1437,7 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
     // A stage takes a Cursor configuration as a phase does (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-03).
     if (isRecord(body.choice) && body.choice.agentId === "cursor") {
       const cursor = cursorChoice(body.choice);
-      return cursor ? { stage: target.stage, remember, choice: cursor } : "A Cursor choice takes model and parameters.";
+      return cursor ? { stage: target.stage, remember, choice: cursor } : "A Grok Build choice takes model and parameters.";
     }
     const choice = modelChoiceOf(body.choice, "model");
     return typeof choice === "string" ? choice : { stage: target.stage, remember, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
@@ -1448,7 +1448,7 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
   if (body.choice === "default") return { target: parsedTarget, choice: "default" };
   if (isRecord(body.choice) && body.choice.agentId === "cursor") {
     const choice = cursorChoice(body.choice);
-    return choice ? { target: parsedTarget, choice } : "A Cursor choice takes model and parameters.";
+    return choice ? { target: parsedTarget, choice } : "A Grok Build choice takes model and parameters.";
   }
   const choice = modelChoiceOf(body.choice, "model");
   return typeof choice === "string" ? choice : { target: parsedTarget, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
@@ -1456,7 +1456,7 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
 
 /** The exact choice a launch takes, as `POST /api/model` takes one; a string is why it was refused. */
 function launchChoiceOf(raw: unknown): ModelChoice | string {
-  if (isRecord(raw) && raw.agentId === "cursor") return cursorChoice(raw) ?? "A Cursor choice takes model and parameters.";
+  if (isRecord(raw) && raw.agentId === "cursor") return cursorChoice(raw) ?? "A Grok Build choice takes model and parameters.";
   const choice = modelChoiceOf(raw, "model");
   return typeof choice === "string" ? choice : { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) };
 }
@@ -1503,7 +1503,7 @@ function settingsRequest(body: Record<string, unknown>): { save: { target: SaveT
     // A Cursor configuration is taken whole, as a save's choices are (AC-CHOICE-03).
     if (isRecord(raw) && raw.agentId === "cursor") {
       const cursor = cursorChoice(raw);
-      return cursor ? { remember: { skill: remember.skill, choice: cursor } } : "A Cursor choice takes model and parameters.";
+      return cursor ? { remember: { skill: remember.skill, choice: cursor } } : "A Grok Build choice takes model and parameters.";
     }
     const family = !!raw && typeof raw === "object" && "family" in raw;
     const choice = modelChoiceOf(raw, family ? "family" : "model");
@@ -1530,7 +1530,7 @@ function settingsChangeOf(value: unknown): SettingsChange | string {
   const change: SettingsChange = {};
   if (value.restore !== undefined) { if (value.restore !== true) return "restore is true."; change.restore = true; }
   if (value.mode !== undefined) { if (value.mode !== "recommended" && value.mode !== "one_model") return "mode is recommended or one_model."; change.mode = value.mode; }
-  const family = (given: unknown): FamilyChoice | string => { if (isRecord(given) && given.agentId === "cursor") return cursorChoice(given) ?? "A Cursor choice takes model and parameters."; const choice = modelChoiceOf(given, "family"); return typeof choice === "string" ? choice : { agentId: choice.agentId, family: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) }; };
+  const family = (given: unknown): FamilyChoice | string => { if (isRecord(given) && given.agentId === "cursor") return cursorChoice(given) ?? "A Grok Build choice takes model and parameters."; const choice = modelChoiceOf(given, "family"); return typeof choice === "string" ? choice : { agentId: choice.agentId, family: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) }; };
   if (value.oneModel !== undefined) { const choice = family(value.oneModel); if (typeof choice === "string") return choice; change.oneModel = choice; }
   if (value.rows !== undefined) {
     if (!isRecord(value.rows) || !Object.keys(value.rows).length) return "rows names at least one row.";

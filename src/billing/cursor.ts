@@ -13,7 +13,7 @@ export const cursorApiConnection = (env: NodeJS.ProcessEnv): boolean => !!(env.C
 export async function inspectCursorContinuation(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<Inspection> {
   const summary: BillingSummary = { agentId: "cursor", route: "subscription", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
   const refuse = (readinessError: string): Inspection => ({ summary: { ...summary, route: "settings" }, launchEnv: env, identity: null, readinessError });
-  if (cursorApiConnection(env)) return refuse("The current Cursor API connection has separate, unqualified billing. Restore the native subscription or choose a qualified route.");
+  if (cursorApiConnection(env)) return refuse("The current Grok Build API connection has separate, unqualified billing. Restore the native subscription or choose a qualified route.");
   const options = { cwd, env, signal, timeoutMs: 5000 };
   const [auth, about, membership, bedrock] = await Promise.all([
     ["status", "--format", "json"], ["about", "--format", "json"], ["team", "list", "--format", "json"], ["bedrock", "status"],
@@ -24,9 +24,9 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
     try { return JSON.parse(result.stdout); } catch { return; }
   };
   const login = parsed(auth), info = parsed(about), teams = parsed(membership)?.teams;
-  if (login?.isAuthenticated === false) return refuse("Sign in to Cursor and resume this conversation.");
-  if (/^Enabled: yes\s*$/mi.test(bedrock?.stdout ?? "") || info?.agentHost) return refuse("The current Cursor connection uses an unqualified external billing route.");
-  if (Array.isArray(teams) && teams.length || info?.subscriptionTier && info.subscriptionTier !== "Pro") return refuse("The current Cursor seat has not been qualified for this billing route.");
+  if (login?.isAuthenticated === false) return refuse("Sign in to Grok Build and resume this conversation.");
+  if (/^Enabled: yes\s*$/mi.test(bedrock?.stdout ?? "") || info?.agentHost) return refuse("The current Grok Build connection uses an unqualified external billing route.");
+  if (Array.isArray(teams) && teams.length || info?.subscriptionTier && info.subscriptionTier !== "Pro") return refuse("The current Grok Build seat has not been qualified for this billing route.");
   if (info?.cliVersion !== undefined && !cursorSessionsSupported(info.cliVersion)) return refuse(CURSOR_SESSIONS_UNSUPPORTED);
   if (typeof info?.subscriptionTier === "string") summary.plan = info.subscriptionTier;
   const email = info?.userEmail ?? login?.userInfo?.email;
@@ -35,12 +35,12 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
   return { summary, identity: null, launchEnv: env, evidence: { agentId: "cursor", credential: null, subscription: true, charges: [{
     payer: summary.email ?? "Signed-in Cursor subscription", plan: summary.plan ?? "Cursor subscription", route: "Cursor personal included pools",
     trigger: "On-demand charges after the included allowance, including native delegate requests", status: "overflow-unknown",
-    exposure: "Your subscription settings apply", instructions: "Review on-demand usage in Cursor Dashboard → Spending.", settingsUrl: "https://cursor.com/dashboard?tab=spending",
+    exposure: "Your subscription settings apply", instructions: "Review on-demand usage in Grok Build Dashboard → Spending.", settingsUrl: "https://cursor.com/dashboard?tab=spending",
   }] } };
 }
 
 /** Why a Cursor session can't launch or resume on a Cursor CLI older than 2.x: Kiln's session driver is proven only on 2.x (technical design, "Phase 10 session driver on Cursor CLI 2.x"). */
-export const CURSOR_SESSIONS_UNSUPPORTED = "Kiln runs Cursor sessions only on Cursor CLI 2.x. Install a 2.x release (agent update brings an older CLI up to date), then press Refresh in the Accounts card.";
+export const CURSOR_SESSIONS_UNSUPPORTED = "Kiln runs Grok Build sessions only on Grok Build 2.x. Install a 2.x release (agent update brings an older CLI up to date), then press Refresh in the Accounts card.";
 
 /**
  * Whether Kiln's session driver has been qualified on this CLI version: major version 2, which
@@ -58,8 +58,8 @@ interface CursorLogin { id?: string | undefined; email?: string | undefined; tea
 
 class CursorSignedOut extends Error {}
 /** Said of a Cursor CLI that reports no signed-in user. */
-export const CURSOR_SIGNED_OUT = "Sign in to Cursor CLI in a terminal: agent login.";
-const CURSOR_UNIDENTIFIED = "Cannot identify the signed-in Cursor user, active team and plan. Check agent status and refresh.";
+export const CURSOR_SIGNED_OUT = "Sign in to Grok Build in a terminal: agent login.";
+const CURSOR_UNIDENTIFIED = "Cannot identify the signed-in Grok Build user, active team and plan. Check agent status and refresh.";
 
 /** The account read, tried once more after a failure: the native account commands now and then exit 1 and then succeed. A user signed out is said at once. */
 function cursorAccountReader(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal) {
@@ -101,12 +101,12 @@ function cursorAccountReader(executable: string, cwd: string, env: NodeJS.Proces
  */
 async function cursorAccountProblem(first: CursorLogin, executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string | undefined> {
   const bedrock = await runHelper(executable, ["bedrock", "status"], { cwd, env, signal, timeoutMs: 5_000 });
-  if (bedrock.exitCode !== 0 || !/^Enabled: no\s*$/m.test(bedrock.stdout)) return "Verify the AWS inference payer and any separate Cursor fee, or disable Bedrock and refresh.";
-  if (first.team !== null) return "Ask the workspace owner to verify the member’s seat, payer and spending terms. This managed Cursor route has not been qualified.";
-  if (cursorApiConnection(env)) return "CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.";
-  if (first.host !== null) return "The current Cursor connection uses an agent host, an unqualified external billing route. Use the signed-in subscription without an agent host.";
-  if (first.plan !== "Pro") return `Kiln has qualified Cursor's Pro plan only; this account's ${first.plan} plan has not been qualified.`;
-  if (typeof first.version !== "string" || !first.version.length) return "Cursor CLI didn't report its version, so Kiln can't confirm its billing. Update Cursor CLI and recheck.";
+  if (bedrock.exitCode !== 0 || !/^Enabled: no\s*$/m.test(bedrock.stdout)) return "Verify the AWS inference payer and any separate Grok Build fee, or disable Bedrock and refresh.";
+  if (first.team !== null) return "Ask the workspace owner to verify the member’s seat, payer and spending terms. This managed Grok Build route has not been qualified.";
+  if (cursorApiConnection(env)) return "CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Grok Build through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.";
+  if (first.host !== null) return "The current Grok Build connection uses an agent host, an unqualified external billing route. Use the signed-in subscription without an agent host.";
+  if (first.plan !== "Pro") return `Kiln has qualified Grok Build's Pro plan only; this account's ${first.plan} plan has not been qualified.`;
+  if (typeof first.version !== "string" || !first.version.length) return "Grok Build didn't report its version, so Kiln can't confirm its billing. Update Grok Build and recheck.";
   return undefined;
 }
 
@@ -156,7 +156,7 @@ export async function readCursorAccount(executable: string, cwd: string, env: No
     if ("problem" in read) return done({ account: identity, usageProblem: read.problem, ...(read.failed ? { failed: true as const } : {}) });
     return done({ account: identity, usage: read.usage, ...(read.usage.limit ? {} : { usageProblem: CURSOR_USAGE_NOT_REPORTED }) });
   } catch {
-    if (signal.aborted) throw new Error("Cursor's account reading was cancelled.");
+    if (signal.aborted) throw new Error("Grok Build's account reading was cancelled.");
     return done({ account: identity, problem: CURSOR_UNIDENTIFIED, failed: true });
   }
 }
@@ -201,7 +201,7 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
         own = { startedAt, at: "", account: { id: first.id, email: first.email, plan: first.plan }, ...("usage" in read ? { usage: read.usage, ...(read.usage.limit ? {} : { usageProblem: CURSOR_USAGE_NOT_REPORTED }) } : { usageProblem: read.problem, ...(read.failed ? { failed: true as const } : {}) }) };
       }
       const final = await account();
-      if (!await routeStillQualified(final, executable, cwd, env, signal)) return await unread("The effective Cursor billing route changed. Check the new route before using it.");
+      if (!await routeStillQualified(final, executable, cwd, env, signal)) return await unread("The effective Grok Build billing route changed. Check the new route before using it.");
       if (final.id) summary.accountId = final.id;
       else delete summary.accountId;
       if (final.email) summary.email = final.email; else delete summary.email;
@@ -213,10 +213,10 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
       return { summary, identity, launchEnv: env, ...(own && sameUser ? { cursorUsage: { ...own, at: new Date().toISOString() } } : {}), evidence: { agentId: "cursor", credential: identity, subscription: true, charges: [{
         payer, plan: first.plan, route: "Cursor personal included pools", trigger: "On-demand charges after the included allowance, including native delegate requests",
         exposure: spending?.exposure ?? "Spending limit unreadable, potentially uncapped", status: spending?.status ?? "overflow-unknown",
-        instructions: "The account owner can disable on-demand usage in Cursor Dashboard → Spending. Concurrent or in-flight turns can incur charges if that setting changes.", settingsUrl: "https://cursor.com/dashboard?tab=spending",
+        instructions: "The account owner can disable on-demand usage in Grok Build Dashboard → Spending. Concurrent or in-flight turns can incur charges if that setting changes.", settingsUrl: "https://cursor.com/dashboard?tab=spending",
       }] } };
     }
-    return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`, "model");
+    return unavailable(`Grok Build has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Grok Build Settings → Models, or choose a qualified route.`, "model");
   } catch (error) {
     // A sign-out is not a failed read.
     if (error instanceof CursorSignedOut || signal.aborted) return unavailable(CURSOR_UNIDENTIFIED);

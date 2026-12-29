@@ -72,7 +72,7 @@ it.skipIf(process.platform !== "darwin").each(["claude_code", "codex", "cursor"]
 
 // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: a preparation phase whose text names another agent and
 // model still runs on the saved Cursor choice, and its readiness is unchanged.
-it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs a preparation phase that names Claude Code on Opus on the saved Cursor model", async () => {
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs a preparation phase that names Claude Code on Opus on the saved Grok Build model", async () => {
   const f = await fixture('echo check >> "$KILN_TEST_CALLS"\ntest -f "$KILN_TEST_REPAIR"');
   const root = h.sandbox.root;
   h.env.KILN_TEST_CALLS = join(root, "test-calls");

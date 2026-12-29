@@ -55,7 +55,7 @@ describe("the paused card's sentence (AC-PAUSE-05)", () => {
     expect(pausedSentence({})).toBe("Kiln stopped before Claude's next command. Nothing is running.");
     expect(pausedSentence({ gateless: true, lastCommand: { tool: "Bash", input: "x" } })).toBe("The session ended on its own. Nothing is running.");
   });
-  it("names the background commands an Antigravity pause stopped, before saying nothing is running (Kiln Antigravity CLI AC-CTRL-01)", () => {
+  it("names the background commands an Antigravity pause stopped, before saying nothing is running (Kiln Antigravity AC-CTRL-01)", () => {
     const dev = { tool: "Bash", input: "npm run dev" }, watch = { tool: "Bash", input: "npm run watch" }, logs = { tool: "Bash", input: "tail -f app.log" };
     expect(pausedSentence({ agent: "Antigravity", lastCommand: { tool: "Bash", input: "npm test" }, stoppedCommands: [dev] })).toBe("Kiln stopped after npm test finished. It also stopped npm run dev, which was running in the background. Nothing is running.");
     expect(pausedSentence({ agent: "Antigravity", stoppedCommands: [dev, watch] })).toBe("Kiln stopped before Antigravity's next command. It also stopped npm run dev and npm run watch, which were running in the background. Nothing is running.");
@@ -133,7 +133,7 @@ describe("what holds one phase up while the whole run pauses (Kiln Follow Your R
   const view = { running: [], stopped: true };
   it("names the process or the obstacle, and nothing while only a command runs or nothing is left", () => {
     expect(pauseWaitsText("Phase 3", { ...view, background: [{ command: "npm run dev", pid: 48213 }] })).toBe("Phase 3 has stopped, and the pause waits for a process Claude started to end: npm run dev (process 48213). Kiln won’t stop it for you; if it’s a server that keeps running, stop it and the pause completes.");
-    expect(pauseWaitsText("Phase 3", { ...view, stopped: false, agent: "Cursor", background: [{ command: "npm run dev", pid: 7 }] })).toMatch(/^Phase 3 is still pausing, and waits for a process Cursor started to end: npm run dev \(process 7\)\./);
+    expect(pauseWaitsText("Phase 3", { ...view, stopped: false, agent: "Grok Build", background: [{ command: "npm run dev", pid: 7 }] })).toMatch(/^Phase 3 is still pausing, and waits for a process Grok Build started to end: npm run dev \(process 7\)\./);
     expect(pauseWaitsText("Phase 3", { ...view, obstacle: { reason: "Kiln can’t read its processes." } as never })).toBe("Phase 3 is still pausing. Kiln can’t read its processes.");
     expect(pauseWaitsText("Phase 3", { ...view, stopped: false, running: [{ tool: "Bash", input: "npm test" }], background: [{ command: "npm run dev", pid: 7 }] })).toBeUndefined();
     expect(pauseWaitsText("Phase 3", view)).toBeUndefined();
@@ -178,15 +178,15 @@ describe("kiln run's line and kiln status's progress words (AC-PAUSE-05)", () =>
   });
 });
 
-describe("a Cursor conversation is named as Cursor (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-06)", () => {
-  const base = { running: [], stopped: false, agent: "Cursor" as const };
-  it("names Cursor in each pausing row and the paused sentence, and reads a Shell command by its input", () => {
-    expect(pausingRow(base).title).toBe("Pausing — Cursor isn't running a command; Kiln stops it before its next one.");
-    expect(pausingRow({ ...base, stopped: true }).title).toBe("Pausing — Cursor has stopped; Kiln is checking nothing is still running.");
-    expect(pausingRow({ ...base, background: [{ pid: 7, command: "npm run dev" }] }).title).toBe("Pausing — waiting for a process Cursor started to end:");
+describe("a Grok Build conversation is named as Grok Build (Kiln Grok Build and Ordered Fallbacks AC-RUN-06)", () => {
+  const base = { running: [], stopped: false, agent: "Grok Build" as const };
+  it("names Grok Build in each pausing row and the paused sentence, and reads a Shell command by its input", () => {
+    expect(pausingRow(base).title).toBe("Pausing — Grok Build isn't running a command; Kiln stops it before its next one.");
+    expect(pausingRow({ ...base, stopped: true }).title).toBe("Pausing — Grok Build has stopped; Kiln is checking nothing is still running.");
+    expect(pausingRow({ ...base, background: [{ pid: 7, command: "npm run dev" }] }).title).toBe("Pausing — waiting for a process Grok Build started to end:");
     expect(pausingRow({ ...base, running: [{ tool: "Shell", input: "npm test" }] })).toMatchObject({ kind: "command", lines: ["Shell(npm test)"] });
-    expect(pausedSentence({ agent: "Cursor" })).toBe("Kiln stopped before Cursor's next command. Nothing is running.");
-    expect(pausedSentence({ agent: "Cursor", lastCommand: { tool: "Shell", input: "npm test" } })).toBe("Kiln stopped after npm test finished. Nothing is running.");
+    expect(pausedSentence({ agent: "Grok Build" })).toBe("Kiln stopped before Grok Build's next command. Nothing is running.");
+    expect(pausedSentence({ agent: "Grok Build", lastCommand: { tool: "Shell", input: "npm test" } })).toBe("Kiln stopped after npm test finished. Nothing is running.");
   });
   it("keeps Claude's words for a state saved without an agent", () => {
     expect(pausingRow({ running: [], stopped: true }).title).toBe("Pausing — Claude has stopped; Kiln is checking nothing is still running.");

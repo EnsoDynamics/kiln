@@ -65,8 +65,8 @@ export interface PlanReadFailure {
  */
 export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadResult> {
   // A Cursor read launches only on its saved configuration, with its reviewed billing: never Cursor's default model.
-  if (options.agentId === "antigravity" && !options.choice.base) return { ok: false, reason: `Antigravity CLI's model list doesn't offer ${options.choice.modelName}.` };
-  if (options.agentId === "cursor" && (!options.choice.launchSpec || !options.billing)) return { ok: false, reason: "The Requirements stages choice on Cursor CLI has no saved configuration and reviewed billing to read the plan on." };
+  if (options.agentId === "antigravity" && !options.choice.base) return { ok: false, reason: `Antigravity's model list doesn't offer ${options.choice.modelName}.` };
+  if (options.agentId === "cursor" && (!options.choice.launchSpec || !options.billing)) return { ok: false, reason: "The Requirements stages choice on Grok Build has no saved configuration and reviewed billing to read the plan on." };
   const sessionId = randomUUID();
   const directory = join(options.root, PLAN_SESSIONS, sessionId, "work");
   ensurePrivateDirectory(directory);

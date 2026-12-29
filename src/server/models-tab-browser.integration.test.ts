@@ -136,7 +136,7 @@ it("gives up the choice made on the plan when the first choice its row already s
   expect(page.problems).toEqual([]);
 });
 
-it("offers Cursor CLI's own models, which the tab reads apart from the others, and saves the one picked for this PRD (AC-MODELS-01, AC-MODELS-02)", async () => {
+it("offers Grok Build's own models, which the tab reads apart from the others, and saves the one picked for this PRD (AC-MODELS-01, AC-MODELS-02)", async () => {
   const { page, own, json } = await opened(h => { Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) }); });
   const standard = await openCell(page, "standard", 2);
   await search(page, standard, "claude-opus-4-8");

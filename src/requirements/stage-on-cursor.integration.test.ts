@@ -21,7 +21,7 @@ const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: 
 const tmux = process.platform === "darwin" && !!findExecutable("tmux", process.env);
 const turns = (root: string) => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { chat: string; resume?: boolean; model: string; prompt: string }) : [];
 
-it.skipIf(!tmux)("launches a requirements stage on its saved Cursor configuration and resumes it on the same chat with the same configuration (AC-MODEL-02)", async () => {
+it.skipIf(!tmux)("launches a requirements stage on its saved Grok Build configuration and resumes it on the same chat with the same configuration (AC-MODEL-02)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", planSessions: [], sessions: [] });
   await waitFor(() => h!.engine.planView().status !== "reading" && !h!.engine.planReadingSince);
   const root = h.sandbox.root, bin = join(root, "bin"), scenario = join(root, "cursor-scenario.json");
@@ -57,7 +57,7 @@ it.skipIf(!tmux)("launches a requirements stage on its saved Cursor configuratio
 });
 
 // AC-SPEND-01, AC-CHOICE-01: Claude Code is installed but needs its charges accepted here, which says nothing about a stage that runs on Cursor.
-it.skipIf(!tmux)("rechecks a stage's launch hold on Cursor's own account, and launches the stage once that account is permitted", async () => {
+it.skipIf(!tmux)("rechecks a stage's launch hold on Grok Build's own account, and launches the stage once that account is permitted", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", planSessions: [], sessions: [] });
   await waitFor(() => h!.engine.planView().status !== "reading" && !h!.engine.planReadingSince);
   const root = h.sandbox.root, bin = join(root, "bin"), scenario = join(root, "cursor-scenario.json");

@@ -1741,8 +1741,8 @@ export class Engine {
         const problem = plan && !plan.ok ? plan.problem : undefined;
         return problem ?? this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once the run has started." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
-      "take-over": this.liveView()?.reason ?? (this.sessionOpening ? SESSION_OPENING : preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit."),
-      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude, Cursor or Antigravity CLI input is available."),
+      "take-over": this.liveView()?.reason ?? (this.sessionOpening ? SESSION_OPENING : preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Grok Build or Antigravity phase or audit."),
+      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude, Grok Build or Antigravity input is available."),
       "request-pause": !this.isUnderway || this.currentlyComplete ? "Nothing is running to pause after." : this.runPause ? RUN_PAUSING_REASON : !this.record.pause.requestedAt && this.heldHere && this.heldHere.takeover.kind !== "delivery_recovery" && key ? `${this.auditActivity(key) ? auditSentenceStart(this.auditName(key)!) : `Phase ${this.judgedId(key)}`} is pausing or paused, which offers no pause after.` : "A pause is already requested or this activity cannot pause.",
       "cancel-pause": "No pause is requested.",
       ...(this.runPause ? { continue: this.runPauseRefusal } : {}),
@@ -2536,7 +2536,7 @@ export class Engine {
       const inputs = gate.inputs ??= {};
       if (Object.values(inputs).filter(i => !i.terminal).length >= 32) return;
       receipt.live_target = raw;
-      if (session.agentId === "cursor") receipt.message!.agent = "Cursor";
+      if (session.agentId === "cursor") receipt.message!.agent = "Grok Build";
       if (session.agentId === "antigravity") receipt.message!.agent = "Antigravity";
       // An Antigravity message may wait behind an earlier one, so its write is saved as it goes (`beforeAntigravityWrite`).
       else {
@@ -2660,8 +2660,8 @@ export class Engine {
     // During the requirements a message is feedback: POST /api/live/message adds it to the feedback list, which delivers it to this
     // session when it can and otherwise has a fresh session apply it, so the composer takes it whenever no Pause now hold stands (AC-STAGE-04).
     const requirementsInput = { available: !hold && !starting, reason: hold ? "Pause now is pausing or has paused this activity." : starting ? "The new session is starting." : this.feedbackGoesLive() ? "Kiln sends this as feedback: this stage's session reads it at its next opportunity." : "Kiln sends this as feedback: a fresh session applies it before the next stage.", pending, feedback: true as const };
-    const inputReason = starting ? "The new session is starting." : checking && !hold ? SESSION_UNCONFIRMED : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? (agent === "Antigravity" ? "Live messages to Antigravity CLI need macOS." : "Live messages need a supported Claude Code on macOS.") : !inputAvailable ? agent === "Cursor" && pending ? "Cursor is still taking in your last message. Send the next one once it shows as received." : "This attempt is starting, submitting, or no longer accepting input." : `${agent} reads this at its next opportunity. The current tool may finish first.`;
-    return { target, agent, label, observedAt: this.now().toISOString(), input: this.requirementsOpen ? requirementsInput : { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}), ...(r.message!.waiting ? { waiting: true as const } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && processConfirmed(this.current), ...(!capable || hookOff ? { pauses: "never" as const } : this.recoveredLive ? { pauses: "at_end" as const } : {}), reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (checking ? SESSION_UNCONFIRMED : !capable ? unreadVersion("takeover") ?? (agent === "Cursor" ? "Pause now becomes available once Cursor has opened this conversation on macOS. Pause after the current activity remains available." : agent === "Antigravity" ? "Pause now for Antigravity CLI needs macOS. Pause after the current activity remains available." : "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available.") : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
+    const inputReason = starting ? "The new session is starting." : checking && !hold ? SESSION_UNCONFIRMED : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? (agent === "Antigravity" ? "Live messages to Antigravity need macOS." : "Live messages need a supported Claude Code on macOS.") : !inputAvailable ? agent === "Grok Build" && pending ? "Grok Build is still taking in your last message. Send the next one once it shows as received." : "This attempt is starting, submitting, or no longer accepting input." : `${agent} reads this at its next opportunity. The current tool may finish first.`;
+    return { target, agent, label, observedAt: this.now().toISOString(), input: this.requirementsOpen ? requirementsInput : { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}), ...(r.message!.waiting ? { waiting: true as const } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && processConfirmed(this.current), ...(!capable || hookOff ? { pauses: "never" as const } : this.recoveredLive ? { pauses: "at_end" as const } : {}), reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (checking ? SESSION_UNCONFIRMED : !capable ? unreadVersion("takeover") ?? (agent === "Grok Build" ? "Pause now becomes available once Grok Build has opened this conversation on macOS. Pause after the current activity remains available." : agent === "Antigravity" ? "Pause now for Antigravity needs macOS. Pause after the current activity remains available." : "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available.") : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
   }
 
   /** The Pause now state (Kiln Pause Now technical design, "The Pause Now State"): one projection every surface reads. */
@@ -2729,8 +2729,8 @@ export class Engine {
 
   /** A Cursor hold's saved conversation and terminal: the attempt has settled and its history is readable, then no terminal has it open (CONTROL-002). */
   private async requireCursorReturn(session: SessionRecord, run: SessionRun | undefined, cwd: string): Promise<void> {
-    if (run?.cursor && !run.cursor.settled) throw new OwnershipError("takeover_pending", run.cursor.failure ?? "Waiting for Cursor's tools and delegates to settle.");
-    if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", "The saved Cursor conversation is missing or unreadable. Restore its history and retry release checks. Use the existing fresh-session recovery guidance if it cannot be restored.");
+    if (run?.cursor && !run.cursor.settled) throw new OwnershipError("takeover_pending", run.cursor.failure ?? "Waiting for Grok Build's tools and delegates to settle.");
+    if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", "The saved Grok Build conversation is missing or unreadable. Restore its history and retry release checks. Use the existing fresh-session recovery guidance if it cannot be restored.");
     await requireNoCursorTerminal(session.cursor!.chatId!, cwd);
   }
 
@@ -2745,9 +2745,9 @@ export class Engine {
       const gate = readGate(run.live.gateDirectory);
       hold.latestActivityAt = gate.observedAt;
       if (!sameLiveTarget(gate.target, hold.target) || hold.kind !== "delivery_recovery" && gate.held?.operationId !== hold.operationId) throw new Error("Durable checkpoint hold cannot be established.");
-      if (unsettled(gate).length || !gate.sealed) throw new OwnershipError("takeover_pending", "Waiting for Antigravity CLI's session to close.");
+      if (unsettled(gate).length || !gate.sealed) throw new OwnershipError("takeover_pending", "Waiting for Antigravity's session to close.");
     }
-    if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", session.antigravity?.resumeError ? SAVED_CONVERSATION_UNOPENED : "The saved Antigravity CLI conversation is missing. Restore it and check again, or start a fresh session.");
+    if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", session.antigravity?.resumeError ? SAVED_CONVERSATION_UNOPENED : "The saved Antigravity conversation is missing. Restore it and check again, or start a fresh session.");
     await requireNoAntigravityTerminal(this.sessionEnv(), session.antigravity!.conversationId!);
   }
 
@@ -3279,7 +3279,7 @@ export class Engine {
           hold.latestActivityAt = gate.observedAt;
           if (!sameLiveTarget(gate.target, hold.target) || hold.kind !== "delivery_recovery" && gate.held?.operationId !== hold.operationId) throw new Error("Durable checkpoint hold cannot be established.");
           const pending = unsettled(gate);
-          if (pending.length || !gate.sealed) throw new OwnershipError("takeover_pending", pending.length ? `Waiting for completed-operation evidence: ${pending.join(", ")}.` : "Waiting for Cursor's input to close.");
+          if (pending.length || !gate.sealed) throw new OwnershipError("takeover_pending", pending.length ? `Waiting for completed-operation evidence: ${pending.join(", ")}.` : "Waiting for Grok Build's input to close.");
         }
         await this.requireCursorReturn(session, run, this.workingDirectoryOf(session));
         hold.state = "released"; hold.reason = hold.kind === "delivery_recovery" ? "Conversation released. Review the messages that may not have arrived before you resume it or press Check again." : "Paused.";
@@ -3442,7 +3442,7 @@ export class Engine {
     const held = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
     try { await (held?.agentId === "cursor" ? requireNoCursorTerminal(hold.target.providerSessionId, this.workingDirectoryOf(held)) : held?.agentId === "antigravity" ? requireNoAntigravityTerminal(this.sessionEnv(), hold.target.providerSessionId) : requireNoTerminal(this.environment, hold.target.providerSessionId)); }
     catch (error) {
-      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", `${held?.agentId === "antigravity" ? "Antigravity CLI" : this.liveAgent(hold.target)} is open on this conversation in a terminal. Exit it first.`);
+      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", `${held?.agentId === "antigravity" ? "Antigravity" : this.liveAgent(hold.target)} is open on this conversation in a terminal. Exit it first.`);
       throw error instanceof OwnershipError ? new OwnershipError("ownership_unknown", error.message) : new OwnershipError("ownership_unknown", (error as Error).message);
     }
   }
@@ -7885,7 +7885,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found ${this.cursorUnsettled(key) ? "a Cursor" : { claude_code: "a Claude Code", codex: "a Codex", cursor: "a Cursor", antigravity: "an Antigravity CLI" }[this.latestSession(key)?.agentId ?? "claude_code"]} safety problem: ${safety.join(" ")}` : this.launchRestriction());
+    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found ${this.cursorUnsettled(key) ? "a Grok Build" : { claude_code: "a Claude Code", codex: "a Codex", cursor: "a Grok Build", antigravity: "an Antigravity" }[this.latestSession(key)?.agentId ?? "claude_code"]} safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -16092,7 +16092,7 @@ export class Engine {
     if (carried) { await this.launchCarried(phaseKey, carried, prompt, options); return; }
     // Antigravity CLI runs the family's base model as the account offers it now, and both are recorded ("Running the pick").
     const offered = choice.agentId === "antigravity" ? this.readers.antigravity.state.models?.find(entry => entry.value === model) : undefined;
-    if (choice.agentId === "antigravity" && !offered?.resolvedModel) throw new Error(`Antigravity CLI's model list doesn't offer ${choice.modelName}.`);
+    if (choice.agentId === "antigravity" && !offered?.resolvedModel) throw new Error(`Antigravity's model list doesn't offer ${choice.modelName}.`);
     if (session && session.runs.length === 0 && (session.agentId !== choice.agentId || session.model !== model || session.effort !== effort)) {
       // A record with no run takes the choice of the launch that reuses it.
       session.agentId = choice.agentId; session.model = model; session.modelDisplayName = choice.modelName;
@@ -16132,7 +16132,7 @@ export class Engine {
       this.save();
     }
     if (choice.agentId === "cursor") {
-      if (!cursorParent(choice.launchSpec)) throw new Error("Cursor requires a qualified named configuration.");
+      if (!cursorParent(choice.launchSpec)) throw new Error("Grok Build requires a qualified named configuration.");
       session.cursor = { launchSpec: choice.launchSpec! };
       writeSessionRecord(this.options.stateDirectory, session);
     }
@@ -16210,8 +16210,8 @@ export class Engine {
       if (session.agentId === "antigravity") continue;
       if (session.agentId === "cursor") {
         const attempt = session.runs.findLast(run => run.handoff !== "not_started")?.cursor;
-        if (attempt?.inputAttemptedAt && !attempt.terminal && !attempt.settled) unreadable ??= "Cursor input may have been delivered. Inspect the saved conversation before starting another session.";
-        if (!attempt?.settled) unreadable ??= "Cursor work has not settled. Inspect its conversation and delegates.";
+        if (attempt?.inputAttemptedAt && !attempt.terminal && !attempt.settled) unreadable ??= "Grok Build input may have been delivered. Inspect the saved conversation before starting another session.";
+        if (!attempt?.settled) unreadable ??= "Grok Build work has not settled. Inspect its conversation and delegates.";
         continue;
       }
       const found = session.agentId === "codex"
@@ -16417,7 +16417,7 @@ export class Engine {
     }
     if ((session.agentId === "cursor" || session.agentId === "antigravity") && this.codexSafetyProblems(phaseKey, false).length) {
       this.checking = false;
-      this.recordStop(phaseKey, "done_check", [{ name: session.agentId === "cursor" ? "Cursor recovery" : "Antigravity CLI recovery", passed: false, facts: this.codexSafetyProblems(phaseKey, false) }]);
+      this.recordStop(phaseKey, "done_check", [{ name: session.agentId === "cursor" ? "Grok Build recovery" : "Antigravity recovery", passed: false, facts: this.codexSafetyProblems(phaseKey, false) }]);
       return;
     }
     if (session.agentId !== "codex" && this.transcriptMissing(session)) {
@@ -16935,7 +16935,7 @@ export class Engine {
       prompt = cursorSentPrompt(prompt, !!cursorLive);
       await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry }, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
-        checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The Cursor billing route changed. ${this.billingRemedy(billing, "before resuming")}`); },
+        checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The Grok Build billing route changed. ${this.billingRemedy(billing, "before resuming")}`); },
         onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, cursor: structuredClone(billing) }; this.save(); },
         onSpawned: control => { this.nowRunning(current, control); },
         output: (source, text, action) => {
@@ -16979,7 +16979,7 @@ export class Engine {
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
       } : undefined;
       await runAntigravitySession({ executable, stateDirectory: this.stateDirectory, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env, session, cause, prompt, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry },
-        model: session.antigravity!.base, ...(this.readers.antigravity.sandboxProblem ? { withoutSandbox: true } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
+        model: session.antigravity!.base, ...(this.readers.antigravity.sandboxProblem ? { withoutSandbox: true } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity's skills list." } : {}),
         askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [], mergesBack: this.placeOf(phaseKey).own, billing, ...(antigravityLive ? { live: antigravityLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         // Spending is checked before every prompt, a follow-up's included: a Gemini API key or Cloud project asks first (AC-BILL-01).
@@ -18260,7 +18260,7 @@ export class Engine {
       const unresolved = [run?.cleanupUnresolved, run?.deliveryUnresolved].filter(problem => problem !== undefined);
       if (unresolved.length) return unresolved;
       if (codexSessionNotDispatched(session)) return [];
-      if (run?.cursor) return run.cursor.settled ? [] : [run.cursor.failure ?? "Cursor work has not settled. Inspect the terminal and delegates before continuing."];
+      if (run?.cursor) return run.cursor.settled ? [] : [run.cursor.failure ?? "Grok Build work has not settled. Inspect the terminal and delegates before continuing."];
       if (run?.antigravity) return run.antigravity.cleanupFailure ? [run.antigravity.cleanupFailure] : [];
       if (!run?.codex) return [];
       return [
@@ -21524,8 +21524,8 @@ export class Engine {
 
   /** The failed check of a stop whose saved conversation can't be reopened. */
   private conversationGone(session: SessionRecord): CheckResult {
-    if (session.agentId === "antigravity") return { name: "Antigravity CLI recovery", passed: false, facts: [session.antigravity?.resumeError ? SAVED_CONVERSATION_UNOPENED : "Antigravity CLI has no saved conversation for this session."] };
-    return { name: session.agentId === "cursor" ? "Cursor recovery" : "Claude recovery", passed: false, facts: ["The saved conversation has no usable history. Use the fresh-session recovery instructions."] };
+    if (session.agentId === "antigravity") return { name: "Antigravity recovery", passed: false, facts: [session.antigravity?.resumeError ? SAVED_CONVERSATION_UNOPENED : "Antigravity has no saved conversation for this session."] };
+    return { name: session.agentId === "cursor" ? "Grok Build recovery" : "Claude recovery", passed: false, facts: ["The saved conversation has no usable history. Use the fresh-session recovery instructions."] };
   }
 
   /** A Codex conversation resumes only in its recorded folder: one that is neither its phase's folder, the session folder nor a set-up worktree, as after a Folder missing recovery moved it, can't be resumed (WTR-004). */
@@ -21634,7 +21634,7 @@ export class Engine {
 
   private cursorReopenCheck(session: SessionRecord): ReopenCheck {
     if (!this.transcriptMissing(session)) return { state: "available" };
-    return { state: "unavailable", reason: "cursor", detail: this.codexFolderMoved(session) ? `Cursor reopens this conversation only in ${session.workingDirectory}, which is no longer this run's folder.` : reopenSentence({ state: "unavailable", reason: "cursor" }) };
+    return { state: "unavailable", reason: "cursor", detail: this.codexFolderMoved(session) ? `Grok Build reopens this conversation only in ${session.workingDirectory}, which is no longer this run's folder.` : reopenSentence({ state: "unavailable", reason: "cursor" }) };
   }
 
   /**

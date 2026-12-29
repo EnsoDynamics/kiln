@@ -177,16 +177,16 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
   it("says every agent that isn't ready and every charge to allow together, but not billing that is only still being read", () => {
     const { models } = documentsFoundSnapshot().settings;
     const charges = "Billing holds the test audit. Allow separate charges in the Anthropic API card.";
-    const held = { ...models, problem: "Codex isn’t signed in.", spendingHold: "Billing holds Phase 1. Kiln is still checking how Codex is billed.", otherHolds: ["Cursor CLI isn’t installed.", "Billing holds Phase 1. Kiln is still checking how Codex is billed.", charges] };
-    const all = [{ text: "Codex isn’t signed in.", settle: { tab: "models", checkAgain: true } }, { text: "Cursor CLI isn’t installed.", settle: { tab: "models", checkAgain: true } }, { text: charges, settle: { accounts: true, checkAgain: true } }];
+    const held = { ...models, problem: "Codex isn’t signed in.", spendingHold: "Billing holds Phase 1. Kiln is still checking how Codex is billed.", otherHolds: ["Grok Build isn’t installed.", "Billing holds Phase 1. Kiln is still checking how Codex is billed.", charges] };
+    const all = [{ text: "Codex isn’t signed in.", settle: { tab: "models", checkAgain: true } }, { text: "Grok Build isn’t installed.", settle: { tab: "models", checkAgain: true } }, { text: charges, settle: { accounts: true, checkAgain: true } }];
     expect(holds(documentsFoundSnapshot({ settings: { models: held } }))).toEqual(all);
-    expect(holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold: held.problem, otherHolds: ["Cursor CLI isn’t installed.", charges] } }))).toEqual(all);
+    expect(holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold: held.problem, otherHolds: ["Grok Build isn’t installed.", charges] } }))).toEqual(all);
   });
   it("says one thing Kiln is still reading at the final review, however many agents and bills are being read", () => {
     const build = (routeHold: string, ...otherHolds: string[]) => holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold, otherHolds } }));
     const reading = "Reading Claude Code models and readiness…";
     expect(build(reading, "Reading Codex models and readiness…", "Billing holds Phase 1. Kiln is still checking how Codex is billed.")).toEqual([{ text: reading, waiting: true }]);
-    expect(build(reading, "Cursor CLI isn’t installed.")).toEqual([{ text: reading, waiting: true }, { text: "Cursor CLI isn’t installed.", settle: { tab: "models", checkAgain: true } }]);
+    expect(build(reading, "Grok Build isn’t installed.")).toEqual([{ text: reading, waiting: true }, { text: "Grok Build isn’t installed.", settle: { tab: "models", checkAgain: true } }]);
   });
   it("says what failed on a page with no list of checks, never only that something did", () => {
     const failed = requirements({}); failed.settings.startBlockedBy = "Fix what failed, then press Check again."; failed.settings.startCheckFailures = ["Couldn’t reach acme-labs/storefront"];

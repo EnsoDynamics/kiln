@@ -46,9 +46,9 @@ export function reopenSentence(check: ReopenCheck): string {
     case "no_messages": return "The saved conversation has no messages Kiln can reopen.";
     case "unreadable": return "Kiln couldn't read the saved conversation.";
     case "reopen_failed": return "Kiln tried to reopen the conversation, and the agent stopped before it began.";
-    case "cursor": return check.detail ?? "Kiln could not open the saved Cursor conversation.";
+    case "cursor": return check.detail ?? "Kiln could not open the saved Grok Build conversation.";
     case "codex": return check.detail ?? "Kiln couldn't open the saved Codex conversation.";
-    case "antigravity": return check.detail ?? "Antigravity CLI has no saved conversation for this session.";
+    case "antigravity": return check.detail ?? "Antigravity has no saved conversation for this session.";
     default: return "";
   }
 }

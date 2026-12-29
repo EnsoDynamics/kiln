@@ -113,13 +113,13 @@
       <span>Model</span>
       <div class="models">
         {#if value && name && !option}{@render unlisted()}{/if}
-        {#if searches}<input type="search" aria-label="Search Cursor’s models" placeholder="Search Cursor’s models" bind:value={search} {disabled} />{/if}
+        {#if searches}<input type="search" aria-label="Search Grok Build’s models" placeholder="Search Grok Build’s models" bind:value={search} {disabled} />{/if}
         {#each sections as section, index (index)}
           {#if section.heading}<span class="heading">{section.heading}</span>{/if}
           <div class:long={searches}><Segments label={section.heading ? `Model, ${section.heading}` : "Model"} options={section.options.map(one => ({ value: one.value, name: one.name }))} {value} {disabled} {again} onpick={pickModel} /></div>
         {/each}
         {#if reading}<span class="heading" role="status">Reading named presets…</span>
-        {:else if searches && search && !listed.length}<span class="heading" role="status">No model of Cursor’s matches.</span>{/if}
+        {:else if searches && search && !listed.length}<span class="heading" role="status">No model of Grok Build’s matches.</span>{/if}
         {#if readError}<span class="problem">{readError}</span>{/if}
       </div>
     </div>

@@ -37,10 +37,10 @@ function entry(reading: AntigravityReading, change: Partial<AccountsContext> = {
   return buildAccounts(context, []).entries.find(one => one.agentId === "antigravity")!;
 }
 
-describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
+describe("Antigravity's entry (AC-LIMIT-01)", () => {
   it("shows its four limits in order, each read with its whole percent and reset, and Not reported for one Antigravity leaves out", () => {
     const shown = entry(PLAN);
-    expect(shown).toMatchObject({ agent: "Antigravity CLI", identity: "sam@example.com", plan: "Google AI Pro", usage: "read", threshold: 95 });
+    expect(shown).toMatchObject({ agent: "Antigravity", identity: "sam@example.com", plan: "Google AI Pro", usage: "read", threshold: 95 });
     expect(shown.limits.map(one => [one.label, one.state, one.percent, one.resetsAt])).toEqual([
       ["5-hour · Gemini", "read", 70, "2026-12-17T18:00:00Z"],
       ["Weekly · Gemini", "read", 38, "2026-12-21T00:00:00Z"],
@@ -50,7 +50,7 @@ describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
   });
 
   it("reads every limit Unknown when the usage report can't be read, never guessed", () => {
-    const shown = entry(plan({ limits: undefined, usageProblem: "Kiln couldn't read Antigravity CLI's usage report. Press Refresh in the Accounts card." }));
+    const shown = entry(plan({ limits: undefined, usageProblem: "Kiln couldn't read Antigravity's usage report. Press Refresh in the Accounts card." }));
     expect(shown.limits.map(one => one.state)).toEqual(["unknown", "unknown", "unknown", "unknown"]);
     expect(shown.limits.some(one => one.percent !== undefined)).toBe(false);
   });
@@ -74,7 +74,7 @@ describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
 
   it("reads every limit Unknown, with no percent, after a failed reading, and keeps who is signed in and the plan (Accounts and Usage AC-READ-02)", () => {
     const good = antigravityAccountOf(PLAN);
-    const failed = antigravityAccountOf({ at: "2026-12-17T16:35:00.000Z", startedAt: AT, installed: true, version: "1.5.32", failed: true, problem: "Kiln couldn't read Antigravity CLI's model list. Press Refresh in the Accounts card." });
+    const failed = antigravityAccountOf({ at: "2026-12-17T16:35:00.000Z", startedAt: AT, installed: true, version: "1.5.32", failed: true, problem: "Kiln couldn't read Antigravity's model list. Press Refresh in the Accounts card." });
     const reading = accountReadingOf("antigravity", { account: failed, at: "2026-12-17T16:35:00.000Z", outcome: attemptOutcome("antigravity", failed), lastGood: { at: AT, account: good } }, { needed: false, reading: false });
     expect(reading).toMatchObject({ status: "failed", email: "sam@example.com", plan: "Google AI Pro", failed: { at: "2026-12-17T16:35:00.000Z", lastGoodAt: AT } });
     // The last good reading's limits name the rows, never their percentages: the reported 5-hour Gemini limit was at 70.6%.
@@ -89,7 +89,7 @@ describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
   });
 
   it("names who bills an account charged separately even when it holds a billing card", () => {
-    const card = { id: "antigravity:", agentId: "antigravity", billed: "separate", identity: "Account identity unavailable", title: "Antigravity CLI account", line: "" } as unknown as Parameters<typeof buildAccounts>[1][number];
+    const card = { id: "antigravity:", agentId: "antigravity", billed: "separate", identity: "Account identity unavailable", title: "Antigravity account", line: "" } as unknown as Parameters<typeof buildAccounts>[1][number];
     const reading = accountReadingOf("antigravity", attempt(antigravityAccountOf(plan({ accountKind: "api_key", authMethod: "gemini-api-key", email: undefined, plan: undefined, tier: undefined, limits: undefined }))), { needed: true, reading: false });
     const shown = buildAccounts({ readings: [reading], installed: ["antigravity"], needed: ["antigravity"], named: [], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false }, [card]).entries.find(one => one.agentId === "antigravity")!;
     expect(shown).toMatchObject({ identity: "Gemini API key", plan: "Gemini API key" });
@@ -102,13 +102,13 @@ describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
     // The entry's one line puts "Not signed in." before the remedy, as for every agent, so it reads as AC-READY-01's sentence, once.
     expect(`Not signed in. ${shown.noAccount!.remedy}`).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
     // `kiln account` prints the same line.
-    expect(accountsText([{ agent_name: "Antigravity CLI", tag: "not_used", slot: null, no_account: shown.noAccount, limits: [], usage: "none" }])).toBe(`Accounts\nAntigravity CLI · Not used by this run\n  ${ANTIGRAVITY_NOT_SIGNED_IN}`);
+    expect(accountsText([{ agent_name: "Antigravity", tag: "not_used", slot: null, no_account: shown.noAccount, limits: [], usage: "none" }])).toBe(`Accounts\nAntigravity · Not used by this run\n  ${ANTIGRAVITY_NOT_SIGNED_IN}`);
     expect(entry(signedOut, { needed: ["antigravity"], named: [], problems: { antigravity: ANTIGRAVITY_NOT_SIGNED_IN } }).problem).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
   });
 
   it("says how to install it when it isn't installed", () => {
     const shown = buildAccounts({ readings: [], installed: [], needed: [], named: [], problems: {}, models: {}, policy: "never", paused: false, refreshing: false }, []).entries.find(one => one.agentId === "antigravity")!;
-    expect(shown.noAccount).toEqual({ reason: "not_installed", remedy: expect.stringContaining("Install Antigravity CLI 1.5.32 or newer, sign in with agy login") });
+    expect(shown.noAccount).toEqual({ reason: "not_installed", remedy: expect.stringContaining("Install Antigravity 1.5.32 or newer, sign in with agy login") });
   });
 });
 
@@ -135,7 +135,7 @@ describe("what happens next counts only the chosen model's pair of limits (AC-LI
     expect(leading(reading(97, 38, 0), "gemini-neon", "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, fallback: true, limit: "5-hour · Gemini", activity: "phase 4", to: { agentId: "claude_code", agent: "Claude Code" } });
   });
 
-  it("reads the Claude and GPT pair for a Claude model on Antigravity CLI, never the Gemini pair", () => {
+  it("reads the Claude and GPT pair for a Claude model on Antigravity, never the Gemini pair", () => {
     expect(leading(reading(100, 100, 40), "claude-opus").closeness).toBeUndefined();
     expect(leading(reading(10, 10, 96), "claude-opus", "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 96, fallback: true, limit: "5-hour · Claude and GPT", activity: "phase 4", to: { agentId: "claude_code", agent: "Claude Code" } });
   });

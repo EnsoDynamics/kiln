@@ -61,7 +61,7 @@ export function antigravityCommand(folder: string, args: string[] = [], platform
 
 /** The arguments that reopen a session's Antigravity CLI conversation on its model: the base model with its effort, as `agy models` lists it. */
 export function antigravityResumeArguments(session: SessionRecord): string[] {
-  if (!session.antigravity?.conversationId) throw new Error("Antigravity CLI conversation identity is missing.");
+  if (!session.antigravity?.conversationId) throw new Error("Antigravity conversation identity is missing.");
   return ["--conversation", session.antigravity.conversationId, "--model", session.effort ? `${session.antigravity.base}-${session.effort}` : session.antigravity.base];
 }
 

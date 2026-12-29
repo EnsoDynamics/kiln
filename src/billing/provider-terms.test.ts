@@ -11,7 +11,7 @@ function inspection(diagnostic: string | undefined, env: Record<string, string> 
   return { ...read, canContinueSubscription: read.summary.route !== "metered" };
 }
 
-describe("providerTerms on a Claude Code reading that failed (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04, AC-ROUTE-05)", () => {
+describe("providerTerms on a Claude Code reading that failed (Kiln Grok Build and Ordered Fallbacks AC-SPEND-04, AC-ROUTE-05)", () => {
   it.each(["inspection_timeout", "inspection_read_failed", "inspection_spawn_failed"])("says Kiln couldn't check the account on %s, never that the plan doesn't qualify, for a new launch", diagnostic => {
     expect(providerTerms(inspection(diagnostic))).toMatchObject({ unavailable: CLAUDE_READING_FAILED, unavailableAbout: "reading", charges: [] });
     expect(CLAUDE_READING_FAILED).not.toMatch(/subscription|plan|seat/i);

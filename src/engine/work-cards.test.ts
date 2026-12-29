@@ -82,7 +82,7 @@ describe("the cards", () => {
     expect((["codex", "claude_code"] as const).map(resumed)).toEqual(["Codex can’t be messaged while it runs.", "Claude Code can’t be messaged here."]);
     // One being got ready says so of an agent that takes none here, and one just started waits for its conversation to open.
     const starting = (more: Partial<WorkFacts>) => drawn(side({ 3: "running" }), { 3: working("cursor", more) }).work![0]!.message.reason;
-    expect([starting({ stage: "preparing", takesNoMessages: true }), starting({ stage: "preparing" }), starting({ opening: true })]).toEqual(["Cursor CLI can’t be messaged here.", "It can be messaged once its session has started.", "It can be messaged once its session has opened, in a few seconds."]);
+    expect([starting({ stage: "preparing", takesNoMessages: true }), starting({ stage: "preparing" }), starting({ opening: true })]).toEqual(["Grok Build can’t be messaged here.", "It can be messaged once its session has started.", "It can be messaged once its session has opened, in a few seconds."]);
     // A merge has its reason in every state it can be in on its card, and none once nothing is left to merge.
     const merge = (state: string, more: Partial<Snapshot> = {}) => drawn(bare({ state: "complete" }, { afterDelivery: { merge: { state, targets: [] }, pullRequests: [] } as never, ...more })).work!.find(card => card.kind === "merge")?.message;
     expect([merge("running"), merge("waiting", { waiting: { limit: { label: "5-hour window", resetPassed: false } } as never }), merge("stopped"), merge("interrupted")]).toEqual([{ available: false, reason: "The merge can’t be messaged or paused while it runs." }, { available: false, reason: "The merge can’t be messaged or paused." }, { available: false, reason: "The merge can’t be messaged or paused." }, { available: false, reason: "The merge can’t be messaged or paused." }]);
@@ -438,7 +438,7 @@ describe("a pause's words", () => {
   });
 
   it.each<[string, WorkFacts, "at_end" | "never" | undefined, string]>([
-    ["a session Kiln can't stop part way", working("antigravity"), "never", "Kiln can’t stop Antigravity CLI part way here, so it finishes the phase first."],
+    ["a session Kiln can't stop part way", working("antigravity"), "never", "Kiln can’t stop Antigravity part way here, so it finishes the phase first."],
     ["a session Kiln lost its connection to", working(), "at_end", "Kiln lost its connection to the session of phase 3 and can’t stop it, so the pause takes hold once it ends by itself."],
     ["work whose session hasn't started", working("claude_code", { stage: "preparing" }), undefined, "Its session hasn’t started yet, so there is nothing to stop."],
     ["work whose session has ended", working("claude_code", { stage: "checking" }), undefined, "Its session has ended, and Kiln finishes checking the phase first."],

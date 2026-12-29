@@ -424,7 +424,7 @@ describe("audit recovery prompt (AC-RUN-02)", () => {
   });
 });
 
-describe("the wait before a failed account reading is taken again (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05)", () => {
+describe("the wait before a failed account reading is taken again (Kiln Grok Build and Ordered Fallbacks AC-ROUTE-05)", () => {
   it("starts at one minute, doubles, and never passes 15 minutes", () => {
     expect([0, 1, 2, 3, 4, 5, 50].map(tries => heldReadingWait(tries) / 60_000)).toEqual([1, 2, 4, 8, 15, 15, 15]);
   });

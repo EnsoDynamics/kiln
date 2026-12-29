@@ -31,9 +31,9 @@ function labelled(table: [string, string][], row: RegExp): string[] {
   return own;
 }
 
-describe("the Antigravity CLI validation page", () => {
-  it("names the version and platform it was tested on: Kiln's minimum Antigravity CLI, on macOS arm64", () => {
-    expect(page).toContain(`Tested on **macOS arm64 (Darwin 25.6), Antigravity CLI \`${ANTIGRAVITY_MINIMUM}\`**`);
+describe("the Antigravity validation page", () => {
+  it("names the version and platform it was tested on: Kiln's minimum Antigravity, on macOS arm64", () => {
+    expect(page).toContain(`Tested on **macOS arm64 (Darwin 25.6), Antigravity \`${ANTIGRAVITY_MINIMUM}\`**`);
     // The stand-in's recordings, which the simulated rows rest on, came from the same version.
     expect(section("Running work")).toContain(`recordings of \`agy\` ${ANTIGRAVITY_MINIMUM}`);
     const platforms = section("Platforms");

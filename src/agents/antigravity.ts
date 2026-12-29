@@ -72,7 +72,7 @@ async function runCommand(executable: string, version: string | undefined, name:
 }
 
 /** A failed reading's sentence for a step. */
-const stepFailed = (step: string) => `Kiln couldn't read Antigravity CLI's ${step}. Press Refresh in the Accounts card.`;
+const stepFailed = (step: string) => `Kiln couldn't read Antigravity's ${step}. Press Refresh in the Accounts card.`;
 
 /**
  * One reading, steps 1 to 5 of the technical design's "One reading", stopping at the first that

@@ -21,7 +21,7 @@ const line = (markup: string, label: string) => [...new RegExp(`aria-label="${la
 const AGENTS: EditorAgent[] = [
   { agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus, latest (Opus 5.5)", efforts: ["high", "low"] }] },
   { agentId: "codex", agent: "Codex", options: [{ value: "sol", name: "Sol, latest (GPT-6.2-Sol)", efforts: ["high"] }, { value: "astra", name: "Astra, latest (GPT-6.2-Astra)", efforts: ["high"] }] },
-  { agentId: "cursor", agent: "Cursor CLI", options: [{ value: "composer-2.5", name: "Composer 2.5", efforts: [] }, { value: "claude-opus-4-8", name: "Opus 4.8", efforts: [] }] },
+  { agentId: "cursor", agent: "Grok Build", options: [{ value: "composer-2.5", name: "Composer 2.5", efforts: [] }, { value: "claude-opus-4-8", name: "Opus 4.8", efforts: [] }] },
 ];
 const entries = (): AccountEntry[] => {
   const [claude, codex, cursor] = accountsSample("near_limit").entries;
@@ -48,9 +48,9 @@ describe("the providers", () => {
     expect(text(option(picker("codex", "sol"), "codex"))).toBe("Codex Weekly 31% used");
   });
 
-  it("gives a chosen Composer model the headline of Cursor's limit, and another provider's model unknown usage", () => {
-    expect(text(option(picker("cursor", "composer-2.5"), "cursor"))).toBe("Cursor CLI Cursor models 64% used");
-    expect(text(option(picker("cursor", "claude-opus-4-8"), "cursor"))).toBe("Cursor CLI Usage is unknown");
+  it("gives a chosen Composer model the headline of Grok Build's limit, and another provider's model unknown usage", () => {
+    expect(text(option(picker("cursor", "composer-2.5"), "cursor"))).toBe("Grok Build Grok Build models 64% used");
+    expect(text(option(picker("cursor", "claude-opus-4-8"), "cursor"))).toBe("Grok Build Usage is unknown");
   });
 
   it("says which other position of the row a provider already holds, which can't be picked", () => {
@@ -72,9 +72,9 @@ describe("the providers", () => {
     const failed = accountsSample("reading_failed").entries;
     expect(failed[2]!.usage).toBe("unknown");
     const notChosen = option(picker("claude_code", "opus", { entries: failed }), "cursor");
-    expect(text(notChosen)).toBe("Cursor CLI Usage is unknown");
+    expect(text(notChosen)).toBe("Grok Build Usage is unknown");
     expect(notChosen).not.toMatch(/\d%|aria-valuenow/);
-    expect(text(option(picker("cursor", "composer-2.5", { entries: failed }), "cursor"))).toBe("Cursor CLI Usage is unknown");
+    expect(text(option(picker("cursor", "composer-2.5", { entries: failed }), "cursor"))).toBe("Grok Build Usage is unknown");
   });
 });
 
@@ -87,9 +87,9 @@ describe("the model and the effort", () => {
     expect(text(body)).not.toMatch(/Save/);
   });
 
-  it("offers no effort for a model that takes none, and Cursor's models with a search", () => {
+  it("offers no effort for a model that takes none, and Grok Build's models with a search", () => {
     const body = picker("cursor", "composer-2.5");
     expect(body).not.toContain('aria-label="Effort"');
-    expect(body).toContain('type="search" aria-label="Search Cursor’s models"');
+    expect(body).toContain('type="search" aria-label="Search Grok Build’s models"');
   });
 });

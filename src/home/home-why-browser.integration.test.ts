@@ -87,7 +87,7 @@ it("opens the panel under the track, shows and copies the prompt from either but
     expect(await page.evaluate<string[]>(labels)).toEqual(["Copied", "Copied"]);
     // With a check mark (AC-ASK-02).
     expect(await page.evaluate<boolean>(checked)).toBe(true);
-    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-paste-where]').innerText`)).toBe("Paste it into a new Claude Code, Codex or Cursor session in /work/acme-shop.");
+    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-paste-where]').innerText`)).toBe("Paste it into a new Claude Code, Codex or Grok Build session in /work/acme-shop.");
     await page.click(`${LINE} [data-copy-prompt]`);
     expect(await page.evaluate<string[]>("window.__copied")).toEqual([prompt, prompt]);
 

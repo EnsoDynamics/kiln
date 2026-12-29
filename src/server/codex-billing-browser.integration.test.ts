@@ -47,9 +47,9 @@ it("gives each signed-in subscription its own account card, with no spending car
     await page.waitFor(`${panel}?.querySelector('.aemail')?.textContent.includes('fixture@example.test') && ${claudePanel}?.querySelector('.aemail')?.textContent.includes('alex@acme-shop.dev')`);
     expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(4);
     // Cursor CLI isn't installed and the run doesn't use it: one line saying how to install it, in real Chrome (AC-ACCT-01).
-    expect(await page.evaluate(`document.querySelector('[data-accounts] [data-account^="cursor:"]').innerText`)).toMatch(/Not used by this run\s+Not installed\. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card\.$/);
-    expect(await page.evaluate(`${panel}.innerText`)).toContain("ChatGPT plan.");
-    expect(await page.evaluate(`${claudePanel}.innerText`)).toContain("Claude subscription.");
+    expect(await page.evaluate(`document.querySelector('[data-accounts] [data-account^="cursor:"]').innerText`)).toMatch(/Not used by this run\s+Not installed\. Install the Grok Build command \(agent\) on PATH and sign in with agent login, then press Refresh in the Accounts card\.$/);
+    expect(await page.evaluate(`${panel}.innerText`)).toContain("ChatGPT pro");
+    expect(await page.evaluate(`${claudePanel}.innerText`)).toContain("Max plan · Usage credits off");
     expect(await page.evaluate(`document.querySelector('[aria-label="Spending review"]')`)).toBeNull();
     expect(await page.evaluate(separate)).toBeNull();
     expect(await page.evaluate(`document.querySelectorAll('[data-accounts] input').length`)).toBe(0);
@@ -70,10 +70,10 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
   for (const width of [360, 1280]) {
     const page = await chrome.open(server.address, { width });
     try {
-      await page.waitFor(`${panel}?.innerText.includes('ChatGPT plan.')`);
+      await page.waitFor(`${panel}?.innerText.includes('ChatGPT pro')`);
       await page.evaluate(`document.querySelector('[data-start] .refined input').click()`);
       await page.waitFor(`!document.querySelector('[data-start] .go').disabled`);
-      expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("fixture@example.test · pro");
+      expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("fixture@example.test · ChatGPT pro");
       await page.waitFor(`${details}.includes('ChatGPT usage settings')`);
       const text = await page.evaluate<string>(`${panel}.textContent`);
       expect(text).toContain("ChatGPT plan.");

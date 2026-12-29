@@ -235,16 +235,16 @@ describe("a session that can't start its conversation", () => {
 
   it("is a failed session that writes no prompt when Kiln found a problem before the program started", async () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }]);
-    const run = await f.run({ launchProblem: "Kiln couldn't read Antigravity CLI's skills list." });
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "protocol", message: "Kiln couldn't read Antigravity CLI's skills list." } } });
+    const run = await f.run({ launchProblem: "Kiln couldn't read Antigravity's skills list." });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "protocol", message: "Kiln couldn't read Antigravity's skills list." } } });
     expect(f.agy.prompts()).toEqual([]);
   });
 
   it.each([
-    ["a model Antigravity refuses", { refuseConfig: "model" }, "Antigravity CLI didn't take the model gemini-4-neon. Unknown model ID: gemini-4-neon"],
-    ["an effort that reads back as another", { readsBack: { thought_level: "medium" } }, "Antigravity CLI didn't take the effort high. Antigravity CLI reported medium."],
-    ["auto mode that reads back as another", { readsBack: { mode: "default" } }, "Antigravity CLI didn't take the mode auto. Antigravity CLI reported default."],
-    ["auto mode refused", { refuseConfig: "mode" }, "Antigravity CLI didn't take the mode auto. Unknown value for mode: auto"],
+    ["a model Antigravity refuses", { refuseConfig: "model" }, "Antigravity didn't take the model gemini-4-neon. Unknown model ID: gemini-4-neon"],
+    ["an effort that reads back as another", { readsBack: { thought_level: "medium" } }, "Antigravity didn't take the effort high. Antigravity reported medium."],
+    ["auto mode that reads back as another", { readsBack: { mode: "default" } }, "Antigravity didn't take the mode auto. Antigravity reported default."],
+    ["auto mode refused", { refuseConfig: "mode" }, "Antigravity didn't take the mode auto. Unknown value for mode: auto"],
   ] as const)("ends before any prompt on %s (AC-CHOOSE-05)", async (_name, facts, message) => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], facts as AgyFacts);
     const run = await f.run();
@@ -259,7 +259,7 @@ describe("a session that can't start its conversation", () => {
   it("fails the session on a message that isn't valid JSON-RPC", async () => {
     const f = fixture([{ turns: [[{ raw: "not json" }, { sleepFor: 200 }, { text: "ignored" }]] }]);
     const run = await f.run();
-    expect(run).toMatchObject({ antigravity: { failure: { kind: "protocol", message: "Antigravity CLI wrote a message Kiln can't read." } }, result: { isError: true } });
+    expect(run).toMatchObject({ antigravity: { failure: { kind: "protocol", message: "Antigravity wrote a message Kiln can't read." } }, result: { isError: true } });
   });
 
   // Kiln Run It Again AC-PAGE-01, AC-AGAIN-01: Kiln's account of the end is never taken for the agent's last message.

@@ -170,7 +170,7 @@ describe("billing evidence classification", () => {
   });
 });
 
-describe("readInventory's version read (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04)", () => {
+describe("readInventory's version read (Kiln Grok Build and Ordered Fallbacks AC-SPEND-04)", () => {
   it.skipIf(process.platform === "win32")("keeps a version read that failed, even when taken again, apart from a version Kiln doesn't recognise", async () => {
     const failing = join(mkdtempSync(join(tmpdir(), "kiln-version-")), "claude");
     writeFileSync(failing, "#!/bin/sh\nexit 1\n"); chmodSync(failing, 0o755);

@@ -15,7 +15,7 @@ type Limit = AgentAccount["limits"][number];
  * move it, and Opus stopped at a limit of its own while it read 7%. It is scoped to Composer, so
  * another provider's model run through Cursor has no counted limit and its usage is unknown.
  */
-export const CURSOR_LIMIT_LABEL = "Cursor models";
+export const CURSOR_LIMIT_LABEL = "Grok Build models";
 export const CURSOR_LIMIT_SCOPE = { by: "model" as const, name: "composer" };
 /** The pool other providers' models run through Cursor draw on, which Cursor CLI 2.x gives no figure for: its card row reads Not reported. */
 export const CURSOR_OTHER_LABEL = "Other models";

@@ -25,7 +25,7 @@ describe("execution spending decisions", () => {
   });
   it("requires each delegated or external charge and rejects another credential, execution or unidentified payer", () => {
     const state = emptySpending();
-    const source = evidence([component, { ...component, payer: "Workspace B", route: "Cursor fee", status: "payable" }]);
+    const source = evidence([component, { ...component, payer: "Workspace B", route: "Grok Build fee", status: "payable" }]);
     const first = reviewSpending(key, state, source);
     grantSpending(state, "cursor", first.charges[0]!, "warning", at);
     expect(reviewSpending(key, state, source).permitted).toBe(false);

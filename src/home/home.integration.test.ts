@@ -805,7 +805,7 @@ it("tells the page the plan read stayed on Claude Code at its limit because its 
   });
 });
 
-it("starts a read that couldn't launch once its choice changes and once its account does, and kiln home list says what read it with no home open (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-01, AC-SPEND-01, AC-MODEL-06, AC-ROUTE-04)", async () => {
+it("starts a read that couldn't launch once its choice changes and once its account does, and kiln home list says what read it with no home open (Kiln Grok Build and Ordered Fallbacks AC-CHOICE-01, AC-SPEND-01, AC-MODEL-06, AC-ROUTE-04)", async () => {
   sandbox = createSandbox();
   const repo = repository("shop");
   const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");

@@ -68,7 +68,7 @@ describe("a reading Kiln couldn't get (AC-READ-02)", () => {
   });
 });
 
-describe("Cursor CLI's limit for its own models (AC-READ-01)", () => {
+describe("Grok Build's limit for its own models (AC-READ-01)", () => {
   const panel = { startedAt: good, at: good, account: { id: "42", email: "sam@acme-shop.dev", plan: "Pro" } };
   // As `AgentInfo.landCursorReading` records it: the outcome is the reading's own, so a report with no percent is a read.
   const read = (reading: Parameters<typeof cursorAccountOf>[0]): AccountAttempt => {
@@ -80,14 +80,14 @@ describe("Cursor CLI's limit for its own models (AC-READ-01)", () => {
   it("shows the limit with its percent and reset time, scoped to Composer, and the on-demand setting", () => {
     const reading = accountReadingOf("cursor", read({ ...panel, usage: { ...usage, onDemand: { state: "on" } } }), context);
     expect(reading).toMatchObject({ status: "read", plan: "Pro", accountId: "42", onDemand: { state: "on" },
-      limits: [{ label: "Cursor models", state: "read", percent: 97, resetsAt: "2026-12-24T16:44:36.000Z" }] });
+      limits: [{ label: "Grok Build models", state: "read", percent: 97, resetsAt: "2026-12-24T16:44:36.000Z" }] });
     expect(reading.limits[0]!.scope).toEqual({ by: "model", name: "composer" });
     expect(reading).not.toHaveProperty("usageProblem");
   });
 
   it("reads the limit Unknown, with the reason, when the report gave no percent; that is not a failed read", () => {
-    const reading = accountReadingOf("cursor", read({ ...panel, usage: { onDemand: { state: "off" }, observedAt: good }, usageProblem: "Cursor CLI reported no monthly usage percent for this plan." }), context);
-    expect(reading).toMatchObject({ status: "read", onDemand: { state: "off" }, usageProblem: "Cursor CLI reported no monthly usage percent for this plan.", limits: [{ label: "Cursor models", state: "unknown" }] });
+    const reading = accountReadingOf("cursor", read({ ...panel, usage: { onDemand: { state: "off" }, observedAt: good }, usageProblem: "Grok Build reported no monthly usage percent for this plan." }), context);
+    expect(reading).toMatchObject({ status: "read", onDemand: { state: "off" }, usageProblem: "Grok Build reported no monthly usage percent for this plan.", limits: [{ label: "Grok Build models", state: "unknown" }] });
   });
 
   it("reads the limit Unknown once the reading is older than the schedule's interval plus two minutes", () => {
@@ -100,9 +100,9 @@ describe("Cursor CLI's limit for its own models (AC-READ-01)", () => {
 
   it("after a failed attempt keeps the last good on-demand setting, identity and plan, never its percent", () => {
     const first = read({ ...panel, usage });
-    const failed = cursorAccountOf({ startedAt: now, at: now, account: panel.account, usageProblem: "Kiln couldn't read Cursor's usage.", failed: true });
+    const failed = cursorAccountOf({ startedAt: now, at: now, account: panel.account, usageProblem: "Kiln couldn't read Grok Build's usage.", failed: true });
     const reading = accountReadingOf("cursor", { account: failed, at: now, outcome: "failed", lastGood: first.lastGood! }, context);
     expect(reading).toMatchObject({ status: "failed", failed: { at: now, lastGoodAt: good }, plan: "Pro", email: "sam@acme-shop.dev", onDemand: { state: "off" },
-      usageProblem: "Kiln couldn't read Cursor's usage.", limits: [{ label: "Cursor models", state: "unknown" }] });
+      usageProblem: "Kiln couldn't read Grok Build's usage.", limits: [{ label: "Grok Build models", state: "unknown" }] });
   });
 });

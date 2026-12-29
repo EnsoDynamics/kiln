@@ -19,7 +19,7 @@ vi.mock("../session/cursor-session.js", async importOriginal => ({
     const at = new Date().toISOString();
     o.session.runs.push({ startedAt: at, endedAt: at, cause: o.cause, control: { ...o.control, submitted: true }, handoff: "confirmed" });
     o.onSubmitted();
-    throw new Error("The stand-in Cursor session ended.");
+    throw new Error("The stand-in Grok Build session ended.");
   },
 }));
 
@@ -27,7 +27,7 @@ let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; launches.length = 0; });
 
 // Cursor runs only on macOS, which CI's macOS integration job covers.
-it.skipIf(process.platform !== "darwin")("shows the billing a Cursor launch used on Cursor CLI's card, and keeps it after Kiln restarts (AC-BILL-04)", async () => {
+it.skipIf(process.platform !== "darwin")("shows the billing a Grok Build launch used on Grok Build's card, and keeps it after Kiln restarts (AC-BILL-04)", async () => {
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
   const engine = await configureCursorOnly(h);
@@ -43,7 +43,7 @@ it.skipIf(process.platform !== "darwin")("shows the billing a Cursor launch used
   engine.modelChoicesChanged(); await engine.refreshBilling(true);
   const card = (on = engine) => buildSnapshot(on).billingCards.find(one => one.agentId === "cursor");
   await waitFor(() => !!card()?.usage, 20000);
-  expect(card()).toMatchObject({ agent: "Cursor CLI", identity: "cursor@example.test", plan: "Pro", billed: "subscription" });
+  expect(card()).toMatchObject({ agent: "Grok Build", identity: "cursor@example.test", plan: "Pro", billed: "subscription" });
   expect(card()).not.toHaveProperty("lastLaunch");
 
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });

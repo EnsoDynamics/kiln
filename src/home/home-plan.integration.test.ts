@@ -39,7 +39,7 @@ it("reads the plan once when the home screen opens, then keeps it (AC-PLAN-03)",
   expect(h.planReadCalls()).toHaveLength(1);
 });
 
-it("never waits on an installed Antigravity CLI that no choice names (Kiln Antigravity CLI AC-CHOOSE-07)", async () => {
+it("never waits on an installed Antigravity that no choice names (Kiln Antigravity AC-CHOOSE-07)", async () => {
   h = await harness();
   // A stand-in `agy` that marks being run and never answers.
   const agy = join(h.sandbox.root, "agy");
@@ -51,7 +51,7 @@ it("never waits on an installed Antigravity CLI that no choice names (Kiln Antig
   expect(existsSync(ran)).toBe(false);
 });
 
-it("reads the plan on Antigravity CLI in always-approve mode where its terminal sandbox can't run (Kiln Antigravity CLI AC-RUN-02)", async () => {
+it("reads the plan on Antigravity in always-approve mode where its terminal sandbox can't run (Kiln Antigravity AC-RUN-02)", async () => {
   h = await harness();
   const agy = installAgy(h.sandbox.root, { facts: { noSandbox: "AppArmor restricts unprivileged user namespaces", skills: methodSkillFiles(h.sandbox.root, [...METHOD_SKILLS, METHOD_ENTRY_SKILL, "prd-writing-standards", "phase-split", "stakeholder-review-package"]) }, sessions: [{ turns: [[{ text: plan }]] }] });
   writeSettings(h.env, { rows: { requirements: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });

@@ -81,7 +81,7 @@ it("says why preparing the new phases stopped, with Retry preparation in a comma
   expect(html).not.toContain("data-command");
 });
 
-it("says what the push Continue makes first would run on, and that it is the fallback (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+it("says what the push Continue makes first would run on, and that it is the fallback (Kiln Grok Build and Ordered Fallbacks AC-ROUTE-04)", () => {
   const unpushed = branchOffer({ added: [{ id: "9", title: "Lending", file: "phase-9-lending.md" }], startFrom: undefined, addedSinceRun: undefined, countedByHand: undefined, continueLabel: undefined, origin: { kind: "unpushed", revision: "a41c0d2aa", committedAt: "2026-12-12T14:10:00Z", subject: "Plan" } } as never);
   const pushModel = { state: "will_run_on" as const, choice: { agentId: "claude_code" as const, agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, fallback: { used: true, slot: 1, forEverything: true as const } };
   const shown = render(CompletedPlanCheck, { props: { check: unpushed, connected: true, config: { token: "t", base: "/customer-returns" }, prdDirectory: "docs/prds/customer-returns", pushModel } }).body.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");

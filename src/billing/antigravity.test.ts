@@ -27,7 +27,7 @@ const WORKSPACE_FREE = reading({ email: "sam@acme-shop.dev", authMethod: "consum
 // A Google AI plan tier on a Google sign-in with no metered limit: a Workspace seat or Workspace Pay-As-You-Go (ACCT-001).
 const WORKSPACE_SEAT = reading({ email: "sam@acme-shop.dev", authMethod: "consumer", plan: "Google AI Pro", tier: "g1-pro-tier", tierRead: true, accountKind: "unidentified" });
 const PLAN_UNREAD = reading({ email: "sam@gmail.com", authMethod: "consumer", accountKind: "unidentified" });
-const FAILED = reading({ failed: true, problem: "Kiln couldn't read Antigravity CLI's model list. Press Refresh in the Accounts card." });
+const FAILED = reading({ failed: true, problem: "Kiln couldn't read Antigravity's model list. Press Refresh in the Accounts card." });
 const SIGNED_OUT = reading({ signedOut: true, problem: ANTIGRAVITY_NOT_SIGNED_IN });
 
 const launch = { agentId: "antigravity" as const, model: "" };
@@ -123,7 +123,7 @@ describe("what pays decides whether Kiln uses the account, asks first or can't u
     for (const sentence of [ANTIGRAVITY_NOT_PERSONAL, ANTIGRAVITY_UNIDENTIFIED, ANTIGRAVITY_LICENSED_CLOUD]) expect(sentence).toContain(ANTIGRAVITY_WHAT_WORKS);
     expect(ANTIGRAVITY_NOT_PERSONAL).toMatch(/^Kiln can't tell that this Google account is a personal one/);
     // The words, as the requirement's table gives what works: a personal Google account, free or on a Google AI plan; a Gemini API key or a Google Cloud project once allowed.
-    expect(ANTIGRAVITY_UNIDENTIFIED).toBe("Kiln can't identify how this Antigravity CLI account pays, so it doesn't use it. Kiln can use Antigravity CLI signed in to a personal Google account, free or on a Google AI plan, or, once you allow its charges for a run, on a Gemini API key or a Google Cloud project.");
+    expect(ANTIGRAVITY_UNIDENTIFIED).toBe("Kiln can't identify how this Antigravity account pays, so it doesn't use it. Kiln can use Antigravity signed in to a personal Google account, free or on a Google AI plan, or, once you allow its charges for a run, on a Gemini API key or a Google Cloud project.");
   });
 });
 

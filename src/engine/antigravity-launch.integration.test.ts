@@ -55,7 +55,7 @@ const CANARY_KEY = "AIza-secret-canary";
 const filesUnder = (folder: string): string[] => readdirSync(folder, { withFileTypes: true, recursive: true }).filter(one => one.isFile()).map(one => join(one.parentPath, one.name));
 const allow = (engine: Engine) => engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: entry(engine).next!.readingId, kind: "paid", approved: true });
 
-describe("a phase on Antigravity CLI", () => {
+describe("a phase on Antigravity", () => {
   it("launches on the picked model's base and effort, shows its steps, and is Done only by Kiln's own check (AC-CHOOSE-05, AC-RUN-01, AC-RUN-02, AC-RUN-04, AC-RUN-05)", async () => {
     // The weekly Claude and GPT limit is used up: a Gemini model doesn't draw on it, so the phase starts on Antigravity rather than its fallback (AC-LIMIT-02).
     const engine = await onAntigravity([landing, landing], { usage: usageWith({ "3p-weekly": 0 }) }, { sessions: [landingSession()] }, false);
@@ -111,7 +111,7 @@ describe("a phase on Antigravity CLI", () => {
   it.each([
     ["on", { useG1Credits: true, toolPermission: "request-review" }, "Google AI Ultra plan. AI credits are on."],
     ["unknown", { toolPermission: "request-review" }, "Google AI Ultra plan. Kiln couldn't read whether AI credits are on."],
-  ] as [string, Record<string, unknown>, string][])("starts on another agent at Antigravity CLI's threshold with AI credits %s: the threshold decides where an activity starts (AC-BILL-03)", async (_credits, config, line) => {
+  ] as [string, Record<string, unknown>, string][])("starts on another agent at Antigravity's threshold with AI credits %s: the threshold decides where an activity starts (AC-BILL-03)", async (_credits, config, line) => {
     const engine = await onAntigravity([], { usage: usageWith({ "gemini-weekly": 0.03 }), config }, { sessions: [landingSession()] }, false);
     await rowsOn(engine, GEMINI_NEON, [OPUS], "threshold");
     expect(buildSnapshot(engine).accounts.entries.find(one => one.agentId === "antigravity")!.billingLine).toBe(line);
@@ -149,7 +149,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(JSON.stringify(buildSnapshot(engine))).not.toContain(SIGN_IN_TOKEN);
   }, 120_000);
 
-  it("starts on another agent when a Gemini limit reads at Antigravity CLI's threshold, and sends Antigravity no prompt (AC-LIMIT-02, AC-PROOF-02)", async () => {
+  it("starts on another agent when a Gemini limit reads at Antigravity's threshold, and sends Antigravity no prompt (AC-LIMIT-02, AC-PROOF-02)", async () => {
     const engine = await onAntigravity([], { usage: usageWith({ "gemini-weekly": 0.03 }) }, { sessions: [landingSession()] }, false);
     await rowsOn(engine, GEMINI_NEON, [OPUS], "threshold");
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
@@ -158,7 +158,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(agy.prompts()).toEqual([]);
   }, 120_000);
 
-  it("starts on Antigravity CLI, Fallback 1, when the Claude Code first choice reads at its threshold, reading Antigravity's own usage (AC-LIMIT-02, AC-PROOF-02)", async () => {
+  it("starts on Antigravity, Fallback 1, when the Claude Code first choice reads at its threshold, reading Antigravity's own usage (AC-LIMIT-02, AC-PROOF-02)", async () => {
     // Claude Code's weekly limit reads 97% at every reading; Antigravity's limits read as the stand-in reports them, well below.
     const claude = new ScriptedClaude(() => new Date());
     claude.queue(...Array.from({ length: 200 }, () => signedIn([usageRow("session", 20), usageRow("weekly_all", 97)])));
@@ -190,7 +190,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(account()).not.toHaveProperty("sandboxProblem");
   }, 120_000);
 
-  it("moves to the next fallback when Antigravity CLI, running as one, refuses the model, and sends it no prompt (AC-CHOOSE-05)", async () => {
+  it("moves to the next fallback when Antigravity, running as one, refuses the model, and sends it no prompt (AC-CHOOSE-05)", async () => {
     const engine = await onAntigravity([], { refuseConfig: "model" }, { sessions: [landingSession()] }, false);
     // Everything runs on the fallbacks; the first choice is a Cursor CLI this computer doesn't have.
     await rowsOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, [GEMINI_NEON, OPUS], "everything");
@@ -205,7 +205,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(h!.claudeCalls()).toHaveLength(1);
   }, 120_000);
 
-  it("stops with Antigravity CLI's answer when the first choice reads back another model, and never runs on that model (AC-CHOOSE-05)", async () => {
+  it("stops with Antigravity's answer when the first choice reads back another model, and never runs on that model (AC-CHOOSE-05)", async () => {
     const engine = await onAntigravity([landing], { readsBack: { model: "gemini-4-hydrogen" } });
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await engine.settled();
@@ -216,7 +216,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(agy.prompts()).toEqual([]);
   }, 120_000);
 
-  it("pauses after the phase on Antigravity CLI: the phase finishes on its own conversation and the next doesn't start (AC-CTRL-01, AC-PROOF-03)", async () => {
+  it("pauses after the phase on Antigravity: the phase finishes on its own conversation and the next doesn't start (AC-CTRL-01, AC-PROOF-03)", async () => {
     const engine = await onAntigravity([]);
     const flag = join(h!.sandbox.root, "turn-ends");
     agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { waitForFile: flag }, ...finishing]] }, landing]);
@@ -428,7 +428,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(entry(engine).next?.spending).toMatchObject({ permitted: false, charges: [{ required: "paid", payer: "Gemini API key", route: "Gemini API key" }] });
     // The Accounts entry warns who bills and offers the choice for this run (AC-BILL-02).
     const card = buildSnapshot(engine).billingCards.find(one => one.agentId === "antigravity");
-    expect(card).toMatchObject({ agent: "Antigravity CLI", title: "Gemini API", billed: "separate", held: true,
+    expect(card).toMatchObject({ agent: "Antigravity", title: "Gemini API", billed: "separate", held: true,
       separate: { terms: "Google bills this Gemini API key for each request, from the first one. No spending limit is known.", canAccept: true, usedBy: expect.arrayContaining([{ activity: "the pull request session", as: "First choice" }]) } });
     const refused = await engine.start({ refinementConfirmed: true });
     expect(refused).toMatchObject({ ok: false, reason: expect.stringContaining("Allow separate charges in the Gemini API card.") });
@@ -441,13 +441,13 @@ describe("a phase on Antigravity CLI", () => {
     expect(filesUnder(h!.stateDirectory).filter(file => readFileSync(file, "utf8").includes(CANARY_KEY))).toEqual([]);
   }, 120_000);
 
-  it("passes over Antigravity CLI as a fallback while its separate billing hasn't been allowed (AC-BILL-02)", async () => {
+  it("passes over Antigravity as a fallback while its separate billing hasn't been allowed (AC-BILL-02)", async () => {
     const engine = await onAntigravity([landing], { signIn: { email: "sam@example.com", authMethod: "api-key" }, tier: null }, { sessions: [landingSession()] }, false);
     await rowsOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, [GEMINI_NEON, OPUS], "everything");
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
     expect(sessionIds(engine)).toHaveLength(1);
-    expect(session(engine)).toMatchObject({ agentId: "claude_code", launch: { fallback: { slot: 2, skipped: [expect.stringContaining("Antigravity CLI")] } } });
+    expect(session(engine)).toMatchObject({ agentId: "claude_code", launch: { fallback: { slot: 2, skipped: [expect.stringContaining("Antigravity")] } } });
     expect(agy.prompts()).toEqual([]);
   }, 120_000);
 
@@ -476,7 +476,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(session(engine).runs[2]!.billing).toMatchObject({ route: "metered", approved: true });
   }, 180_000);
 
-  it("starts a run without a pick on a computer with Antigravity CLI and neither Claude Code nor Codex, and saves no choice (AC-CHOOSE-06)", async () => {
+  it("starts a run without a pick on a computer with Antigravity and neither Claude Code nor Codex, and saves no choice (AC-CHOOSE-06)", async () => {
     const engine = await onAntigravity([landing], {}, { claude: "/nonexistent/kiln-test/claude" }, false);
     await engine.refreshAgents();
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
@@ -486,18 +486,18 @@ describe("a phase on Antigravity CLI", () => {
     expect(existsSync(modelDefaultsPath(h!.env))).toBe(false);
   }, 120_000);
 
-  it("names the fallback Antigravity CLI ran as, and why, on the phase's details (AC-RUN-05)", async () => {
+  it("names the fallback Antigravity ran as, and why, on the phase's details (AC-RUN-05)", async () => {
     const engine = await onAntigravity([landing], {}, { sessions: [landingSession()] }, false);
     await rowsOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, [GEMINI_NEON, OPUS], "everything");
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
     expect(session(engine)).toMatchObject({ agentId: "antigravity", launch: { fallback: { used: true, slot: 1 } } });
     const details = buildSnapshot(engine).phases.find(one => one.id === "1")!.details;
-    expect(details).toMatchObject({ agent: "Antigravity CLI", model: "Gemini 4 Neon", effort: "high", fallback: { used: true, slot: 1, forEverything: true, first: { agent: "Cursor CLI" } } });
+    expect(details).toMatchObject({ agent: "Antigravity", model: "Gemini 4 Neon", effort: "high", fallback: { used: true, slot: 1, forEverything: true, first: { agent: "Grok Build" } } });
     expect(h!.claudeCalls()).toEqual([]);
   }, 120_000);
 
-  it("shows the running session on Antigravity CLI as it happens: the current card, the plan and the control API (AC-RUN-05)", async () => {
+  it("shows the running session on Antigravity as it happens: the current card, the plan and the control API (AC-RUN-05)", async () => {
     const engine = await onAntigravity([]);
     const flag = join(h!.sandbox.root, "turn-ends");
     agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { text: "Half way through the intake form." }, { write: { path: "src/intake.txt", content: "half\n" } }, { waitForFile: flag }, ...finishing]] }]);
@@ -509,13 +509,13 @@ describe("a phase on Antigravity CLI", () => {
       ["skill", "Skill implement-from-requirements"], ["antigravity", "Half way through the intake form."], ["tool", "edit_file <worktree>/src/intake.txt"]]);
     // The current phase's card names Antigravity CLI with the model and effort, and its progress step.
     const page = buildSnapshot(engine);
-    expect(page.current).toMatchObject({ phaseId: "1", agentId: "antigravity", agent: "Antigravity CLI", model: "Gemini 4 Neon", effort: "high", requested: { model: "gemini-neon", effort: "high" }, effective: { model: "gemini-4-neon", effort: "high" } });
+    expect(page.current).toMatchObject({ phaseId: "1", agentId: "antigravity", agent: "Antigravity", model: "Gemini 4 Neon", effort: "high", requested: { model: "gemini-neon", effort: "high" }, effective: { model: "gemini-4-neon", effort: "high" } });
     expect(page.current!.steps[0]).toMatchObject({ name: "Build", state: "current" });
     // The plan's rows: the phase running on it, and a later one that will.
-    const on = { agentId: "antigravity", agent: "Antigravity CLI", model: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" };
+    const on = { agentId: "antigravity", agent: "Antigravity", model: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" };
     expect(page.activities!.find(one => one.id === "1")!.model).toMatchObject({ state: "running_on", choice: on });
     expect(page.activities!.find(one => one.id === "3")!.model).toMatchObject({ state: "will_run_on", choice: on });
-    expect(page.mergeAgent).toBe("Antigravity CLI");
+    expect(page.mergeAgent).toBe("Antigravity");
     // The control API (`kiln status`) says the same.
     const status = statusProjection(readWork(stateRoot(h!.env), h!.stateDirectory), engine) as unknown as { agent: string; model: unknown; plan_models: { id: string; model: unknown }[]; progress: { key: string; model: unknown }[] };
     expect(status).toMatchObject({ agent: "antigravity", model: { model: "gemini-neon", effort: "high" } });

@@ -17,9 +17,9 @@ export interface CursorUsage {
 }
 
 /** Why a read gave no percent. Each is shown as the reason Cursor's limit reads Unknown. */
-export const CURSOR_USAGE_UNREADABLE = "Kiln couldn't read Cursor's usage from `agent usage --json`.";
-export const CURSOR_USAGE_NOT_REPORTED = "Cursor CLI reported no monthly usage percent for this plan.";
-export const CURSOR_USAGE_ACCOUNT_CHANGED = "The signed-in Cursor account changed while its usage was read.";
+export const CURSOR_USAGE_UNREADABLE = "Kiln couldn't read Grok Build's usage from `agent usage --json`.";
+export const CURSOR_USAGE_NOT_REPORTED = "Grok Build reported no monthly usage percent for this plan.";
+export const CURSOR_USAGE_ACCOUNT_CHANGED = "The signed-in Grok Build account changed while its usage was read.";
 
 /** The outcome of one read: the usage, or why there is none. `failed` is a read that didn't finish, as opposed to a report with no percent. */
 export type CursorUsageRead = { usage: CursorUsage } | { problem: string; failed: boolean };

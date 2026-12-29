@@ -275,8 +275,8 @@ it("puts Why is this here? first among the buttons of each line under Idle, Read
 });
 
 it("says the home page's plan read ran on a fallback, which one and why (AC-MODEL-06)", () => {
-  const shown = text(markup(list({ plan: { status: "read", agent: "Cursor CLI", fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as HomeList["plan"] })));
-  expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
+  const shown = text(markup(list({ plan: { status: "read", agent: "Grok Build", fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as HomeList["plan"] })));
+  expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Grok Build.");
 });
 
 // Catches the page's own plan-reading line kept beside the progress line (Kiln Home Find Your Work AC-READING-03).

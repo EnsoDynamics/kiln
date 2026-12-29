@@ -2,9 +2,8 @@
   // The Accounts card on every page of a run (Kiln Accounts and Usage AC-ACCT-01 to 06; mockups 1
   // to 4 and 10 A to D): every signed-in account, in the order the server gives, under a heading
   // saying how long ago they were read, with the one Refresh that rereads them all. While a read a
-  // Refresh started is in flight, the heading says Reading usage in place of both. The accounts in
-  // use are in full and the PRD's other choices on one line each, until Show every limit opens those
-  // and lists the accounts no choice names (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+  // Refresh started is in flight, the heading says Reading usage in place of both. All named accounts show their limits. Unused accounts
+  // lists the accounts no choice names (Kiln Follow Your Run UI AC-ACCOUNTS-01).
   //
   // On Model defaults (`defaults`; AC-DEFAULTS-01, mockups 5 to 8) every entry is in full, in the
   // fixed agent order, tagged with its place among the choices, with no billing line or Details, marked against the thresholds in view
@@ -21,7 +20,7 @@
   import { viewContext } from "../lib/view-context.js";
   import AccountEntry from "./AccountEntry.svelte";
 
-  // `every` is Show every limit's state: the page's own, closed to begin with.
+  // `every` is Unused accounts's state: the page's own, closed to begin with.
   let { snapshot, connected, now, every = $bindable(false), defaults }: { snapshot: Snapshot; connected: boolean; now: number; every?: boolean; defaults?: { thresholds?: Partial<Record<AgentId, number>> | undefined; /** Each provider's place among the choices; one with none isn't used. */ roles: Partial<Record<AgentId, string>>; disabled?: boolean; onrefreshed?: () => void } } = $props();
   const { config } = viewContext();
   const uid = $props.id();
@@ -30,7 +29,7 @@
   const launched = $derived(snapshot.feature.state !== "not_started");
   const billingStopAgent = $derived(snapshot.runStops?.find(stop => stop.kind === "billing")?.billingAgentId);
   const kept = (entry: (typeof entries)[number]) => entry.shown !== "other" || !!entry.billing?.separate || !!entry.closeness;
-  const more = $derived(!defaults && entries.some(entry => entry.shown !== "in_use" && !entry.billing?.separate));
+  const unused = $derived(entries.filter(entry => !kept(entry)).length);
   let pressing = $state(false);
   let reason = $state<string | undefined>();
 
@@ -47,7 +46,7 @@
 
 <section class="card accounts" class:defaults={!!defaults} aria-labelledby="{uid}-accounts-h" data-accounts>
   <div class="heading">
-    <h2 id="{uid}-accounts-h" class="eyebrow">Accounts</h2>
+    <h2 id="{uid}-accounts-h" class="eyebrow">Accounts{!defaults && entries.length ? " · % used" : ""}</h2>
     {#if connected && accounts.reading}
       <span class="reading" role="status"><svg class="spin" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Reading usage</span>
     {:else}
@@ -61,9 +60,9 @@
     </div>
   {:else}
     {#each entries.filter(entry => every || kept(entry)) as entry (entry.id)}
-      <AccountEntry {entry} {now} {connected} {launched} form={entry.shown === "other" ? "other" : entry.shown === "in_use" || every ? "full" : "line"} resumes={snapshot.settings.resumeAfterUsageLimit} approvalOnRunCard={connected && entry.agentId === billingStopAgent} />
+      <AccountEntry {entry} {now} {connected} {launched} form={entry.shown === "other" ? "other" : "full"} resumes={snapshot.settings.resumeAfterUsageLimit} approvalOnRunCard={connected && entry.agentId === billingStopAgent} />
     {/each}
-    {#if more}<button type="button" class="linkbtn every" aria-expanded={every} data-every-limit onclick={() => (every = !every)}>{every ? "Show less" : "Show every limit"}</button>{/if}
+    {#if unused}<button type="button" class="linkbtn every" aria-expanded={every} data-every-limit onclick={() => (every = !every)}>{every ? "Hide unused accounts" : `Unused accounts (${unused})`}</button>{/if}
   {/if}
 </section>
 
@@ -80,7 +79,9 @@
   @keyframes accounts-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .linkbtn { display: inline-flex; align-items: center; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-  .every { align-self: flex-start; }
+  .every { width: 100%; border-top: 1px solid var(--line); padding-top: 10px; }
+  .accounts:not(.defaults) { container-type: inline-size; padding-bottom: 16px; }
+  @container (max-width: 340px) { .read { gap: 7px; font-size: 12px; } .eyebrow { letter-spacing: .04em; font-size: 11px; } .heading { gap: 4px; } }
   .linkbtn:hover { color: var(--text); }
   .linkbtn:disabled { opacity: 0.4; cursor: not-allowed; }
   .error { margin: 0 0 8px; font-size: 12.5px; color: var(--amber); }

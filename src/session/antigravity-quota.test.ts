@@ -5,7 +5,7 @@ import { quotaNotice } from "./antigravity-quota.js";
 const AT = "2026-12-27T20:54:00Z";
 const NOTICE = "⚠️ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h7m34s.";
 
-describe("Antigravity CLI's quota message", () => {
+describe("Antigravity's quota message", () => {
   it("is read with the reset it gives, alone or after what the agent said", () => {
     expect(quotaNotice(NOTICE, AT)).toEqual({ text: NOTICE, resetsAt: "2026-12-28T01:01:34.000Z" });
     expect(quotaNotice(`${NOTICE}\n`, AT)?.resetsAt).toBe("2026-12-28T01:01:34.000Z");

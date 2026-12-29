@@ -56,7 +56,7 @@ const auditSession = (behavior: Record<string, unknown> = {}) => ({ actions: [{ 
 describe("automatic completion activities", () => {
   // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-03, AC-RUN-05 and AC-RUN-06: a running Cursor audit takes
   // the same message, Pause now and cancellation a phase does, named as the audit it is.
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("steers and pauses a running Cursor audit, and its cancelled pause lets the audit finish", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("steers and pauses a running Grok Build audit, and its cancelled pause lets the audit finish", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root; const held = join(root, "release-first");
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live: { tools: [{ command: "first", waitFor: held }] } }));
@@ -67,16 +67,16 @@ describe("automatic completion activities", () => {
     const engine = current.engine; const target = engine.liveTarget()!;
     const audit = engine.record.completionAudits!.activities[0]!;
     expect(target).toMatchObject({ activityKey: auditKey(audit), providerSessionId: engine.latestSession(auditKey(audit))!.cursor!.chatId });
-    expect(engine.liveView()).toMatchObject({ agent: "Cursor", label: "Delivery audit loop 1", available: true });
+    expect(engine.liveView()).toMatchObject({ agent: "Grok Build", label: "Delivery audit loop 1", available: true });
     const submit = (action: "message" | "take-over", id: string, text?: string) => engine.commands.submit({ command_id: id, execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action, inputs: { target, ...(text === undefined ? {} : { text }) } });
     expect(submit("message", "audit-message", "Check the refund path too.")).toMatchObject({ ok: true });
     await engine.commands.settled();
     const receipt = () => engine.commands.lookup("audit-message").operation as Receipt;
-    expect(receipt().message).toMatchObject({ delivery: "submitted", agent: "Cursor" });
+    expect(receipt().message).toMatchObject({ delivery: "submitted", agent: "Grok Build" });
     // Pause now is accepted while the message waits in Cursor's queue behind the running command.
     expect(submit("take-over", "audit-pause")).toMatchObject({ ok: true });
     await engine.commands.settled();
-    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Cursor", activityKey: auditKey(audit), label: "delivery audit loop 1", running: [{ tool: "Shell", input: "first" }], cancel: { available: true } });
+    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Grok Build", activityKey: auditKey(audit), label: "delivery audit loop 1", running: [{ tool: "Shell", input: "first" }], cancel: { available: true } });
     expect(engine.commands.submitInternal({ command_id: "audit-cancel", execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action: "cancel-take-over", inputs: { target, takeover_instruction_id: "audit-pause" } }, false)).toMatchObject({ ok: true });
     await engine.commands.settled();
     expect(engine.record.liveControl).toBeUndefined();
@@ -90,7 +90,7 @@ describe("automatic completion activities", () => {
   }, 120_000);
   // AC-RUN-06: Pause now on a running Cursor audit, not cancelled: the running command finishes, the next is refused,
   // the audit accepts no result while held, and Resume continues the same conversation to its accepted result.
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pauses a running Cursor audit, releases its conversation, and resumes the same chat to its result", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pauses a running Grok Build audit, releases its conversation, and resumes the same chat to its result", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root; const held = join(root, "release-first");
     const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live }));
@@ -104,14 +104,14 @@ describe("automatic completion activities", () => {
     const chat = engine.latestSession(auditKey(audit()))!.cursor!.chatId;
     expect(engine.commands.submit({ command_id: "audit-pause", execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action: "take-over", inputs: { target } })).toMatchObject({ ok: true });
     await engine.commands.settled();
-    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Cursor", activityKey: auditKey(audit()), running: [{ tool: "Shell", input: "first" }] });
+    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Grok Build", activityKey: auditKey(audit()), running: [{ tool: "Shell", input: "first" }] });
     writeFileSync(held, "go");
     await engine.settled();
     await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
     const tools = () => readFileSync(join(root, "cursor-tools.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { command: string; outcome: string; notice?: string });
     expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
     expect(tools()[1]!.notice).toMatch(/^Kiln paused this activity\./);
-    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "paused", agent: "Cursor", stopped: true, running: [] });
+    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "paused", agent: "Grok Build", stopped: true, running: [] });
     expect(audit().acceptedResult).toBeFalsy();
     expect(engine.record.completedAt).toBeUndefined();
     scenario({ tools: [] });
@@ -124,7 +124,7 @@ describe("automatic completion activities", () => {
   }, 120_000);
   // AC-RUN-06: the command admitted before Pause now submits the audit report itself, so a result exists
   // while the hold is pending; nothing advances from it until the person verifies after release.
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("advances nothing from a Cursor audit report submitted under Pause now until Verify", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("advances nothing from a Grok Build audit report submitted under Pause now until Verify", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root; const held = join(root, "release-first");
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live: { tools: [{ command: "first", waitFor: held, reports: true }, { command: "second" }] } }));
@@ -157,7 +157,7 @@ describe("automatic completion activities", () => {
     expect(engine.record.liveControl).toBeUndefined();
   }, 120_000);
 
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs both completion audits on Cursor alone and applies the ordinary pull request check", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs both completion audits on Grok Build alone and applies the ordinary pull request check", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root;
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true }));
@@ -184,7 +184,7 @@ describe("automatic completion activities", () => {
   });
   // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, a delivery audit that finds a gap
   // adds a completion phase, Cursor builds it, the re-audit and test audit pass, and the pull request completes the PRD.
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("builds an audit's completion phase on Cursor alone and completes the PRD after the re-audit", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("builds an audit's completion phase on Grok Build alone and completes the PRD after the re-audit", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root;
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, land: true, auditBehaviors: [{ gap: true }] }));
@@ -205,7 +205,7 @@ describe("automatic completion activities", () => {
   }, 180_000);
   // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, a test audit that leaves test work
   // runs its fixing session on Cursor too, and the PRD completes after it.
-  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs a test audit's fixing session on Cursor alone and completes the PRD", async () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs a test audit's fixing session on Grok Build alone and completes the PRD", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root;
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, land: true, auditBehaviors: [{}, { continueTest: true }] }));

@@ -57,7 +57,7 @@ describe("what each provider starts on (Kiln Follow Your Run UI AC-MODELS-03)", 
     expect(starts.standard.codex).toMatchObject({ model: "gpt-6.2-sol" });
   });
 
-  it("is nothing for a model the account doesn't offer, or for Cursor CLI, whose model the person searches for, and one start for Antigravity CLI whatever the work", () => {
+  it("is nothing for a model the account doesn't offer, or for Grok Build, whose model the person searches for, and one start for Antigravity whatever the work", () => {
     const cursor = { model: "claude-sonnet-5-6", parameters: [] } as never;
     const antigravity = { installed: true, models: antigravityModels(parseModelList("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\n"), undefined) };
     const starts = rowStarts({ ...lists, antigravity, cursor: { models: [cursor] } });
@@ -595,7 +595,7 @@ describe("the settings in force as the page and the commands show them", () => {
   });
 });
 
-describe("named Cursor choices and ordered fallbacks", () => {
+describe("named Grok Build choices and ordered fallbacks", () => {
   const preset = (context: string) => {
     const model = "claude-opus-4-8";
     const launchSpec = `${model}[thinking=true,context=${context},effort=high,fast=false]`;
@@ -650,14 +650,14 @@ describe("named Cursor choices and ordered fallbacks", () => {
     expect(save({ rows: { standard: { fallback2: large.cursor! } } })).toMatchObject({ ok: false, status: 422, reason: expect.stringContaining("Choose Fallback 1 before Fallback 2.") });
     expect(readFileSync(at(), "utf8")).toBe(stored);
   });
-  it("saves one Cursor model for just this PRD, exact preset in the PRD's file and Model defaults untouched (AC-CHOICE-01)", () => {
+  it("saves one Grok Build model for just this PRD, exact preset in the PRD's file and Model defaults untouched (AC-CHOICE-01)", () => {
     write(path, { rows: { standard: { first: opus("high") } } });
     const defaults = readFileSync(path, "utf8");
     expect(saveSettings({ defaultsPath: path, settingsPath: own }, "this_prd", { mode: "one_model", oneModel: large.cursor! }, native)).toEqual({ ok: true });
     expect(ownFile()).toMatchObject({ mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", launchSpec: "claude-opus-4-8[thinking=true,context=1m,effort=high,fast=false]", parameters: { thinking: true, context: "1m", effort: "high", fast: false } } });
     expect(readFileSync(path, "utf8")).toBe(defaults);
   });
-  it("retains an explicit PRD tier mode and preserves upgraded tier settings on a Cursor-only machine", () => {
+  it("retains an explicit PRD tier mode and preserves upgraded tier settings on a Grok Build-only machine", () => {
     const paths = { defaultsPath: path, settingsPath: own };
     const only = { cursor: native.cursor };
     const context = { lists: only, agents: [{ agentId: "cursor" as const, installed: true }] };
@@ -674,7 +674,7 @@ describe("named Cursor choices and ordered fallbacks", () => {
     const read = () => settingsView(paths, { lists: only, agents });
     expect(read()).toMatchObject({ ok: true, view: { mode: "one_model", oneModel: { agentId: "cursor", model: "", set: false } } });
     // AC-MODEL-07: setup on a Cursor-only computer can't finish on the empty choice; nothing is written.
-    expect(saveSettings(paths, "every_prd", { mode: "one_model" }, only)).toEqual({ ok: false, status: 422, reason: "Choose a named Cursor model to finish setup." });
+    expect(saveSettings(paths, "every_prd", { mode: "one_model" }, only)).toEqual({ ok: false, status: 422, reason: "Choose a named Grok Build model to finish setup." });
     expect(existsSync(path)).toBe(false);
     for (const invalid of [{ ...large.cursor!, parameters: {} }, { ...large.cursor!, launchSpec: normal.cursor!.launchSpec! }, { ...large.cursor!, model: "auto" }]) {
       expect(saveSettings(paths, "every_prd", { oneModel: invalid }, only)).toMatchObject({ ok: false, status: 422 });
@@ -685,7 +685,7 @@ describe("named Cursor choices and ordered fallbacks", () => {
   });
 });
 
-describe("Antigravity CLI choices (Kiln Antigravity CLI AC-CHOOSE-01, AC-CHOOSE-03, AC-READY-01, AC-LIMIT-03)", () => {
+describe("Antigravity choices (Kiln Antigravity AC-CHOOSE-01, AC-CHOOSE-03, AC-READY-01, AC-LIMIT-03)", () => {
   const antigravity = antigravityModels(parseModelList("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n"), undefined);
   const withAntigravity = { ...lists, antigravity: { installed: true, models: antigravity } };
   const neon = (effort: string) => ({ agentId: "antigravity" as const, family: "gemini-neon", effort });
@@ -717,21 +717,21 @@ describe("Antigravity CLI choices (Kiln Antigravity CLI AC-CHOOSE-01, AC-CHOOSE-
     expect(familyOptions("antigravity", antigravity).map(option => [option.family, option.group])).toEqual([["gemini-neon", "unknown"], ["claude-opus", "unknown"]]);
   });
 
-  it("refuses a choice while Antigravity CLI isn't signed in, saying which command to run, and while it isn't installed", () => {
+  it("refuses a choice while Antigravity isn't signed in, saying which command to run, and while it isn't installed", () => {
     expect(forEveryPrd({ rows: { standard: { first: neon("high") } } }, { ...lists, antigravity: { installed: true, error: ANTIGRAVITY_NOT_SIGNED_IN } })).toEqual({ ok: false, status: 422, reason: ANTIGRAVITY_NOT_SIGNED_IN });
     expect(checkModelChoice({ agentId: "antigravity", model: "gemini-neon", effort: "high" }, { ...lists, antigravity: { installed: true, error: ANTIGRAVITY_NOT_SIGNED_IN } })).toEqual({ ok: false, status: 422, reason: ANTIGRAVITY_NOT_SIGNED_IN });
-    expect(forEveryPrd({ rows: { standard: { first: neon("high") } } }, { ...lists, antigravity: { installed: false } })).toEqual({ ok: false, status: 422, reason: "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card." });
+    expect(forEveryPrd({ rows: { standard: { first: neon("high") } } }, { ...lists, antigravity: { installed: false } })).toEqual({ ok: false, status: 422, reason: "Install Antigravity on PATH, sign in with agy login, then press Refresh in the Accounts card." });
     expect(existsSync(path)).toBe(false);
   });
 
   it("refuses a family the account doesn't offer", () => {
-    expect(forEveryPrd({ rows: { standard: { first: { agentId: "antigravity", family: "gemini-carbon", effort: "high" } } } }, withAntigravity)).toEqual({ ok: false, status: 422, reason: "Antigravity CLI doesn't offer Gemini Carbon on this account." });
+    expect(forEveryPrd({ rows: { standard: { first: { agentId: "antigravity", family: "gemini-carbon", effort: "high" } } } }, withAntigravity)).toEqual({ ok: false, status: 422, reason: "Antigravity doesn't offer Gemini Carbon on this account." });
   });
 
-  it("shows a computer with neither Claude Code nor Codex starting on One model for everything with Antigravity CLI, and writes nothing until the person saves (AC-CHOOSE-06)", () => {
+  it("shows a computer with neither Claude Code nor Codex starting on One model for everything with Antigravity, and writes nothing until the person saves (AC-CHOOSE-06)", () => {
     const paths = { defaultsPath: path };
     const only = { antigravity: { installed: true, models: antigravity } };
-    const start = { agentId: "antigravity", agent: "Antigravity CLI", family: "gemini-neon", familyName: "Gemini Neon", effort: "high", modelName: "Gemini 4 Neon", set: false };
+    const start = { agentId: "antigravity", agent: "Antigravity", family: "gemini-neon", familyName: "Gemini Neon", effort: "high", modelName: "Gemini 4 Neon", set: false };
     for (const agents of [[{ agentId: "antigravity" as const, installed: true }], [{ agentId: "antigravity" as const, installed: true }, { agentId: "cursor" as const, installed: true }, { agentId: "claude_code" as const, installed: false }]]) {
       const view = settingsView(paths, { lists: { ...only, ...(agents.length > 1 ? { cursor: { models: [] } } : {}) }, agents });
       expect(view).toMatchObject({ ok: true, view: { source: "defaults", mode: "one_model", oneModel: start, holdsSettings: false } });
@@ -749,7 +749,7 @@ describe("Antigravity CLI choices (Kiln Antigravity CLI AC-CHOOSE-01, AC-CHOOSE-
     expect(settingsView(paths, { lists: only, agents: [{ agentId: "antigravity", installed: true }] })).toMatchObject({ view: { mode: "recommended" } });
   });
 
-  it("shows that start without a model while Antigravity CLI can't list models, with the failed check's instruction (AC-CHOOSE-06)", () => {
+  it("shows that start without a model while Antigravity can't list models, with the failed check's instruction (AC-CHOOSE-06)", () => {
     const view = settingsView({ defaultsPath: path }, { lists: { antigravity: { installed: true, error: ANTIGRAVITY_NOT_SIGNED_IN } }, agents: [{ agentId: "antigravity", installed: true }] });
     expect(view).toMatchObject({ ok: true, view: { mode: "one_model", oneModel: { agentId: "antigravity", family: "", problem: ANTIGRAVITY_NOT_SIGNED_IN, set: false } } });
     expect((view as { view: { oneModel: object } }).view.oneModel).not.toHaveProperty("modelName");

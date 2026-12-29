@@ -180,7 +180,7 @@ describe.skipIf(process.platform === "win32")("a usage-limit wait before the act
   });
 });
 
-it.skipIf(!tmux)("ends a usage wait moved to Cursor on Cursor's own reading, and keeps it while Cursor's limit is full (AC-CHOICE-01)", async () => {
+it.skipIf(!tmux)("ends a usage wait moved to Grok Build on Grok Build's own reading, and keeps it while Grok Build's limit is full (AC-CHOICE-01)", async () => {
   const claude = new SetClaude(session5h(100));
   const engine = await fixture([refusedBeforeWork], claude, ["never", OPUS, []], { cursor: true });
   const report = (percent: number) => writeFileSync(join(h!.sandbox.root, "cursor-usage.json"), JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: percent, resetsAt: new Date(Date.now() + 86_400_000).toISOString(), payAsYouGo: { mode: "disabled" }, partialFailure: null }));

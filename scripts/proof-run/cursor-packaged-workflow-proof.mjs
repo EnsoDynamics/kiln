@@ -32,7 +32,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const { fetch, AbortSignal } = globalThis;
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const folder = 'docs/prds/word-count';
-const purpose = 'installed Kiln multi-phase Cursor proof through both audits and a GitHub pull request';
+const purpose = 'installed Kiln multi-phase Grok Build proof through both audits and a GitHub pull request';
 // The named Cursor preset every Cursor row runs on: on Cursor CLI 2.x, Composer 2.5 at standard speed is the qualified parent.
 const SPEC = process.env.KILN_PROOF_CURSOR_PRESET ?? 'composer-2.5[fast=false]';
 const [mode, argument] = process.argv.slice(2);
@@ -56,11 +56,11 @@ if (mode === 'seed') {
   const repository = join(root, argument.split('/')[1]);
   cpSync(fileURLToPath(new URL('./cursor-packaged-workflow/', import.meta.url)), repository, { recursive: true });
   command('git', ['init', '-b', 'main'], repository);
-  command('git', ['config', 'user.name', 'Kiln Cursor Package Proof'], repository);
+  command('git', ['config', 'user.name', 'Kiln Grok Build Package Proof'], repository);
   command('git', ['config', 'user.email', 'kiln-proof@example.invalid'], repository);
   command('git', ['remote', 'add', 'origin', `https://github.com/${argument}.git`], repository);
   command('git', ['add', '.'], repository);
-  command('git', ['commit', '-m', 'test(proof): seed the two-phase word-count Cursor workflow'], repository);
+  command('git', ['commit', '-m', 'test(proof): seed the two-phase word-count Grok Build workflow'], repository);
   const pack = JSON.parse(command('npm', ['pack', '--json', '--pack-destination', root], source))[0];
   const prefix = join(root, 'prefix');
   command('npm', ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', join(root, pack.filename)], root);
@@ -80,7 +80,7 @@ if (mode === 'seed') {
   console.log(JSON.stringify(manifest));
 } else if (mode === 'publish') {
   const root = realpathSync(argument); const manifest = manifestOf(root);
-  command('gh', ['repo', 'create', manifest.github, '--private', '--description', 'Temporary: Kiln packaged Cursor proof fixture. Safe to delete.'], root);
+  command('gh', ['repo', 'create', manifest.github, '--private', '--description', 'Temporary: Kiln packaged Grok Build proof fixture. Safe to delete.'], root);
   const visibility = JSON.parse(command('gh', ['repo', 'view', manifest.github, '--json', 'visibility'], root)).visibility;
   assert.equal(visibility, 'PRIVATE', 'GitHub must report the proof repository as private before anything is pushed.');
   command('git', ['push', 'origin', 'main'], manifest.repository);
@@ -194,7 +194,7 @@ if (mode === 'seed') {
       if (key !== prior) { evidence.transitions.push(status); record(); console.log(JSON.stringify(status)); prior = key; }
       if (latest.feature.state === 'complete') break;
       const controls = evidence.controls;
-      const target = live?.agent === 'Cursor' && live.available ? live.target : undefined;
+      const target = live?.agent === 'Grok Build' && live.available ? live.target : undefined;
       const session = target ? sessionOf(target) : undefined;
       const isAudit = /audit/.test(session?.kind ?? '');
       const isPhase = session?.kind === 'phase';
@@ -286,7 +286,7 @@ if (mode === 'seed') {
         }
       }
       // A Cursor start-up that never showed its prompt editor sent nothing; the person presses Start again, once per activity.
-      const startup = latest.needsYou?.failure?.startsWith('Cursor did not open the expected conversation');
+      const startup = latest.needsYou?.failure?.startsWith('Grok Build did not open the expected conversation');
       if (latest.feature.state === 'needs_you' && startup && !(evidence.startAgain ??= []).includes(latest.needsYou.phaseId)) {
         evidence.startAgain.push(latest.needsYou.phaseId); record();
         const again = await press('POST', '/api/start-again', {});
@@ -343,7 +343,7 @@ if (mode === 'seed') {
     const stopped = await Promise.race([exit.then(() => true), delay(60_000).then(() => false)]);
     if (!stopped) { stopFailure = new Error('Installed Kiln did not finish its native stop; inspect the retained proof before resuming.'); save(join(root, 'stop-failure.json'), { at: at(), problem: stopFailure.message }); }
   }
-  if (workFailure || stopFailure) throw new AggregateError([workFailure, stopFailure].filter(Boolean), 'Packaged Cursor proof failed; the retained folder holds its evidence.');
+  if (workFailure || stopFailure) throw new AggregateError([workFailure, stopFailure].filter(Boolean), 'Packaged Grok Build proof failed; the retained folder holds its evidence.');
   function controls() { return evidence.controls; }
 } else {
   throw new Error('Usage: node scripts/proof-run/cursor-packaged-workflow-proof.mjs seed EnsoDynamics/kiln-temp-cursor-proof-<run-id> | publish <owned-folder> | run <owned-folder>');

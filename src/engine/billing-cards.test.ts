@@ -42,7 +42,7 @@ function cards(fake: Fake) {
     plannedChoices: () => fake.planned ?? [],
     // The engine's own rule for which models are read apart: each Cursor model, and Claude Code's extended-context ones.
     billingTarget: Engine.prototype.billingTarget,
-    cursorLimitReading: (model: string) => fake.monthly && countedFor({ scope: CURSOR_LIMIT_SCOPE }, model) ? { label: "Cursor models", ...fake.monthly } : undefined,
+    cursorLimitReading: (model: string) => fake.monthly && countedFor({ scope: CURSOR_LIMIT_SCOPE }, model) ? { label: "Grok Build models", ...fake.monthly } : undefined,
     billing: {
       pending: fake.pending ?? false,
       forTarget: (target: { agentId: AgentId; model: string }): BillingView => ({ executionId: "execution-1", pending: false, canLaunch: false, ...fake.views[`${target.agentId}:${target.model}`] }),
@@ -56,21 +56,21 @@ const phase = (agentId: AgentId, model: string, activity = "Phase 1", slot = 0):
 describe("one card for each account", () => {
   it("puts every model of one account on one card, keyed by the agent and the account its base charge names", () => {
     const account = summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" });
-    const base = charge("sam@acme-shop.dev", "Cursor Pro", "subscription");
+    const base = charge("sam@acme-shop.dev", "Grok Build Pro", "subscription");
     const [card, ...more] = cards({ targets: [phase("cursor", "composer-2.5[fast=false]"), phase("cursor", "claude-opus-4-8", "Phase 2")],
       views: { "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:claude-opus-4-8": read({ ...account, route: "settings" }, [base]) } });
     expect(more).toEqual([]);
-    expect(card).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", agent: "Cursor CLI", title: "Cursor account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "subscription", pending: false,
-      line: "Billing follows your Cursor account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" });
+    expect(card).toMatchObject({ id: "cursor:sam@acme-shop.dev:Grok Build Pro", agent: "Grok Build", title: "Grok Build account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "subscription", pending: false,
+      line: "Billing follows your Grok Build account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" });
     expect(card).not.toHaveProperty("separate");
     expect(card).not.toHaveProperty("held");
   });
 
   it("gives two readings of one agent that name different payers a card each, in the order they are read", () => {
     const made = cards({ targets: [phase("cursor", "composer-2.5"), phase("cursor", "claude-opus-4-8", "Phase 2")],
-      views: { "cursor:composer-2.5": read(summary("cursor", { email: "sam@acme-shop.dev" }), [charge("sam@acme-shop.dev", "Cursor Pro", "subscription")]),
-        "cursor:claude-opus-4-8": read(summary("cursor", { email: "team@acme-shop.dev" }), [charge("team@acme-shop.dev", "Cursor Teams", "subscription")]) } });
-    expect(made.map(card => card.id)).toEqual(["cursor:sam@acme-shop.dev:Cursor Pro", "cursor:team@acme-shop.dev:Cursor Teams"]);
+      views: { "cursor:composer-2.5": read(summary("cursor", { email: "sam@acme-shop.dev" }), [charge("sam@acme-shop.dev", "Grok Build Pro", "subscription")]),
+        "cursor:claude-opus-4-8": read(summary("cursor", { email: "team@acme-shop.dev" }), [charge("team@acme-shop.dev", "Grok Build Teams", "subscription")]) } });
+    expect(made.map(card => card.id)).toEqual(["cursor:sam@acme-shop.dev:Grok Build Pro", "cursor:team@acme-shop.dev:Grok Build Teams"]);
     expect(made.map(card => card.identity)).toEqual(["sam@acme-shop.dev", "team@acme-shop.dev"]);
   });
 
@@ -91,21 +91,21 @@ describe("one card for each account", () => {
     // A Cursor card known only from its last launch has no reading to say its usage from, so it has no usage line (AC-BILL-04).
     const cursor = cards({ targets: [], views: {}, billing: { lastLaunch: { cursor: summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" }) } } });
     expect(cursor).toHaveLength(1);
-    expect(cursor[0]).toMatchObject({ title: "Cursor account", lastLaunch: { email: "sam@acme-shop.dev" } });
+    expect(cursor[0]).toMatchObject({ title: "Grok Build account", lastLaunch: { email: "sam@acme-shop.dev" } });
     expect(cursor[0]).not.toHaveProperty("usage");
   });
 });
 
 describe("readings with no charge (AC-BILL-06)", () => {
   const account = summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" });
-  const base = charge("sam@acme-shop.dev", "Cursor Pro", "subscription");
-  const cannot = "Kiln cannot identify what this Cursor account charges. Sign in again, then recheck.";
+  const base = charge("sam@acme-shop.dev", "Grok Build Pro", "subscription");
+  const cannot = "Kiln cannot identify what this Grok Build account charges. Sign in again, then recheck.";
 
   it("joins a reading about the account to the agent's one card with a charge, which says why", () => {
     const made = cards({ targets: [phase("cursor", "composer-2.5"), phase("cursor", "other", "Phase 2")],
       views: { "cursor:composer-2.5": read(account, [base]), "cursor:other": { ...unread(account, cannot), about: "account" } } });
     expect(made).toHaveLength(1);
-    expect(made[0]).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", billed: "subscription", unusable: { reason: cannot } });
+    expect(made[0]).toMatchObject({ id: "cursor:sam@acme-shop.dev:Grok Build Pro", billed: "subscription", unusable: { reason: cannot } });
   });
 
   it("links Anthropic's usage settings on an Anthropic API credential whose organization Kiln can't identify, and no other provider's (AC-ACCT-05)", () => {
@@ -127,21 +127,21 @@ describe("readings with no charge (AC-BILL-06)", () => {
     const made = cards({ targets: [phase("cursor", "composer-2.5"), phase("cursor", "other", "Phase 2")],
       views: { "cursor:composer-2.5": { ...unread(account, cannot), about: "account" }, "cursor:other": { ...unread(account, cannot), about: "account" } } });
     expect(made).toHaveLength(1);
-    expect(made[0]).toMatchObject({ id: "cursor:", title: "Cursor account", billed: "unknown", unusable: { reason: cannot } });
+    expect(made[0]).toMatchObject({ id: "cursor:", title: "Grok Build account", billed: "unknown", unusable: { reason: cannot } });
     // Cursor CLI's card still says its usage, as Unknown with the reason, never 0% (AC-BILL-04).
     expect(made[0]!.usage).toEqual([{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
   });
 
   it("gives each such reading a card of its own when the agent has more than one card with a charge", () => {
     const made = cards({ targets: [phase("cursor", "a"), phase("cursor", "b", "Phase 2"), phase("cursor", "c", "Phase 3")],
-      views: { "cursor:a": read(account, [base]), "cursor:b": read(summary("cursor", { email: "team@acme-shop.dev" }), [charge("team@acme-shop.dev", "Cursor Teams", "subscription")]),
+      views: { "cursor:a": read(account, [base]), "cursor:b": read(summary("cursor", { email: "team@acme-shop.dev" }), [charge("team@acme-shop.dev", "Grok Build Teams", "subscription")]),
         "cursor:c": { ...unread(account, cannot), about: "account" } } });
-    expect(made.map(card => card.id)).toEqual(["cursor:sam@acme-shop.dev:Cursor Pro", "cursor:team@acme-shop.dev:Cursor Teams", "cursor::c"]);
+    expect(made.map(card => card.id)).toEqual(["cursor:sam@acme-shop.dev:Grok Build Pro", "cursor:team@acme-shop.dev:Grok Build Teams", "cursor::c"]);
     expect(made.map(card => card.unusable?.reason)).toEqual([undefined, undefined, cannot]);
   });
 
   it("puts a reason about one model on no card, and still gives the agent one card with its account and no reason", () => {
-    const model = "Cursor has not established every payer for other.";
+    const model = "Grok Build has not established every payer for other.";
     const beside = cards({ targets: [phase("cursor", "composer-2.5"), phase("cursor", "other", "Phase 2")],
       views: { "cursor:composer-2.5": read(account, [base]), "cursor:other": { ...unread(account, model), about: "model" } } });
     expect(beside).toHaveLength(1);
@@ -149,7 +149,7 @@ describe("readings with no charge (AC-BILL-06)", () => {
     expect(JSON.stringify(beside)).not.toContain(model);
     const alone = cards({ targets: [phase("cursor", "other")], views: { "cursor:other": { ...unread(account, model), about: "model" } } });
     expect(alone).toHaveLength(1);
-    expect(alone[0]).toMatchObject({ id: "cursor:", title: "Cursor account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "unknown" });
+    expect(alone[0]).toMatchObject({ id: "cursor:", title: "Grok Build account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "unknown" });
     expect(alone[0]).not.toHaveProperty("unusable");
     expect(alone[0]).not.toHaveProperty("checking");
     expect(alone[0]!.usage).toEqual([{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
@@ -158,7 +158,7 @@ describe("readings with no charge (AC-BILL-06)", () => {
 
   it("says it is still checking for a reading in flight, alone or beside a card with a charge", () => {
     const alone = cards({ targets: [phase("cursor", "composer-2.5")], views: { "cursor:composer-2.5": { pending: true } }, pending: true });
-    expect(alone).toEqual([{ id: "cursor:", agentId: "cursor", agent: "Cursor CLI", title: "Cursor CLI", line: "Checking how Cursor CLI is billed…", billed: "unknown", checking: true, pending: true }]);
+    expect(alone).toEqual([{ id: "cursor:", agentId: "cursor", agent: "Grok Build", title: "Grok Build", line: "Checking how Grok Build is billed…", billed: "unknown", checking: true, pending: true }]);
     const beside = cards({ targets: [phase("cursor", "composer-2.5"), phase("cursor", "other", "Phase 2")], views: { "cursor:composer-2.5": read(account, [base]), "cursor:other": { pending: true } } });
     expect(beside).toHaveLength(1);
     expect(beside[0]).toMatchObject({ billed: "subscription", checking: true });
@@ -243,8 +243,8 @@ describe("a route billed separately (AC-BILL-02)", () => {
 describe("the billing used at the last launch", () => {
   const sam = summary("cursor", { email: "sam@acme-shop.dev" });
   const team = summary("cursor", { email: "team@acme-shop.dev" });
-  const samCharge = charge("sam@acme-shop.dev", "Cursor Pro", "subscription");
-  const teamCharge = charge("team@acme-shop.dev", "Cursor Teams", "subscription");
+  const samCharge = charge("sam@acme-shop.dev", "Grok Build Pro", "subscription");
+  const teamCharge = charge("team@acme-shop.dev", "Grok Build Teams", "subscription");
   const two = { targets: [phase("cursor", "a"), phase("cursor", "b", "Phase 2")], views: { "cursor:a": read(sam, [samCharge]), "cursor:b": read(team, [teamCharge]) } };
 
   it("shows on the card its base charge matches", () => {
@@ -258,21 +258,21 @@ describe("the billing used at the last launch", () => {
   });
 });
 
-describe("Cursor CLI's usage on its card (AC-BILL-04)", () => {
+describe("Grok Build's usage on its card (AC-BILL-04)", () => {
   const account = summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" });
-  const base = charge("sam@acme-shop.dev", "Cursor Pro", "subscription");
+  const base = charge("sam@acme-shop.dev", "Grok Build Pro", "subscription");
   const unknown = "Kiln couldn't read the usage that applies to the selected model.";
   const usageOf = (views: Fake["views"], monthly?: Fake["monthly"]) => cards({ targets: Object.keys(views).map((key, index) => phase("cursor", key.slice("cursor:".length), `Phase ${index + 1}`)), views, ...(monthly ? { monthly } : {}) })[0]!.usage;
 
-  it("has one line for Cursor's limit, with the percentage and the time it was read, however old", () => {
+  it("has one line for Grok Build's limit, with the percentage and the time it was read, however old", () => {
     const old = "2026-01-02T03:04:05.000Z";
     expect(usageOf({ "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:composer-2.5[fast=true]": read(account, [base]) }, { percent: 37, observedAt: old }))
-      .toEqual([{ label: "Cursor models", percent: 37, readAt: old }]);
+      .toEqual([{ label: "Grok Build models", percent: 37, readAt: old }]);
   });
 
   it("adds an unknown Other models line, never 0%, beside it for another provider's model", () => {
     expect(usageOf({ "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:claude-opus-4-8[reasoning_effort=high]": read(account, [base]) }, { percent: 37, observedAt: at }))
-      .toEqual([{ label: "Cursor models", percent: 37, readAt: at }, { label: "Other models", percent: null, unread: unknown }]);
+      .toEqual([{ label: "Grok Build models", percent: 37, readAt: at }, { label: "Other models", percent: null, unread: unknown }]);
   });
 
   it("has one unknown line, never 0%, when the limit wasn't read", () => {
@@ -294,9 +294,9 @@ describe("what holds Start (AC-BILL-01)", () => {
   const usable = read(summary("codex", { email: "alex@acme-shop.dev" }), [charge("alex@acme-shop.dev", "ChatGPT Plus", "subscription")]);
   const unaccepted: Partial<BillingView> = { canLaunch: false, next: { ...api, spending: { charges: [charge("fixture-api-payer", "Anthropic API", "paid")], permitted: false }, readingId: "reading-1", canApprove: true, canClear: false } };
   const views: Fake["views"] = { "codex:": usable, "claude_code:": unaccepted,
-    "cursor:account": { ...unread(cursorAccount, "This managed Cursor route has not been qualified."), about: "account" },
-    "cursor:model": { ...unread(cursorAccount, "Cursor has not established every payer for model."), about: "model" },
-    "cursor:pending": { pending: true }, "cursor:fine": read(cursorAccount, [charge("sam@acme-shop.dev", "Cursor Pro", "subscription")]) };
+    "cursor:account": { ...unread(cursorAccount, "This managed Grok Build route has not been qualified."), about: "account" },
+    "cursor:model": { ...unread(cursorAccount, "Grok Build has not established every payer for model."), about: "model" },
+    "cursor:pending": { pending: true }, "cursor:fine": read(cursorAccount, [charge("sam@acme-shop.dev", "Grok Build Pro", "subscription")]) };
   const fake = () => {
     const engine = { billingTarget: Engine.prototype.billingTarget, choiceBilling: (Engine.prototype as unknown as { choiceBilling: unknown }).choiceBilling,
       billing: { forTarget: (target: { agentId: AgentId; model: string }): BillingView => ({ executionId: "execution-1", pending: false, canLaunch: false, ...views[`${target.agentId}:${target.model}`] }),
@@ -317,12 +317,12 @@ describe("what holds Start (AC-BILL-01)", () => {
 
   it("with no choice required, holds only when none can launch", () => {
     expect(hold([choice("claude_code", "fable", 0), choice("codex", "gpt", 1)])).toBeUndefined();
-    expect(hold([choice("claude_code", "fable", 0), choice("cursor", "account", 1)])).toBe("Billing holds Phase 1. Allow separate charges in the Anthropic API card. Read why Kiln can't use the account in the Cursor account card.");
+    expect(hold([choice("claude_code", "fable", 0), choice("cursor", "account", 1)])).toBe("Billing holds Phase 1. Allow separate charges in the Anthropic API card. Read why Kiln can't use the account in the Grok Build account card.");
   });
 
   it("gives a reason about one model itself, with the choice it is about, and names each card once", () => {
     expect(hold([choice("cursor", "model", 0, { required: true }), choice("cursor", "account", 1, { required: true }), choice("cursor", "account", 2, { required: true })]))
-      .toBe("Billing holds Phase 1. First choice on Cursor CLI: Cursor has not established every payer for model. Read why Kiln can't use the account in the Cursor account card.");
+      .toBe("Billing holds Phase 1. First choice on Grok Build: Grok Build has not established every payer for model. Read why Kiln can't use the account in the Grok Build account card.");
   });
 
   it("lists what settles each held activity once, and leaves out a choice skipped for a reason already said (Kiln Follow Your Run UI AC-START-07)", () => {
@@ -331,7 +331,7 @@ describe("what holds Start (AC-BILL-01)", () => {
       choice("codex", "gpt", 0, { required: true, activity: "Phase 3", skipped }), choice("cursor", "account", 0, { required: true, activity: "the test audit" }),
       choice("codex", "gpt", 0, { activity: "Phase 4", skipped }), choice("claude_code", "fable", 1, { activity: "Phase 4", skipped: "Claude Code isn't ready." })];
     const charges = "Billing holds Phase 1. Allow separate charges in the Anthropic API card.";
-    const account = "Billing holds the test audit. Read why Kiln can't use the account in the Cursor account card.";
+    const account = "Billing holds the test audit. Read why Kiln can't use the account in the Grok Build account card.";
     expect(all(targets)).toEqual([charges, `Phase 3: ${skipped}`, account]);
     expect(all(targets, [`Codex isn't ready: ${skipped} Needed by Phase 3.`])).toEqual([charges, account]);
     // Where no choice can run, the charges the person can allow are said beside why the other is skipped, whichever comes first.
@@ -340,13 +340,13 @@ describe("what holds Start (AC-BILL-01)", () => {
   });
 
   it("says Kiln is still checking when a needed reading isn't in yet", () => {
-    expect(hold([choice("cursor", "pending", 0, { required: true })])).toBe("Billing holds Phase 1. Kiln is still checking how Cursor CLI is billed.");
+    expect(hold([choice("cursor", "pending", 0, { required: true })])).toBe("Billing holds Phase 1. Kiln is still checking how Grok Build is billed.");
   });
 
   it("gives the skip reasons, worded as before, when a choice whose billing could launch is skipped", () => {
     expect(hold([choice("codex", "gpt", 0, { required: true, skipped: "Codex's usage couldn't be read." })])).toBe("Phase 1: Codex's usage couldn't be read.");
-    expect(hold([choice("codex", "gpt", 0, { skipped: "Codex's usage couldn't be read." }), choice("cursor", "fine", 1, { skipped: "Cursor CLI is at 97% of its limit." })]))
-      .toBe("Phase 1: Codex's usage couldn't be read. Cursor CLI is at 97% of its limit.");
+    expect(hold([choice("codex", "gpt", 0, { skipped: "Codex's usage couldn't be read." }), choice("cursor", "fine", 1, { skipped: "Grok Build is at 97% of its limit." })]))
+      .toBe("Phase 1: Codex's usage couldn't be read. Grok Build is at 97% of its limit.");
   });
 
   it("reports the first activity it holds, in plan order", () => {
@@ -372,7 +372,7 @@ describe("what to do about a launch billing holds (AC-BILL-01)", () => {
 
   it("points at the card for anything else, and at the account's card when nothing was read", () => {
     expect(remedy(withCharge(api, charge("fixture-api-payer", "Anthropic API", "paid", { paidId: "decision-1" })), "before resuming")).toBe("Check the Anthropic API card before resuming.");
-    expect(remedy(withCharge(summary("cursor", { email: "sam@acme-shop.dev" }), charge("sam@acme-shop.dev", "Cursor Pro", "subscription")), "before continuing")).toBe("Check the Cursor account card before continuing.");
+    expect(remedy(withCharge(summary("cursor", { email: "sam@acme-shop.dev" }), charge("sam@acme-shop.dev", "Grok Build Pro", "subscription")), "before continuing")).toBe("Check the Grok Build account card before continuing.");
     expect(remedy(undefined, "before continuing")).toBe("Press Refresh in the Accounts card before continuing.");
   });
 });
@@ -382,8 +382,8 @@ describe("what to do about a launch billing holds (AC-BILL-01)", () => {
 describe("each choice's standing on an activity's row (AC-BILL-06)", () => {
   const cursorAccount = summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" });
   const views: Fake["views"] = {
-    "cursor:model": { ...unread(cursorAccount, "Cursor has not established every payer for model."), about: "model" },
-    "cursor:account": { ...unread(cursorAccount, "This managed Cursor route has not been qualified."), about: "account" },
+    "cursor:model": { ...unread(cursorAccount, "Grok Build has not established every payer for model."), about: "model" },
+    "cursor:account": { ...unread(cursorAccount, "This managed Grok Build route has not been qualified."), about: "account" },
     "codex:": read(summary("codex", { email: "alex@acme-shop.dev" }), [charge("alex@acme-shop.dev", "ChatGPT Plus", "subscription")]),
   };
   const candidate = (agentId: AgentId, model: string, slot: number) => ({ agentId, model, modelName: model, slot, usage: { agentId, model, account: undefined } });
@@ -400,8 +400,8 @@ describe("each choice's standing on an activity's row (AC-BILL-06)", () => {
 
   it("gives a model's own reason on the row, and sends an account's reason to its card without stating it", () => {
     expect(standings([candidate("cursor", "model", 0), candidate("cursor", "account", 1), candidate("codex", "gpt", 2)])).toEqual([
-      { slot: 0, standing: "skipped", why: "Cursor has not established every payer for model." },
-      { slot: 1, standing: "skipped", why: "Kiln can't use this account. The Cursor account card says why." },
+      { slot: 0, standing: "skipped", why: "Grok Build has not established every payer for model." },
+      { slot: 1, standing: "skipped", why: "Kiln can't use this account. The Grok Build account card says why." },
       { slot: 2, standing: "alternative", why: "used if the choices before it can't be used" },
     ]);
   });

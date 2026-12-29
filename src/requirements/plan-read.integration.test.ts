@@ -27,7 +27,7 @@ it("reads the plan on Codex from an empty plan directory with no repositories an
   expect(started?.params).toMatchObject({ cwd: directory });
 });
 
-it("gives Codex's own reason when its turn fails, and hands back a refusal made before any work (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03, AC-MODEL-02)", async () => {
+it("gives Codex's own reason when its turn fails, and hands back a refusal made before any work (Kiln Grok Build and Ordered Fallbacks AC-ROUTE-03, AC-MODEL-02)", async () => {
   const fixture = codexWorkFixture(); fixtures.push(fixture);
   const read = (root: string) => runPlanRead({ agentId: "codex", choice: { model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" }, claude: "claude", codex: fixture.options.executable, env: fixture.options.env, root, skillPath: "/method/skills/using-the-enso-method/SKILL.md", methodFolder: "/method/skills", signal: new AbortController().signal });
   // Codex opened another model: no turn was submitted, so another position may take the read.

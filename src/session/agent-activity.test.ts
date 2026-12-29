@@ -20,8 +20,8 @@ describe("the one name each agent's tool goes by", () => {
     ["Claude Code", "Bash", { command: "npm test" }, { verb: "Run", target: "npm test" }],
     ["Claude Code", "Write", { file_path: "/work/app/src/a.ts" }, { verb: "Edit", target: "src/a.ts" }],
     ["Codex", "commandExecution", { command: "npm test" }, { verb: "Run", target: "npm test" }],
-    ["Cursor", "StrReplace", { file_path: "/work/app/src/a.ts" }, { verb: "Edit", target: "src/a.ts" }],
-    ["Antigravity CLI", "view_file", { path: "/work/app/src/a.ts" }, { verb: "Read", target: "src/a.ts" }],
+    ["Grok Build", "StrReplace", { file_path: "/work/app/src/a.ts" }, { verb: "Edit", target: "src/a.ts" }],
+    ["Antigravity", "view_file", { path: "/work/app/src/a.ts" }, { verb: "Read", target: "src/a.ts" }],
     ["any agent, outside its folder", "Read", { file_path: "/etc/hosts" }, { verb: "Read", target: "/etc/hosts" }],
     ["a tool Kiln doesn't know", "mcp__tracker__find", {}, { verb: "mcp__tracker__find", target: "" }],
   ])("%s: %s", (_agent, tool, input, named) => {

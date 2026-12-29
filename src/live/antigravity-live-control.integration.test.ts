@@ -108,7 +108,7 @@ it.skipIf(!supported)("sends messages to the running session one at a time: Sent
   // Live control needs macOS: the same attempt seen from another platform is still shown, with the reason naming Antigravity CLI.
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { ...platform, value: "linux" });
-  try { expect(engine.liveView()).toMatchObject({ agent: "Antigravity", available: false, reason: "Pause now for Antigravity CLI needs macOS. Pause after the current activity remains available.", target: { sessionId: engine.latestSession("1")!.sessionId, providerSessionId: engine.latestSession("1")!.antigravity!.conversationId } }); }
+  try { expect(engine.liveView()).toMatchObject({ agent: "Antigravity", available: false, reason: "Pause now for Antigravity needs macOS. Pause after the current activity remains available.", target: { sessionId: engine.latestSession("1")!.sessionId, providerSessionId: engine.latestSession("1")!.antigravity!.conversationId } }); }
   finally { Object.defineProperty(process, "platform", platform); }
   expect(target.providerSessionId).toBe(conversation());
   // The terminal and bot commands read the same controls as the page.
@@ -352,12 +352,12 @@ it.skipIf(!supported)("Check again under a Pause now hold moves on once the pers
   const saved = agy.conversationPath(conversation());
   renameSync(saved, `${saved}.away`);
   await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.history?.state === "unavailable"; });
-  expect(soleHold(engine.record)).toMatchObject({ state: "pending", history: { reason: "antigravity", detail: "Antigravity CLI has no saved conversation for this session." } });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending", history: { reason: "antigravity", detail: "Antigravity has no saved conversation for this session." } });
   expect(soleHold(engine.record)?.carryOnObstacle).toBeUndefined();
   // A carry-on from there is held too while the conversation is open in a terminal.
   await openInTerminal();
   await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.carryOnObstacle !== undefined; });
-  expect(soleHold(engine.record)?.carryOnObstacle).toBe("Antigravity CLI is open on this conversation in a terminal. Exit it first.");
+  expect(soleHold(engine.record)?.carryOnObstacle).toBe("Antigravity is open on this conversation in a terminal. Exit it first.");
   await exitTerminal();
   renameSync(`${saved}.away`, saved);
   await released();
@@ -542,7 +542,7 @@ it.skipIf(!supported)("leaves feedback the stage's session ended on, and feedbac
   expect(engine.record.liveControl).toBeUndefined();
 }, 180_000);
 
-it.skipIf(!supported)("applies feedback the stage's session read and left unworked in a fresh feedback session on Antigravity CLI, which commits it (AC-RUN-01)", async () => {
+it.skipIf(!supported)("applies feedback the stage's session read and left unworked in a fresh feedback session on Antigravity, which commits it (AC-RUN-01)", async () => {
   await stage(root => [
     [{ skill: "prd-writing-standards" }, { text: "Drafting the PRD." }, { waitForFile: join(root, "never") }],
     [{ text: "I'll leave crates for later." }, { write: { path: PRD_PATH, content: PRD } }, { commit: "draft" }, { text: report(["m-1"], "not_worked_in") }],
