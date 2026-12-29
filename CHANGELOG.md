@@ -75,6 +75,8 @@ section to the new version.
 - After a Start that set up only some of the plan's repositories, you can still tell Kiln where another
   one is. The folder field and **Check again** were greyed out. A folder on this computer that Kiln
   can't read no longer hides what the other repositories need.
+- On a narrow screen, a command too long for its line opens when pressed, as it should. It could stay
+  cut short if the page's fonts finished loading while its tab was hidden.
 - **Model defaults** says each change was saved, with a check mark, as it did before 1.8.0. The
   change was saved, but nothing on the page said so.
 - Antigravity sessions no longer end at launch with "Auto mode is not available" on Linux
