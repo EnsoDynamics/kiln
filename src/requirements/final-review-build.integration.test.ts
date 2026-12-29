@@ -9,7 +9,7 @@ import { processStartTime } from "../platform/process-start-time.js";
 import { writePrdRecord } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
@@ -265,7 +265,8 @@ it("follows the plan as feedback changes it, and asks for what its own build nee
   expect(snapshot().repositories[1]!.baseBranches).toEqual(expect.arrayContaining(["develop", "main"]));
 
   // An answer is checked and remembered as before a start from finished documents, and can be changed (AC-HOLD-02).
-  const outside = mkdtempSync(join(tmpdir(), "kiln-outside-")); onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+  // Kiln names the folder by its real path, and macOS's temporary folder is behind a link.
+  const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "kiln-outside-"))); onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
   const loyalty = createGithubOrigin(h.sandbox, "acme", "loyalty-api");
   git(h.sandbox, notifications.checkout, "push", "-q", loyalty.bare, "develop");
   git(h.sandbox, outside, "clone", "-q", loyalty.url, "loyalty");
