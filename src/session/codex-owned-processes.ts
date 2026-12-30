@@ -7,7 +7,7 @@ import type { SessionRun } from "../state/records.js";
 /** The run's owner mark and recorded processes: Codex's, Cursor CLI's or Antigravity CLI's. */
 const ownerFacts = (run: SessionRun) => run.codex ?? run.cursor ?? run.antigravity;
 /** The agent a message names. */
-const agentOf = (run: SessionRun) => run.antigravity ? "Antigravity CLI" : run.cursor ? "Cursor CLI" : "Codex";
+const agentOf = (run: SessionRun) => run.antigravity ? "Antigravity" : run.cursor ? "Grok Build" : "Codex";
 
 /** The look for a run's processes couldn't start, failed or ran out of time, which says nothing of whether one is left: the same look may answer later. */
 export class OwnershipUnread extends Error {}

@@ -160,10 +160,10 @@ describe("whether a reason Kiln can't use a reading is about one model or the ac
   it("says model only when the reading marks its reason as about the model, account for any other reason, and nothing with no reason or no reading", async () => {
     const h = harness();
     expect(h.authority.reasonAbout(cursor)).toBeUndefined();
-    h.next({ ...inspection(), readinessError: "Cursor has not established every payer for claude-opus-4-8.", reasonAbout: "model" });
+    h.next({ ...inspection(), readinessError: "Grok Build has not established every payer for claude-opus-4-8.", reasonAbout: "model" });
     await h.authority.refresh("/repo", {}, [], true, cursor);
     expect(h.authority.reasonAbout(cursor)).toBe("model");
-    h.next({ ...inspection(), readinessError: "This managed Cursor route has not been qualified." });
+    h.next({ ...inspection(), readinessError: "This managed Grok Build route has not been qualified." });
     await h.authority.refresh("/repo", {}, [], true, cursor);
     expect(h.authority.reasonAbout(cursor)).toBe("account");
     h.next(inspection());
@@ -218,7 +218,7 @@ describe("pending counts only the agents the run needs", () => {
   });
 });
 
-it("reads back a state holding Antigravity CLI's account (Kiln Antigravity CLI AC-BILL-03)", () => {
+it("reads back a state holding Antigravity's account (Kiln Antigravity AC-BILL-03)", () => {
   const summary = { agentId: "antigravity" as const, route: "subscription" as const, plan: "Google AI Ultra", email: "sam@example.test", sources: [], observedAt: at, diagnostics: [], approved: false };
   const state = { ...newBillingState("execution-one"), current: { fingerprint: "a".repeat(64), summary }, lastLaunch: { antigravity: summary } };
   expect(() => assertBillingState(state, "execution-one")).not.toThrow();

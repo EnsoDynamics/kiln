@@ -41,20 +41,22 @@ const cursorRoute = async (fixture: string, env: NodeJS.ProcessEnv = {}) => {
 };
 
 const routes: { row: RegExp; decide: () => Promise<boolean> | boolean }[] = [
-  { row: /^Cursor CLI, personal Pro subscription, on-demand disabled$/, decide: () => cursorRoute("personal") },
-  { row: /^Cursor CLI, personal Pro subscription, on-demand enabled$/, decide: () => cursorRoute("personal") },
-  { row: /^Cursor CLI, managed, prepaid or other non-Pro seat$/, decide: () => cursorRoute("managed") },
-  { row: /^Cursor CLI, external or unidentified billing$/, decide: async () => await cursorRoute("external") || await cursorRoute("personal", { CURSOR_API_KEY: "fixture-key" }) },
+  { row: /^Grok Build, personal Pro subscription, on-demand disabled$/, decide: () => cursorRoute("personal") },
+  { row: /^Grok Build, personal Pro subscription, on-demand enabled$/, decide: () => cursorRoute("personal") },
+  { row: /^Grok Build, individual Pro\+ or Ultra subscription$/, decide: async () => await cursorRoute("personal", { KILN_CURSOR_FIXTURE_TIER: "Pro+" }) && await cursorRoute("personal", { KILN_CURSOR_FIXTURE_TIER: "Ultra" }) },
+  { row: /^Grok Build, team seat or any other plan$/, decide: async () => await cursorRoute("managed") || await cursorRoute("personal", { KILN_CURSOR_FIXTURE_TIER: "Business" }) },
+  { row: /^Grok Build, external or unidentified billing$/, decide: async () => await cursorRoute("external") || await cursorRoute("personal", { CURSOR_API_KEY: "fixture-key" }) },
   { row: /^Claude Code, personal Pro or Max$/, decide: () => accepted(summary({ agentId: "claude_code", route: "subscription", plan: "Max plan", email: "person@example.test" })) },
   { row: /^Claude Code, identified Anthropic API organization$/, decide: () => accepted(summary({ agentId: "claude_code", route: "metered", orgId: "org", plan: "Anthropic API", provider: "Anthropic API" })) },
   { row: /^Claude Code, Bedrock, Vertex, Foundry, other cloud provider or unidentified API organization$/, decide: () => accepted(summary({ agentId: "claude_code", route: "metered", provider: "Amazon Bedrock" })) || accepted(summary({ agentId: "claude_code", route: "metered", plan: "Anthropic API", provider: "Anthropic API" })) },
   { row: /^Claude Code, Team, Enterprise or other unqualified seat$/, decide: () => accepted(summary({ agentId: "claude_code", route: "subscription", plan: "Team plan" })) },
   { row: /^Codex, personal ChatGPT Plus or Pro$/, decide: () => accepted(summary({ agentId: "codex", route: "subscription", plan: "plus" })) },
-  { row: /^Codex, managed workspace or other unqualified plan$/, decide: () => accepted(summary({ agentId: "codex", route: "subscription", plan: "team" })) },
+  { row: /^Codex, ChatGPT Business \(formerly Team\) workspace$/, decide: () => accepted(summary({ agentId: "codex", route: "subscription", plan: "team" })) },
+  { row: /^Codex, ChatGPT Enterprise, Edu or other unqualified plan$/, decide: () => ["business", "enterprise", "edu"].some(plan => accepted(summary({ agentId: "codex", route: "subscription", plan }))) },
   { row: /^Codex, API-key-only sign-in$/, decide: () => accepted(summary({ agentId: "codex", route: "settings" })) },
 ];
 
-describe("the Cursor release note's billing routes", () => {
+describe("the Grok Build release note's billing routes", () => {
   it.each(routes.map(route => [route.row.source, route] as const))("labels %s as the billing code decides it", async (_, route) => {
     const rows = routeRows().filter(cells => route.row.test(cells[0]!));
     expect(rows, "one row").toHaveLength(1);
@@ -87,9 +89,9 @@ describe("the Cursor release note's billing routes", () => {
     const tested = section.split("\n").find(line => line.startsWith("**Observed live** on "));
     expect(tested, "observed live line").toContain(`CLI \`${testedVersion()}\``);
     // The second fallback on the tested CLI, as the proof driver checked it: the stand-in got no turn, then Fallback 2 launched.
-    expect(tested).toMatch(/phase 1 launched on Fallback 2, Cursor, after the Codex stand-in's controlled refusal[^.]*before any turn; the stand-in received no `turn\/start` call, and the session recorded attempted positions 1 and 2/);
+    expect(tested).toMatch(/phase 1 launched on Fallback 2, Grok Build, after the Codex stand-in's controlled refusal[^.]*before any turn; the stand-in received no `turn\/start` call, and the session recorded attempted positions 1 and 2/);
     const record: [string, RegExp][] = [
-      ["second fallback", /Phase 1 launched on Fallback 2, Cursor/],
+      ["second fallback", /Phase 1 launched on Fallback 2, Grok Build/],
       ["both phases", /Both phases were built, closed, committed and pushed/],
       ["delivery audit", /delivery audit passed/],
       ["test audit with its fixing batch", /test audit found .* test-fixing session closed/],
@@ -112,7 +114,7 @@ describe("the Cursor release note's billing routes", () => {
     const live = routeRows().filter(cells => /\*\*Observed live\*\*/.test(cells[3]!));
     expect(live.length).toBeGreaterThan(3);
     for (const cells of live) expect(cells[3], cells[0]).toMatch(/`\d+\.\d+\.\d+(?:-[0-9a-f]+)?`|\]\(#packaged-run\)/);
-    const control = note.slice(note.indexOf("\n### Cursor controls on the real CLI\n"));
+    const control = note.slice(note.indexOf("\n### Grok Build controls on the real CLI\n"));
     expect(control.split("\n").find(line => line.startsWith("**Observed live** on "))).toContain(`CLI \`${testedVersion()}\``);
   });
   // AC-RUN-07: a live observation says which CLI it came from, so one on a CLI Kiln no longer launches
@@ -125,7 +127,7 @@ describe("the Cursor release note's billing routes", () => {
   // CLI 2.x reports whether pay-as-you-go is on and no cap, so the note claims no cap the parser can read.
   it("claims no on-demand cap the usage parser doesn't read", () => {
     expect(onDemandSpending({ state: "on" })).not.toHaveProperty("exposure");
-    const row = routeRows().find(cells => cells[0] === "Cursor CLI, personal Pro subscription, on-demand enabled")!;
+    const row = routeRows().find(cells => cells[0] === "Grok Build, personal Pro subscription, on-demand enabled")!;
     expect(row[3]).toMatch(/reads no cap/);
     expect(row[3]).not.toMatch(/capped/);
   });
@@ -133,12 +135,12 @@ describe("the Cursor release note's billing routes", () => {
     const start = note.indexOf("\n### Ordered choices\n");
     const row = note.slice(start).split("\n").find(line => line.startsWith("| Packaged second fallback |"));
     expect(row).toMatch(/\*\*Simulated\*\* Codex refusal before any turn\. \*\*Observed live\*\* for the subsequent Fallback 2 launch/);
-    expect(row).toContain(`on Cursor, CLI \`${testedVersion()}\``);
+    expect(row).toContain(`on Grok Build, CLI \`${testedVersion()}\``);
   });
   // Controlled quota and paid-transition responses are labelled simulated, never observed live.
   it("labels the controlled quota and paid-transition responses as simulated", () => {
     expect(note).toMatch(/\n\*\*Simulated\*\* paid transitions through Start and dispatch: /);
-    const personal = routeRows().find(cells => cells[0] === "Cursor CLI, personal Pro subscription, on-demand disabled")!;
+    const personal = routeRows().find(cells => cells[0] === "Grok Build, personal Pro subscription, on-demand disabled")!;
     expect(personal[3]).toMatch(/\*\*Simulated\*\*: quota refusal and recovery/);
     expect(personal[3]).not.toMatch(/\*\*Observed live\*\*[^*]*quota/);
   });
@@ -146,11 +148,11 @@ describe("the Cursor release note's billing routes", () => {
     const start = note.indexOf("\n## Prerequisites\n");
     const prerequisites = note.slice(start, note.indexOf("\n## ", start + 1));
     for (const pattern of [/\*\*macOS, with `tmux` on the PATH\.\*\*/, /signed in\*\* with `agent login`/, /tested with CLI `[^`]+`/, /\*\*A qualified named model the account offers\.\*\*/, /\*\*The Enso Method skills\*\*/, /\*\*No hook file of your own is needed\.\*\*/]) expect(prerequisites).toMatch(pattern);
-    const controlsStart = note.indexOf("\n## Controls Cursor supports\n");
+    const controlsStart = note.indexOf("\n## Controls Grok Build supports\n");
     const controls = note.slice(controlsStart, note.indexOf("\n## ", controlsStart + 1)).split("\n").filter(line => line.startsWith("| ") && !line.startsWith("| ---") && !line.startsWith("| Control |")).map(line => line.split(" | ")[0]!.slice(2));
-    expect(controls).toEqual(["Message Cursor", "Pause now, and its cancellation", "Pause after the activity, and its cancellation", "Take over in a terminal", "Hand back, Resume and Verify"]);
+    expect(controls).toEqual(["Message Grok Build", "Pause now, and its cancellation", "Pause after the activity, and its cancellation", "Take over in a terminal", "Hand back, Resume and Verify"]);
   });
   it("covers every row of the table", () => {
-    expect(routeRows().filter(cells => !routes.some(route => route.row.test(cells[0]!))).map(cells => cells[0])).toEqual(["Cursor CLI, installed package, multi-phase build"]);
+    expect(routeRows().filter(cells => !routes.some(route => route.row.test(cells[0]!))).map(cells => cells[0])).toEqual(["Grok Build, installed package, multi-phase build"]);
   });
 });

@@ -73,7 +73,7 @@ describe("Model defaults", () => {
     expect(!read.ok && read.reason).toContain("same agent");
   });
 
-  it("refuses a row whose first choice and fallback are both on Antigravity CLI (Kiln Antigravity CLI AC-CHOOSE-01)", () => {
+  it("refuses a row whose first choice and fallback are both on Antigravity (Kiln Antigravity AC-CHOOSE-01)", () => {
     write({ schemaVersion: 6, rows: { standard: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" }, fallbacks: [{ agentId: "antigravity", family: "claude-opus", effort: "high" }] } } });
     const read = readModelDefaults(path);
     expect(!read.ok && read.reason).toContain("same agent");
@@ -287,7 +287,7 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
   });
 });
 
-describe("Antigravity CLI after an upgrade (Kiln Antigravity CLI AC-CHOOSE-07, AC-LIMIT-03)", () => {
+describe("Antigravity after an upgrade (Kiln Antigravity AC-CHOOSE-07, AC-LIMIT-03)", () => {
   it("adds it to no shipped choice and sets no threshold of its own from an older file's one threshold", () => {
     const shipped = shippedDefaults();
     expect(JSON.stringify([shipped.oneModel, shipped.rows, shipped.skills, SHIPPED_DEFAULTS])).not.toContain("antigravity");

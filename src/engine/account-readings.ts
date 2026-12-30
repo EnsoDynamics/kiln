@@ -49,6 +49,8 @@ export interface AccountReading {
   /** Antigravity CLI's kind of account, which decides whether it is charged separately, and its AI credits setting. */
   accountKind?: AgentAccount["accountKind"];
   aiCredits?: AgentAccount["aiCredits"];
+  /** Why Antigravity CLI runs in always-approve mode here. */
+  sandboxProblem?: string;
   /** When the latest attempt finished; absent before the first. */
   readAt?: string;
   /** The latest attempt failed: `at` equals `readAt`; `lastGoodAt` is the last attempt that read. */
@@ -63,13 +65,13 @@ export function cursorReadingCurrent(observedAt: string, now = Date.now()): bool
   const age = now - Date.parse(observedAt);
   return age >= 0 && age <= CURSOR_READING_CURRENT_MS;
 }
-export const CURSOR_READING_TOO_OLD = "Cursor's usage reading is too old to use; it is read again while the Accounts card shows.";
+export const CURSOR_READING_TOO_OLD = "Grok Build's usage reading is too old to use; it is read again while the Accounts card shows.";
 
 /**
  *   accountReadingOf("codex", attempt, { needed: false, reading: false })
  *   // { agentId: "codex", needed: false, status: "failed", email: "alex@acme-shop.dev", limits: [{ label: "5-hour", state: "unknown", … }], failed: { at, lastGoodAt }, readAt: at, reading: false }
  */
-export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | undefined, context: { needed: boolean; reading: boolean; now?: number }): AccountReading {
+export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | undefined, context: { needed: boolean; reading: boolean; now?: number; sandboxProblem?: string | undefined }): AccountReading {
   const base = { agentId, needed: context.needed, reading: context.reading };
   if (!attempt) return { ...base, status: "unread", limits: agentId === "cursor" ? cursorLimits(undefined) : [] };
   if (attempt.outcome === "signed_out") return { ...base, status: "signed_out", limits: [], readAt: attempt.at };
@@ -78,7 +80,7 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
   const facts = failed ? attempt.lastGood?.account ?? attempt.account : attempt.account;
   const reading: AccountReading = { ...base, status: failed ? "failed" : "read", limits: [], readAt: attempt.at, ...identity(facts),
     ...(facts.credits ? { credits: facts.credits } : {}), ...(facts.extraUsage ? { extraUsage: facts.extraUsage } : {}), ...(facts.onDemand ? { onDemand: facts.onDemand } : {}),
-    ...(facts.accountKind ? { accountKind: facts.accountKind } : {}), ...(facts.aiCredits ? { aiCredits: facts.aiCredits } : {}) };
+    ...(facts.accountKind ? { accountKind: facts.accountKind } : {}), ...(facts.aiCredits ? { aiCredits: facts.aiCredits } : {}), ...(context.sandboxProblem ? { sandboxProblem: context.sandboxProblem } : {}) };
   // An Antigravity account charged separately has no plan limits (AC-LIMIT-01).
   const separate = facts.accountKind === "api_key" || facts.accountKind === "cloud_project";
   if (failed) {

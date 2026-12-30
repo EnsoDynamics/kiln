@@ -53,7 +53,7 @@
     <div class="ask-row">
       <button type="button" class="button solid" data-copy-prompt onclick={copy}>{#if panel.copied}<Icon name="check" size={14} />{/if}{panel.copied ? "Copied" : "Copy a prompt for an agent"}</button>
       {#if panel.failed}<span class="said" role="alert" data-copy-failed>Kiln couldn't copy it. Select the prompt below and copy it yourself.</span>{/if}
-      {#if panel.copied}<span class="said" role="status" data-paste-where>Paste it into a new Claude Code, Codex or Cursor session in <span class="mono">{item.checkout}</span>.</span>{/if}
+      {#if panel.copied}<span class="said" role="status" data-paste-where>Paste it into a new Claude Code, Codex or Grok Build session in <span class="mono">{item.checkout}</span>.</span>{/if}
       <button type="button" class="link" aria-expanded={panel.show} data-show-prompt onclick={() => { panel.show = !panel.show; panel.failed = false; }}>{panel.show ? "Hide the prompt" : "Show the prompt"}</button>
     </div>
     {#if panel.show}

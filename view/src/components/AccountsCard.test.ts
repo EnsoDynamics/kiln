@@ -23,7 +23,7 @@ import { buildAccounts } from "../../../src/engine/accounts.js";
  * Antigravity CLI's entry as the server builds it from a reading of a Google AI Pro account: the Gemini pair at
  * `gemini` percent, the Claude and GPT pair at `other` (Kiln Antigravity CLI AC-LIMIT-02, AC-RUN-02).
  */
-function antigravityEntry(gemini: number, other: number): Entry {
+function antigravityEntry(gemini: number, other: number, sandboxProblem?: string): Entry {
   const AT = "2026-12-17T16:30:00.000Z";
   const limit = (id: string, kind: string, label: string, group: "gemini" | "claude_gpt", percent: number) =>
     ({ id, kind, label, group, models: group === "gemini" ? ["gemini-neon", "gemini-4-neon"] : ["claude-opus", "claude-opus-5-5"], percent });
@@ -32,12 +32,12 @@ function antigravityEntry(gemini: number, other: number): Entry {
     limits: [limit("gemini-5h", "antigravity_gemini_5h", "5-hour · Gemini", "gemini", gemini), limit("gemini-weekly", "antigravity_gemini_weekly", "Weekly · Gemini", "gemini", gemini - 2),
       limit("3p-5h", "antigravity_claude_gpt_5h", "5-hour · Claude and GPT", "claude_gpt", other), limit("3p-weekly", "antigravity_claude_gpt_weekly", "Weekly · Claude and GPT", "claude_gpt", other)] });
   const outcome = attemptOutcome("antigravity", account);
-  const reading = accountReadingOf("antigravity", { account, at: AT, outcome, lastGood: { at: AT, account } }, { needed: false, reading: false });
+  const reading = accountReadingOf("antigravity", { account, at: AT, outcome, lastGood: { at: AT, account } }, { needed: false, reading: false, sandboxProblem });
   return buildAccounts({ readings: [reading], installed: ["antigravity"], needed: [], named: [], problems: {}, models: {}, policy: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 }, paused: false, refreshing: false }, [])
     .entries.find(one => one.agentId === "antigravity")!;
 }
 
-/** The card with Show every limit pressed, so each entry is as the server gave it; `every: false` draws it closed, as it opens. */
+/** The card with Unused accounts pressed, so each entry is as the server gave it; `every: false` draws it closed, as it opens. */
 const html = (accounts: AccountsView, options: { snapshot?: Snapshot; connected?: boolean; every?: boolean } = {}) => {
   const snapshot = options.snapshot ?? runningSnapshot();
   snapshot.accounts = accounts;
@@ -59,10 +59,10 @@ const order = (body: string) => [...body.matchAll(/class="aname[^"]*">([^<]+)</g
 describe("the card's heading and its one Refresh (AC-ACCT-01, AC-ACCT-06)", () => {
   it("is headed Accounts with how long ago they were read and one Refresh, usable while connected", () => {
     const body = sample("near_limit");
-    expect(words(body)).toMatch(/^Accounts Read 2 min ago Refresh /);
+    expect(words(body)).toMatch(/^Accounts · % used Read 2 min ago Refresh /);
     expect(body.match(/>Refresh<\/button>/g)).toHaveLength(1);
     expect(body).toMatch(/<button type="button" class="linkbtn[^"]*" data-refresh(?![^>]*disabled)[^>]*>Refresh</);
-    expect(words(body)).not.toMatch(/Recheck billing|Refresh Codex information|Refresh Cursor information|Refresh agent information/);
+    expect(words(body)).not.toMatch(/Recheck billing|Refresh Codex information|Refresh Grok Build information|Refresh agent information/);
   });
 
   it("disables Refresh while the page isn't connected", () => {
@@ -71,7 +71,7 @@ describe("the card's heading and its one Refresh (AC-ACCT-01, AC-ACCT-06)", () =
 
   it("says Reading usage in place of the time and Refresh while a Refresh's reads are in flight (mockup 10 B)", () => {
     const body = sample("reading");
-    expect(words(body)).toMatch(/^Accounts Reading usage Claude Code In use now/);
+    expect(words(body)).toMatch(/^Accounts · % used Reading usage Claude Code In use now/);
     expect(body).toContain('role="status"');
     expect(body).not.toContain("data-refresh");
     expect(words(body)).not.toContain("Read 2 min ago");
@@ -99,10 +99,10 @@ describe("tags and order (AC-ACCT-02)", () => {
 
   it("draws the entries in the order the server gives, each with its tag, the one in use marked", () => {
     const body = sample("fallback_in_use");
-    expect(order(body)).toEqual(["Codex", "Claude Code", "Cursor CLI"]);
-    expect(words(body)).toMatch(/Codex In use now .* Claude Code First choice .* Cursor CLI Always-approve Not used by this run/);
+    expect(order(body)).toEqual(["Codex", "Claude Code", "Grok Build"]);
+    expect(words(body)).toMatch(/Codex In use now .* Claude Code First choice .* Grok Build Always-approve Not used by this run/);
     expect(entry(body, "Codex")).toMatch(/class="tag[^"]* on/);
-    expect(entry(body, "Cursor CLI")).toMatch(/class="tag[^"]* dash/);
+    expect(entry(body, "Grok Build")).toMatch(/class="tag[^"]* dash/);
     const later: Entry = { ...accountsSample("near_limit").entries[1]!, tag: "used_later" };
     expect(words(html({ reading: false, entries: [later] }))).toContain("Codex Used later");
     // An account the run uses later is drawn in full, as every entry of an account the run uses is (AC-ACCT-03).
@@ -132,11 +132,11 @@ describe("a full entry (AC-ACCT-03, AC-READ-01)", () => {
     expect(claude).not.toMatch(/class="lpct[^"]* near[^"]*">13%/);
   });
 
-  it("shows Cursor CLI's monthly limit with its meter and reset, and its on-demand setting in the billing line", () => {
+  it("shows Grok Build's monthly limit with its meter and reset, and its on-demand setting in the billing line", () => {
     const body = html({ reading: false, entries: [{ ...accountsSample("near_limit").entries[2]!, tag: "first_choice", shown: "in_use" }] });
-    expect(words(body)).toContain("Cursor models resets in 14d 64%");
+    expect(words(body)).toContain("Grok Build models resets in 14d 64%");
     expect(body.match(/role="meter"/g)).toHaveLength(1);
-    expect(words(body)).toContain("Cursor plan. On-demand spending is off.");
+    expect(words(body)).toContain("Grok Build plan. On-demand spending is off.");
     expect(words(body)).not.toMatch(/\$\d/);
   });
 
@@ -154,15 +154,15 @@ describe("a full entry (AC-ACCT-03, AC-READ-01)", () => {
 
 describe("a reading Kiln couldn't get (AC-READ-02)", () => {
   it("says Usage unknown on the one line, never 0%", () => {
-    const cursor = entry(sample("reading_failed"), "Cursor CLI");
-    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Usage unknown Show usage Show less");
+    const cursor = entry(sample("reading_failed"), "Grok Build");
+    expect(words(cursor)).toBe("Grok Build Always-approve Not used by this run Usage unknown Show usage Hide unused accounts");
     expect(cursor).not.toMatch(/\d%/);
   });
 
   it("opened, says Unknown with no meter and no percent for its limit, when it failed and when the last good reading was", () => {
     const failed = accountsSample("reading_failed").entries[2]!;
     const body = html({ reading: false, entries: [{ ...failed, tag: "fallback", shown: "named", slot: 2 }] });
-    expect(words(body)).toContain("Cursor models Unknown");
+    expect(words(body)).toContain("Grok Build models Unknown");
     expect(body).not.toMatch(/role="meter"|\d%/);
     expect(words(body)).toContain("Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM.");
     expect(failedLine({ at: "2026-10-17T13:12:00Z" }, new Date(RUNNING_NOW))).toBe("Usage could not be read at 9:12 AM. Kiln has no earlier reading.");
@@ -174,9 +174,9 @@ describe("why a limit reads Unknown (AC-READ-01)", () => {
     const failed = accountsSample("reading_failed").entries[2]!;
     const unfailed = { ...failed };
     delete unfailed.failed;
-    const body = html({ reading: false, entries: [{ ...unfailed, tag: "fallback", shown: "named", slot: 2, usageProblem: "Kiln couldn't read Cursor's usage from `agent usage --json`." }] });
-    expect(words(body)).toContain("Cursor models Unknown Kiln couldn't read Cursor's usage from agent usage --json .");
-    expect(body).toMatch(/<p class="quiet[^"]*" data-usage-problem="">Kiln couldn't read Cursor's usage from <span class="code-inline">agent usage --json<\/span>/);
+    const body = html({ reading: false, entries: [{ ...unfailed, tag: "fallback", shown: "named", slot: 2, usageProblem: "Kiln couldn't read Grok Build's usage from `agent usage --json`." }] });
+    expect(words(body)).toContain("Grok Build models Unknown Kiln couldn't read Grok Build's usage from agent usage --json .");
+    expect(body).toMatch(/<p class="quiet[^"]*" data-usage-problem="">Kiln couldn't read Grok Build's usage from <span class="code-inline">agent usage --json<\/span>/);
     // An entry with no reason draws no note.
     expect(html({ reading: false, entries: [{ ...unfailed, tag: "fallback", shown: "named", slot: 2 }] })).not.toContain("data-usage-problem");
   });
@@ -189,25 +189,25 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     return render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds, roles: { claude_code: "First choice", codex: "Fallback" }, disabled } } }).body.replace(/<!--[\s\S]*?-->/g, "");
   };
 
-  it("lists every agent in a fixed order, Claude Code then Codex then Cursor CLI, whatever the run's order", () => {
+  it("lists every agent in a fixed order, Claude Code then Codex then Grok Build, whatever the run's order", () => {
     // The run's card leads with the account in use; Model defaults' never reorders.
-    expect(order(onDefaults(accountsSample("fallback_in_use"), { claude_code: 95, codex: 95, cursor: 80 }))).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
+    expect(order(onDefaults(accountsSample("fallback_in_use"), { claude_code: 95, codex: 95, cursor: 80 }))).toEqual(["Claude Code", "Codex", "Grok Build"]);
   });
 
   it("draws every entry in full with its place among the choices, and no tag, next-step line, billing line or Details", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
     expect(body).not.toContain("data-tag");
-    expect(words(body)).not.toMatch(/In use now|Fallback 1|Show usage|Details|Claude subscription|ChatGPT plan|Cursor plan|close to|next phase/);
+    expect(words(body)).not.toMatch(/In use now|Fallback 1|Show usage|Details|Claude subscription|ChatGPT plan|Grok Build plan|close to|next phase/);
     expect(words(entry(body, "Claude Code"))).toMatch(/^Claude Code First choice sam@acme\.example · Max plan Weekly resets in 3d 84%/);
     expect(words(entry(body, "Codex"))).toMatch(/^Codex Fallback /);
-    expect(words(entry(body, "Cursor CLI"))).toMatch(/^Cursor CLI Always-approve Not used /);
+    expect(words(entry(body, "Grok Build"))).toMatch(/^Grok Build Always-approve Not used /);
     expect(body).toMatch(/<div class="grid[ "]/);
   });
 
   it("marks each read limit at the thresholds in view and names each agent's, past at or above it", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 80, codex: 95, cursor: 80 });
     expect(words(entry(body, "Claude Code"))).toContain("Falls back at 80%");
-    expect(words(entry(body, "Cursor CLI"))).toContain("Falls back at 80%");
+    expect(words(entry(body, "Grok Build"))).toContain("Falls back at 80%");
     expect(entry(body, "Claude Code")).toMatch(/class="tick[^"]* past" data-threshold="80"/);
     expect(entry(body, "Codex")).toMatch(/data-threshold="95"/);
     expect(entry(body, "Codex")).not.toMatch(/class="tick[^"]* past"/);
@@ -225,16 +225,16 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
   });
 
   it("says when a failed reading failed and when the last one was", () => {
-    expect(words(entry(onDefaults(accountsSample("reading_failed"), { claude_code: 95, codex: 95, cursor: 80 }), "Cursor CLI"))).toMatch(/Usage could not be read at .*The last reading was/);
+    expect(words(entry(onDefaults(accountsSample("reading_failed"), { claude_code: 95, codex: 95, cursor: 80 }), "Grok Build"))).toMatch(/Usage could not be read at .*The last reading was/);
   });
 
   it("pins every limit of every agent, each with its reset and percent, and its threshold line (AC-DEFAULTS-01)", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
     expect(words(entry(body, "Claude Code"))).toBe("Claude Code First choice sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
     expect(words(entry(body, "Codex"))).toBe("Codex Fallback sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve Not used sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
+    expect(words(entry(body, "Grok Build"))).toBe("Grok Build Always-approve Not used sam@acme.example · Pro plan Grok Build models resets in 14d 64% Other models Not reported Falls back at 80%");
     expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
-    expect(entry(body, "Cursor CLI").match(/role="meter"/g)).toHaveLength(1);
+    expect(entry(body, "Grok Build").match(/role="meter"/g)).toHaveLength(1);
   });
 
   it("says a limit the provider doesn't report is Not reported, and the limit of a failed reading Unknown, with no meter and no percent (AC-DEFAULTS-01, AC-READ-02)", () => {
@@ -243,8 +243,8 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     const fiveHour = /<div class="limit[^"]*" data-limit="5-hour"[\s\S]*?<\/div>\s*<\/div>/.exec(claude)![0];
     expect(words(fiveHour)).toBe("5-hour Not reported");
     expect(fiveHour).not.toMatch(/role="meter"|%/);
-    const cursor = entry(onDefaults(accountsSample("reading_failed"), thresholds), "Cursor CLI");
-    expect(words(cursor)).toContain("Cursor models Unknown");
+    const cursor = entry(onDefaults(accountsSample("reading_failed"), thresholds), "Grok Build");
+    expect(words(cursor)).toContain("Grok Build models Unknown");
     expect(cursor).not.toMatch(/role="meter"|\d%/);
     expect(cursor).not.toMatch(/class="tick/);
   });
@@ -268,7 +268,7 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     expect(claude).not.toHaveProperty("rule");
     expect(claude).not.toHaveProperty("phasesHandedOver");
     expect(claude!.threshold).toBe(95);
-    const body = words(render(AccountEntry, { props: { entry: claude!, now: RUNNING_NOW, connected: true, launched: true } }).body);
+    const body = words(render(AccountEntry, { props: { entry: claude!, plain: true, now: RUNNING_NOW, connected: true, launched: true } }).body);
     expect(body).toContain("Falls back at 95%");
     expect(body).not.toMatch(/while two phases|it met/);
   });
@@ -283,18 +283,18 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
     expect(pickerHeadline({ usage: "separate", limits: [] })).toEqual({ text: "Charged separately" });
   });
 
-  it("follows the chosen model on Antigravity CLI: a Gemini model shows the Gemini pair, a Claude model the Claude and GPT pair (Kiln Antigravity CLI AC-LIMIT-02)", () => {
+  it("follows the chosen model on Antigravity: a Gemini model shows the Gemini pair, a Claude model the Claude and GPT pair (Kiln Antigravity AC-LIMIT-02)", () => {
     const antigravity = antigravityEntry(40, 100);
     expect(pickerHeadline(antigravity, "gemini-neon")).toEqual({ text: "5-hour · Gemini 40% used", near: false });
     expect(pickerHeadline(antigravity, "claude-opus")).toEqual({ text: "5-hour · Claude and GPT 100% used", near: true });
     expect(pickerHeadline(antigravityEntry(97, 12), "claude-opus").text).toBe("5-hour · Claude and GPT 12% used");
   });
 
-  it("follows the chosen model: a Codex limit for one model counts only for it, and Cursor's limit counts for Composer, leaving another provider's model unknown", () => {
+  it("follows the chosen model: a Codex limit for one model counts only for it, and Grok Build's limit counts for Composer, leaving another provider's model unknown", () => {
     const scoped = { ...codex!, limits: [...codex!.limits, { label: "Weekly · Astra", state: "read" as const, percent: 77, near: false, modelSlug: "gpt-6.2-astra" }] };
     expect(pickerHeadline(scoped, "gpt-6.2-astra").text).toBe("Weekly · Astra 77% used");
     expect(pickerHeadline(scoped, "gpt-6.2-sol").text).toBe("Weekly 31% used");
-    expect(pickerHeadline(cursor, "composer-2.5").text).toBe("Cursor models 64% used");
+    expect(pickerHeadline(cursor, "composer-2.5").text).toBe("Grok Build models 64% used");
     expect(pickerHeadline(cursor, "claude-opus-4-8").text).toBe("Usage is unknown");
     // The Claude Code limit for one model counts only for that model.
     expect(pickerHeadline(claude, "claude-fable-5").text).toBe("Weekly 84% used");
@@ -313,8 +313,8 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
 
 describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
   it("shows the agent, its tag and its highest reading with that limit's reset, and Show usage", () => {
-    const cursor = entry(sample("near_limit"), "Cursor CLI");
-    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Cursor models 64% used, resets in 14d Show usage Show less");
+    const cursor = entry(sample("near_limit"), "Grok Build");
+    expect(words(cursor)).toBe("Grok Build Always-approve Not used by this run Grok Build models 64% used, resets in 14d Show usage Hide unused accounts");
     expect(cursor).not.toMatch(/role="meter"/);
     expect(cursor).toMatch(/aria-expanded="false"[^>]*>Show usage/);
     expect(words(entry(sample("fallback_never"), "Codex"))).toBe("Codex Not used by this run Weekly 31% used, resets in 5d Show usage");
@@ -323,16 +323,16 @@ describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
   it("says the account is charged separately when it carries no warning", () => {
     const separate: Entry = { id: "claude_code:api", agentId: "claude_code", agent: "Claude Code", tag: "not_used", shown: "other", usage: "separate", limits: [], billing: { ...API_CARD } };
     delete separate.billing!.separate;
-    expect(words(html({ reading: false, entries: [separate] }))).toBe("Accounts Not read yet Refresh Claude Code Not used by this run Charged separately from a subscription Show usage Show less");
+    expect(words(html({ reading: false, entries: [separate] }))).toBe("Accounts · % used Not read yet Refresh Claude Code Not used by this run Charged separately from a subscription Show usage Hide unused accounts");
   });
 
   it("says an agent with no account to read isn't installed or isn't signed in, how to fix it, and that a Refresh is reading it, with no Show usage (AC-ACCT-01)", () => {
     const codex: Entry = { id: "codex:", agentId: "codex", agent: "Codex", tag: "not_used", shown: "other", usage: "none", limits: [], reading: true, noAccount: { reason: "signed_out", remedy: "Run `codex login` in a terminal, then press Refresh in the Accounts card." } };
-    const cursor: Entry = { id: "cursor:", agentId: "cursor", agent: "Cursor CLI", tag: "not_used", shown: "other", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: "Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card." } };
+    const cursor: Entry = { id: "cursor:", agentId: "cursor", agent: "Grok Build", tag: "not_used", shown: "other", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: "Install the Grok Build command (agent) on PATH and sign in with agent login, then press Refresh in the Accounts card." } };
     const body = html({ reading: true, entries: [codex, cursor] });
     expect(words(entry(body, "Codex"))).toBe("Codex Not used by this run Not signed in. Run codex login in a terminal, then press Refresh in the Accounts card. Reading…");
     expect(entry(body, "Codex")).toMatch(/class="code-inline">codex login</);
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve Not used by this run Not installed. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card. Show less");
+    expect(words(entry(body, "Grok Build"))).toBe("Grok Build Always-approve Not used by this run Not installed. Install the Grok Build command (agent) on PATH and sign in with agent login, then press Refresh in the Accounts card. Hide unused accounts");
     expect(body).not.toMatch(/Show usage|Details/);
   });
 
@@ -355,24 +355,24 @@ describe("Show usage and Hide usage (AC-ACCT-04)", () => {
   it("opens the full entry in place, headed by the identity and Hide usage, and Hide usage closes it", () => {
     const cursor = accountsSample("near_limit").entries[2]!;
     const body = opened(cursor, { opened: true });
-    expect(words(body)).toBe("Cursor CLI Always-approve Not used by this run sam@acme.example · Pro plan Hide usage Cursor models resets in 14d 64% Other models Not reported Falls back at 80% Cursor plan. On-demand spending is off. Details");
+    expect(words(body)).toBe("Grok Build Always-approve Not used by this run sam@acme.example · Pro plan Hide usage Grok Build models resets in 14d 64% Other models Not reported Falls back at 80% Grok Build plan. On-demand spending is off. Details");
     expect(body).toMatch(/aria-expanded="true"[^>]*>Hide usage/);
     expect(body.match(/role="meter"/g)).toHaveLength(1);
-    expect(words(opened(cursor, { opened: false }))).toBe("Cursor CLI Always-approve Not used by this run Cursor models 64% used, resets in 14d Show usage");
+    expect(words(opened(cursor, { opened: false }))).toBe("Grok Build Always-approve Not used by this run Grok Build models 64% used, resets in 14d Show usage");
   });
 
   it("opened on a failed reading, shows its limit Unknown and when it failed (mockup 10 A)", () => {
     const body = opened(accountsSample("reading_failed").entries[2]!, { opened: true });
-    expect(words(body)).toBe("Cursor CLI Always-approve Not used by this run sam@acme.example · Pro plan Hide usage Cursor models Unknown Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM. Cursor plan. On-demand spending is off. Details");
+    expect(words(body)).toBe("Grok Build Always-approve Not used by this run sam@acme.example · Pro plan Hide usage Grok Build models Unknown Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM. Grok Build plan. On-demand spending is off. Details");
   });
 });
 
 describe("the threshold on each meter (AC-NEXT-01)", () => {
-  it("marks each read limit at its agent's threshold and names it beneath the limits", () => {
+  it("marks each read limit at its agent's threshold and labels the first meter", () => {
     const claude = entry(sample("near_limit"), "Claude Code");
     expect(claude.match(/<span class="tick[^"]*" data-threshold="95" style="left: calc\(95% - 1px\);?"><\/span>/g)).toHaveLength(2);
-    expect(words(claude)).toContain("Falls back to Codex at 95%");
-    expect(words(entry(sample("near_limit"), "Codex"))).toContain("Waits for the reset at a usage limit");
+    expect(words(claude)).toContain("Fall back to Codex at 95%");
+    expect(words(entry(sample("near_limit"), "Codex"))).toContain("Eligible below 95%");
   });
 
   it("marks a limit at or above its threshold as past it", () => {
@@ -393,21 +393,21 @@ describe("the threshold on each meter (AC-NEXT-01)", () => {
 describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)", () => {
   it("says how far the account is from falling back, and offers another account", () => {
     const claude = entry(sample("near_limit"), "Claude Code");
-    expect(words(claude)).toContain("Falls back to Codex at 95% 11 points from falling back to Codex Use another Claude account");
+    expect(words(claude)).toContain("11 points from falling back to Codex Use another Claude account");
     expect(claude).toMatch(/aria-expanded="false" data-switch-account/);
     expect(words(entry(sample("near_limit"), "Codex"))).not.toMatch(/points from|Use another/);
   });
 
-  it.each([["claude_code", "Claude", "claude auth login"], ["codex", "Codex", "codex login"], ["cursor", "Cursor", "agent login"], ["antigravity", "Antigravity", "agy login"]] as const)("offers another %s account by its agent's name, with the command that signs in to one", (agentId, name, command) => {
+  it.each([["claude_code", "Claude", "claude auth login"], ["codex", "Codex", "codex login"], ["cursor", "Grok Build", "agent login"], ["antigravity", "Antigravity", "agy login"]] as const)("offers another %s account by its agent's name, with the command that signs in to one", (agentId, name, command) => {
     const close: Entry = { ...accountsSample("near_limit").entries[0]!, agentId, closeness: { state: "close", points: 4, mark: 95, percent: 91, limit: "Weekly", activity: "phase 6", fallback: true } };
     expect(words(button(render(AccountEntry, { props: { entry: close, now: RUNNING_NOW, connected: true, launched: true } }).body, "account"))).toBe(`Use another ${name} account`);
     expect(/data-command="([^"]*)"/.exec(render(SwitchAccountCommand, { props: { agentId } }).body)?.[1]).toBe(command);
   });
 
-  it("stands under an entry on one line too, with the other account", () => {
+  it("stands under a named entry too, with the other account", () => {
     const view = accountsSample("near_limit");
     Object.assign(view.entries[0]!, { shown: "named", tag: "first_choice" });
-    expect(words(entry(html(view, { every: false }), "Claude Code"))).toBe("Claude Code First choice Weekly 84% · Weekly · Fable 13% 11 points from falling back to Codex Use another Claude account");
+    expect(words(entry(html(view, { every: false }), "Claude Code"))).toContain("11 points from falling back to Codex Use another Claude account");
   });
 
   it("stands under an account the work named doesn't start on, which stays in view while it has something to say", () => {
@@ -426,7 +426,7 @@ describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)"
     expect(at({ state: "close", points: 1, to: codex })).toEqual({ headline: "1 point from falling back to Codex" });
     expect(at({ state: "close", points: 3 })).toEqual({ headline: "3 points from its 95% mark", detail: "Phase 6 still starts there: no other choice can take it." });
     expect(at({ state: "past", mark: 90, beside: 2, to: codex })).toEqual({ headline: "Phase 6 starts on Codex", detail: "Claude Code’s weekly limit is at 92%. A second phase only starts there below 90%." });
-    expect(at({ state: "past", mark: 85, beside: 3, limit: "Weekly · Fable", usedUp: ["Codex"], to: { agentId: "antigravity", agent: "Antigravity CLI" } })).toEqual({ headline: "Phase 6 starts on Antigravity CLI", detail: "Claude Code’s weekly Fable limit is at 92%. A third phase only starts there below 85%. Codex is used up." });
+    expect(at({ state: "past", mark: 85, beside: 3, limit: "Weekly · Fable", usedUp: ["Codex"], to: { agentId: "antigravity", agent: "Antigravity" } })).toEqual({ headline: "Phase 6 starts on Antigravity", detail: "Claude Code’s weekly Fable limit is at 92%. A third phase only starts there below 85%. Codex is used up." });
     expect(at({ state: "past", mark: 90, to: codex })?.detail).toBe("Claude Code’s weekly limit is at 92%. New work only starts there below 90%.");
     expect(at({ state: "past", usedUp: ["Codex"] })).toEqual({ headline: "Phase 6 still starts on Claude Code", detail: "Claude Code’s weekly limit is at 92%. Codex is used up. No other choice can take it." });
     expect(closenessWords({ agent: "Claude Code" })).toBeUndefined();
@@ -434,21 +434,43 @@ describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)"
 });
 
 describe("what the card shows of each account (Kiln Follow Your Run UI AC-ACCOUNTS-01)", () => {
-  it("shows the one in use in full, the other choices on one line, and leaves out an account no choice names", () => {
+  it("shows all named accounts in full, and leaves out an account no choice names", () => {
     const body = sample("near_limit", { every: false });
     expect(order(body)).toEqual(["Claude Code", "Codex"]);
     expect(words(entry(body, "Claude Code"))).toContain("Weekly resets in 3d 84%");
-    expect(words(entry(body, "Codex"))).toBe("Codex Fallback 1 5-hour 12% · Weekly 31% Show every limit");
-    expect(entry(body, "Codex")).not.toContain('role="meter"');
+    expect(words(entry(body, "Codex"))).toContain("ChatGPT Pro plan · 58,906 workspace credits available.");
+    expect(words(body)).toContain("Unused accounts (1)");
+    expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
     expect(body).toMatch(/aria-expanded="false" data-every-limit/);
   });
 
-  it("opens those in full with Show every limit, and adds a line for the one no choice names", () => {
+  it("Unused accounts adds a line for the one no choice names", () => {
     const body = sample("near_limit");
-    expect(order(body)).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
+    expect(order(body)).toEqual(["Claude Code", "Codex", "Grok Build"]);
     expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
-    expect(words(entry(body, "Cursor CLI"))).toContain("Not used by this run Cursor models 64% used, resets in 14d");
-    expect(words(body)).toMatch(/Show less$/);
+    expect(words(entry(body, "Grok Build"))).toContain("Not used by this run Grok Build models 64% used, resets in 14d");
+    expect(words(body)).toMatch(/Hide unused accounts$/);
+  });
+
+  it("marks the first reported window and keeps both Antigravity pools visible without expanding", () => {
+    const agy: Entry = { ...antigravityEntry(12, 0), shown: "named", tag: "fallback", slot: 2, falls: "nowhere" };
+    const codex: Entry = { ...accountsSample("near_limit").entries[1]!, threshold: 85, falls: { agentId: "antigravity", agent: "Antigravity" } };
+    codex.limits = [{ label: "Earlier", state: "not_reported", near: false }, ...codex.limits];
+    const card = html({ reading: false, entries: [codex, agy] }, { every: false });
+    expect(card).not.toContain("data-every-limit");
+    expect(words(card)).toContain("Fall back to Antigravity at 85%");
+    expect(entry(card, "Codex").match(/data-threshold="85"/g)).toHaveLength(2);
+    const last = entry(card, "Antigravity");
+    expect(last.match(/role="meter"/g)).toHaveLength(2);
+    expect(words(last)).toContain("Eligible below 95%");
+    expect(words(last)).toContain("Google AI Pro · AI credits off");
+    expect(words(last)).toContain("Claude and GPT 5-hour 0% Weekly 0%");
+
+    const active: Entry = { ...agy, tag: "in_use", shown: "in_use", lastFallback: true, threshold: 25,
+      limits: agy.limits.map(limit => limit.scope?.name === "gemini" ? { label: limit.label, scope: limit.scope, state: "not_reported", near: false } : limit) };
+    const onlyOtherPool = html({ reading: false, entries: [active] });
+    expect(words(onlyOtherPool)).toContain("25% · Eligible below this mark");
+    expect(onlyOtherPool).toContain('aria-label="5-hour · Claude and GPT used"');
   });
 
   it("offers nothing to open when every account is in use, and keeps separate charges in full however it is used", () => {
@@ -472,12 +494,12 @@ describe("what the card shows of each account (Kiln Follow Your Run UI AC-ACCOUN
 
 describe("a fallback in use (AC-NEXT-03)", () => {
   it("says on the first choice's entry that it is past its threshold until the limit resets, and which phase started on the fallback", () => {
-    expect(words(entry(sample("fallback_in_use"), "Claude Code"))).toContain("Falls back to Codex at 95% Past its threshold until Weekly resets in 3d. Phase 4 started on Codex.");
+    expect(words(entry(sample("fallback_in_use"), "Claude Code"))).toContain("Past its threshold until Weekly resets in 3d. Phase 4 started on Codex.");
   });
 
   it("says where the next phase starts while nothing is in use", () => {
     const body = sample("starts_on_fallback");
-    expect(order(body)).toEqual(["Codex", "Claude Code", "Cursor CLI"]);
+    expect(order(body)).toEqual(["Codex", "Claude Code", "Grok Build"]);
     expect(words(entry(body, "Claude Code"))).toContain("Phase 4 starts on Codex Claude Code’s weekly limit is at 96%. New work only starts there below 95%. Use another Claude account");
   });
 
@@ -521,10 +543,10 @@ describe("Details (AC-ACCT-05)", () => {
     expect(words(opened(claude, { details: true }, documentsFoundSnapshot()))).not.toContain("Billing at the last launch");
   });
 
-  it("links Cursor's usage settings", () => {
+  it("links Grok Build's usage settings", () => {
     const body = opened(accountsSample("near_limit").entries[2]!, { opened: true, details: true });
     const facts = words(/<div class="facts[^"]*" data-details[\s\S]*?<\/div>/.exec(body)![0]);
-    expect(facts).toContain("Cursor usage settings ↗");
+    expect(facts).toContain("Grok Build usage settings ↗");
     expect(body).toContain('href="https://cursor.com/dashboard?tab=spending"');
   });
 
@@ -594,9 +616,9 @@ describe("separate charges in the account that pays (AC-PAY-01)", () => {
 
   it("says why Kiln can't use an account, from its billing card", () => {
     const cursor = accountsSample("near_limit").entries[2]!;
-    const unusable: Entry = { ...cursor, tag: "first_choice", shown: "in_use", billing: { ...cursor.billing!, unusable: { reason: "Kiln cannot identify what this Cursor account charges. Sign in again with cursor-agent login, then recheck." } } };
+    const unusable: Entry = { ...cursor, tag: "first_choice", shown: "in_use", billing: { ...cursor.billing!, unusable: { reason: "Kiln cannot identify what this Grok Build account charges. Sign in again with cursor-agent login, then recheck." } } };
     const body = html({ reading: false, entries: [unusable] });
-    expect(words(body)).toContain("Kiln cannot identify what this Cursor account charges.");
+    expect(words(body)).toContain("Kiln cannot identify what this Grok Build account charges.");
     expect(body).toContain("data-unusable");
   });
 });
@@ -604,39 +626,53 @@ describe("separate charges in the account that pays (AC-PAY-01)", () => {
 // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08: Cursor CLI's entry says Kiln runs it in
 // always-approve mode, on a run's card and on Model defaults; the other agents' entries don't.
 // Pointing, focusing and pressing are proved in src/server/accounts-show-usage-browser.integration.test.ts.
-describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08)", () => {
+describe("Grok Build's Always-approve tag (Kiln Grok Build and Ordered Fallbacks AC-RUN-08)", () => {
   const tagged = (body: string) => [...body.matchAll(/class="aname[^"]*">([^<]+)<\/span><span class="aa[^"]*" data-always-approve/g)].map(match => match[1]);
 
-  it("sits beside Cursor CLI's name and no other, on a run's card and on Model defaults", () => {
-    for (const state of ["near_limit", "fallback_in_use"] as const) expect(tagged(sample(state))).toEqual(["Cursor CLI"]);
+  it("sits beside Grok Build's name and no other, on a run's card and on Model defaults", () => {
+    for (const state of ["near_limit", "fallback_in_use"] as const) expect(tagged(sample(state))).toEqual(["Grok Build"]);
     const snapshot = runningSnapshot();
     snapshot.accounts = accountsSample("near_limit");
     const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
-    expect(tagged(defaults)).toEqual(["Cursor CLI"]);
+    expect(tagged(defaults)).toEqual(["Grok Build"]);
   });
 
-  it("isn't on Antigravity CLI's entry, which runs without always-approve, on a run's card or on Model defaults (Kiln Antigravity CLI AC-RUN-02)", () => {
+  it("is on Antigravity's entry where its terminal sandbox can't run, with the reason and its own explanation (Kiln Antigravity AC-RUN-02)", () => {
     const accounts = accountsSample("near_limit");
-    accounts.entries.push({ ...antigravityEntry(40, 12), tag: "fallback", shown: "named", slot: 2 });
+    accounts.entries.push({ ...antigravityEntry(40, 12, "AppArmor restricts unprivileged user namespaces"), tag: "fallback", shown: "named", slot: 2 });
     const card = html(accounts);
-    expect(order(card)).toContain("Antigravity CLI");
-    expect(tagged(card)).toEqual(["Cursor CLI"]);
-    expect(entry(card, "Antigravity CLI")).not.toMatch(/data-always-approve|Always-approve/);
+    expect(tagged(card)).toEqual(["Grok Build", "Antigravity"]);
+    const antigravity = all(entry(card, "Antigravity"));
+    expect(antigravity).toContain("Antigravity sessions approve their own actions here Antigravity's reviewed mode needs its terminal sandbox, which this computer can't run: AppArmor restricts unprivileged user namespaces. Kiln starts Antigravity in always-approve mode instead: no sandbox and no Antigravity safety review, though Kiln's own checks still apply. Kiln's README says how to turn the sandbox on. Kiln then goes back to the reviewed mode.");
+    expect(antigravity).not.toContain("Grok Build");
     const snapshot = runningSnapshot();
     snapshot.accounts = accounts;
     const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
-    expect(order(defaults)).toContain("Antigravity CLI");
-    expect(tagged(defaults)).toEqual(["Cursor CLI"]);
+    expect(tagged(defaults)).toEqual(["Grok Build", "Antigravity"]);
+  });
+
+  it("isn't on Antigravity's entry, which runs without always-approve, on a run's card or on Model defaults (Kiln Antigravity AC-RUN-02)", () => {
+    const accounts = accountsSample("near_limit");
+    accounts.entries.push({ ...antigravityEntry(40, 12), tag: "fallback", shown: "named", slot: 2 });
+    const card = html(accounts);
+    expect(order(card)).toContain("Antigravity");
+    expect(tagged(card)).toEqual(["Grok Build"]);
+    expect(entry(card, "Antigravity")).not.toMatch(/data-always-approve|Always-approve/);
+    const snapshot = runningSnapshot();
+    snapshot.accounts = accounts;
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    expect(order(defaults)).toContain("Antigravity");
+    expect(tagged(defaults)).toEqual(["Grok Build"]);
   });
 
   it("carries the explanation, hidden until asked for, with no control that changes the mode", () => {
-    const cursor = entry(sample("near_limit"), "Cursor CLI");
+    const cursor = entry(sample("near_limit"), "Grok Build");
     const tag = cursor.slice(cursor.indexOf("data-always-approve"), cursor.indexOf('role="tooltip"') + 600);
     expect(words(tag)).toContain("Always-approve");
-    expect(tag).toMatch(/<button type="button" class="info[^"]*" aria-label="Cursor sessions approve their own actions" aria-expanded="false" aria-describedby="(always-approve-[^"]+)"/);
+    expect(tag).toMatch(/<button type="button" class="info[^"]*" aria-label="Grok Build sessions approve their own actions" aria-expanded="false" aria-describedby="(always-approve-[^"]+)"/);
     const described = tag.match(/aria-describedby="([^"]+)"/)![1];
     expect(tag).toContain(`id="${described}" role="tooltip"`);
-    expect(all(cursor)).toContain("Cursor sessions approve their own actions Cursor CLI's auto-review stops for a person on some ordinary commands, such as a commit written with $(…) , so an unattended phase would wait at Needs you. Kiln starts Cursor in always-approve mode instead: no Cursor safety review, though Kiln's own checks still apply. A later Kiln release goes back to auto-review once Cursor CLI can approve these commands.");
+    expect(all(cursor)).toContain("Grok Build sessions approve their own actions Grok Build's auto-review stops for a person on some ordinary commands, such as a commit written with $(…) , so an unattended phase would wait at Needs you. Kiln starts Grok Build in always-approve mode instead: no Grok Build safety review, though Kiln's own checks still apply. A later Kiln release goes back to auto-review once Grok Build can approve these commands.");
     expect(cursor).not.toMatch(/<input|<select|Turn off|Use auto-review/i);
   });
 });

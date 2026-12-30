@@ -182,7 +182,7 @@ const SCREENS: {
       "Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions Hide the documents PRD customer-returns-prd.md Technical design technical-design.md Assumptions assumptions.md Phase plan 6 phase documents These documents have been through requirements refinement Start the build Confirm the refinement to start.",
       `Plan 0 of 5 phases Models Settings ${DEFAULTS_LINE} Open Model defaults By kind of work One for everything`,
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
-      "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
+      "Accounts · % used Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan · Claude subscription. Details 5-hour 13% Weekly 22% Weekly · Fable 0%",
     ],
     tabs: {
       plan: [
@@ -223,7 +223,7 @@ const SCREENS: {
       "Pause Watch the session Accounts",
       `Phases 2 of 5 done Phase 2b running ${PLAN_BEFORE_2B} 2b Store credit phase-2b-store-credit.md 49m Running 3 Returns dashboard phase-3-returns-dashboard.md Next 4 Restock check-in phase-4-restock-check-in.md Planned`,
       // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01), and the line about Kiln's terminal under it (Kiln Follow Your Run UI AC-KEEP-01).
-      "Accounts Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account Claude subscription. Details Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
+      "Accounts · % used Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan · Claude subscription. Details 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
     ],
     tabs: {
       models: [`${DEFAULTS_LINE} Open Model defaults`, "Checks and delivery Preflight Done Claude Code Opus 5.5 medium Codex GPT-6.1 Sol medium Add a fallback Audits Delivery audit and test audit", "Use a fallback Never Near a usage limit Always"],
@@ -257,7 +257,7 @@ const SCREENS: {
       "Customer returns Needs you Waiting for you Phase 2b, which ended early",
       "Needs you · phase 2b One phase in progress Phase 3 waits for phase 2b One phase at a time 2b Needs you · phase 2b of 5 Store credit",
       // One card: what is missing, what the agent said last, then the two ways on (Kiln Follow Your Run UI AC-STOP-01).
-      "It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed",
+      "It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 new files in src/store-credit/, not committed",
       "Claude said last Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it.",
       "Nothing for 2b is committed yet. Resume Or finish it in a terminal, then check again cd ~/devel/acme-shop-kiln/customer-returns && claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Exit Claude there before you press Resume or Check again.",
       "Check again Read the session Last checked 11:52 AM",
@@ -272,7 +272,7 @@ const SCREENS: {
     copy: [
       "Customer returns Needs you Waiting for you Phase 2b, which reached a usage limit",
       // The limit above what is missing, and a second command for another account (Kiln Follow Your Run UI AC-STOP-04).
-      "Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m. It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed",
+      "Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m. It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 changed files (README.md, src/email.ts and src/receipt.ts), not committed",
       "Claude said last The refund tests pass. Wiring store credit into the receipt email next. Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
       "Or finish it in a terminal, then check again cd ~/devel/acme-shop-kiln/customer-returns && claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04",
       "Or use another Claude Code account: sign in to it in a terminal, then press Resume claude auth login To fill in the other account’s email, add it: claude auth login --email <address> Check again Read the session Last checked 2:28 PM",

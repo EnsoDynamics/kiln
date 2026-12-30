@@ -200,6 +200,20 @@ it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wid
   }
 }, 60_000);
 
+it("still opens a command cut short when fonts land while its tab is hidden (AC-SAME-03)", async () => {
+  const { snapshot, facts } = STATES.find(state => state.name === "the early review")!;
+  const page = await open((await serve(snapshot(), facts)).address, 390);
+  await openTab(page, "review");
+  const command = "#panel-review [data-command] [data-shortened=cut]";
+  await page.waitFor(`document.querySelector("${command}")`);
+  // Hidden and shown between two frames, its box never changes size as the browser reports it.
+  await page.evaluate(`(() => { const panel = document.querySelector("#panel-review"); panel.hidden = true; document.fonts.dispatchEvent(new Event("loadingdone")); panel.hidden = false; })()`);
+  await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+  await page.click(command);
+  await page.waitFor(`document.querySelector("#panel-review [data-command] [data-shortened=open]")`);
+  expect(page.problems).toEqual([]);
+});
+
 it("keeps the start card in view as its page scrolls, and shows a part's name in full once it is pressed on a phone", async () => {
   const start = await open((await serve(finalReview(), planned)).address);
   await openTab(start, "plan");

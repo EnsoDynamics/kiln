@@ -125,8 +125,16 @@ describe("the person's saved settings", () => {
 
   it("name a repository Kiln can't use in the questions that let Kiln merge, without a branch (AC-SETTINGS-04)", async () => {
     const { first } = await opened();
-    first.setNamedRows([], ["Kiln can’t set up acme/admin."], ["acme/admin"]);
+    first.setNamedRows([], ["Kiln can’t set up acme/admin."], [{ name: "acme/admin", problem: "Kiln can’t set up acme/admin." }]);
     expect(first.mergeBranches().map(one => [one.label, one.target?.baseBranch])).toEqual([["acme-shop", "develop"], ["acme/admin", undefined]]);
+    // A Yes names those Kiln can read, and none when it can read none (Kiln Start the Build Repositories AC-MERGE-02).
+    expect(await first.changeSettings({ autoMerge: true, autoMergeTargets: first.mergeBranches().flatMap(one => one.target ?? []) })).toEqual({ ok: true });
+    // Each row gives its own reason, though one name is part of another (Kiln Start the Build Repositories AC-SAME-01).
+    first.setNamedRows([], ["Several problems."], [{ name: "acme/api-gateway", problem: "acme/api-gateway is archived." }, { name: "acme/api", problem: "acme/api has no folder here." }]);
+    expect(buildSnapshot(first).repositories.slice(1).map(row => row.needs!.map(need => "text" in need && need.text))).toEqual([["acme/api-gateway is archived."], ["acme/api has no folder here."]]);
+    first.record.repository.github = "acme-shop";
+    expect(first.mergeBranches().every(one => !one.target)).toBe(true);
+    expect(await first.changeSettings({ autoMerge: true, autoMergeTargets: [] })).toEqual({ ok: true });
   });
 
   it("name both of two repositories with one short name, and a base branch that couldn't be read once its origin answers (AC-SETTINGS-04)", async () => {
@@ -134,7 +142,7 @@ describe("the person's saved settings", () => {
     const checkout = createRepository(h.sandbox, "globex-api");
     const origin = join(h.sandbox.root, "globex-api.git");
     git(h.sandbox, checkout, "remote", "add", "origin", origin);
-    const inner = first as unknown as { readNamedNotSetUp(rows: unknown[], unusable: string[]): Promise<void> };
+    const inner = first as unknown as { readNamedNotSetUp(rows: unknown[], unusable: unknown[]): Promise<void> };
     const timers = vi.spyOn(globalThis, "setTimeout");
     const askAgain = () => timers.mock.calls.filter(([, after]) => after === 30_000).map(([then]) => then as () => void);
     first.record.startedAt = first.record.setupCompletedAt = new Date().toISOString();

@@ -881,7 +881,7 @@ describe("ordered dispatch through Start", () => {
     expect(h.claudeCalls()).toHaveLength(1);
   });
 
-  it("uses the same dated, account-bound Cursor limit in the forecast and dispatch", async () => {
+  it("uses the same dated, account-bound Grok Build limit in the forecast and dispatch", async () => {
     const h = await fixture([], new SetClaude(weekly(20)), { withCodex: true });
     const bin = join(h.sandbox.root, "bin");
     Object.assign(h.tools, { cursor: installCursorPicker(bin) });
@@ -900,11 +900,11 @@ describe("ordered dispatch through Start", () => {
     const snapshot = buildSnapshot(h.engine);
     const route = snapshot.agents.find(a => a.agentId === "cursor")?.spendingRoutes?.find(r => r.activity === "Phase 1");
     expect(route?.meter, route?.billing.next?.readinessError ?? h.engine.modelsProblem)
-      .toMatchObject({ label: "Cursor models", percent: 97, observedAt: expect.any(String) });
-    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, choice: { agentId: "codex" }, limit: { label: "Cursor models", percent: 97 } });
+      .toMatchObject({ label: "Grok Build models", percent: 97, observedAt: expect.any(String) });
+    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, choice: { agentId: "codex" }, limit: { label: "Grok Build models", percent: 97 } });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
-    expect(h.engine.latestSession("1")).toMatchObject({ agentId: "codex", launch: { attemptedSlots: [1], fallback: { slot: 1, limit: { agentId: "cursor", label: "Cursor models", percent: 97 } } } });
+    expect(h.engine.latestSession("1")).toMatchObject({ agentId: "codex", launch: { attemptedSlots: [1], fallback: { slot: 1, limit: { agentId: "cursor", label: "Grok Build models", percent: 97 } } } });
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
   });
 
@@ -1096,7 +1096,7 @@ describe("ordered dispatch through Start", () => {
     expect(starts.map(start => start.ok).sort()).toEqual([false, true]);
     await h.engine.settled();
     const session = h.engine.latestSession("1")!;
-    expect(session.launch).toMatchObject({ decisionId: expect.any(String), attemptedSlots: [2], fallback: { slot: 2, skipped: [expect.stringContaining("Cursor")] } });
+    expect(session.launch).toMatchObject({ decisionId: expect.any(String), attemptedSlots: [2], fallback: { slot: 2, skipped: [expect.stringContaining("Grok Build")] } });
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
     expect(h.engine.record.phases["1"]!.sessionIds).toEqual([session.sessionId]);
     // AC-ROUTE-04: terminal inspection (`kiln status --json`) names the agent, model, position and why Fallback 1 gave way, before and after a restart.
@@ -1286,7 +1286,7 @@ describe("exhausting the configured fallbacks (AC-ROUTE-02)", () => {
 // The controlled `agent usage --json` reads Cursor's limit for its own models at 97% unless the test changes it; anything
 // Kiln can't tie to this account and the last five minutes is unknown, which keeps the first choice.
 // Cursor execution qualifies only on macOS, so elsewhere every Cursor route is skipped.
-describe.skipIf(process.platform !== "darwin")("the Cursor limit reading behind a threshold decision", () => {
+describe.skipIf(process.platform !== "darwin")("the Grok Build limit reading behind a threshold decision", () => {
   const FIRST = { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } };
   const REPORT = (percent: number, changes: Record<string, unknown> = {}) => JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: percent, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null, ...changes });
   afterEach(() => { vi.useRealTimers(); });
@@ -1326,7 +1326,7 @@ describe.skipIf(process.platform !== "darwin")("the Cursor limit reading behind 
     ["names a partial failure", {}, REPORT(99, { partialFailure: { reason: "billing unavailable" } })],
     ["gives no percent", {}, REPORT(99, { usedPercent: null })],
     ["can't be read", { KILN_CURSOR_USAGE_FAILS: "1" }, undefined],
-  ] as const)("treats usage as unknown and keeps the Cursor first choice when the usage report %s", async (_, env, panel) => {
+  ] as const)("treats usage as unknown and keeps the Grok Build first choice when the usage report %s", async (_, env, panel) => {
     const { h, spec } = await cursorFirst({ ...env }, panel);
     expect(phaseRoute(h)?.meter).toBeUndefined();
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
@@ -1338,11 +1338,11 @@ describe.skipIf(process.platform !== "darwin")("the Cursor limit reading behind 
   it("reads an explicit 0% as a known reading, never as unknown", async () => {
     const { h, spec } = await cursorFirst({}, REPORT(0));
     const meter = phaseRoute(h)?.meter;
-    expect(meter).toMatchObject({ label: "Cursor models", percent: 0, observedAt: expect.any(String) });
-    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Cursor models", percent: 0 }, observed_at: meter!.observedAt, reason: null });
+    expect(meter).toMatchObject({ label: "Grok Build models", percent: 0, observedAt: expect.any(String) });
+    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Grok Build models", percent: 0 }, observed_at: meter!.observedAt, reason: null });
     expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 0 });
     const reading = h.engine.accountReadings().find(one => one.agentId === "cursor")!;
-    expect(reading.limits).toEqual([expect.objectContaining({ label: "Cursor models", percent: 0 })]);
+    expect(reading.limits).toEqual([expect.objectContaining({ label: "Grok Build models", percent: 0 })]);
     expect(reading.limits[0]!.state).not.toBe("unknown");
     expect(await decide(h)).toMatchObject({ choice: { agentId: "cursor" } });
   });
@@ -1360,16 +1360,16 @@ describe.skipIf(process.platform !== "darwin")("the Cursor limit reading behind 
     // The 97% isn't shown as current: the limit reads Unknown, with when the attempt failed and when the last good reading was.
     const reading = h.engine.accountReadings().find(one => one.agentId === "cursor")!;
     expect(reading).toMatchObject({ status: "failed", failed: { at: reading.readAt, lastGoodAt: expect.any(String) }, plan: "Pro",
-      limits: [{ label: "Cursor models", state: "unknown" }] });
+      limits: [{ label: "Grok Build models", state: "unknown" }] });
     expect(reading.limits.some(limit => limit.percent !== undefined)).toBe(false);
   });
 
   it("shows a known reading with its time, stops using it once it is older than the schedule's interval plus two minutes, and decides on a fresh one at launch", async () => {
     const { h, panelFile, spec } = await cursorFirst({}, REPORT(97));
     const meter = phaseRoute(h)?.meter;
-    expect(meter).toMatchObject({ label: "Cursor models", percent: 97, observedAt: expect.any(String) });
-    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Cursor models", percent: 97 }, observed_at: meter!.observedAt, reason: null });
-    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, limit: { label: "Cursor models", percent: 97 } });
+    expect(meter).toMatchObject({ label: "Grok Build models", percent: 97, observedAt: expect.any(String) });
+    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Grok Build models", percent: 97 }, observed_at: meter!.observedAt, reason: null });
+    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, limit: { label: "Grok Build models", percent: 97 } });
     expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
     vi.useFakeTimers({ toFake: ["Date"] });
     // A reading is still current a minute past the five-minute interval.
@@ -1387,7 +1387,7 @@ describe.skipIf(process.platform !== "darwin")("the Cursor limit reading behind 
     expect(phaseRoute(h)?.meter).toMatchObject({ percent: 10 });
     // Back at 97%, the launch reads that and turns to the fallback (whose own launch checks fail outside a run here).
     writeFileSync(panelFile, REPORT(97));
-    expect(await decide(h)).toMatchObject({ launch: { fallback: { limit: { agentId: "cursor", label: "Cursor models", percent: 97 }, threshold: 95 } } });
+    expect(await decide(h)).toMatchObject({ launch: { fallback: { limit: { agentId: "cursor", label: "Grok Build models", percent: 97 }, threshold: 95 } } });
   });
 });
 
@@ -1396,7 +1396,7 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
   const decide = (h: Harness, key: string) => (h.engine as unknown as { decideLaunch(key: string, endsWait: boolean): Promise<Decided> }).decideLaunch(key, false);
 
   // Cursor execution qualifies only on macOS, so elsewhere the Cursor fallback is skipped as not ready before its threshold is read.
-  it.skipIf(process.platform !== "darwin")("keeps a first choice on Claude Code at 90% under its 95, and skips a fallback on Cursor CLI at 82% under its 80, in the preview and the launch", async () => {
+  it.skipIf(process.platform !== "darwin")("keeps a first choice on Claude Code at 90% under its 95, and skips a fallback on Grok Build at 82% under its 80, in the preview and the launch", async () => {
     const claude = new SetClaude(weekly(90));
     const h = await fixture([landingSession("src/three.txt")], claude, { withCodex: true });
     const bin = join(h.sandbox.root, "bin");
@@ -1424,7 +1424,7 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
     // Claude Code at 90% keeps the activity: no forecast, the first choice used, and the launch on it with no fallback.
     expect(h.engine.headsUp()).toBeUndefined();
     expect(row(h.engine, "1").model?.choices?.[0]).toMatchObject({ slot: 0, standing: "used" });
-    expect(row(h.engine, "1").model?.choices?.[1]).toMatchObject({ slot: 1, standing: "skipped", why: "Cursor CLI's Cursor models read 82%, at or above the 80% threshold." });
+    expect(row(h.engine, "1").model?.choices?.[1]).toMatchObject({ slot: 1, standing: "skipped", why: "Grok Build's Grok Build models read 82%, at or above the 80% threshold." });
     const kept = await decide(h, "1");
     expect(kept.choice.agentId).toBe("claude_code");
     expect(kept.launch.fallback).toBeUndefined();
@@ -1433,12 +1433,12 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
     claude.reading = weekly(97);
     await claude.refreshAccount();
     expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 2, choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 97 }, threshold: 95,
-      skipped: [expect.stringContaining("Cursor CLI's Cursor models read 82%, at or above the 80% threshold.")] });
+      skipped: [expect.stringContaining("Grok Build's Grok Build models read 82%, at or above the 80% threshold.")] });
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => h.engine.startedSessionOf("1") !== undefined || h.engine.stoppedPhaseKey() !== undefined);
     const session = h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!;
     expect(session).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, slot: 2, limit: { agentId: "claude_code", percent: 97 }, threshold: 95,
-      skipped: [expect.stringMatching(/^Fallback 1 \(.*\): Cursor CLI's Cursor models read 82%, at or above the 80% threshold\.$/)] } } });
+      skipped: [expect.stringMatching(/^Fallback 1 \(.*\): Grok Build's Grok Build models read 82%, at or above the 80% threshold\.$/)] } } });
   });
 
   it("records the threshold of the agent whose limit opened the list, and every line that names it says that one", async () => {

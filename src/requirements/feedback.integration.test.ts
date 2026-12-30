@@ -550,7 +550,7 @@ it.skipIf(process.platform !== "darwin")("delivers a short message live to the r
   expect(h.claudeCalls()).toHaveLength(3);
 });
 
-it.skipIf(process.platform !== "darwin")("leaves feedback waiting when the running stage's billing turned into a separate route, and delivers it when only an account reading failed (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04)", async () => {
+it.skipIf(process.platform !== "darwin")("leaves feedback waiting when the running stage's billing turned into a separate route, and delivers it when only an account reading failed (Kiln Grok Build and Ordered Fallbacks AC-SPEND-04)", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-feedback-billing-"));
   onTestFinished(() => rmSync(signals, { recursive: true, force: true }));
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
@@ -1397,7 +1397,7 @@ it("keeps the choice of what comes next for feedback sent while the final review
   expect([holds().filter(one => one.includes("on origin has commits")), view().requirements!.build!.checksFailed]).toEqual([[], undefined]);
 
   // Repositories the plan named that aren't set up yet stay named while a check finds the plan unreadable (AC-SETTINGS-04).
-  const inner = h.engine as unknown as { readNamedNotSetUp(rows: unknown[], unusable: string[]): Promise<void> };
+  const inner = h.engine as unknown as { readNamedNotSetUp(rows: unknown[], unusable: unknown[]): Promise<void> };
   await inner.readNamedNotSetUp([{ shortName: "billing", addressPath: "acme/billing", name: "acme/billing" }], []);
   const branches = () => h.engine.mergeBranches().map(one => one.label);
   const namedBefore = branches();

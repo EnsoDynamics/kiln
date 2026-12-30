@@ -47,7 +47,7 @@ const MODEL_RECORD_MS = 10_000;
 /** After a Pause now refusal, how long the model has to end its turn before the terminal is closed. */
 const HELD_TURN_GRACE_MS = 45_000;
 /** What a hook is refused with once the attempt is ending. */
-const ADMISSION_CLOSED = "Cursor admission closed.";
+const ADMISSION_CLOSED = "Grok Build admission closed.";
 /** What Cursor CLI prints when it refuses a launch over the model or the account, rather than failing. */
 const REFUSED_AT_START = /access denied|not (?:available|authorized)|permission denied|authentication (?:required|failed)|cannot use this model|model .*(?:unavailable|denied|unknown)/i;
 /** Cursor's shell tool, its delegate tool and its question tools, as the hooks name them. */
@@ -138,11 +138,11 @@ export function cursorEditorReady(screen: string): boolean {
 export async function requireNoCursorTerminal(chatId: string, cwd: string): Promise<void> {
   // The full command line: macOS shortens `comm` to sixteen characters of the executable's path.
   const inventory = await runHelper("/bin/ps", ["-ww", "-axo", "uid=,command="], { cwd, timeoutMs: 5000 });
-  if (inventory.exitCode !== 0 || inventory.failure) throw new OwnershipError("ownership_unknown", "Cannot check whether another terminal owns this Cursor conversation.");
+  if (inventory.exitCode !== 0 || inventory.failure) throw new OwnershipError("ownership_unknown", "Cannot check whether another terminal owns this Grok Build conversation.");
   if (inventory.stdout.split("\n").some(line => {
     const match = /^\s*(\d+)\s+(.+)$/.exec(line);
     return match && Number(match[1]) === process.getuid?.() && cursorOwns(match[2]!, chatId);
-  })) throw new OwnershipError("terminal_in_use", "Exit Cursor, then press Resume. Another terminal has this conversation open.");
+  })) throw new OwnershipError("terminal_in_use", "Exit Grok Build, then press Resume. Another terminal has this conversation open.");
 }
 
 /**
@@ -171,7 +171,7 @@ class CursorQuestion extends Error {
   readonly asked: string;
   constructor(input?: Record<string, unknown>) {
     const asked = questionAsked(input);
-    super("Cursor needs an answer. " + (asked ? asked + " " : "") + "Resume the saved conversation with your answer.");
+    super("Grok Build needs an answer. " + (asked ? asked + " " : "") + "Resume the saved conversation with your answer.");
     this.asked = asked;
   }
 }
@@ -235,28 +235,28 @@ export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, s
     const receipt = readJson<{ chat: string; id: string; tool: string }>(join(directory, facts.attemptId, "completed-tools", name + ".json"));
     if (receipt && chats.has(receipt.chat) && receipt.id === id && receipt.tool === tool) delete facts.outstanding[id];
   }
-  if (Object.keys(facts.outstanding).length) return "Cursor still has unaccounted tool or delegate operations. Inspect the retained conversation.";
+  if (Object.keys(facts.outstanding).length) return "Grok Build still has unaccounted tool or delegate operations. Inspect the retained conversation.";
   const cursor = record.cursor;
   let path: string | undefined;
-  try { path = cursor?.transcript ?? (cursor?.chatId ? cursorTranscriptPath(home, cursor.chatId) : undefined); } catch { return "Cursor's saved conversation cannot be found. Inspect the retained conversation."; }
-  if (facts.delegateChats?.length && !path) return "Cursor's delegated work has no transcript.";
+  try { path = cursor?.transcript ?? (cursor?.chatId ? cursorTranscriptPath(home, cursor.chatId) : undefined); } catch { return "Grok Build's saved conversation cannot be found. Inspect the retained conversation."; }
+  if (facts.delegateChats?.length && !path) return "Grok Build's delegated work has no transcript.";
   try {
     if (facts.inputAttemptedAt) {
       const control = record.runs.find(run => run.cursor?.attemptId === facts.attemptId)?.control;
       const turn = path && recordedCursorTurn(path, facts, control);
-      if (!turn || turn.subsequentTurn) return "Cannot account for the last input in the saved Cursor conversation. Inspect its transcript before continuing.";
+      if (!turn || turn.subsequentTurn) return "Cannot account for the last input in the saved Grok Build conversation. Inspect its transcript before continuing.";
       cursor!.transcript = path!;
     }
     if (!path) return;
     const children = join(dirname(path), "subagents");
     const saved = existsSync(children) ? readdirSync(children).filter(f => f.endsWith(".jsonl")) : [];
-    if (facts.delegateChats?.some(chat => !saved.includes(chat + ".jsonl"))) return "A Cursor delegate's conversation was not saved with this chat. Inspect the retained conversation.";
+    if (facts.delegateChats?.some(chat => !saved.includes(chat + ".jsonl"))) return "A Grok Build delegate's conversation was not saved with this chat. Inspect the retained conversation.";
     const earlier = interruptedDelegates(record);
     // A delegate is finished by its saved end row or by the end Cursor reported for it.
     const unended = saved.filter(f => !facts.previousDelegates?.includes(f) && !earlier.has(f) && !facts.delegateEnds?.includes(f.slice(0, -".jsonl".length)) && lastRow(join(children, f))?.type !== "turn_ended");
-    if (unended.length && !cutOff) return "Cursor's delegate transcripts have not all reached a terminal state.";
+    if (unended.length && !cutOff) return "Grok Build's delegate transcripts have not all reached a terminal state.";
     if (unended.length) facts.interruptedDelegates = unended;
-  } catch { return "Cursor's delegate transcripts cannot be read. Inspect the retained conversation."; }
+  } catch { return "Grok Build's delegate transcripts cannot be read. Inspect the retained conversation."; }
 }
 
 /**
@@ -327,7 +327,7 @@ async function hookBody(request: IncomingMessage) {
   let bytes = 0;
   for await (const chunk of request) {
     bytes += chunk.length;
-    if (bytes > 4 * 1024 * 1024) throw new Error("Cursor hook exceeded the supported size.");
+    if (bytes > 4 * 1024 * 1024) throw new Error("Grok Build hook exceeded the supported size.");
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as CursorHook;
@@ -341,11 +341,11 @@ export async function runCursorSession(o: Options): Promise<void> {
   const cursor = session.cursor;
   const parent = cursorParent(cursor?.launchSpec);
   const tmux = findExecutable("tmux", o.env);
-  if (!parent || !cursor || !tmux) throw new LaunchRefused(parent ? "session" : "selection", parent ? "Install tmux to run Cursor sessions." : CURSOR_PARENT_UNQUALIFIED);
+  if (!parent || !cursor || !tmux) throw new LaunchRefused(parent ? "session" : "selection", parent ? "Install tmux to run Grok Build sessions." : CURSOR_PARENT_UNQUALIFIED);
   const resume = o.cause !== "launch";
-  if (resume && (!cursor.chatId || !uuid.test(cursor.chatId))) throw new LaunchRefused("reopen", "The saved Cursor chat ID is unavailable.");
+  if (resume && (!cursor.chatId || !uuid.test(cursor.chatId))) throw new LaunchRefused("reopen", "The saved Grok Build chat ID is unavailable.");
   // A launch refused before its attempt was set up left a run with no Cursor facts, and nothing to settle.
-  if (resume && session.runs.findLast(run => run.cursor)?.cursor?.settled !== true) throw new LaunchRefused("reopen", "The previous Cursor attempt has not settled.");
+  if (resume && session.runs.findLast(run => run.cursor)?.cursor?.settled !== true) throw new LaunchRefused("reopen", "The previous Grok Build attempt has not settled.");
   const controls = o.launchControls ?? LAUNCH_CONTROLS;
   const home = cursorHome(o.env);
   const dir = sessionFiles(o.stateDirectory, session).directory;
@@ -389,7 +389,7 @@ export async function runCursorSession(o: Options): Promise<void> {
   const terminal = (args: string[]) => runHelper(tmux, ["-L", name, "-f", terminalConfig, ...args], { cwd: o.cwd, env: environment, timeoutMs: 5000 });
   const cmd = async (args: string[]) => {
     const res = await terminal(args);
-    if (res.exitCode !== 0) throw new Error("Cursor terminal: " + (res.failure ?? clean(res.stderr)).slice(0, 500));
+    if (res.exitCode !== 0) throw new Error("Grok Build terminal: " + (res.failure ?? clean(res.stderr)).slice(0, 500));
     return res.stdout.trimEnd();
   };
   // Short, private directory for the Unix socket (macOS has a 104-byte limit).
@@ -477,7 +477,7 @@ export async function runCursorSession(o: Options): Promise<void> {
    */
   const confirmModel = (required: boolean): boolean => {
     const asked = askedCursorModel(home, chat);
-    if (!asked) { if (required) throw new LaunchFailed("Cursor did not confirm the saved model before its prompt. Press Refresh in the Accounts card and review the selection."); return false; }
+    if (!asked) { if (required) throw new LaunchFailed("Grok Build did not confirm the saved model before its prompt. Press Refresh in the Accounts card and review the selection."); return false; }
     checkAskedCursorModel(parent.selected, asked);
     modelConfirmed = true; facts.confirmedModel = asked.text;
     return true;
@@ -506,29 +506,29 @@ export async function runCursorSession(o: Options): Promise<void> {
       return {};
     }
     if (ending || interrupted || o.stopping()) throw new Error(ADMISSION_CLOSED);
-    if (!known) throw new Error("Cursor event did not match its saved conversation.");
+    if (!known) throw new Error("Grok Build event did not match its saved conversation.");
     if (name === "SessionStart") {
       opened = true; started();
-      if (delegate || ready || event.source !== (resume ? "load" : "new")) throw new Error("Cursor opened a different or duplicate conversation.");
+      if (delegate || ready || event.source !== (resume ? "load" : "new")) throw new Error("Grok Build opened a different or duplicate conversation.");
       // The CLI reports the folder it works in; every other assigned root is given in its arguments.
-      if (event.workspaceRoot && realpathSync(event.workspaceRoot) !== realpathSync(o.cwd)) throw new Error("Cursor reported a different workspace. Inspect the assigned worktrees.");
+      if (event.workspaceRoot && realpathSync(event.workspaceRoot) !== realpathSync(o.cwd)) throw new Error("Grok Build reported a different workspace. Inspect the assigned worktrees.");
       // The CLI records the model only when it starts a conversation: a resume finds the first launch's record.
       if (!resume) confirmModel(false);
       ready = true; openGate(); save(); return {};
     }
-    if (!ready) throw new Error("Cursor event arrived before its conversation opened.");
+    if (!ready) throw new Error("Grok Build event arrived before its conversation opened.");
     if (name === "Notification") {
       // The screen shows the prompt; the terminal loop answers a deletion it may answer, or stops for a person.
       return {};
     }
-    if (name === "PermissionDenied") throw new Error("Cursor's permission settings refused " + clean(event.tool_name ?? "an operation") + ". Inspect and resume the saved conversation.");
+    if (name === "PermissionDenied") throw new Error("Grok Build's permission settings refused " + clean(event.tool_name ?? "an operation") + ". Inspect and resume the saved conversation.");
     if (name === "UserPromptSubmit") {
       // A delegate's own prompt is Cursor's, sent by the parent's delegate tool.
       if (delegate) return {};
       // The launch prompt first; after it, each submission must be a written instruction, whole.
       const instruction = facts.generation ? attempted().find(input => !input.generation && wires.get(input.id) === event.prompt) : undefined;
       if (!event.promptId || facts.generations?.includes(event.promptId) || (facts.generation ? !instruction : !armed || event.prompt !== o.prompt)) {
-        throw new Error("Cursor changed the submitted prompt or attempted a second submission.");
+        throw new Error("Grok Build changed the submitted prompt or attempted a second submission.");
       }
       // The launch prompt's billing is checked here; Kiln checks it before writing each instruction.
       if (!instruction) o.checkSpending();
@@ -537,7 +537,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       save(); return {};
     }
     if (name === "SubagentStart") {
-      if (delegate || !event.subagentId || !facts.generation || ends.has(facts.generation)) throw new Error("Cursor started a delegate outside the admitted generation.");
+      if (delegate || !event.subagentId || !facts.generation || ends.has(facts.generation)) throw new Error("Grok Build started a delegate outside the admitted generation.");
       delegates.set(event.subagentId, event.promptId ?? facts.generation);
       if (!(facts.delegateChats ??= []).includes(event.subagentId)) facts.delegateChats.push(event.subagentId);
       save(); return {};
@@ -546,7 +546,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       let generation = event.promptId ?? facts.generation;
       // A turn Cursor woke for finished background work carries a prompt ID of its own.
       if (generation && !facts.generations?.includes(generation) && awaiting) generation = awaiting;
-      if (!generation || !facts.generations?.includes(generation)) throw new Error("Cursor ended a turn Kiln did not admit.");
+      if (!generation || !facts.generations?.includes(generation)) throw new Error("Grok Build ended a turn Kiln did not admit.");
       if (name === "Stop" && event.backgroundTasks?.length) { awaiting = generation; return {}; }
       if (awaiting === generation) awaiting = undefined;
       // A refusal's explanation rides only on the last assistant message.
@@ -559,7 +559,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     }
     // A delegate's tools belong to the parent generation that started it: they are admitted, held and refused with it.
     const generation = delegate ? delegates.get(event.session_id)! : facts.generation;
-    if (!generation || !delegate && ends.has(generation)) throw new Error("Cursor event did not match the admitted generation.");
+    if (!generation || !delegate && ends.has(generation)) throw new Error("Grok Build event did not match the admitted generation.");
     if (!delegate && event.transcript_path && basename(event.transcript_path) === chat + ".jsonl" && basename(dirname(event.transcript_path)) === chat) cursor.transcript = event.transcript_path;
     // Cursor saves a step's row only when the step completes. A tool from the instruction's own
     // generation shows it at work sooner, which with its saved row confirms the delivery.
@@ -570,7 +570,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       session.firstResponseAt ??= now();
       run.control!.delivered = true;
       const id = event.tool_use_id, tool = event.tool_name;
-      if (!id || !tool || Object.hasOwn(facts.outstanding, id) && facts.outstanding[id] !== tool) throw new Error("Unidentified Cursor tool operation.");
+      if (!id || !tool || Object.hasOwn(facts.outstanding, id) && facts.outstanding[id] !== tool) throw new Error("Unidentified Grok Build tool operation.");
       if (Object.hasOwn(facts.outstanding, id)) {
         // Cursor can ask again for the same call after its own review of it. It is the admitted
         // operation, not a new one: allowed while admission holds, refused, and accounted for as
@@ -627,7 +627,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     }
     if (name === "PostToolUse" || name === "PostToolUseFailure") {
       if (event.tool_use_id && refused.has(event.tool_use_id)) return {};
-      if (!event.tool_use_id || facts.outstanding[event.tool_use_id] !== event.tool_name) throw new Error("Cursor returned an unaccounted tool result.");
+      if (!event.tool_use_id || facts.outstanding[event.tool_use_id] !== event.tool_name) throw new Error("Grok Build returned an unaccounted tool result.");
       const id = event.tool_use_id;
       delete facts.outstanding[id];
       deletions.delete(id);
@@ -649,7 +649,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       }
       const under = delegateActions.get(id);
       delegateActions.delete(id);
-      if (name === "PostToolUseFailure") o.output(delegate ? "subagent" : "stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000), delegate ? under === undefined ? {} : { actionId: under } : { actionId: id });
+      if (name === "PostToolUseFailure") o.output(delegate ? "subagent" : "stderr", clean(event.error ?? "Grok Build reported a failed " + event.tool_name + " operation.").slice(0, 2000), delegate ? under === undefined ? {} : { actionId: under } : { actionId: id });
       else if (!delegate) o.output("out", command?.output ?? "", { actionId: id });
       save();
       // The notice names no instruction: its text reaches the model once, as the person's message.
@@ -662,7 +662,7 @@ export async function runCursorSession(o: Options): Promise<void> {
   const server = createServer(async (req, res) => {
     try {
       const event = await hookBody(req);
-      if (req.method !== "POST" || req.url !== "/" + event.hook_event_name || !hooks.includes(event.hook_event_name)) throw new Error("Unrecognized Cursor hook.");
+      if (req.method !== "POST" || req.url !== "/" + event.hook_event_name || !hooks.includes(event.hook_event_name)) throw new Error("Unrecognized Grok Build hook.");
       const answer = events.then(() => processEvent(event));
       events = answer.catch(() => undefined);
       res.end(JSON.stringify(await answer));
@@ -772,15 +772,15 @@ export async function runCursorSession(o: Options): Promise<void> {
     const group = (event: string) => [{ hooks: [{ type: "command", command: [process.execPath, helper, sock, event, completedTools].map(quote).join(" "), timeout: 5, ...(event === "PreToolUse" || event === "UserPromptSubmit" ? { failClosed: true } : {}) }] }];
     writeFileSync(pluginHooks, JSON.stringify({ hooks: Object.fromEntries(hooks.map(event => [event, group(event)])) }));
     if (resume) {
-      if (!cursor.transcript || basename(cursor.transcript) !== chat + ".jsonl") throw new LaunchRefused("reopen", "Cannot find the saved Cursor transcript for this conversation.");
+      if (!cursor.transcript || basename(cursor.transcript) !== chat + ".jsonl") throw new LaunchRefused("reopen", "Cannot find the saved Grok Build transcript for this conversation.");
       prior = cursorHistory(cursor.transcript);
       facts.priorMessages = prior.length;
       facts.priorDigest = cursorHistoryDigest(prior);
-      if (!prior.length) throw new LaunchRefused("reopen", "The saved Cursor conversation has no readable history.");
+      if (!prior.length) throw new LaunchRefused("reopen", "The saved Grok Build conversation has no readable history.");
       const children = join(dirname(cursor.transcript), "subagents");
       facts.previousDelegates = existsSync(children) ? readdirSync(children).filter(f => f.endsWith(".jsonl")) : [];
       const cutOff = interruptedDelegates(session);
-      if (facts.previousDelegates.some(file => !cutOff.has(file) && lastRow(join(children, file))?.type !== "turn_ended")) throw new LaunchRefused("reopen", "A previous Cursor delegate has not settled.");
+      if (facts.previousDelegates.some(file => !cutOff.has(file) && lastRow(join(children, file))?.type !== "turn_ended")) throw new LaunchRefused("reopen", "A previous Grok Build delegate has not settled.");
       o.checkSpending();
       armed = true;
       facts.inputAttemptedAt = now(); run.handoff = "send_intent";
@@ -791,7 +791,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     if (!resume) for (const root of added) {
       const trusted = await runHelper(o.executable, ["--trust", "--cwd", root, "status", "--format", "json"], { cwd: root, env: environment, timeoutMs: 20_000 });
       if (trusted.exitCode === 0) continue;
-      const untrusted = "Cursor CLI could not trust " + root + ", a folder this session works in. Open Cursor CLI there once with agent --trust, then press Resume.";
+      const untrusted = "Grok Build could not trust " + root + ", a folder this session works in. Open Grok Build there once with agent --trust, then press Resume.";
       // Only what Cursor CLI says itself is a refusal; one that crashed or never answered may answer the next time.
       throw !trusted.failure && REFUSED_AT_START.test(trusted.stderr + trusted.stdout) ? new LaunchRefused("access", untrusted) : new LaunchFailed(untrusted);
     }
@@ -824,7 +824,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       const said = await startupError();
       return REFUSED_AT_START.test(said) ? new LaunchRefused("access", said) : new Error(said || seen);
     };
-    try { run.processStartTime = await launchedIdentity(run.pid, "Cursor CLI", controls); }
+    try { run.processStartTime = await launchedIdentity(run.pid, "Grok Build", controls); }
     catch (error) { const failure = await startupFailure((error as Error).message); throw failure instanceof LaunchRefused ? failure : error; }
     save();
     o.onSpawned({
@@ -865,7 +865,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         if (refusal) run.limitRefusal = refusal;
         // The error Cursor's provider answered with is the turn's own end.
         if (end.status === "error" && end.detail) run.result = { subtype: "error_during_execution", isError: true, text: end.detail };
-        throw new Error("Cursor ended the turn: " + reason);
+        throw new Error("Grok Build ended the turn: " + reason);
       }
       // The saved conversation can trail the Stop hook: the hook's copy of the final message stands in when the saved one isn't it.
       turn = readTurn() ?? turn;
@@ -888,13 +888,13 @@ export async function runCursorSession(o: Options): Promise<void> {
       const refused = lines.findIndex(line => line.includes("Session creation failed:"));
       if (refused >= 0) {
         const said = [lines[refused]!, ...lines.slice(refused + 1).filter((line, i, rest) => rest.slice(0, i + 1).every(l => /^\s+[^\s╭│╰]/u.test(l)))].map(line => line.trim()).join(" ");
-        throw new LaunchRefused("session", "Cursor CLI could not open the conversation: " + said.slice(said.indexOf("Session creation failed:") + "Session creation failed:".length).trim().slice(0, 600));
+        throw new LaunchRefused("session", "Grok Build could not open the conversation: " + said.slice(said.indexOf("Session creation failed:") + "Session creation failed:".length).trim().slice(0, 600));
       }
       const unresolved = !opened && (footer === parent.args[1] || !!footer?.startsWith(parent.args[1]! + " "));
       if (!opened && (Date.now() >= openBy || Date.now() >= unresolvedBy && unresolved)) {
         // The session's output keeps what the screen showed instead of an open conversation.
-        o.output("stderr", "Cursor CLI's screen: " + clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-8).join(" | ").slice(0, 1500));
-        const seen = "Cursor CLI did not open the conversation" + (footer ? ", and shows the model as " + footer.slice(0, 200) : "") + ". The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.";
+        o.output("stderr", "Grok Build's screen: " + clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-8).join(" | ").slice(0, 1500));
+        const seen = "Grok Build did not open the conversation" + (footer ? ", and shows the model as " + footer.slice(0, 200) : "") + ". The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.";
         // The requested string left in the footer is the CLI failing to resolve the model.
         throw unresolved ? new LaunchRefused("selection", await startupError() || seen) : await startupFailure(seen);
       }
@@ -908,12 +908,12 @@ export async function runCursorSession(o: Options): Promise<void> {
         armed = true;
         facts.inputAttemptedAt = now(); run.handoff = "send_intent"; save();
         // The same submission as an instruction's. A paste the terminal refused wrote nothing, so the attempt has not started.
-        if (await submitPaste(terminal, () => false) === "unpasted") { delete facts.inputAttemptedAt; armed = false; save(); throw new Error("Cursor's terminal did not take the prompt, so nothing was sent. Start the session again."); }
+        if (await submitPaste(terminal, () => false) === "unpasted") { delete facts.inputAttemptedAt; armed = false; save(); throw new Error("Grok Build's terminal did not take the prompt, so nothing was sent. Start the session again."); }
         sent = true; submittedBy = Date.now() + controls.submitMs;
       } else if (!sent && Date.now() >= until) {
         // Nothing was sent. The screen's last lines say what Cursor showed instead of its editor.
         const shown = clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-3).join(" · ").slice(0, 300);
-        throw await startupFailure("Cursor did not open the expected conversation, model and prompt editor." + (shown ? " Its screen showed: " + shown : ""));
+        throw await startupFailure("Grok Build did not open the expected conversation, model and prompt editor." + (shown ? " Its screen showed: " + shown : ""));
       }
       if (sent) {
         if (!cursor.transcript) {
@@ -930,7 +930,7 @@ export async function runCursorSession(o: Options): Promise<void> {
           if (turn.blocks.length && !run.control!.delivered) { session.firstResponseAt ??= now(); run.control!.delivered = true; save(); }
           await observeInputs(turn);
         }
-        if (!run.control!.submitted && Date.now() >= submittedBy) throw new Error(await startupError() || "Cursor did not confirm receipt of the prompt. Inspect the saved conversation before retrying.");
+        if (!run.control!.submitted && Date.now() >= submittedBy) throw new Error(await startupError() || "Grok Build did not confirm receipt of the prompt. Inspect the saved conversation before retrying.");
       }
       // The newest generation's Stop hook ends the turn; a written instruction still queued starts the next.
       const current = facts.generation;
@@ -951,12 +951,12 @@ export async function runCursorSession(o: Options): Promise<void> {
       } else if (ended && await seal(false, settledOn)) finishTurn(end);
       if (facts.terminal) break;
       if (gone || await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
-        throw await startupFailure("Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
+        throw await startupFailure("Grok Build exited before reporting a terminal result. Inspect the saved conversation before resuming.");
       }
       const shown = stripVTControlCharacters(screen);
       if (sent && /›\s+Allow Delete /.test(shown) && await confirmDelete(shown)) { await delay(180); continue; }
       promptShownAt = sent && CONFIRMATION.test(shown) ? promptShownAt ?? Date.now() : undefined;
-      if (promptShownAt !== undefined && Date.now() - promptShownAt >= PERMISSION_SHOW_MS) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
+      if (promptShownAt !== undefined && Date.now() - promptShownAt >= PERMISSION_SHOW_MS) throw new Error("Grok Build is waiting for tool permission. Inspect and resume the saved conversation.");
       await delay(180);
     }
     if (interrupted || o.stopping()) { run.interruptedBy ??= "sigint"; run.interruptedAt ??= now(); }
@@ -975,8 +975,8 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (editor && !saved) {
         facts.promptUnsentAt = now(); delete facts.inputAttemptedAt; armed = false;
         // This explains the missing receipt; any other earlier failure is kept after it.
-        const earlier = facts.failure?.startsWith("Cursor did not confirm receipt") ? undefined : facts.failure;
-        facts.failure = "Cursor kept the prompt in its editor and never sent it, so nothing reached the model. Start the session again." + (earlier ? " " + earlier : "");
+        const earlier = /^(?:Cursor|Grok Build) did not confirm receipt/.test(facts.failure ?? "") ? undefined : facts.failure;
+        facts.failure = "Grok Build kept the prompt in its editor and never sent it, so nothing reached the model. Start the session again." + (earlier ? " " + earlier : "");
         save();
       }
     }
@@ -1004,7 +1004,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     } catch (error) { facts.failure = (facts.failure ? facts.failure + " " : "") + (error as Error).message; }
     try { await closeCursorGate(run); }
     catch (error) { facts.failure ??= (error as Error).message; }
-    if (facts.terminal && !facts.failure && (!cursor.transcript || !existsSync(cursor.transcript))) facts.failure = "Cursor's saved conversation is missing.";
+    if (facts.terminal && !facts.failure && (!cursor.transcript || !existsSync(cursor.transcript))) facts.failure = "Grok Build's saved conversation is missing.";
     // A run the computer's sleep cut off is resumed, as Claude Code's and Codex's are (Kiln v1 AC-KEEP-04).
     await o.beforeEnd?.();
     const sleep = run.interruptedBy || o.stopping() ? undefined : sleepInterruption(session.sleeps, session.runs.indexOf(run), modelActivityAt ? [modelActivityAt] : []);

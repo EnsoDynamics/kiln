@@ -37,7 +37,7 @@ describe("the setup panel's models (Kiln Follow Your Run UI AC-KEEP-01)", () => 
     snapshot.accounts = accountsSample("near_limit");
     const page = html(snapshot);
     expect(text(page)).toContain("Claude Code In use now sam@acme.example · Max plan");
-    expect(text(page)).toContain("Falls back to Codex at 95%");
+    expect(text(page)).toContain("Fall back to Codex at 95%");
     expect(page).toMatch(/class="tick[^"]*" data-threshold="95"/);
     snapshot.accounts = accountsSample("fallback_never");
     expect(html(snapshot)).not.toContain('class="tick');
@@ -52,7 +52,7 @@ describe("the setup panel's models (Kiln Follow Your Run UI AC-KEEP-01)", () => 
     const failed = withPanel({});
     failed.accounts = accountsSample("reading_failed");
     failed.accounts.entries = [{ ...failed.accounts.entries[2]!, tag: "in_use", shown: "in_use" }];
-    expect(text(html(failed))).toMatch(/Cursor models Unknown Usage could not be read/);
+    expect(text(html(failed))).toMatch(/Grok Build models Unknown Usage could not be read/);
   });
 });
 
@@ -71,7 +71,7 @@ describe("the rest of Documents found's fields (Phase 5 of missing worktree reco
     const page = html(withPanel({}));
     expect(page.match(/>Refresh<\/button>/g)).toHaveLength(1);
     expect(page).toMatch(/data-refresh(?![^>]*disabled)/);
-    expect(text(page)).not.toMatch(/Refresh agent information|Recheck billing|Refresh Codex information|Refresh Cursor information|Codex account|Your Claude account/);
+    expect(text(page)).not.toMatch(/Refresh agent information|Recheck billing|Refresh Codex information|Refresh Grok Build information|Codex account|Your Claude account/);
     const offline = render(FolderSetupPanel, { props: { snapshot: withPanel({}), config, connected: false } }).body;
     expect(offline).toMatch(/data-refresh[^>]*disabled/);
   });
@@ -132,7 +132,7 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
 
   it("shows the agent's account in the Accounts card, and no agent fixed for the PRD", () => {
     const words = text(html(withPanel({})));
-    expect(words).toMatch(/Claude Code In use now alex@acme-shop\.dev · Max plan 5-hour [^]*?82% Weekly [^]*?41% Weekly · Fable [^]*?6%/);
+    expect(words).toMatch(/Claude Code In use now alex@acme-shop\.dev · Max plan · Claude subscription\. Details 5-hour [^]*?82% Weekly [^]*?41% Weekly · Fable [^]*?6%/);
     expect(words).not.toContain("Agent fixed for this PRD.");
   });
 

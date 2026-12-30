@@ -74,7 +74,7 @@ describe("a row's Details", () => {
     const details = { ...runningSnapshot().phases[2]!.details!, commitCount: 0 };
     delete details.latestCommit;
     expect(detailRows(details, now).find((row) => row.term === "Commits")?.value).toBe("None yet for this phase");
-    expect(detailRows({ ...details, agentId: "cursor", providerSessionId: "chat-1" }, now)).toContainEqual({ term: "Cursor conversation", value: "chat-1", mono: true });
+    expect(detailRows({ ...details, agentId: "cursor", providerSessionId: "chat-1" }, now)).toContainEqual({ term: "Grok Build conversation", value: "chat-1", mono: true });
   });
 });
 

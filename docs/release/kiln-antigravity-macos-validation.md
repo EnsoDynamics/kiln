@@ -1,25 +1,25 @@
-# Kiln Antigravity CLI prerequisites and macOS validation
+# Kiln Antigravity prerequisites and macOS validation
 
-Antigravity CLI uses the same Kiln package and `kiln run <PRD-path>` command as Claude Code, Codex and Cursor CLI. Choose it on Documents found, on the Model defaults page or with `kiln model-defaults`, for the whole PRD or for single rows, activities and fallback positions. An Antigravity choice is a model family and an effort, such as Gemini Neon · high. Kiln runs that model and no other: it never offers the Orchestrator models, which choose between models themselves, and never switches a session to another model.
+Antigravity uses the same Kiln package and `kiln run <PRD-path>` command as Claude Code, Codex and Grok Build. Choose it on Documents found, on the Model defaults page or with `kiln model-defaults`, for the whole PRD or for single rows, activities and fallback positions. An Antigravity choice is a model family and an effort, such as Gemini Neon · high. Kiln runs that model and no other: it never offers the Orchestrator models, which choose between models themselves, and never switches a session to another model.
 
-Tested on **macOS arm64 (Darwin 25.6), Antigravity CLI `1.5.32`**, signed in to a personal Google account on **Google AI Ultra with AI credits off**, in December 2026 (UTC).
+Tested on **macOS arm64 (Darwin 25.6), Antigravity `1.5.32`**, signed in to a personal Google account on **Google AI Ultra with AI credits off**, in December 2026 (UTC).
 
 ## Prerequisites
 
-- **Antigravity CLI 1.5.32 or later, signed in** with `agy login` to a personal Google account, free or on a Google AI plan. An API key or a Google Cloud project is billed separately: Kiln asks before work on one and never uses it as a fallback you haven't allowed. A Workspace account, or one Kiln can't identify, isn't used, and the Accounts card says why and what works.
+- **Antigravity 1.5.32 or later, signed in** with `agy login` to a personal Google account, free or on a Google AI plan. An API key or a Google Cloud project is billed separately: Kiln asks before work on one and never uses it as a fallback you haven't allowed. A Workspace account, or one Kiln can't identify, isn't used, and the Accounts card says why and what works.
 - **`agy` opened once in a terminal** to finish its first-run screens. They are your own setup choices, so Kiln leaves them alone.
 - **The Enso Method skills** in a folder Antigravity reads: `.agents/skills` in the workspace, `~/.agents/skills` or `~/.gemini/config/skills`. Kiln checks that each required skill resolves before Start.
 
-## Controls Antigravity CLI supports
+## Controls Antigravity supports
 
 The same controls as Claude Code, in the same places, from the browser, the `kiln` commands and the control API:
 
-| Control | Behavior with Antigravity CLI |
+| Control | Behavior with Antigravity |
 | --- | --- |
 | Message Antigravity | Sends literal text to the running activity as the next prompt. One message is in Antigravity at a time: a later one waits in Kiln, reading Submitting, and is written the moment the one before reads Received. Before writing a message Kiln reads the account, which took about 6 seconds with `agy` 1.5.32, so a message sent in the last seconds of a turn can read Not sent, its text kept. |
 | Pause now, and its cancellation | Lets the command the agent is waiting on finish, cancels the turn, stops what the turn left running in the background and names it on the paused page. Cancel before the release lets the same attempt carry on. |
 | Pause after the activity, and its cancellation | Unchanged: the engine's own activity boundary, whichever agent runs. |
-| Take over in a terminal | The paused page gives two lines, `cd <worktree>` and `agy --conversation <id> --model <model with effort>`, the model such as `gemini-4-neon-high`, which opens the same conversation in Antigravity's full-screen terminal. While that terminal is open Kiln says "Exit Antigravity CLI, then press Resume." |
+| Take over in a terminal | The paused page gives two lines, `cd <worktree>` and `agy --conversation <id> --model <model with effort>`, the model such as `gemini-4-neon-high`, which opens the same conversation in Antigravity's full-screen terminal. While that terminal is open Kiln says "Exit Antigravity, then press Resume." |
 | Hand back and Resume | Resume continues the same conversation on the saved model, with an optional note, which also answers a question the agent asked. |
 
 ## What has been proven
@@ -32,7 +32,7 @@ Each claim is labelled by its evidence: **observed live** with packaged Kiln and
 | --- | --- |
 | Gemini Neon · high | **Observed live**: every activity of the packaged run below. |
 | Gemini Neon at other efforts; Gemini Carbon, Hydrogen and Helium | **Not tested** through Kiln. The design's own trials ran `agy acp` sessions directly on Carbon, Hydrogen and Neon. Helium appeared in this Ultra account's `agy models` list. Every family and effort the list gives is offered like Neon's. |
-| Claude Opus and Sonnet in Antigravity CLI | **Not tested**. They draw on the Claude and GPT pair of limits, which the account reported but no run used. This account's `agy models` listed no GPT model. |
+| Claude Opus and Sonnet in Antigravity | **Not tested**. They draw on the Claude and GPT pair of limits, which the account reported but no run used. This account's `agy models` listed no GPT model. |
 | Orchestrator (Neon) and Orchestrator (Carbon) | **Unit-tested**: refused with its reason in any form ([editor tests](../../src/models/model-defaults-edit.test.ts), [model tests](../../src/agents/antigravity-models.test.ts)). |
 
 ### Limits and fallbacks
@@ -40,10 +40,10 @@ Each claim is labelled by its evidence: **observed live** with packaged Kiln and
 | Case | Evidence |
 | --- | --- |
 | The four limits on the Accounts card (5-hour and weekly for Gemini, 5-hour and weekly for Claude and GPT) and the family-to-limit match | **Observed live** in `kiln account` and `kiln model-defaults` on the account above. A fault in this match was found by the run and fixed (below). |
-| A phase whose first choice is at its threshold starts on Antigravity | **Observed live**, reading **simulated**: Phase 1's first choice, a Codex stand-in reading 97% against a 95% threshold, sent it to Fallback 1, Antigravity CLI · Gemini Neon · high. The stand-in received no turn. |
-| A phase whose Antigravity first choice is at its threshold starts on another agent | **Observed live**, reading **simulated**: with every row on Antigravity CLI · Gemini Neon · high first and Claude Code · Sonnet · high as Fallback 1, and a real `agy usage` reading changed to show the weekly Gemini limit at 97%, the preflight and phase 1 started on Claude Code, Fallback 1, naming Weekly · Gemini at 97% against the 95% threshold. Phase 1 was still running a minute later, and the run was then stopped (the `away` run). |
-| A limit used up during work, the wait and the resume of the same conversation | **Simulated** ([limit tests](../../src/engine/antigravity-limits.test.ts), [session tests](../../src/session/antigravity-session.integration.test.ts)). How a session stopped by a used-up limit reports it was never measured (LIMIT-001), so Kiln reads it from the account, as the design says. |
-| Antigravity CLI's own threshold, default 95% | **Simulated** ([launch tests](../../src/engine/antigravity-launch.integration.test.ts)). The live runs used the 95% default. |
+| A phase whose first choice is at its threshold starts on Antigravity | **Observed live**, reading **simulated**: Phase 1's first choice, a Codex stand-in reading 97% against a 95% threshold, sent it to Fallback 1, Antigravity · Gemini Neon · high. The stand-in received no turn. |
+| A phase whose Antigravity first choice is at its threshold starts on another agent | **Observed live**, reading **simulated**: with every row on Antigravity · Gemini Neon · high first and Claude Code · Sonnet · high as Fallback 1, and a real `agy usage` reading changed to show the weekly Gemini limit at 97%, the preflight and phase 1 started on Claude Code, Fallback 1, naming Weekly · Gemini at 97% against the 95% threshold. Phase 1 was still running a minute later, and the run was then stopped (the `away` run). |
+| A limit used up during work, the wait and the resume of the same conversation | The message a used-up 5-hour Gemini limit ends a session with, and the usage report after it: **observed live** on 2026-12-27. Kiln's stop, wait and resume: **simulated** ([launch tests](../../src/engine/antigravity-launch.integration.test.ts), [limit tests](../../src/engine/antigravity-limits.test.ts), [session tests](../../src/session/antigravity-session.integration.test.ts)). The report showed 0.58% left while Antigravity refused work, so Kiln goes by the message first, as the design says (LIMIT-001). |
+| Antigravity's own threshold, default 95% | **Simulated** ([launch tests](../../src/engine/antigravity-launch.integration.test.ts)). The live runs used the 95% default. |
 
 ### Ways of paying
 
@@ -67,7 +67,7 @@ Each claim is labelled by its evidence: **observed live** with packaged Kiln and
 - **Pause now, cancelled, and Pause after the activity, cancelled.** In run A, pressed during phase 2's `npm test`: the command finished, no stop was recorded and the attempt carried on.
 - **Pause after the activity, taking effect.** **Not observed live**: no run left it in place to the end of an activity. **Simulated**: pressed while a phase ran on the stand-in, the phase finished in its own conversation, Kiln paused and the next phase didn't start ([launch tests](../../src/engine/antigravity-launch.integration.test.ts)). It is the engine's own pause at the activity boundary, the same for every agent.
 - **Pause now to release.** In run A, pressed during a `git commit`: the command finished, the turn was cancelled and the conversation released.
-- **Takeover.** In run A the paused page's command opened the conversation in Antigravity's full-screen terminal, showing its history and "Gemini Neon · high". While it was open Kiln said "Exit Antigravity CLI, then press Resume." After it exited, Resume with a note continued the same session and conversation on `gemini-4-neon`.
+- **Takeover.** In run A the paused page's command opened the conversation in Antigravity's full-screen terminal, showing its history and "Gemini Neon · high". While it was open Kiln said "Exit Antigravity, then press Resume." After it exited, Resume with a note continued the same session and conversation on `gemini-4-neon`.
 - **Restart.** In run A, Kiln stopped with Ctrl+C during phase 1 and started again resumed phase 1's own session and conversation.
 
 **Simulated only, on the stand-in:** every automated test of a message, Pause now, Cancel pause, takeover and hand-back, with Resume and Check again ([session](../../src/session/antigravity-live.integration.test.ts), [control](../../src/live/antigravity-live-control.integration.test.ts)). In them the gate, the process scan (`ps`), the lock check (`lsof`) and the commands are real; a conversation open in a terminal is another process holding the lock file, or one whose arguments name the conversation; and the stand-in ends a turn `end_turn` when a later prompt arrives and `cancelled` on `session/cancel`, as the design measured. They run on macOS only and skip without python3. A stopped background command named on the paused page was simulated only: no live turn left one running at the release.
@@ -96,7 +96,7 @@ node scripts/proof-run/antigravity-packaged-workflow-proof.mjs run <owned-folder
 node scripts/proof-run/antigravity-packaged-workflow-proof.mjs away <another-owned-folder>
 ```
 
-**Observed live** on 2026-12-18 UTC, each run in its own private temporary repository. In runs A and B, from one Start to Complete, every activity ran on Antigravity CLI · Gemini Neon · high:
+**Observed live** on 2026-12-18 UTC, each run in its own private temporary repository. In runs A and B, from one Start to Complete, every activity ran on Antigravity · Gemini Neon · high:
 
 - the preflight read Ready;
 - phase 1 started on Fallback 1, as above;
@@ -111,4 +111,4 @@ The `away` run is the fallback away from Antigravity under "Limits and fallbacks
 
 - An account reading failed when `agy acp` was still writing into its temporary folder as it closed, which left the folder undeletable.
 - Gemini Neon, Carbon and Hydrogen read as in no limit, because `agy usage` names them without the version `agy models` gives.
-- Deciding where an activity launched, Kiln read Claude Code's account in place of Antigravity CLI's usage, so it couldn't tell whether Antigravity had room and kept the work on the first choice.
+- Deciding where an activity launched, Kiln read Claude Code's account in place of Antigravity's usage, so it couldn't tell whether Antigravity had room and kept the work on the first choice.

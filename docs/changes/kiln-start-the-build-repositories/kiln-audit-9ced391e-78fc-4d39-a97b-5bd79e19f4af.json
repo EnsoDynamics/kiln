@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "executionId": "75377f24-a964-47c5-9a2e-7d686e29c0ac",
+  "activityId": "9ced391e-78fc-4d39-a97b-5bd79e19f4af",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "The audit graded all 26 criteria. Seven are Adequate and 19 are Weak. Eight targeted mutations failed their selected assertions twice, and all eight cases passed after restoration. The remaining work is recorded in two batches of test fixes. No implementation gap was confirmed.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "kind": "test",
+      "criterion": "AC-CLI-02",
+      "problem": "The CLI covers the main answer flow, but some stages, answers and refusals are tested only through HTTP or direct engine calls. Missing at the command boundary are first locate during feedback and change at review, choosing among candidates, rejected locate, additional base refusals, single-repository Check again, Start during a waited check, and failed Start receipts for branch pause or partial setup.",
+      "action": "Require command-level evidence for the remaining start refusals, checkout answers and merge-permission changes before accepting the row."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-CLI-01",
+      "problem": "The exact human-readable row and several need/argument variants remain unpinned. Gaps include multiple-checkout commands, unreachable origin at review, a selectable invalid base, taken-branch location and warning variants, and a generic need with or without a runnable command.",
+      "action": "Require status coverage of the executable instructions and the warnings that go with them before accepting the row."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-SETUP-04",
+      "problem": "Location is incompletely asserted in the preview. A commit, a push or opening the partially set-up branch in a different worktree is not fully exercised through ordinary existing-branch preview and setup. The pause after a worktree change and proceeding after an explicit fresh check are unasserted.",
+      "action": "Require real-Git evidence for reclassification of the changed branch and the worktree-change pause before accepting the row."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-SAME-01",
+      "problem": "The summary formatter is tested directly, but a finished-document start does not test the healthy common and mixed summaries against actual selected bases in both branch modes.",
+      "action": "Require finished-document start tests in both branch modes before accepting the row."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-SETUP-02",
+      "problem": "The real build proves preflight, initial phase and pull request bases. Fresh Start again and Carry on launches still lack a test with distinct saved bases across repositories.",
+      "action": "Require the restart and continuation launch tests to prove the saved bases before accepting the row."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-MERGE-03",
+      "problem": "Partial revocation and reconfirmation are exercised. After the last grant ends, no browser case pins the displayed reason and reconfirmation for the changed branch.",
+      "action": "Require proof of the final grant’s revocation and reconfirmation before accepting the row."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-MERGE-02",
+      "problem": "Tests show a later repository leaves consent on and joins the eligible targets, but never follow its pull request into the automatic delivery merge.",
+      "action": "Require an automatic delivery test that includes a later repository’s pull request before accepting the row."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-CLI-02",
+        "AC-CLI-01",
+        "AC-SETUP-04",
+        "AC-SAME-01",
+        "AC-SETUP-02",
+        "AC-MERGE-03",
+        "AC-MERGE-02"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-HOLD-01",
+        "AC-HOLD-02",
+        "AC-GUIDE-01",
+        "AC-HOLD-04",
+        "AC-HOLD-03",
+        "AC-LIST-02",
+        "AC-TAKEN-01",
+        "AC-LIST-03",
+        "AC-LIST-04",
+        "AC-CARD-01",
+        "AC-CARD-02",
+        "AC-PLAN-01"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "If Kiln is still open after the upgrade, restart it to use the updated version."
+  ]
+}

@@ -140,7 +140,7 @@ export async function resolveSkill(options: SkillOptions & { name: string }): Pr
     } else if (options.agent === "antigravity") {
       // Antigravity CLI lists the skills it loads in a folder, each with its path ("Progress steps").
       const listed = await readSkills(options.antigravity ?? "agy", undefined, options.cwd, { ...options.env, ...ANTIGRAVITY_ENV }, options.signal);
-      if (!listed) return unanswered(`Kiln couldn't read the skills Antigravity CLI loads in ${options.cwd}.`);
+      if (!listed) return unanswered(`Kiln couldn't read the skills Antigravity loads in ${options.cwd}.`);
       candidates = listed.filter(skill => [name, `enso-method:${name}`].includes(skill.name)).map(skill => skill.path.endsWith(".md") ? skill.path : join(skill.path, "SKILL.md"));
       if (!candidates.length) return absent;
     } else if (options.agent === "codex") {

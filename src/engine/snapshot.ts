@@ -64,7 +64,7 @@ import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, usageWaitMs, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
-import { antigravityWaitSchedule, stoppingAndBlocking, RESET_BUFFER_MS } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, limitsHolding, stoppingAndBlocking, RESET_BUFFER_MS } from "./antigravity-limits.js";
 import { missingDocumentLines, type StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, presentReadings, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
@@ -83,8 +83,12 @@ import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
 import { labelAmong } from "./repository-labels.js";
 import type { Question } from "./repository-finding.js";
+import type { CloneOffer } from "./repository-cloning.js";
+import { baseSetAt, phasesNaming, questionNeed, unreachedName, type RepositoryNeed, type ReviewRepository } from "./repository-check.js";
+import type { BaseSet } from "./setting-rows.js";
 import type { OwnStep, RefusedAction, SavedQuestion } from "../state/records.js";
 import type { HomeView } from "../home/home-link.js";
+import { lastPart, sameAddressPath } from "../plan/repository-names.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
@@ -416,6 +420,8 @@ export interface QuestionView {
   /** Change, when the search found nothing: the remembered folder, already in the field. */
   field?: string;
   fieldError?: string;
+  /** At the final review, where the search found none: the command that clones it, and the folder that makes (Kiln Start the Build Repositories AC-HOLD-03). */
+  clone?: { command: string; folder: string };
 }
 
 /** One of the PRD's repositories, as Documents found and the settings list them (multi-repo AC-REPO-03, AC-PRS-04). */
@@ -425,11 +431,11 @@ export interface RepositoryRow {
   name: string;
   /** What it is shown by: its short name, or its address path while another of the PRD's repositories shares the short name (AC-FOLDER-02). */
   label: string;
-  /** Its address path, as its origin spells it, or as the plan writes it while the row asks (AC-SEE-01). */
-  addressPath: string;
+  /** Its address path, as its origin spells it, or as the plan writes it while the row asks (AC-SEE-01); absent for a folder the plan names that reaches no repository. */
+  addressPath?: string;
   /** Its own checkout's folder; absent while the row asks. */
   checkoutFolder?: string;
-  /** How its checkout was found, before Start only: `answer` offers Change (AC-ASK-05). */
+  /** How its checkout was found, before Start and at the final review: `answer` offers Change (AC-ASK-05). */
   located?: "beside" | "search" | "answer";
   /** The row's question, while Kiln can't tell where its checkout is (AC-ASK-01). */
   question?: QuestionView;
@@ -437,7 +443,7 @@ export interface RepositoryRow {
   /** The judged leaf it was added in, for an added repository. */
   addedInPhase?: string;
   baseBranch: string;
-  /** Not started only: the base field's list, from its origin. */
+  /** Before Start and at the final review: the base field's list, from its origin. */
   baseBranches?: string[];
   baseCheck?: "checking" | "ok" | "error";
   /** Shown under `~/`. */
@@ -445,6 +451,14 @@ export interface RepositoryRow {
   fixed: boolean;
   /** That row's base message. */
   fieldErrors: { baseBranch?: string };
+  /** At the final review: the phases that name it, by id. */
+  phases?: string[];
+  /** At the final review: everything it needs before the build can start (Kiln Start the Build Repositories AC-HOLD-01). */
+  needs?: RepositoryNeed[];
+  /** No check has read it yet, so nothing says whether it needs anything. */
+  unread?: true;
+  /** At the final review, once its base branch is fixed: when that was (Kiln Start the Build Repositories AC-LIST-03). */
+  baseSet?: BaseSet;
 }
 
 /** A finished run's delivery as GitHub last showed it, the merge offer and the merge activity (Kiln After Delivery "Interfaces"). */
@@ -1205,8 +1219,10 @@ export function requirementsView(engine: Engine): RequirementsView {
     ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}), ...(earlyComing ? { earlyReviewAgain: earlyComing } : state.earlyReviewHeld ? { earlyReviewPassed: true as const } : {}),
     ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}), ...optional("refreshing", atReview.refreshing),
       ...(atReview.refreshing === "feedback" && atReview.kind === "final" && engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { refinementNeeded: true as const } : {}) } : {}),
-    ...(onStartPage ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
-    ...(onStartPage && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
+    ...(onStartPage ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...optional("startError", engine.startError) } : {}),
+    // Start the build sets up every repository of a PRD in several before the review closes (Kiln Start the Build Repositories AC-SETUP-01).
+    ...(engine.settingUp && (onStartPage || engine.reviewStop === "final") ? { starting: true as const } : {}),
+    ...(onStartPage && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : engine.reviewRepositories?.preview && engine.buildRepositories.length ? { start: startView(engine, engine.reviewRepositories.preview, false) } : {}),
     ...(!onStartPage && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
     ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
   const last = state.stages.at(-1);
@@ -1328,7 +1344,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       name: engine.paths.featureName,
       repositoryName: engine.paths.repositoryName,
       repositoryLabel: engine.labelOf(engine.paths.repositoryName),
-      multiRepository: engine.multiRepository,
+      multiRepository: engine.multiRepository || engine.buildRepositories.length > 1,
       prdFolder: `${engine.paths.prdDirectoryFromRoot}/`,
       ...optional("location", locationLabel(record)),
       ...optional("branch", record.startedAt === undefined ? undefined : record.settings.featureBranch),
@@ -1406,9 +1422,23 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     // Every screen of a started PRD ends with the reset line (run restart AC-RESET-01).
     ...(record.startedAt !== undefined ? { reset: engine.resetControl() } : {}),
   };
+  for (const row of snapshot.settingsRows.rows) {
+    const change = row.key === "pull_request" ? record.autoMergeEndedBy : row.key === "early_merges" ? record.earlyMergesEndedBy : undefined;
+    if (!change || row.value) continue;
+    const { address, branch } = change;
+    const { mergeBranches } = snapshot.settingsRows;
+    // Only a PRD in one repository is named as itself: the one whose base changed may have left the plan since, or not be listed for now.
+    const own = sameAddressPath(address, record.repository.github) && snapshot.repositories.length < 2 && mergeBranches.length < 2;
+    const label = snapshot.repositories.find(one => one.addressPath && sameAddressPath(one.addressPath, address))?.label
+      ?? mergeBranches.find(one => one.target?.repository === `github.com/${address}`.toLowerCase())?.label
+      ?? (address.includes("/") ? labelAmong({ shortName: lastPart(address), addressPath: address }, engine.labelSet()) : address);
+    row.endedBy = { branch, ...(own ? {} : { label }) };
+  }
   if (state === "final_review" && engine.finalStartReport && record.prdDirectory) {
     snapshot.documents = startCheckDocuments(join(engine.worktreePath, record.prdDirectory), engine.paths.folderName,
-      engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory, []);
+      engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory,
+      // Of a PRD in several repositories, each one's own row says what is wrong with it.
+      engine.buildRepositories.length > 1 ? engine.finalStartReport.reached?.problems ?? [] : []);
   }
   if (state === "not_started" && documents) {
     const preview = engine.startPreview;
@@ -1601,6 +1631,8 @@ function withRepositoriesCheck(found: DocumentsFound, engine: Engine): Documents
     if (held) return [];
     return [asking === 0 ? { name: REPOSITORIES_FOUND, passed: true } : { name: `${asking} ${asking === 1 ? "repository" : "repositories"} to locate`, passed: true, locate: true as const }];
   });
+  // With no other repository found the checks have no row for these, which hold Start all the same.
+  checks.push(...problems.filter((problem) => !checks.some((check) => check.name === problem)).map((problem) => ({ name: problem, passed: false, text: problem })));
   const plan = found.plan ? { ...found.plan, phases: found.plan.phases.map((phase) => ({ ...phase, repositories: phase.repositories.map((name) => engine.labelOfWritten(name)) })) } : undefined;
   return { ...found, checks, ...(plan ? { plan } : {}), ...(problems.length > 0 ? { checksFailed: true as const } : {}) };
 }
@@ -2379,12 +2411,12 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
     view.agentId = "cursor";
     // Cursor's own refusal is waited out to its reset.
     if (waitingScreen) view.automaticResume = { label, ...optional("at", resetsAt) };
-    readingOf("Cursor", engine.readers.cursor.state.account);
+    readingOf("Grok Build", engine.readers.cursor.state.account);
     return view;
   }
   if (found && watched === "antigravity") {
     view.agentId = "antigravity";
-    readingOf("Antigravity CLI", engine.readers.antigravity.state.account);
+    readingOf("Antigravity", engine.readers.antigravity.state.account);
     if (found.session.agentId !== "antigravity" || !refusal) return view;
     // The engine's own schedule: the latest reading after the stop, else the stop's reset; a limit with no reset time is waited out on the 5-minute readings alone.
     const group = found.session.antigravity?.group;
@@ -2394,8 +2426,10 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
     if (!reading || !view.account) return view;
     const { row, blocking } = stoppingAndBlocking(reading, refusal, group);
     if (row?.percent !== undefined) {
-      view.account.percent = row.percent;
-      if (row.percent >= 100 && row.resetsAt !== undefined && Date.parse(row.resetsAt) > now) view.account.atLimitUntil = row.resetsAt;
+      // A limit Antigravity refused work on shows as used up, though its report reads a little under.
+      const held = limitsHolding(reading, group, refusal).includes(row);
+      view.account.percent = held ? 100 : row.percent;
+      if (held && row.resetsAt !== undefined && Date.parse(row.resetsAt) > now) view.account.atLimitUntil = row.resetsAt;
     }
     if (waitingScreen && view.resetPassed && blocking) view.blockingLimit = { label: blocking.label, ...optional("resetsAt", blocking.resetsAt) };
     return view;
@@ -2888,8 +2922,12 @@ function repositoryDetails(engine: Engine, key: string, facts: { repositories: R
   return rows;
 }
 
+/** Under a repository Kiln would ask about, while a start check fails on a page a reset built. */
+const QUESTION_HELD = "Kiln asks where its checkout is once the start checks pass.";
+
 /** The PRD's repositories as rows: before Start the planned list with its bases and messages, and each row that asks; after it the set-up entries. */
 function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
+  if (engine.buildRepositories.length > 1) return engine.buildRepositories.map((row) => buildRepositoryRow(engine, row));
   const notStarted = state === "not_started";
   const { settings } = engine.record;
   const multi = engine.multiRepository;
@@ -2915,7 +2953,8 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
       github: `github.com/${repository.github}`.toLowerCase(),
       kind: repository.kind,
       ...(entry?.kind === "added" && entry.addedInPhase !== undefined ? { addedInPhase: engine.judgedId(entry.addedInPhase) } : {}),
-      baseBranch: baseFor(repository, settings, engine.workspaceFixed),
+      baseBranch: notStarted ? engine.baseBeforeStart(repository) : baseFor(repository, settings, engine.workspaceFixed),
+      ...(notStarted && fixed && entry ? { baseSet: baseSetAt(entry) } : {}),
       ...(notStarted && !fixed ? { ...optional("baseBranches", choices), ...optional("baseCheck", engine.baseCheck) } : {}),
       worktreePath: displayPath(worktreePath),
       fixed,
@@ -2939,14 +2978,56 @@ function repositoryRows(engine: Engine, state: FeatureState): RepositoryRow[] {
       worktreePath: displayPath(`${expandHome(settings.workspaceFolder)}/${row.name}`),
       fixed: true,
       fieldErrors: {},
-      ...(held ? {} : { question: questionView(question, label) }),
+      ...(held ? {} : { question: questionView({ ...question, ...(question.kind === "where" && question.field === undefined ? optional("clone", engine.startClones.get(question.repository)) : {}) }, label) }),
     };
     if (!order.includes(row.name)) { rows.push(asking); continue; }
     const before = order.slice(0, order.indexOf(row.name)).reverse().find((name) => rows.some((one) => one.name === name));
     const at = before === undefined ? rows.findIndex((one) => one.kind !== "prd") : rows.findIndex((one) => one.name === before) + 1;
     rows.splice(at === -1 ? rows.length : at, 0, asking);
   }
+  if (multi && !engine.requirementsOpen) {
+    for (const { name, problem: text } of engine.missingStartRepositories) {
+      rows.push({ name: unreachedName(name, rows), label: name, kind: "named", fixed: true, baseBranch: "", worktreePath: "", fieldErrors: {}, needs: [{ kind: "other", text, detail: text }] });
+    }
+    const checkouts = new Map(repositories.map(one => [one.name, one.mainCheckoutPath]));
+    for (const row of rows) {
+      if (row.needs) continue;
+      const asking = engine.locatingRepositories.find(one => one.name === row.name)?.question;
+      const message = row.fieldErrors.baseBranch;
+      const unread = row.kind === "prd" ? engine.prdOriginUnread : undefined;
+      const worktree = engine.worktreeErrors[row.name];
+      // What a held question asks still counts, and its row says when it is asked (Kiln Start the Build Repositories AC-SAME-01).
+      row.needs = asking ? [{ ...questionNeed(asking), ...(held ? { detail: QUESTION_HELD } : {}) }]
+        : [...(message ? [{ kind: message.startsWith("Couldn’t reach origin") ? "origin" as const : "base" as const, text: `${row.label}${row.fixed ? "" : "’s base branch"}: ${message}` }] : []),
+          ...(unread ? [{ kind: "origin" as const, text: `${row.label}: ${unread}`, detail: unread }] : []),
+          ...(worktree ? [{ kind: "other" as const, text: `${row.label}: ${worktree}`, detail: worktree }] : [])];
+      if (!row.needs.length && !engine.startRepositoriesRead.has(checkouts.get(row.name)!)) row.unread = true;
+    }
+  }
   return rows;
+}
+
+/** A repository the build uses, as the final review lists it (Kiln Start the Build Repositories AC-LIST-01 to 04). */
+function buildRepositoryRow(engine: Engine, row: ReviewRepository): RepositoryRow {
+  const entry = engine.record.repositories.find((one) => one.name === row.name);
+  return {
+    name: row.name,
+    label: row.label,
+    ...(row.addressPath === undefined ? {} : { addressPath: row.addressPath, github: `github.com/${row.addressPath}`.toLowerCase() }),
+    ...(row.mainCheckoutPath === undefined ? {} : { checkoutFolder: displayPath(row.mainCheckoutPath) }),
+    // A checkout is fixed with its base branch, so nothing offers to change it from then on.
+    ...(row.baseFixed ? {} : optional("located", row.located)),
+    ...(row.question ? { question: questionView(row.question, row.label) } : {}),
+    kind: row.kind,
+    baseBranch: row.baseBranch,
+    ...(row.baseFixed ? { baseSet: baseSetAt(row) } : optional("baseBranches", row.baseBranches)),
+    worktreePath: displayPath(row.setUp && entry ? expandHome(entry.worktreePath) : `${expandHome(engine.record.settings.workspaceFolder)}/${row.name}`),
+    fixed: row.baseFixed || !engine.buildRepositoriesOpen,
+    fieldErrors: {},
+    phases: phasesNaming(engine.buildPhases, row),
+    needs: row.needs,
+    ...(row.unread ? { unread: true as const } : {}),
+  };
 }
 
 /** A stop's saved questions as the page shows them, each with its label (find repositories anywhere, "Screens"). */
@@ -2957,7 +3038,7 @@ function locateView(engine: Engine, questions: SavedQuestion[] | undefined): Non
 }
 
 /** A question as the page shows it: folders under `~/`. */
-export function questionView(question: Question | SavedQuestion, label: string): QuestionView {
+export function questionView(question: Question & { clone?: CloneOffer } | SavedQuestion, label: string): QuestionView {
   return {
     kind: question.kind,
     repository: question.repository,
@@ -2968,6 +3049,7 @@ export function questionView(question: Question | SavedQuestion, label: string):
     found: question.found,
     ...optional("field", !("field" in question) || question.field === undefined ? undefined : displayPath(question.field)),
     ...optional("fieldError", "fieldError" in question ? question.fieldError : undefined),
+    ...("clone" in question && question.clone ? { clone: { command: question.clone.command, folder: displayPath(question.clone.folder) } } : {}),
   };
 }
 
@@ -3405,7 +3487,7 @@ export interface AgentView {
   readinessErrors?: string[];
   neededBy: { activities: string[]; fallbackOnly: boolean };
   /** Each model the agent offers, with the efforts it takes (none for one that takes no effort), for Change's editor. */
-  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true; /** Antigravity CLI: the pair of limits the picker lists it under (AC-CHOOSE-02). */ group?: import("../agents/antigravity-models.js").AntigravityPlace }[];
+  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true; /** Antigravity: the pair of limits the picker lists it under (AC-CHOOSE-02). */ group?: import("../agents/antigravity-models.js").AntigravityPlace }[];
   modelListError?: string;
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above its agent's fallback threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };

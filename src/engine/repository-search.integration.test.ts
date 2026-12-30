@@ -171,6 +171,10 @@ describe("only a repository's own checkout counts (AC-FIND-02)", () => {
     await resolveNames({ ...context, said: memory });
     await resolveNames({ ...context, said: memory });
     expect(said).toEqual([`Kiln couldn’t read ${broken} while searching for checkouts (fatal: bad object HEAD).`]);
+    // A search stopped because a newer check replaced its own says nothing: it read nothing (Kiln Start the Build Repositories AC-HOLD-02).
+    said.length = 0;
+    await resolveNames({ ...context, git: { ...context.git, signal: AbortSignal.abort() } }).catch(() => undefined);
+    expect(said).toEqual([]);
   });
 });
 
@@ -514,6 +518,17 @@ describe("worktree folder names for a clash (AC-FOLDER-01)", () => {
     expect(left?.kind === "repository" && !left.row.found && left.row.question?.repository).toBe("other/admin");
   });
 
+  it("gives each folder that isn't there its own reason, though one name is part of another", async () => {
+    const h = homeWithProduct();
+    const { unusable, problems } = await resolvePlanRepositories({
+      git: h.git, env: h.env, home: h.home, prd: { name: "product", mainCheckoutPath: h.product, github: "acme/product" }, entries: [],
+      phases: [{ fileName: "phase-1-api.md", repositories: ["api-gateway", "api"] }],
+    });
+    expect(unusable.map(one => one.name)).toEqual(["api-gateway", "api"]);
+    expect(unusable.map(one => one.problem)).toEqual(problems);
+    expect(problems[1]).toContain("names api, ");
+  });
+
   it("refuses a Start where a folder beside the PRD's repository has the whole-path form another repository would take", async () => {
     const h = homeWithProduct();
     checkout("home/code/acme/acme+admin", "git@github.com:acme/admin-tools.git");
@@ -526,6 +541,6 @@ describe("worktree folder names for a clash (AC-FOLDER-01)", () => {
     expect(result.named).toEqual([]);
     expect(result.problems).toEqual(["Kiln can’t set up acme/admin: its worktree folder would be acme+admin, which acme/admin-tools would have too."]);
     // The questions that let Kiln merge name them all the same (Kiln Follow Your Run UI AC-SETTINGS-04).
-    expect(result.unusable).toEqual(["acme+admin", "acme/admin", "other/admin"]);
+    expect(result.unusable).toEqual(["acme+admin", "acme/admin", "other/admin"].map(name => ({ name, problem: result.problems[0] })));
   });
 });

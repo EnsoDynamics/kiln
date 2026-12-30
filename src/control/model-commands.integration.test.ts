@@ -201,7 +201,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(read.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow models are picked: By kind of work\nDemanding: Claude Code · Fable · high \(Fable 5\.1\), Kiln's default; fallback Codex · GPT Astra · high \(GPT-6\.2-ASTRA\), Kiln's default\n/);
   // What the page shows: how models are picked, each row, the fallback setting, and the one model kept for the other choice.
   expect(read.stdout).toContain("\nHow models are picked: By kind of work\n");
-  expect(read.stdout).toContain("\nUse a fallback: never (threshold 95%)\nFallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default) · Antigravity CLI 95% (Kiln's default)\nOne model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default\n");
+  expect(read.stdout).toContain("\nUse a fallback: never (threshold 95%)\nFallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Grok Build 95% (Kiln's default) · Antigravity 95% (Kiln's default)\nOne model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default\n");
 
   const set = await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--json"]);
   expect(set.code, set.stdout).toBe(0);
@@ -280,7 +280,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const cursorData = cursorAt80.json().data as { fallback: Record<string, unknown> };
   expect(cursorData.fallback).toEqual({ use: "threshold", enabled: true, thresholds: { claude_code: { percent: 85, set: true }, codex: { percent: 85, set: true }, cursor: { percent: 80, set: true }, antigravity: { percent: 85, set: true } } });
   const apart = await cli(["model-defaults"]);
-  expect(apart.stdout).toContain("\nUse a fallback: near a usage limit, when a choice's usage reaches its agent's threshold\nFallback threshold for each agent: Claude Code 85% · Codex 85% · Cursor CLI 80% · Antigravity CLI 85%\n");
+  expect(apart.stdout).toContain("\nUse a fallback: near a usage limit, when a choice's usage reaches its agent's threshold\nFallback threshold for each agent: Claude Code 85% · Codex 85% · Grok Build 80% · Antigravity 85%\n");
   // --agent without --threshold, or naming an agent Kiln doesn't have, is malformed and changes nothing.
   const agentAlone = await cli(["model-defaults", "fallback", "--agent", "codex", "--json"]);
   expect([agentAlone.code, agentAlone.json().errors]).toEqual([2, [expect.objectContaining({ code: "invalid_input", message: "--agent goes with --threshold: give the percent to set for that agent." })]]);
@@ -291,7 +291,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const antigravityAt70 = await cli(["model-defaults", "fallback", "--threshold", "70", "--agent", "antigravity"]);
   expect(antigravityAt70.code, antigravityAt70.stdout).toBe(0);
   expect(saved()).toEqual({ schemaVersion: 6, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 80, antigravity: 70 } } });
-  expect((await cli(["model-defaults"])).stdout).toContain("Fallback threshold for each agent: Claude Code 85% · Codex 85% · Cursor CLI 80% · Antigravity CLI 70%\n");
+  expect((await cli(["model-defaults"])).stdout).toContain("Fallback threshold for each agent: Claude Code 85% · Codex 85% · Grok Build 80% · Antigravity 70%\n");
   // Without --agent, --threshold sets every agent's, as it always has.
   const every85 = await cli(["model-defaults", "fallback", "--threshold", "85", "--json"]);
   expect(every85.json().data).toMatchObject({ fallback: { threshold: 85, thresholds: { claude_code: { percent: 85 }, codex: { percent: 85 }, cursor: { percent: 85 } } } });
@@ -354,7 +354,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(readFallbacks).toMatchObject([{ agentId: "codex", familyName: "GPT Sol", effort: "high", set: true }, { ...cursor, set: true }]);
   expect(readFallbacks).toHaveLength(2);
   const readText = await cli(["model-defaults"]);
-  expect(readText.stdout).toContain("\nStandard: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · high (GPT-6.2-SOL); fallback 2 Cursor CLI · claude-opus-4-8[context=1m,fast=false] (Opus 4.8 · context=1m, fast=false)\n");
+  expect(readText.stdout).toContain("\nStandard: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · high (GPT-6.2-SOL); fallback 2 Grok Build · claude-opus-4-8[context=1m,fast=false] (Opus 4.8 · context=1m, fast=false)\n");
   // AC-MODEL-01: Auto, the default router and a router alias are refused as a first choice, a fallback and the one model, and nothing is saved.
   // The catalog lists the router and its preset, so only the router rule refuses it.
   h.env.KILN_CURSOR_FIXTURE_ROUTER = "1";
@@ -376,7 +376,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(rememberedCursor.code, rememberedCursor.stdout).toBe(0);
   expect(saved()).toMatchObject({ skills: { "phase-split": cursor } });
   const bare = await cli(["model-defaults", "remember", "--skill", "phase-split", "--agent", "cursor", "--model", "claude-opus-4-8", "--json"]);
-  expect([bare.code, bare.json().errors]).toEqual([2, [expect.objectContaining({ message: "Give a quoted complete Cursor preset, including its parameters." })]]);
+  expect([bare.code, bare.json().errors]).toEqual([2, [expect.objectContaining({ message: "Give a quoted complete Grok Build preset, including its parameters." })]]);
   expect(saved()).toMatchObject({ skills: { "phase-split": cursor } });
   // Kiln Antigravity CLI AC-CHOOSE-01: with Antigravity CLI installed, a row and a skill take its model, always kept by family.
   h.env.PATH = `${standInAgy(join(h.sandbox.root, "agy-bin"))}${delimiter}${h.env.PATH}`;

@@ -333,10 +333,10 @@ it("offers nothing that launches under a safety problem or a running session, an
   const at = session.createdAt;
   const turn = { intentAt: at, dispatch: { at }, turnId: "turn-1", requested: { model: "m" }, account: { at }, profile: { version: "x", cwd: "", writableRoots: [], repositories: [], skills: [] }, humanRequests: [], modelActivityAt: [], terminal: { status: "completed" }, cleanup: "tracked_processes_stopped", reconciliation: "settled" };
   const unsafe: [string, SessionRecord["agentId"], Record<string, unknown>, Record<string, unknown>][] = [
-    ["Antigravity CLI cleanup", "antigravity", { antigravity: { promptedAt: at, cleanupFailure: "Process 4242 may still be running." } }, { antigravity: { promptedAt: at, cleanup: "tracked_processes_stopped" } }],
+    ["Antigravity cleanup", "antigravity", { antigravity: { promptedAt: at, cleanupFailure: "Process 4242 may still be running." } }, { antigravity: { promptedAt: at, cleanup: "tracked_processes_stopped" } }],
     ["Codex cleanup", "codex", { codex: { ...turn, cleanup: "unknown" } }, { codex: turn }],
     ["Codex dispatch", "codex", { codex: { ...turn, reconciliation: "ambiguous" } }, { codex: turn }],
-    ["Cursor CLI work", "cursor", { cursor: { inputAttemptedAt: at, settled: false } }, { cursor: { inputAttemptedAt: at, settled: true } }],
+    ["Grok Build work", "cursor", { cursor: { inputAttemptedAt: at, settled: false } }, { cursor: { inputAttemptedAt: at, settled: true } }],
   ];
   for (const [name, agentId, problem, settled] of unsafe) {
     const save = (facts: Record<string, unknown>) => writeSessionRecord(h.stateDirectory, { ...without(session, "initModel"), agentId, runs: [{ ...run, ...facts }] } as SessionRecord);
@@ -587,8 +587,8 @@ it("describes the session by the run that ended last, whichever agent ran it and
   const answered = { ...without(first!, "limitRefusal"), result: { subtype: "response", isError: false, text: "Which table?" } };
   const settled = { settled: true, terminal: true, inputAttemptedAt: first!.startedAt } as NonNullable<SessionRun["cursor"]>;
   const agents: [string, Partial<SessionRecord>, Partial<SessionRun>][] = [
-    ["Cursor CLI", { agentId: "cursor", cursor: { chatId: "chat", launchSpec: "composer-2[]" } as unknown as NonNullable<SessionRecord["cursor"]> }, { cursor: settled }],
-    ["Antigravity CLI", { agentId: "antigravity", antigravity: { conversationId: "gone" } as NonNullable<SessionRecord["antigravity"]> }, { antigravity: { promptedAt: first!.startedAt, cleanup: "tracked_processes_stopped" } as unknown as NonNullable<SessionRun["antigravity"]> }],
+    ["Grok Build", { agentId: "cursor", cursor: { chatId: "chat", launchSpec: "composer-2[]" } as unknown as NonNullable<SessionRecord["cursor"]> }, { cursor: settled }],
+    ["Antigravity", { agentId: "antigravity", antigravity: { conversationId: "gone" } as NonNullable<SessionRecord["antigravity"]> }, { antigravity: { promptedAt: first!.startedAt, cleanup: "tracked_processes_stopped" } as unknown as NonNullable<SessionRun["antigravity"]> }],
   ];
   for (const [name, agent, facts] of agents) {
     writeSessionRecord(h.stateDirectory, { ...without(session, "initModel"), ...agent, runs: [{ ...answered, ...facts, handoff: "confirmed" }, { ...interrupted, ...facts }] });
@@ -640,7 +640,7 @@ it("reads an audit's unknown start again at Check again, and settles one that ca
   const conversation = antigravityConversationFile(h.env, "saved"); mkdirSync(dirname(conversation), { recursive: true }); writeFileSync(conversation, "");
   for (const [name, agent] of [
     ["Codex", { ...thread, runs: [{ ...neverBegan, codex: unsent }] }],
-    ["Antigravity CLI", { agentId: "antigravity", antigravity: { conversationId: "saved" }, runs: [{ ...neverBegan, antigravity: { cleanup: "tracked_processes_stopped" } }] }],
+    ["Antigravity", { agentId: "antigravity", antigravity: { conversationId: "saved" }, runs: [{ ...neverBegan, antigravity: { cleanup: "tracked_processes_stopped" } }] }],
   ] as unknown as [string, Partial<SessionRecord>][]) {
     writeSessionRecord(h.stateDirectory, { ...session, ...agent });
     expect(h.engine.reopenCheck(key), name).toEqual({ state: "available" });
@@ -728,7 +728,7 @@ it("keeps the page, the earlier conversation and the audit's choice when Codex r
   }
 }, 90_000);
 
-it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs the audit on a Cursor CLI model picked for it, with its parameters, and keeps to that for its next session (AC-PAGE-04)", async () => {
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs the audit on a Grok Build model picked for it, with its parameters, and keeps to that for its next session (AC-PAGE-04)", async () => {
   await auditRun([lost()], {}, undefined, "cursor");
   const root = h.sandbox.root; const key = auditKey(audits()[0]!);
   const turns = () => readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { model: string; prompt: string });

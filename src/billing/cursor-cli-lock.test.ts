@@ -12,7 +12,7 @@ const home = () => { const dir = mkdtempSync(join(tmpdir(), "kiln-cursor-lock-ho
 const lockOf = (env: NodeJS.ProcessEnv) => join(tmpdir(), "kiln-cursor-cli-" + createHash("sha256").update(resolve(env.GROK_HOME!)).digest("hex").slice(0, 16) + ".lock");
 
 // Cursor CLI 2.0.13 creates no conversation for a terminal that starts while `agent usage` runs.
-it("lets one usage read or terminal start hold it at a time, for the same Cursor home only", async () => {
+it("lets one usage read or terminal start hold it at a time, for the same Grok Build home only", async () => {
   const env = home();
   const order: string[] = [];
   const first = await takeCursorCliLock(env);

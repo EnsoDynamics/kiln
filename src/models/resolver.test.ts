@@ -228,7 +228,7 @@ describe("an inherited Claude Code choice with Claude Code absent, under ordered
   });
 });
 
-describe("a computer with neither Claude Code nor Codex (Kiln Antigravity CLI AC-CHOOSE-06)", () => {
+describe("a computer with neither Claude Code nor Codex (Kiln Antigravity AC-CHOOSE-06)", () => {
   const ANTIGRAVITY = antigravityModels(parseModelList("gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n"), undefined);
   const missing = { installed: false } as const;
   type Lists = Partial<Record<AgentId, ModelList>>;
@@ -239,7 +239,7 @@ describe("a computer with neither Claude Code nor Codex (Kiln Antigravity CLI AC
   const resolve = (defaults: ModelDefaults, on: Lists, row: (typeof DEFAULTS_ROWS)[number] = "demanding") => resolveNotStarted({ defaults, row, claudeCodeInstalled: false, lists: on });
   const saved = (change: (settings: ModelDefaults) => void) => { const settings = shippedDefaults(); change(settings); return settings; };
 
-  it("starts on One model for everything with Antigravity CLI's start choice while no model choice is saved, with Cursor CLI installed or not", () => {
+  it("starts on One model for everything with Antigravity's start choice while no model choice is saved, with Grok Build installed or not", () => {
     for (const on of [onlyAntigravity, withCursor]) {
       expect(startChoice(on)).toEqual(neon);
       expect(cursorOnlyInstallation(on)).toBe(false);
@@ -254,7 +254,7 @@ describe("a computer with neither Claude Code nor Codex (Kiln Antigravity CLI AC
     }
   });
 
-  it("keeps the computer on Antigravity CLI when only a threshold or the fallback setting is saved, neither being in force under one model", () => {
+  it("keeps the computer on Antigravity when only a threshold or the fallback setting is saved, neither being in force under one model", () => {
     const thresholdOnly = saved(settings => { settings.fallback.thresholds = { antigravity: 80 }; });
     const everything = saved(settings => { settings.fallback = { use: "everything", useSet: true, thresholds: {} }; });
     const atThreshold = saved(settings => { settings.fallback = { use: "threshold", useSet: true, thresholds: { claude_code: 90 } }; });
@@ -285,14 +285,14 @@ describe("a computer with neither Claude Code nor Codex (Kiln Antigravity CLI AC
     expect(resolve(saved(settings => { settings.mode = "one_model"; settings.modeSet = true; }), onlyAntigravity)).toMatchObject({ agentId: "antigravity", model: "gemini-neon", from: "one_model" });
   });
 
-  it("applies nowhere Claude Code or Codex is installed, and leaves a computer with only Cursor CLI on its empty picker", () => {
+  it("applies nowhere Claude Code or Codex is installed, and leaves a computer with only Grok Build on its empty picker", () => {
     expect(startChoice({ ...onlyAntigravity, claude_code: { installed: true, models: CLAUDE } })).toBeUndefined();
     expect(startChoice({ ...onlyAntigravity, codex: { installed: true, models: CODEX } })).toBeUndefined();
     expect(resolveNotStarted({ defaults: shippedDefaults(), row: "demanding", claudeCodeInstalled: true, lists: { ...lists, antigravity: { installed: true, models: ANTIGRAVITY } } })).toMatchObject({ agentId: "claude_code", model: "fable", from: "model_defaults" });
     expect(resolveNotStarted({ defaults: shippedDefaults(), row: "demanding", claudeCodeInstalled: false, lists: { codex: { models: CODEX }, antigravity: { installed: true, models: ANTIGRAVITY } } })).toMatchObject({ agentId: "codex", claudeCodeMissing: true });
     expect(startChoice(onlyCursor)).toEqual({ agentId: "cursor", model: "", parameters: {} });
     expect(cursorOnlyInstallation(onlyCursor)).toBe(true);
-    expect(resolve(shippedDefaults(), onlyCursor)).toMatchObject({ agentId: "cursor", from: "one_model", problem: "Choose a named Cursor model to finish setup." });
+    expect(resolve(shippedDefaults(), onlyCursor)).toMatchObject({ agentId: "cursor", from: "one_model", problem: "Choose a named Grok Build model to finish setup." });
     expect(startChoice({ claude_code: missing, codex: missing, cursor: missing, antigravity: missing })).toBeUndefined();
   });
 
@@ -300,7 +300,7 @@ describe("a computer with neither Claude Code nor Codex (Kiln Antigravity CLI AC
     const signedOut: Lists = { ...onlyAntigravity, antigravity: { installed: true, error: ANTIGRAVITY_NOT_SIGNED_IN } };
     expect(startChoice(signedOut)).toEqual({ agentId: "antigravity", family: "" });
     expect(resolve(shippedDefaults(), signedOut)).toEqual({ agentId: "antigravity", modelName: "", from: "one_model", problem: ANTIGRAVITY_NOT_SIGNED_IN });
-    expect(resolve(shippedDefaults(), { ...onlyAntigravity, antigravity: { installed: true, pending: true } })).toMatchObject({ agentId: "antigravity", problem: "Reading Antigravity CLI models…" });
-    expect(resolve(shippedDefaults(), { ...onlyAntigravity, antigravity: { installed: true, models: [] } })).toMatchObject({ agentId: "antigravity", problem: "Antigravity CLI lists no models on this account. Press Refresh in the Accounts card." });
+    expect(resolve(shippedDefaults(), { ...onlyAntigravity, antigravity: { installed: true, pending: true } })).toMatchObject({ agentId: "antigravity", problem: "Reading Antigravity models…" });
+    expect(resolve(shippedDefaults(), { ...onlyAntigravity, antigravity: { installed: true, models: [] } })).toMatchObject({ agentId: "antigravity", problem: "Antigravity lists no models on this account. Press Refresh in the Accounts card." });
   });
 });

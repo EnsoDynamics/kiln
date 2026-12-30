@@ -37,8 +37,8 @@ export function antigravityPresenceLock(env: NodeJS.ProcessEnv, conversationId: 
   return join(antigravityFolder(env), "presence", `${conversationId}.lock`);
 }
 
-export const ANTIGRAVITY_TERMINAL_IN_USE = "Exit Antigravity CLI, then press Resume.";
-export const ANTIGRAVITY_OWNERSHIP_UNKNOWN = "Cannot check whether another terminal owns this Antigravity CLI conversation.";
+export const ANTIGRAVITY_TERMINAL_IN_USE = "Exit Antigravity, then press Resume.";
+export const ANTIGRAVITY_OWNERSHIP_UNKNOWN = "Cannot check whether another terminal owns this Antigravity conversation.";
 
 /**
  * Whether a command line is the installed program with this conversation open, named by any of

@@ -22,10 +22,14 @@ export function claudeCommand(worktreePath: string, args?: string, platform: Nod
 
 /** Changing to a folder, as the start of a command: what follows runs only once that worked, except in PowerShell, whose older versions have no `&&`. */
 function inFolder(folder: string, platform: NodeJS.Platform): string {
-  if (platform === "win32") return `cd ${shellArgument(folder, platform)}; `;
+  return `cd ${folderArgument(folder, platform)}${platform === "win32" ? "; " : " && "}`;
+}
+
+/** A folder as an argument: under `~/` where the shell opens that, quoted only where it needs it. */
+function folderArgument(folder: string, platform: NodeJS.Platform): string {
+  if (platform === "win32") return shellArgument(folder, platform);
   const shown = displayPath(folder);
-  const path = shown === "~" ? "~" : shown.startsWith("~/") ? `~/${shellArgument(shown.slice(2), platform)}` : shellArgument(shown, platform);
-  return `cd ${path} && `;
+  return shown === "~" ? "~" : shown.startsWith("~/") ? `~/${shellArgument(shown.slice(2), platform)}` : shellArgument(shown, platform);
 }
 
 function shellArgument(value: string, platform: NodeJS.Platform): string {
@@ -57,7 +61,7 @@ export function antigravityCommand(folder: string, args: string[] = [], platform
 
 /** The arguments that reopen a session's Antigravity CLI conversation on its model: the base model with its effort, as `agy models` lists it. */
 export function antigravityResumeArguments(session: SessionRecord): string[] {
-  if (!session.antigravity?.conversationId) throw new Error("Antigravity CLI conversation identity is missing.");
+  if (!session.antigravity?.conversationId) throw new Error("Antigravity conversation identity is missing.");
   return ["--conversation", session.antigravity.conversationId, "--model", session.effort ? `${session.antigravity.base}-${session.effort}` : session.antigravity.base];
 }
 
@@ -97,3 +101,78 @@ export function newSessionCommand(agentId: AgentId, folder: string, model: strin
 const SIGN_IN: Record<AgentId, string> = { claude_code: "claude auth login", codex: "codex login", cursor: "agent login", antigravity: "agy login" };
 /** The command that signs in to an agent's account, or to another one of it. */
 export const signInCommand = (agentId: AgentId): string => SIGN_IN[agentId];
+
+/**
+ * The command that clones a repository into a folder Kiln finds it in (Kiln Start the Build
+ * Repositories AC-HOLD-03): one line in every shell.
+ *
+ *   cloneCommand("git@github.com:acme/loyalty-api.git", "/home/me/acme shop/loyalty-api")
+ *   // "git clone git@github.com:acme/loyalty-api.git ~/'acme shop/loyalty-api'"
+ */
+export function cloneCommand(address: string, folder: string, platform: NodeJS.Platform = process.platform): string {
+  return `git clone ${shellArgument(address, platform)} ${folderArgument(folder, platform)}`;
+}
+
+/**
+ * The command that clears a checkout's worktrees whose folders are gone.
+ *
+ *   pruneWorktreesCommand("/home/me/acme shop/loyalty-api")  // "git -C ~/'acme shop/loyalty-api' worktree prune"
+ */
+export const pruneWorktreesCommand = (checkout: string, platform: NodeJS.Platform = process.platform): string => `git -C ${folderArgument(checkout, platform)} worktree prune`;
+
+/** The command that lets git clear a worktree the person had it lock. */
+export const unlockWorktreeCommand = (checkout: string, worktree: string, platform: NodeJS.Platform = process.platform): string => `git -C ${folderArgument(checkout, platform)} worktree unlock ${folderArgument(worktree, platform)}`;
+
+/** The command that removes a worktree and keeps its branch. Git refuses while it holds files that aren't committed. */
+export const removeWorktreeCommand = (checkout: string, worktree: string, platform: NodeJS.Platform = process.platform): string => `git -C ${folderArgument(checkout, platform)} worktree remove ${folderArgument(worktree, platform)}`;
+
+/** A branch to rename out of the way of the one a build makes. */
+export interface BranchRename {
+  /** The checkout the command runs in. */
+  folder: string;
+  name: string;
+  /** The free name it takes. */
+  free: string;
+  /** The checkout has a branch of that name. */
+  local: boolean;
+  /** Where origin's branch of that name is, when it has one. */
+  originCommit?: string;
+  /** The checkout's branch follows origin's of that name, whether or not origin still has it. */
+  follows: boolean;
+}
+
+/**
+ * The command that renames a branch, each step only once the one before it worked (Kiln Start the
+ * Build Repositories AC-TAKEN-02). Origin goes first, in one push that git refuses whole when the
+ * branch has moved since `originCommit`, so a refused push leaves both names as they were. Nor is
+ * anything renamed when someone has taken `free` since the check.
+ *
+ *   renameBranchCommand({ folder: "/home/me/acme/notifications", name: "prd/returns", free: "prd/returns-old", local: true, follows: false })
+ *   // "cd ~/acme/notifications && git ls-remote origin HEAD && ! git ls-remote --exit-code origin refs/heads/prd/returns-old && git branch -m prd/returns prd/returns-old"
+ */
+export function renameBranchCommand(rename: BranchRename, platform: NodeJS.Platform = process.platform): string {
+  const { name, free, originCommit } = rename;
+  const taken = `refs/heads/${free}`;
+  // A step that looks for the free name, and lets the next one run only when nothing has it.
+  const steps: { args: string[]; findsNone?: true }[] = [
+    ...(originCommit === undefined ? [] : [
+      { args: ["fetch", "origin", name] },
+      // In the checkout, git refuses the name also while another branch's goes on from it.
+      { args: ["ls-remote", "--exit-code", ".", taken, `${taken}/*`], findsNone: true as const },
+    ]),
+    // Without the fetch above, this is what stops the command while origin can't be reached: the look for the free name would take that for none.
+    ...(originCommit === undefined ? [{ args: ["ls-remote", "origin", "HEAD"] }] : []),
+    // The push's lease isn't enough: git passes over it when the free name is already at the same commit.
+    { args: ["ls-remote", "--exit-code", "origin", taken], findsNone: true },
+    ...(originCommit === undefined ? [] : [{ args: ["push", "--atomic", `--force-with-lease=${name}:${originCommit}`, `--force-with-lease=${free}:`, "origin", `${originCommit}:${taken}`, `:refs/heads/${name}`] }]),
+    ...(rename.local ? [{ args: ["branch", "-m", name, free] }] : []),
+    // Left as it was, it would follow the branch Kiln pushes under the old name.
+    ...(rename.local && rename.follows ? [{ args: originCommit === undefined ? ["branch", "--unset-upstream", free] : ["branch", "-u", `origin/${free}`, free] }] : []),
+  ];
+  // On Windows each argument that holds a branch name is quoted.
+  const commands = steps.map(({ args, findsNone }) => ({ findsNone, command: `git ${args.map(arg => platform === "win32" && !arg.includes(name) ? arg : shellArgument(arg, platform)).join(" ")}` }));
+  if (platform !== "win32") return inFolder(rename.folder, platform) + commands.map(({ command, findsNone }) => findsNone ? `! ${command}` : command).join(" && ");
+  // Windows PowerShell has no `&&`, and can count a git command that writes its progress as failed, so each git step is judged by its exit code; 2 is `ls-remote` finding none.
+  const nested = commands.reduceRight((after, { command, findsNone }) => after === "" ? command : `${command}; if ($LASTEXITCODE -eq ${findsNone ? 2 : 0}) { ${after} }`, "");
+  return `cd ${folderArgument(rename.folder, platform)}; if ($?) { ${nested} }`;
+}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "executionId": "75377f24-a964-47c5-9a2e-7d686e29c0ac",
+  "activityId": "48367f91-3591-4f25-8d21-b4742ee01b5e",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The audit found gaps in 16 of 26 acceptance criteria, most of them in unusual states such as a checkout that has gone, a check that is running or fails, or a plan with a problem. Phase 10 covers the final review's list, questions and choices. Phase 11 covers the start from finished documents, the merge settings, and what the terminal and guide say. Three criteria were amended to match the technical design. The fourth assessment round still confirmed new gaps.",
+  "completionPhases": ["10", "11"],
+  "needsYou": []
+}

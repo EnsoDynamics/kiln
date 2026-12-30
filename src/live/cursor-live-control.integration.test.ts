@@ -78,19 +78,19 @@ const twoTools = (first: string) => ({ tools: [{ command: "first", waitFor: firs
 
 it.skipIf(!supported)("delivers one literal instruction to the running attempt: the command it runs finishes, the older turn starts nothing more, and a retry is the same receipt", async () => {
   const target = await setup(twoTools);
-  expect(engine.liveView()).toMatchObject({ agent: "Cursor", available: true, input: { available: true, reason: "Cursor reads this at its next opportunity. The current tool may finish first." } });
+  expect(engine.liveView()).toMatchObject({ agent: "Grok Build", available: true, input: { available: true, reason: "Grok Build reads this at its next opportunity. The current tool may finish first." } });
   expect(target.providerSessionId).toBe(engine.latestSession("1")!.cursor!.chatId);
   // The terminal and bot commands read the same controls: both actions are offered on this exact target.
   for (const name of ["message", "take-over", "request-pause"] as const) expect(engine.controlView().controls.find(control => control.name === name)).toMatchObject({ available: true });
   const text = "  /usage @src/a.ts “quoted” 'single'\n$(do-not-run) \\ back\tslash  ";
   expect((await post("live/message", { instructionId: "m1", target, text })).status).toBe(202);
   await engine.commands.settled();
-  expect(receipt("m1")).toMatchObject({ message: { delivery: "submitted", agent: "Cursor" }, effects: { message: "submitted" } });
+  expect(receipt("m1")).toMatchObject({ message: { delivery: "submitted", agent: "Grok Build" }, effects: { message: "submitted" } });
   // A repeat of the same ID answers from its receipt, and a different text under it is refused. Neither writes.
   expect((await post("live/message", { instructionId: "m1", target, text })).body.receipt?.id).toBe(receipt("m1").id);
   expect((await post("live/message", { instructionId: "m1", target, text: "different" })).status).toBe(409);
   // One instruction is in the provider at a time, so a later stop can't confirm an earlier message.
-  expect(engine.liveView()?.input).toMatchObject({ available: false, pending: 1, reason: "Cursor is still taking in your last message. Send the next one once it shows as received." });
+  expect(engine.liveView()?.input).toMatchObject({ available: false, pending: 1, reason: "Grok Build is still taking in your last message. Send the next one once it shows as received." });
   const second = await post("live/message", { instructionId: "m2", target, text: "second" });
   expect(second.status).toBe(409);
   // While its command is held, the write has settled and the receipt is still only submitted.
@@ -100,7 +100,7 @@ it.skipIf(!supported)("delivers one literal instruction to the running attempt: 
   await engine.settled();
   const uuid = receipt("m1").message!.uuid;
   expect(receipt("m1")).toMatchObject({ state: "completed", message: { delivery: "received", receivedAt: expect.any(String), resultAt: expect.any(String) }, effects: { message: "received", session: "not_started", plan: "not_advanced" } });
-  expect(engine.commands.lookup("m1")).toMatchObject({ message_receipt: "Received by Cursor" });
+  expect(engine.commands.lookup("m1")).toMatchObject({ message_receipt: "Received by Grok Build" });
   // The shell record: the admitted command ran, the older turn's next one never did, and the new turn's ran.
   const ran = tools();
   expect(ran.map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"], ["after", "ran"]]);
@@ -144,7 +144,7 @@ it.skipIf(!supported)("reports a write it cannot account for as uncertain, never
   await engine.commands.settled();
   expect(receipt("lost")).toMatchObject({ state: "indeterminate", outcome: "delivery_uncertain", message: { delivery: "uncertain" }, effects: { message: "unknown" } });
   expect(receipt("lost").reason).toContain("it will never be resent automatically");
-  expect(soleHold(engine.record)).toMatchObject({ kind: "delivery_recovery", state: "pending", reason: expect.stringContaining("before opening Cursor") });
+  expect(soleHold(engine.record)).toMatchObject({ kind: "delivery_recovery", state: "pending", reason: expect.stringContaining("before opening Grok Build") });
   expect(engine.liveView()).toMatchObject({ input: { available: false }, reviewRequired: [receipt("lost").id] });
   expect((await post("live/message", { instructionId: "next", target, text: "another" })).status).toBe(409);
   writeFileSync(release, "go");
@@ -243,7 +243,7 @@ it.skipIf(!supported)("keeps a Pause now hold over a Kiln stop and restart, and 
   expect(engine.record.liveControl).toBeDefined();
 });
 
-it.skipIf(!supported)("confirms through Cursor's prompt hook, and presses Enter once more only while the object is still in the editor", async () => {
+it.skipIf(!supported)("confirms through Grok Build's prompt hook, and presses Enter once more only while the object is still in the editor", async () => {
   const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }], swallowEnter: 1 }));
   // The longest instruction: 4,000 units that the transport carries as some 24,000 characters.
   const longest = "é".repeat(3990) + " /usage";
@@ -271,7 +271,7 @@ it.skipIf(!supported)("refuses a message before any write when the prompt editor
   await engine.commands.settled();
   expect(receipt("stale-focus")).toMatchObject({ state: "failed", outcome: "input_unavailable", message: { delivery: "not_sent" }, effects: { message: "not_sent" } });
   expect(receipt("stale-focus").message!.writeStartedAt).toBeUndefined();
-  expect(refused.body.receipt?.reason ?? receipt("stale-focus").reason).toMatch(/Cursor’s prompt was not ready for a message\. Nothing was sent\./);
+  expect(refused.body.receipt?.reason ?? receipt("stale-focus").reason).toMatch(/Grok Build’s prompt was not ready for a message\. Nothing was sent\./);
   expect(engine.record.liveControl).toBeUndefined();
   scenario({ tools: [{ command: "first", waitFor: release }] });
   writeFileSync(release, "go");
@@ -284,7 +284,7 @@ it.skipIf(!supported)("refuses a message before any write when the prompt editor
 it.skipIf(!supported)("Pause now holds during a command and its cancellation lets the attempt carry on", async () => {
   const target = await setup(twoTools);
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
-  expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Cursor", stopped: false, running: [{ tool: "Shell", input: "first" }], cancel: { available: true } });
+  expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Grok Build", stopped: false, running: [{ tool: "Shell", input: "first" }], cancel: { available: true } });
   // Admission to queued inputs closed with the press.
   expect((await post("live/message", { instructionId: "held", target, text: "not now" })).status).toBe(409);
   expect(gate().stop).toBeUndefined();
@@ -302,7 +302,7 @@ it.skipIf(!supported)("Pause now holds during a command and its cancellation let
   expect(turns().filter(turn => turn.instruction)).toHaveLength(0);
 });
 
-it.skipIf(!supported)("Pause now finishes the command, starts nothing more, releases the conversation, waits for a visible Cursor terminal, and hands back on the saved model", async () => {
+it.skipIf(!supported)("Pause now finishes the command, starts nothing more, releases the conversation, waits for a visible Grok Build terminal, and hands back on the saved model", async () => {
   const target = await setup(twoTools);
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   expect(soleHold(engine.record)).toMatchObject({ state: "pending" });
@@ -316,7 +316,7 @@ it.skipIf(!supported)("Pause now finishes the command, starts nothing more, rele
   const paused = run();
   expect(readGate(paused.live!.gateDirectory)).toMatchObject({ sealed: true, stop: { by: "deny", operationId: receipt("pause").id } });
   expect(paused.cursor).toMatchObject({ settled: true, outstanding: {} });
-  expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "paused", agent: "Cursor", stopped: true, running: [], lastCommand: { tool: "Shell", input: "first" }, lastSaid: "That step was held, so I am stopping here." });
+  expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "paused", agent: "Grok Build", stopped: true, running: [], lastCommand: { tool: "Shell", input: "first" }, lastSaid: "That step was held, so I am stopping here." });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   const chat = engine.latestSession("1")!.cursor!.chatId!;
   // Taking the terminal over: the paused page's command opens this conversation on the saved configuration.
@@ -335,7 +335,7 @@ it.skipIf(!supported)("Pause now finishes the command, starts nothing more, rele
   writeFileSync(join(elsewhere, "agent"), "setInterval(() => {}, 1 << 30);\n");
   other = spawn(process.execPath, [join(elsewhere, "agent"), "--resume", chat], { stdio: "ignore" });
   await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.obstacle?.code === "terminal_in_use"; });
-  expect(soleHold(engine.record)).toMatchObject({ state: "pending", obstacle: { reason: "Exit Cursor, then press Resume. Another terminal has this conversation open." } });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending", obstacle: { reason: "Exit Grok Build, then press Resume. Another terminal has this conversation open." } });
   expect(await engine.resume({ ...recoveryRequest(engine), note: "Too early." })).toMatchObject({ ok: false, code: "recovery_unavailable" });
   await engine.settled();
   expect(turns()).toHaveLength(1);
@@ -384,7 +384,7 @@ it.skipIf(!supported)("Verify under a Pause now hold advances only once the exis
   writeFileSync(join(elsewhere, "agent"), "setInterval(() => {}, 1 << 30);\n");
   other = spawn(process.execPath, [join(elsewhere, "agent"), "--resume", target.providerSessionId], { stdio: "ignore" });
   await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.obstacle?.code === "terminal_in_use"; });
-  expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: false, reason: expect.stringContaining("Exit Cursor, then press Resume.") });
+  expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: false, reason: expect.stringContaining("Exit Grok Build, then press Resume.") });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   other.kill("SIGKILL");
   await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
@@ -416,7 +416,7 @@ it.skipIf(!supported)("holds advancement under Pause now even when the admitted 
   expect(turns()).toHaveLength(1);
 });
 
-it.skipIf(!supported)("turns a written message Cursor never took in into an uncertain receipt when the attempt ends, and holds the activity", async () => {
+it.skipIf(!supported)("turns a written message Grok Build never took in into an uncertain receipt when the attempt ends, and holds the activity", async () => {
   const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }], dropFollowUp: true }));
   expect((await post("live/message", { instructionId: "unread", target, text: "never consumed" })).status).toBe(202);
   await engine.commands.settled();
@@ -435,7 +435,7 @@ it.skipIf(!supported)("turns a written message Cursor never took in into an unce
   expect(run().cursor!.inputs![0]!.seenAt).toBeUndefined();
 }, 90_000);
 
-it.skipIf(!supported)("says Cursor CLI opened no conversation when hand-back asks for a model the account no longer offers, and keeps the conversation", async () => {
+it.skipIf(!supported)("says Grok Build opened no conversation when hand-back asks for a model the account no longer offers, and keeps the conversation", async () => {
   const target = await setup(twoTools);
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
@@ -446,18 +446,18 @@ it.skipIf(!supported)("says Cursor CLI opened no conversation when hand-back ask
   await engine.settled();
   const refused = run();
   expect(refused.result).toBeUndefined();
-  expect(refused.launchError).toBe(`Cursor CLI did not open the conversation, and shows the model as ${SPEC} · always-approve. The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.`);
+  expect(refused.launchError).toBe(`Grok Build did not open the conversation, and shows the model as ${SPEC} · always-approve. The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.`);
   expect(refused.exitCode).toBe(1);
   expect(turns()).toHaveLength(1);
   expect(engine.latestSession("1")!.cursor).toMatchObject({ chatId: target.providerSessionId });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
-  expect(JSON.stringify(buildSnapshot(engine).needsYou)).toContain("Cursor CLI did not open the conversation");
+  expect(JSON.stringify(buildSnapshot(engine).needsYou)).toContain("Grok Build did not open the conversation");
 }, 90_000);
 
 it.skipIf(!supported)("takes a message, reports its receipt and shows the pause from the kiln commands a terminal or bot runs", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }] }));
   const status = await kiln(["status"]);
-  expect(status.body.live_control).toMatchObject({ agent: "Cursor", available: true, input: { available: true } });
+  expect(status.body.live_control).toMatchObject({ agent: "Grok Build", available: true, input: { available: true } });
   const file = join(root, "message with spaces.txt"); writeFileSync(file, "  /usage from the terminal  ");
   const sent = await kiln(["message", "--command-id", "from-terminal", "--only-if-status-matches", String(status.body.status_token), "--message-file", file]);
   expect(sent.code, JSON.stringify(sent.body)).toBe(0);
@@ -467,27 +467,27 @@ it.skipIf(!supported)("takes a message, reports its receipt and shows the pause 
   expect((await kiln(["command-status", "--command-id", "from-terminal"])).body).toMatchObject({ message_receipt: "Sent to session — not confirmed read" });
   writeFileSync(release, "go");
   await engine.settled();
-  expect((await kiln(["command-status", "--command-id", "from-terminal"])).body).toMatchObject({ message_receipt: "Received by Cursor", operation: { state: "completed" } });
+  expect((await kiln(["command-status", "--command-id", "from-terminal"])).body).toMatchObject({ message_receipt: "Received by Grok Build", operation: { state: "completed" } });
   expect(turns().filter(turn => turn.instruction).map(turn => JSON.parse(turn.prompt).instruction)).toEqual(["  /usage from the terminal  "]);
 });
 
 
-it.skipIf(!supported)("withholds every control on a running Cursor phase once its controller is disconnected, and says to reconnect", async () => {
+it.skipIf(!supported)("withholds every control on a running Grok Build phase once its controller is disconnected, and says to reconnect", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }] }));
-  expect((await kiln(["status"])).body.live_control).toMatchObject({ agent: "Cursor", available: true, input: { available: true } });
+  expect((await kiln(["status"])).body.live_control).toMatchObject({ agent: "Grok Build", available: true, input: { available: true } });
   // The controller's last saved view, then the controller goes away while Cursor's command is still held.
   cacheSnapshot(engine, buildSnapshot(engine));
   await server!.close(); server = undefined; unlock!(); unlock = undefined;
   const offline = await kiln(["status"]);
   expect(offline.body.status_token).toBeNull();
-  expect(offline.body.live_control).toMatchObject({ agent: "Cursor", state: "stale", available: false, reason: "Controller disconnected; reconnect before acting.", input: { available: false, reason: "Controller disconnected; reconnect before sending." } });
+  expect(offline.body.live_control).toMatchObject({ agent: "Grok Build", state: "stale", available: false, reason: "Controller disconnected; reconnect before acting.", input: { available: false, reason: "Controller disconnected; reconnect before sending." } });
   for (const name of ["message", "take-over", "request-pause"]) expect((offline.body.controls as { name: string }[]).find(control => control.name === name)).toMatchObject({ available: false, reason: expect.stringContaining("disconnected"), invocation: null });
   // Nothing reached Cursor while it was unreachable.
   expect(turns().filter(turn => turn.instruction)).toHaveLength(0);
   writeFileSync(release, "go"); await engine.settled();
 });
 
-it.skipIf(!supported)("admits a delegate's own tools, which Cursor reports under the delegate's conversation, and settles the attempt", async () => {
+it.skipIf(!supported)("admits a delegate's own tools, which Grok Build reports under the delegate's conversation, and settles the attempt", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { task: [{ command: "child-read" }, { command: "child-check" }] }, { command: "after" }] }));
   writeFileSync(release, "go");
   await engine.settled();
@@ -512,7 +512,7 @@ it.skipIf(!supported)("runs a resumed conversation's delegate that reports a dif
   expect(run().cursor!.failure).toBeUndefined();
 });
 
-it.skipIf(!supported)("refuses a delegate Cursor would start after Pause now, so none of its tools run", async () => {
+it.skipIf(!supported)("refuses a delegate Grok Build would start after Pause now, so none of its tools run", async () => {
   const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }, { task: [{ command: "child-read" }] }] }));
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
@@ -558,7 +558,7 @@ it.skipIf(!supported)("still fails the attempt on a tool event from another conv
   expect(run().cursor!.failure).toMatch(/did not match its saved conversation/);
 });
 
-it.skipIf(!supported)("takes Cursor asking again for a call it already admitted as the same operation", async () => {
+it.skipIf(!supported)("takes Grok Build asking again for a call it already admitted as the same operation", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first, repeatPre: true }, { command: "second" }] }));
   writeFileSync(release, "go");
   await engine.settled();
@@ -567,7 +567,7 @@ it.skipIf(!supported)("takes Cursor asking again for a call it already admitted 
   expect(run().cursor!.failure).toBeUndefined();
 });
 
-it.skipIf(!supported)("refuses a call Cursor asks for again after Pause now, and accounts for it as never run", async () => {
+it.skipIf(!supported)("refuses a call Grok Build asks for again after Pause now, and accounts for it as never run", async () => {
   const target = await setup(first => ({ tools: [{ command: "first", waitFor: first, repeatPre: true }, { command: "second" }] }));
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
@@ -577,7 +577,7 @@ it.skipIf(!supported)("refuses a call Cursor asks for again after Pause now, and
   expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
 });
 
-it.skipIf(!supported)("confirms Cursor's delete of a file inside the assigned worktree, as Claude Code and Codex delete there unasked", async () => {
+it.skipIf(!supported)("confirms Grok Build's delete of a file inside the assigned worktree, as Claude Code and Codex delete there unasked", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "docs/scratch.json" }, { command: "after" }] }));
   writeFileSync(release, "go");
   await engine.settled();
@@ -585,11 +585,11 @@ it.skipIf(!supported)("confirms Cursor's delete of a file inside the assigned wo
   expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true, outstanding: {} } });
 });
 
-it.skipIf(!supported)("stops instead of waiting when Cursor asks a person to confirm deleting a file outside the assigned worktree", async () => {
+it.skipIf(!supported)("stops instead of waiting when Grok Build asks a person to confirm deleting a file outside the assigned worktree", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "/private/var/kiln-outside-every-root.txt" }] }));
   writeFileSync(release, "go");
   await engine.settled();
-  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(run().cursor!.failure).toMatch(/^Grok Build is waiting for tool permission/);
   expect(engine.record.phases["1"]?.stop).toBeDefined();
   // Every Cursor session is told to delete with the shell.
   expect(turns()[0]!.prompt).toContain("remove files with a shell command such as `rm` or `git rm` instead");
@@ -621,7 +621,7 @@ it.skipIf(!supported)("releases a Pause now that cuts off a delegate mid-turn, a
   expect(engine.latestSession("1")!.runs).toHaveLength(2);
 }, 150_000);
 
-it.skipIf(!supported)("waits out a delete menu Cursor still draws just after Kiln answered it", async () => {
+it.skipIf(!supported)("waits out a delete menu Grok Build still draws just after Kiln answered it", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "scratch.json", confirmDelay: 2000 }, { command: "after" }] }));
   writeFileSync(release, "go");
   await engine.settled();
@@ -629,7 +629,7 @@ it.skipIf(!supported)("waits out a delete menu Cursor still draws just after Kil
   expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
 });
 
-it.skipIf(!supported)("carries on past a permission prompt Cursor answers itself in always-approve mode", async () => {
+it.skipIf(!supported)("carries on past a permission prompt Grok Build answers itself in always-approve mode", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "approved", briefPrompt: 3000 }, { command: "after" }] }));
   writeFileSync(release, "go");
   await engine.settled();
@@ -639,7 +639,7 @@ it.skipIf(!supported)("carries on past a permission prompt Cursor answers itself
 
 // The approved command can then run for minutes with no event: Cursor's report of the prompt it
 // answered is no reason to stop. 7 s: the command must outlast the 5 s a prompt may stay drawn.
-it.skipIf(!supported)("carries on while a command Cursor approved itself runs past 5 seconds", async () => {
+it.skipIf(!supported)("carries on while a command Grok Build approved itself runs past 5 seconds", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "long", briefPrompt: 500, runFor: 7000 }] }));
   writeFileSync(release, "go");
   await engine.settled();
@@ -651,7 +651,7 @@ it.skipIf(!supported)("stops for a person when a permission prompt stays on the 
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "held", briefPrompt: 60_000 }] }));
   writeFileSync(release, "go");
   await engine.settled();
-  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(run().cursor!.failure).toMatch(/^Grok Build is waiting for tool permission/);
   expect(tools().some(tool => tool.command === "held")).toBe(false);
 });
 
@@ -659,7 +659,7 @@ it.skipIf(!supported)("never answers a delete menu naming a different file from 
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "scratch.json", menuFile: "other.json" }] }));
   writeFileSync(release, "go");
   await engine.settled();
-  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(run().cursor!.failure).toMatch(/^Grok Build is waiting for tool permission/);
   expect(tools().some(tool => tool.outcome === "deleted")).toBe(false);
 });
 
@@ -669,14 +669,14 @@ it.skipIf(!supported)("never answers a delete through a linked folder that leads
   symlinkSync(outside, join(engine.latestSession("1")!.workingDirectory!, "linked"));
   writeFileSync(release, "go");
   await engine.settled();
-  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(run().cursor!.failure).toMatch(/^Grok Build is waiting for tool permission/);
   expect(tools().some(tool => tool.outcome === "deleted")).toBe(false);
 });
 
 // AC-RUN-03: pause after the activity, cancelling a pending pause and continuing, from the kiln
 // commands a terminal or bot runs, on a Cursor phase. The pause takes effect: the phase finishes,
 // and the next activity waits until Continue starts it on Cursor.
-it.skipIf(!supported)("pauses after a Cursor phase, cancels and requests the pause again, and continues on the next activity from the kiln commands", async () => {
+it.skipIf(!supported)("pauses after a Grok Build phase, cancels and requests the pause again, and continues on the next activity from the kiln commands", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }] }));
   writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", land: true, live: { tools: [{ command: "first", waitFor: release }] } }));
   const token = async () => String((await kiln(["status"])).body.status_token);
@@ -712,7 +712,7 @@ it.skipIf(!supported)("pauses after a Cursor phase, cancels and requests the pau
 
 // AC-RUN-03: Pause now, Verify and a reply (resume with an instruction) on a Cursor phase from the
 // kiln commands, as the browser's own Pause now test does through the page's routes.
-it.skipIf(!supported)("takes over a Cursor phase, verifies it and resumes it with an instruction from the kiln commands", async () => {
+it.skipIf(!supported)("takes over a Grok Build phase, verifies it and resumes it with an instruction from the kiln commands", async () => {
   await setup(twoTools);
   const token = async () => String((await kiln(["status"])).body.status_token);
   const taken = await kiln(["take-over", "--command-id", "pause-now", "--only-if-status-matches", await token()]);
@@ -723,7 +723,7 @@ it.skipIf(!supported)("takes over a Cursor phase, verifies it and resumes it wit
   await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
   const paused = await kiln(["status"]);
-  expect(paused.body.live_control).toMatchObject({ agent: "Cursor", pauseNow: { phase: "paused", agent: "Cursor" } });
+  expect(paused.body.live_control).toMatchObject({ agent: "Grok Build", pauseNow: { phase: "paused", agent: "Grok Build" } });
   // Verify runs the existing checks; the phase is unfinished, so nothing advances and the hold stays.
   const verified = await kiln(["verify-and-advance", "--command-id", "verify", "--only-if-status-matches", String(paused.body.status_token)]);
   expect(verified.code, JSON.stringify(verified.body)).toBe(0);

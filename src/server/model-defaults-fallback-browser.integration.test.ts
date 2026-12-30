@@ -135,7 +135,7 @@ it("puts every account above the table in a fixed order, each saying its place a
   await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 4 && ${card}.querySelectorAll(".key").length === 2`);
   expect(await page.evaluate<boolean>(`!!(${card}.compareDocumentPosition(document.querySelector("[data-model-defaults]")) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
   const entries = await page.evaluate<[string, string][]>(`[...${card}.querySelectorAll("[data-account]")].map(entry => [entry.querySelector(".aname").textContent.trim(), entry.querySelector("[data-role]")?.textContent.trim() ?? ""])`);
-  expect(entries).toEqual([["Claude Code", "First choice"], ["Codex", "Fallback 1"], ["Cursor CLI", "Not used"], ["Antigravity CLI", "Not used"]]);
+  expect(entries).toEqual([["Claude Code", "First choice"], ["Codex", "Fallback 1"], ["Grok Build", "Not used"], ["Antigravity", "Not used"]]);
   // Nothing about one run.
   expect(await page.evaluate<string>(`${card}.innerText`)).not.toMatch(/In use now|Not used by this run|the next phase/i);
   // Each marked against its own percentage in view.
@@ -143,7 +143,7 @@ it("puts every account above the table in a fixed order, each saying its place a
   expect(await ticks()).toEqual(["95", "80", "", ""]);
   expect(await page.evaluate<string[]>(`[...${card}.querySelectorAll(".key")].map(key => key.textContent.trim())`)).toEqual(["Falls back at 95%", "Falls back at 80%"]);
   // Cursor CLI isn't installed: its entry says how to install it (AC-ACCT-01).
-  expect(await page.evaluate<string>(`${card}.querySelector('[data-account^="cursor:"] [data-no-account="not_installed"]').innerText`)).toMatch(/^Not installed\. Install the Cursor CLI/);
+  expect(await page.evaluate<string>(`${card}.querySelector('[data-account^="cursor:"] [data-no-account="not_installed"]').innerText`)).toMatch(/^Not installed\. Install the Grok Build/);
 
   // Never and Always mark nothing, and neither does One for everything, from the moment each is pressed.
   await gate(page, { hold: true });

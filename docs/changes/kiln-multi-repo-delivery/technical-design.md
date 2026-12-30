@@ -135,6 +135,8 @@ Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-ad
 
 ### Settings before Start (AC-SPACE-01, AC-REPO-03)
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Start Card (an origin that can't be read is said also with no base branch filled in).
+
 Superseded in part by: [Kiln Run Restart technical design](../kiln-run-restart/kiln-run-restart-technical-design.md), §Starting From a Branch, Several repositories (a repository that has the chosen branch uses it; existing worktrees fix the workspace folder).
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Asking Before Start (a repository's row can ask, and shows its address path and checkout)
 
@@ -236,6 +238,7 @@ An added repository's base is fixed as [Data Models](#data-models) gives.
 ### Named after Start (AC-ADD-04)
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Normal Order Under a Waived Problem (skipping a phase whose repository cannot be added).
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Starting the Build (a repository the plan names at the final review is set up by Start the build).
 
 Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Where a Feature Stands (engine loop: names are added before a phase starts)
 
@@ -293,7 +296,7 @@ Four checks. The first is v1's Closed check, run in the PRD's repository's workt
 | Check | Predicate | Facts |
 |---|---|---|
 | Phase doc closed | v1's | v1's |
-| Everything committed | `git status --porcelain --untracked-files=all` prints nothing in every worktree | Failing: one per dirty repository, `storefront: 3 files changed, not committed`. Passing: `Clean in product, returns-api and storefront` |
+| Everything committed | `git status --porcelain --untracked-files=all` prints nothing in every worktree | Failing: one per dirty repository, `storefront: 1 changed file (README.md), not committed`. Passing: `Clean in product, returns-api and storefront` |
 | Pushed | In every repository, v1's predicate. A repository whose worktree is on the feature branch and whose branch tip equals its `baseCommit` passes with no origin read; a worktree on another branch fails with v1's `The worktree is on <other>, not <branch>` either way | Failing: v1's facts prefixed `<name>: `. Passing: one line per repository, `returns-api: 7f3d9a0 on origin`; a repository with no commits of its own, `notifications: no commits yet` |
 | Stayed in the workspace | No change outside the workspace that no confirmation covers ([below](#stayed-in-the-workspace-ac-outside-01-to-04)) | Failing: one per uncovered change, then "Kiln changed nothing in that checkout, since it may hold other work too."; one per uncovered missing or unreadable transcript. Passing: shown only as a passed row when it has failed earlier in this stop, with the fact `The changes outside the workspace have been dealt with`; otherwise left out of Needs you (AC-OUTSIDE-01) |
 

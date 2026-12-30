@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "executionId": "75377f24-a964-47c5-9a2e-7d686e29c0ac",
+  "activityId": "42d441a4-9d72-4637-9b8b-dc7e18f3aa5d",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The audit found gaps in 20 of 26 acceptance criteria. Phases 3 through 5 cover branch ownership and setup recovery, merge confirmation, and repository information and controls in the browser and terminal. The fourth assessment round still confirmed new gaps.",
+  "completionPhases": [
+    "3",
+    "4",
+    "5"
+  ],
+  "needsYou": []
+}

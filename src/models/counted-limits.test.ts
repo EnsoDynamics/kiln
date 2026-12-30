@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE, countedFor, recordedLimit } from "./counted-limits.js";
 
-describe("Cursor's limit for its own models", () => {
-  it("counts for Composer models only, so another provider's model run through Cursor has no counted limit", () => {
+describe("Grok Build's limit for its own models", () => {
+  it("counts for Composer models only, so another provider's model run through Grok Build has no counted limit", () => {
     // As Cursor's account reading holds it (`cursorAccountOf`).
     const limit = { label: CURSOR_LIMIT_LABEL, scope: CURSOR_LIMIT_SCOPE };
     for (const model of ["composer-2.5", "composer-2.5-fast", "composer-2.5[fast=true]"]) expect(countedFor(limit, model), model).toBe(true);
@@ -14,7 +14,7 @@ describe("Cursor's limit for its own models", () => {
   });
 });
 
-describe("Antigravity CLI's limits (Kiln Antigravity CLI AC-CHOOSE-02)", () => {
+describe("Antigravity's limits (Kiln Antigravity AC-CHOOSE-02)", () => {
   it("count only for the models in their group, so a model under Limits unknown has none", () => {
     const gemini = { scope: { by: "group" as const, name: "gemini" as const, models: ["gemini-4-neon", "gemini-4-neon-0611"] } };
     const claudeGpt = { scope: { by: "group" as const, name: "claude_gpt" as const, models: ["claude-opus-5-5"] } };
@@ -28,7 +28,7 @@ describe("the recorded limit", () => {
   it("is the highest percent; on a tie the one resetting latest, unknown latest; then reading order", () => {
     const soon = { label: "5-hour", percent: 97, resetsAt: "2026-12-05T15:00:00Z" };
     const later = { label: "Weekly", percent: 97, resetsAt: "2026-12-09T00:00:00Z" };
-    const unknown = { label: "Cursor models", percent: 97 };
+    const unknown = { label: "Grok Build models", percent: 97 };
     expect(recordedLimit([soon, later])).toBe(later);
     expect(recordedLimit([later, unknown, soon])).toBe(unknown);
     expect(recordedLimit([{ label: "A", percent: 50 }, { label: "B", percent: 50 }])?.label).toBe("A");

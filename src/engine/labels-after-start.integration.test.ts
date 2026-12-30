@@ -76,12 +76,12 @@ describe("labels in the done check and the waiver wording (AC-FOLDER-02)", () =>
     await h.engine.checkAgain(recoveryRequest(h.engine, "verify"));
     await h.engine.settled();
     facts = factsOf(h.engine.record.phases["1"]!.stop!.checks);
-    expect(facts).toContain("acme-labs/admin: 1 file changed, not committed");
+    expect(facts).toContain("acme-labs/admin: 1 new file (scratch.txt), not committed");
     const offer = buildSnapshot(h.engine).needsYou!.markComplete!;
     expect(offer.offered).toBe(true);
     const { markCompletePreview, previewLines } = await import("../control/waiver-facts.js");
     const printed = previewLines(markCompletePreview(offer, "/p", "token"), new Date().toISOString());
-    expect(printed).toContain("    acme-labs/admin: 1 file changed, not committed");
+    expect(printed).toContain("    acme-labs/admin: 1 new file (scratch.txt), not committed");
     expect(`${facts.join(" ")} ${printed.join(" ")}`).not.toMatch(CLASH);
   });
 });
@@ -227,6 +227,10 @@ describe("labels in the remaining places (AC-FOLDER-02, Phase 5)", () => {
     const repositories = h.engine.record.repositories.map((entry) => ({ name: entry.name, kind: entry.kind, mainCheckoutPath: entry.mainCheckoutPath, github: entry.github, label: h.engine.labelOf(entry.name) }));
     const outcome = await checkFields({ git: { git: "git", env: h.env }, paths: h.engine.paths, settings: { ...h.engine.record.settings, featureBranch: branch, workspaceFolder: join(h.sandbox.root, "fresh-workspace") }, prdTree: "", repositories, origins: new Map(), multiRepository: true, workspaceFixed: false });
     expect(outcome.errors.featureBranch).toMatch(/^That branch already exists in acme\/admin and acme-labs\/admin\. /);
+    // A Start that goes on after setting some of them up reaches each one's origin again (Kiln Start the Build Repositories AC-SAME-01).
+    const setUp = repositories.map((repository) => ({ ...repository, entry: { ...h.engine.record.repositories.find((entry) => entry.name === repository.name)!, setupCompletedAt: "2026-12-14T14:05:00.000Z" } }));
+    const again = await checkFields({ git: { git: "git", env: h.env }, paths: h.engine.paths, settings: h.engine.record.settings, prdTree: git(h.sandbox, h.engine.worktreePath, "rev-parse", `HEAD:${h.engine.paths.prdDirectoryFromRoot}`).trim(), repositories: setUp, origins: new Map(["acme-shop", "admin"].map((name) => [name, { ok: false, error: "No route to host." }])), multiRepository: true, workspaceFixed: true });
+    expect([again.errors.baseBranch, again.baseErrors]).toEqual(["Couldn’t reach origin: No route to host.", { admin: "Couldn’t reach origin: No route to host." }]);
   });
 
   it("names each repository by its label in the Folder missing facts and on the page", async () => {

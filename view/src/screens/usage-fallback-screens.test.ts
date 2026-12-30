@@ -151,7 +151,7 @@ describe("the phase detail keeps the fallback facts (AC-FALLBACK-03) and the sto
 // AC-ROUTE-04: the run screen and phase details name the fallback position and why earlier
 // positions gave way, and a row before launch tells a forecast apart from its first choice.
 describe("the fallback position and the positions that gave way (AC-ROUTE-04)", () => {
-  const SKIPPED = ["Fallback 1 (Cursor CLI · composer-2.5) wasn't used: Cursor CLI isn't signed in."];
+  const SKIPPED = ["Fallback 1 (Grok Build · composer-2.5) wasn't used: Grok Build isn't signed in."];
   const SECOND: FallbackView = { ...USED, slot: 2, skipped: SKIPPED };
 
   it("tags the running row and tells on its session page which position it started on and why Fallback 1 gave way", () => {
@@ -195,18 +195,18 @@ describe("the fallback position and the positions that gave way (AC-ROUTE-04)", 
     const snapshot = onTheFallback();
     const always: FallbackView = { used: true, forEverything: true, slot: 2, skipped: SKIPPED, first: FABLE, from: "model_defaults" };
     const choices = [{ slot: 0, choice: FABLE, standing: "skipped" as const, why: "The fallback is used for everything." },
-      { slot: 1, choice: SOL, standing: "skipped" as const, why: "Cursor CLI isn't signed in." }, { slot: 2, choice: SOL, standing: "used" as const }];
+      { slot: 1, choice: SOL, standing: "skipped" as const, why: "Grok Build isn't signed in." }, { slot: 2, choice: SOL, standing: "used" as const }];
     snapshot.phases = snapshot.phases.map(row => row.id === "4" ? { ...row, model: { state: "will_run_on", choice: SOL, from: "model_defaults", fallback: always, forecastAt: "2026-12-01T15:00:00.000Z", choices } } as PhaseView : row);
     const words = text(running(snapshot));
     expect(words).toContain("First choice: Claude Code · Fable 5.2 · high. Forecast as of");
-    expect(words.match(/Cursor CLI isn't signed in\./g)).toHaveLength(1);
+    expect(words.match(/Grok Build isn't signed in\./g)).toHaveLength(1);
   });
 });
 
 // Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04: a row whose phase detail can't tell the decision says it itself.
 describe("the recorded decision on the rows", () => {
-  const SECOND: FallbackView = { ...USED, slot: 2, skipped: ["Fallback 1 (Cursor CLI): Cursor isn't signed in."] };
-  const why = "Claude Code's weekly limit was at 97%, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. Fallback 1 (Cursor CLI): Cursor isn't signed in.";
+  const SECOND: FallbackView = { ...USED, slot: 2, skipped: ["Fallback 1 (Grok Build): Grok Build isn't signed in."] };
+  const why = "Claude Code's weekly limit was at 97%, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. Fallback 1 (Grok Build): Grok Build isn't signed in.";
   const withRow = (change: Partial<PhaseView>) => {
     const snapshot = onTheFallback();
     snapshot.phases = snapshot.phases.map(row => { if (row.id !== "1") return row; const { details: _details, ...rest } = row; void _details; return { ...rest, ...change }; });

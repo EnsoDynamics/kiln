@@ -210,6 +210,8 @@ The PRD's table is the contract for where each thing goes. Each moves with its c
 
 ### The Start Card (AC-START-04, AC-START-05, AC-START-06, AC-START-07)
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Start Card (the repositories line, and each need's link).
+
 The snapshot gives the card everything it says:
 
 - **What it starts from**, which selects the heading and the button from AC-START-04's table.
@@ -235,6 +237,8 @@ A start from source material now takes the same settings as a start from finishe
 
 ### The Review Tab (AC-REVIEW-01, AC-REVIEW-02)
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §The Start Card (while feedback is worked in, the card also says what the repositories need, which doesn't hold its button).
+
 The review's links, open assumptions and time come from today's review facts. The command is the one §Terminal Commands gives a waiting review, and **Recheck the documents** is unchanged.
 
 Feedback keeps its route, its queue and its choice of what comes next. Every field that sends feedback at a review has that choice: the Review tab, the card of a session that refreshes the review, and the session page. When feedback sends the PRD back to an earlier stage, the choice to start the build is dropped at once, also while the run is paused or held for exit, and the final review is planned again. The card of the session working it in is the run page's card. Meanwhile the start card stays, its heading and summary unchanged, and its button follows the choice:
@@ -258,6 +262,8 @@ Feedback sent from the card or with `kiln feedback` meanwhile is worked in next,
 ## Settings
 
 ### Rows and When They Can Change (AC-SETTINGS-01)
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §What the Person Can Change (base branches and the offer to bring an existing branch up to date stay open at the final review and while its feedback is worked in).
 
 The settings function returns the rows in the PRD's order. Each has a key, a value, its choices, whether it can change and the reason it can't. It uses these moments, each read from the record:
 
@@ -294,6 +300,8 @@ While a delivered PRD offers new phases, the rows are judged as for the run it w
 A change to a fixed row is refused with `setting_fixed` and the row's reason, whether it comes from a page or from a script. An audit limit below the loops already run is refused with its field's error, as today. A change that is accepted is an instruction in the journal, as today.
 
 ### Letting Kiln Merge (AC-SETTINGS-04)
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Permissions to Merge (the questions name the chosen base branches, and at the final review the check above takes the place of the read every 30 seconds).
 
 Both switches ask in place, under their row, and nothing is saved until the person agrees. The question's repositories and base branches come from the engine.
 
@@ -673,7 +681,9 @@ The page is one session's saved output, read as today, with the card's strip abo
 
 ## Accounts (AC-ACCOUNTS-01, AC-ACCOUNTS-02)
 
-One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. When nothing is in progress or next, the account the last work ran on is shown in full. An account is **named** when one of the PRD's choices names it, and otherwise it is **other**. The PRD's choices are the rows the Models tab shows, including a row that is over, so under **One for everything** the rows it hides don't count and its one model does; a model chosen on a plan row, in either mode; and, under **By kind of work**, a model saved for a skill that a stage of this run still uses. What the card shows of each is in AC-ACCOUNTS-01.
+One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. When nothing is in progress or next, the account the last work ran on is shown in full. An account is **named** when one of the PRD's choices names it, and otherwise it is **other**. The PRD's choices are the rows the Models tab shows, including a row that is over, so under **One for everything** the rows it hides don't count and its one model does; a model chosen on a plan row, in either mode; and, under **By kind of work**, a model saved for a skill that a stage of this run still uses. Both in-use and named entries render their readings directly. Count only hidden other entries for Unused accounts. Keep separate charges and closeness visible. Use the first reported meter for the threshold caption and keep the phase rules when thresholds vary. Preserve the full breakdown on Model defaults.
+
+Display names change independently of the agent IDs `cursor` and `antigravity`, commands `agent` and `agy`, and provider data. Resolve account names by ID when rendering saved billing information.
 
 The line about closeness belongs to the next work, so it can stand on an account no work is on. Kiln takes that work's choices in order, up to the one it would start on now:
 

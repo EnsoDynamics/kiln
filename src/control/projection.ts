@@ -22,6 +22,7 @@ import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
 import { cursorApiConnection } from "../billing/cursor.js";
+import { reviewFacts } from "./review-repositories.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
 import { notStartedChoice } from "../engine/activity-models.js";
 import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/model-defaults.js";
@@ -81,7 +82,7 @@ import { agentMessage } from "../session/run-verdict.js";
 
 export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "run-audit-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "cancel-exit", "stop-waiting", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
 /** What each control needs on the command line: most change work under a status token and command ID; checking for new phases takes neither (AC-BOT-01); exit takes at most one of its two modes (Kiln Home Status and Navigation AC-CLI-01). */
-const requiredInputs = (name: string) => name === "model" ? ["PRD-path", "--phase | --stage | --audits | --preflight | --pull-request", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] : name === "run-audit-again" ? ["PRD-path", "[--message-file | --message-from-stdin]", "[--agent --model [--effort]]", "--only-if-status-matches", "--command-id"] : name === "check-for-new-phases" || name === "handoff" ? ["PRD-path"] : name === "locate-repository" ? ["PRD-path", "address-path", "folder", "--only-if-status-matches", "--command-id"] : name === "continue-with-phases" ? ["PRD-path", "--proposal | --branch | --new-branch", "--only-if-status-matches", "--command-id"] : name === "exit" ? ["PRD-path", "[--after-current-step | --now]", "--only-if-status-matches", "--command-id"] : ["PRD-path", "--only-if-status-matches", "--command-id"];
+const requiredInputs = (name: string, review = false) => name === "settings" && review ? ["PRD-path", "[--repository <address path> --base-branch <branch>]", "--only-if-status-matches", "--command-id"] : name === "model" ? ["PRD-path", "--phase | --stage | --audits | --preflight | --pull-request", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] : name === "run-audit-again" ? ["PRD-path", "[--message-file | --message-from-stdin]", "[--agent --model [--effort]]", "--only-if-status-matches", "--command-id"] : name === "check-for-new-phases" || name === "handoff" ? ["PRD-path"] : name === "locate-repository" ? ["PRD-path", "address-path", "folder", "--only-if-status-matches", "--command-id"] : name === "continue-with-phases" ? ["PRD-path", "--proposal | --branch | --new-branch", "--only-if-status-matches", "--command-id"] : name === "exit" ? ["PRD-path", "[--after-current-step | --now]", "--only-if-status-matches", "--command-id"] : ["PRD-path", "--only-if-status-matches", "--command-id"];
 interface Instructions { continuation_prompt: string | null; fresh_session_instructions: { command: string; prompt: string } | null }
 export interface InspectionCache { version: 1; execution_id: string; observed_at: string; snapshot: Snapshot; last_activity?: ActivityObservation; handoffs?: Record<string, Instructions> }
 function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot): Instructions {
@@ -376,7 +377,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   let control: ReturnType<Engine["controlView"]> | undefined;
   try { control = engine ? inspectionReader(engine, deadline).controlView() : undefined; }
   catch { statusErrors.push(errorFact("state_unavailable", "Current controls could not be read; no executable controls are returned.")); }
-  const controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = control && engine ? [...control.controls.filter(c => c.name !== "message-review"), ...engine.newPhaseControls()].map(c => ({ ...c, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, work.canonical] })) : unavailableControls(reachable);
+  const controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = control && engine ? [...control.controls.filter(c => c.name !== "message-review"), ...engine.newPhaseControls()].map(c => ({ ...c, required_inputs: requiredInputs(c.name, c.name === "settings" && engine.buildRepositoriesOpen), invocation: ["kiln", c.name, work.canonical] })) : unavailableControls(reachable);
   const confirmed = engine?.confirmedSessionIds;
   const unconfirmedIds = engine ? new Set(engine.unconfirmedSessions.map(one => one.sessionId)) : undefined;
   const active = processConfirmed(engine?.current) ? engine!.current!.session?.sessionId : undefined;
@@ -452,7 +453,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const waitingPull = pullRequestAnswer(view);
   const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: requirementsFacts(view.requirements, savedAt) } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
-    repository_details: repositoryDetails(record),
+    repository_details: repositoryDetails(record), review_repositories: reviewFacts(record, work.canonical, engine, control),
     controller: reachable ? "reachable" : "stopped", working_sessions: engine?.workingSessions ?? 0, unconfirmed_sessions: unconfirmedFacts(engine), facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : savedAt!, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
     state, phases: { completed: view?.feature.phasesDone ?? leaves.filter(p => effectiveRecordedClosed(record, p)).length, total: view?.feature.phasesTotal ?? leaves.length },
     activity: activityFacts((underWayRow ?? savedActivity) as Record<string, unknown>),
@@ -675,7 +676,7 @@ function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folder
   }
   return result({ prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
-    repository_details: repositoryDetails(record),
+    repository_details: repositoryDetails(record), review_repositories: null,
     controller: reachable ? "reachable" : "stopped", working_sessions: engine?.workingSessions ?? 0, unconfirmed_sessions: unconfirmedFacts(engine), facts: { state: "current", observed_at: folders.checkedAt, reason: null },
     state: "folder_missing", folder_missing: folderFacts(folders, work.canonical, record), phases: null, activity: null, stop: null, usage_wait: null, live_control: null, pause: record.pause, pause_status: null,
     // An instruction Kiln can't tell the result of is named here as it is with the folder in place, and may be released.

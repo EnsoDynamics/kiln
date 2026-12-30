@@ -20,7 +20,7 @@ export function cursorTranscriptPath(home: string, chat: string): string | undef
   if (!existsSync(projects)) return;
   const matches = readdirSync(projects, { withFileTypes: true }).filter(d => d.isDirectory())
     .map(d => join(projects, d.name, "agent-transcripts", chat, chat + ".jsonl")).filter(p => existsSync(p));
-  if (matches.length > 1) throw new Error("More than one Cursor project has this conversation.");
+  if (matches.length > 1) throw new Error("More than one Grok Build project has this conversation.");
   return matches[0];
 }
 
@@ -104,9 +104,9 @@ export function cursorTurn(path: string, prior: string[], prompt: string, inputs
   const rows = lines.map(line => JSON.parse(line) as Row);
   const messages = rows.flatMap((row, index) => row.role ? [{ row, line: lines[index] }] : []);
   if (messages.length <= prior.length) return;
-  if (prior.some((line, i) => messages[i]?.line !== line)) throw new Error("The saved Cursor conversation changed under this attempt.");
+  if (prior.some((line, i) => messages[i]?.line !== line)) throw new Error("The saved Grok Build conversation changed under this attempt.");
   const turn = readTurn(messages.slice(prior.length).map(entry => entry.row), digest(prompt), inputs);
-  if (!turn || turn.stray) throw new Error("Cursor received a different prompt in the saved conversation.");
+  if (!turn || turn.stray) throw new Error("Grok Build received a different prompt in the saved conversation.");
   return turn;
 }
 
@@ -120,5 +120,5 @@ export function cursorQuotaRefusal(error: string, at: Date) {
   if (!/\b(?:usage limit (?:reached|exceeded)|(?:hit|reached|exceeded) (?:your |the )?(?:monthly |included )?usage limit|usageLimitExceeded)\b/i.test(error)) return;
   const resets = [...error.matchAll(/\b(?:resets? at|resets_at)\s*[:=]?\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))\b/gi)];
   const time = resets.length === 1 ? Date.parse(resets[0]![1]!) : NaN;
-  return { agentId: "cursor" as const, label: "Cursor usage", at: at.toISOString(), ...(time > at.getTime() ? { resetsAt: new Date(time).toISOString() } : {}) };
+  return { agentId: "cursor" as const, label: "Grok Build usage", at: at.toISOString(), ...(time > at.getTime() ? { resetsAt: new Date(time).toISOString() } : {}) };
 }

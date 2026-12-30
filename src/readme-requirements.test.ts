@@ -65,17 +65,17 @@ describe("the README's requirements", () => {
   });
 
   // AC-RUN-04: installation guidance names the tested Cursor prerequisites, the platform exercised and the controls.
-  it("name Cursor's tested prerequisites and platform, and the version the release note says was tested", () => {
+  it("name Grok Build's tested prerequisites and platform, and the version the release note says was tested", () => {
     const note = readFileSync(new URL("../docs/release/kiln-cursor-macos-validation.md", import.meta.url), "utf8");
     const tested = /tested with CLI `([^`]+)`/.exec(note)?.[1];
     expect(tested).toBeDefined();
     const row = section("Requirements").split("\n").find(line => line.startsWith("| An agent |"));
-    expect(row).toMatch(/\[Cursor CLI\]\([^)]+\) signed in \(`agent login`\), on macOS with `tmux` on the PATH/);
+    expect(row).toMatch(/\[Grok Build\]\([^)]+\) signed in \(`agent login`\), on macOS with `tmux` on the PATH/);
     expect(row).toContain(`tested with CLI ${tested}`);
     const control = readme.split("\n").find(line => line.startsWith("- **Message or pause now.**"));
-    expect(control).toMatch(/on Cursor CLI with `tmux` on your PATH, or on Antigravity CLI has a message field on its card/);
+    expect(control).toMatch(/on Grok Build with `tmux` on your PATH, or on Antigravity has a message field on its card/);
     expect(control).toMatch(/\*\*Pause now\*\*/);
-    expect(readme).toContain("[Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md)");
+    expect(readme).toContain("[Grok Build prerequisites and validation](docs/release/kiln-cursor-macos-validation.md)");
   });
 
   it("agree with the package's engines field", () => {
@@ -190,9 +190,9 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   it("describe the Accounts card, each agent's threshold and where settings are changed, under the names the pages use", () => {
     const accounts = subsection("The Accounts card");
     // The card, and what an account the run doesn't use shows.
-    expect(accounts).toContain("It lists each signed-in agent account this PRD's choices name, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits.");
+    expect(accounts).toContain("It lists each signed-in agent account this PRD's choices name, Grok Build's included with its two usage pools and Antigravity's with its four limits.");
     for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
-    expect(accounts).toContain("The PRD's other choices are one line each: every limit of the account with how much of it is used, that its usage is unknown, or that it is charged separately from a subscription. **Show every limit** opens them in full, and adds a line for an account that none of the PRD's choices name");
+    expect(accounts).toContain("Fallbacks show their usage, billing and thresholds without a click. **Unused accounts** lists the accounts that none of the PRD's choices name");
     expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
     expect(accounts).toContain("**Refresh** rereads every account's sign-in, usage and billing");
     expect(guideModels).toContain("`kiln account <PRD-path>` reports the run's accounts.");
@@ -204,7 +204,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
     expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor|antigravity>` only that agent's");
     // The command line guide says what Antigravity CLI needs, where it reads skills from and when Google charges outside the plan (Kiln Antigravity CLI AC-GUIDE-01).
-    expect(guideModels).toContain(`Antigravity CLI needs \`agy\` ${ANTIGRAVITY_MINIMUM} or later on the PATH, signed in with \`agy login\``);
+    expect(guideModels).toContain(`Antigravity needs \`agy\` ${ANTIGRAVITY_MINIMUM} or later on the PATH, signed in with \`agy login\``);
     expect(guideModels).toContain("It reads the method's skills from `.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`");
     expect(guideModels).toContain("A Gemini API key or a Google Cloud project is billed by Google for every request");
     expect(guideModels).toContain("A personal Google account, free or on a Google AI plan, runs within the plan's limits and isn't charged outside the plan; with AI credits on");
@@ -238,6 +238,34 @@ describe("the README's guide to the requirements stages (Kiln Requirements Stage
     expect(source).toContain("**The early review**");
     expect(source).toContain("**The final review**, always");
     expect(source).toContain("only **Start the build** begins it");
+    expect(source).toContain("the final review lists them under **Settings → Branch**. Choose each repository’s base branch there");
+    const repositories = guide.split("## Repositories at the final review")[1]!.split("\n## ")[0]!;
+    expect(repositories).toContain("`review_repositories`");
+    for (const example of ['locate-repository "$prd" acme/api "$HOME/code/api"', 'settings "$prd" --repository acme/api --base-branch main', 'check-again "$prd"', 'start-build "$prd"']) {
+      expect(repositories).toContain(`kiln ${example} --only-if-status-matches "$token" --command-id "$id"`);
+    }
+    // What status says of each repository, and what its values mean (Kiln Start the Build Repositories AC-CLI-01, AC-GUIDE-01).
+    const says = repositories.replace(/\s+/g, " ");
+    for (const meaning of [
+      "to see each repository's phases, checkout, base branch and what it needs before the build can start",
+      "`review_repositories` gives the card's `line`, `checking` and `repositories`. It is null outside a final review and its feedback, or for a single repository.",
+      "Use `address_path` to identify a row. A fixed base has `base_set` and `base_can_change: false`.",
+      "With `base_set: null`, false means not now: Kiln is asking where the checkout is, hasn't read the origin's branches yet, or the origin has none.",
+      "`needs: null` means unchecked. An empty list means nothing is needed.",
+      // The command that settles each need, and what a rename does before it is run.
+      "Each need gives `next_argv` and `next_command` when an answer can run.",
+      "For `where`, you can first run `git_command` to clone into `clone_folder`, or supply an existing checkout. For `which`, pick a listed checkout. For `taken`, read the warning about `other_prd` and `taken_branch` before running the rename command.",
+      "`taken_branch` says where the branch is and how many commits it holds that the base branch doesn't. When `renames_on_origin` is true, the command renames the branch on GitHub too, which closes any pull request open from it. Check again after making the change.",
+      // When each command can be given, and how it is refused (AC-CLI-02).
+      "Use a fresh status and a new ID for each instruction. Location and base choices can also change while Kiln works in feedback.",
+      "A missing branch returns `invalid_input` with the available branches. An unreadable origin, or a repository Kiln hasn't read yet, returns `check_unavailable`: try again once it has. A repository whose checkout Kiln is asking about returns `control_unavailable`: answer that first.",
+      "At the review itself, `check-again` also works in a single repository. Its completion means the check finished. Read status for any remaining needs.",
+      // Which permission to merge a base branch ended, and where it is given again.
+      "The receipt's `operation.ended` names permissions the change ended, and `operation.ended_by` the repository, its new base branch and whether early merges stay on for others. Give them again in the browser.",
+      // Start the build is refused with everything the card says.
+      "`start-build` doesn't wait for a clear review. While anything holds the build it is refused with `control_unavailable`, and when the check it makes itself finds something, its receipt fails. In a PRD in several repositories the reason gives every sentence the start card lists: each need, failed checks, documents that changed since their review, what holds the models, and a check still running. Settle those, then send a new instruction.",
+      "If the branch or its worktree changed, read the reason in status. Once you are sure it is safe, use a new `start-build` instruction to go ahead. If setup stopped partway, fix the reported problem first.",
+    ]) expect(says).toContain(meaning);
     expect(source).toContain("**Giving feedback.** Say it whenever it comes to mind");
     expect(source).toContain("**A PRD started by hand** continues from where it stands.");
     expect(section("Quick start")).toContain("kiln run source-material/<name>");
@@ -375,31 +403,31 @@ describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-0
   });
 });
 
-describe("the guides to Antigravity CLI (Kiln Antigravity CLI AC-GUIDE-01)", () => {
+describe("the guides to Antigravity (Kiln Antigravity AC-GUIDE-01)", () => {
   const FOLDERS = "`.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`";
 
   it("say in the README which version it needs, how to sign in and which folders it reads skills from", () => {
     const requirements = section("Requirements");
-    expect(requirements).toContain(`Antigravity CLI ${ANTIGRAVITY_MINIMUM} or later, signed in (\`agy login\`)`);
-    expect(readme).toContain(`Antigravity CLI reads skills from ${FOLDERS}.`);
+    expect(requirements).toContain(`Antigravity ${ANTIGRAVITY_MINIMUM} or later, signed in (\`agy login\`)`);
+    expect(readme).toContain(`Antigravity reads skills from ${FOLDERS}.`);
     expect(readme).toContain("Kiln checks Antigravity's own `/skills` list before Start");
-    expect(readme).toContain("| Claude, Codex, Cursor or Antigravity sign-in fails | `claude auth login`, `codex login`, `agent login` or `agy login`, then press Refresh in the Accounts card |");
+    expect(readme).toContain("| Claude, Codex, Grok Build or Antigravity sign-in fails | `claude auth login`, `codex login`, `agent login` or `agy login`, then press Refresh in the Accounts card |");
   });
 
   it("say in both guides which controls it supports", () => {
-    expect(readme).toContain("or on Antigravity CLI has a message field on its card and on its session's page");
+    expect(readme).toContain("or on Antigravity has a message field on its card and on its session's page");
     expect(readme).toContain("Antigravity takes one at a time, holding the next until the one before reads Received.");
-    expect(readme).toContain("On Antigravity CLI, a command the agent left running in the background is stopped at the release, and the paused card names it. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal.");
-    expect(guide).toContain("For a running Claude Code, Cursor CLI or Antigravity CLI phase or audit, `kiln message <PRD-path>` sends exact text");
+    expect(readme).toContain("On Antigravity, a command the agent left running in the background is stopped at the release, and the paused card names it. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal.");
+    expect(guide).toContain("For a running Claude Code, Grok Build or Antigravity phase or audit, `kiln message <PRD-path>` sends exact text");
     expect(guide).toContain("Its paused card gives one command, `cd <worktree> && agy --conversation <id> --model <model with effort>`");
     expect(guide).toContain("Kiln won't resume the conversation while it sees it open in a terminal");
   });
 
   it("say in both guides how its two pairs of limits work", () => {
     const [gemini5h, geminiWeekly, other5h, otherWeekly] = ANTIGRAVITY_LIMITS.map(limit => limit.label);
-    expect(readme).toContain(`Antigravity CLI has two pairs of limits. Its Gemini models share **${gemini5h}** and **${geminiWeekly}**; its Claude and GPT models share **${other5h}** and **${otherWeekly}**.`);
+    expect(readme).toContain(`Antigravity has two pairs of limits. Its Gemini models share **${gemini5h}** and **${geminiWeekly}**; its Claude and GPT models share **${other5h}** and **${otherWeekly}**.`);
     expect(readme).toContain("Using up one pair leaves the other untouched, and only the pair of the model an activity runs on decides whether it starts on its fallback or waits");
-    expect(guide).toContain(`Antigravity CLI's four are named for their window and the models they cover: \`${gemini5h}\`, \`${geminiWeekly}\`, \`${other5h}\` and \`${otherWeekly}\`, and only the pair of the chosen model counts`);
+    expect(guide).toContain(`Antigravity's four are named for their window and the models they cover: \`${gemini5h}\`, \`${geminiWeekly}\`, \`${other5h}\` and \`${otherWeekly}\`, and only the pair of the chosen model counts`);
     expect(guide).toContain("with `group` naming the pair of limits it draws on (`gemini`, or `claude_gpt` for Claude and GPT models)");
   });
 
@@ -409,11 +437,11 @@ describe("the guides to Antigravity CLI (Kiln Antigravity CLI AC-GUIDE-01)", () 
     expect(readme).toContain("A Gemini API key or a Google Cloud project has no plan behind it, and Google bills every request. Kiln shows the warning and asks");
   });
 
-  it("name Antigravity CLI in every list of the agents Kiln supports, in both guides", () => {
+  it("name Antigravity in every list of the agents Kiln supports, in both guides", () => {
     // A sentence or table row that names Claude Code beside Cursor, or the agent IDs, is a list of Kiln's agents.
     for (const [name, text] of [["README", readme], ["command line guide", guide]] as const) {
       const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z`*(|])|\n/);
-      const lists = sentences.filter(one => /Claude Code/.test(one) && /Cursor/.test(one) || /claude_code\|codex\|cursor/.test(one));
+      const lists = sentences.filter(one => /Claude Code/.test(one) && /Grok Build/.test(one) || /claude_code\|codex\|cursor/.test(one));
       expect(lists.length, name).toBeGreaterThan(1);
       for (const one of lists) expect(one, `${name}: ${one.slice(0, 120)}`).toMatch(/Antigravity|antigravity/);
     }
@@ -499,7 +527,7 @@ describe("the guides on the new pages", () => {
   it("both name the buttons and fields the pages have", () => {
     expect(readme).toContain("with the reason behind the tier's own button");
     expect(readme).toContain("The setting has one field for each provider the table names");
-    expect(readme).toContain("every limit of the account with how much of it is used");
+    expect(readme).toContain("**Unused accounts** lists the accounts");
     expect(readme).toContain("Each of the three keeps that choice until you press **Use the model from the Models tab** there or pick a first choice for the same row on the Models tab.");
     expect(guide).toContain("Some saves with `--prd` need the PRD's running Kiln");
     expect(guide).toContain("presses **Start the requirements**, **Continue the requirements** or **Start the build**");

@@ -121,8 +121,8 @@ it("names the requirements stage running and where Kiln stops next in the header
 });
 
 it("says the plan was read on a fallback, which one and why (AC-MODEL-06)", () => {
-  const shown = page(view({ plan: { status: "read", agent: "Cursor CLI", ranOnAgent: "Cursor CLI", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true, fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as RequirementsView["plan"] }));
-  expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
+  const shown = page(view({ plan: { status: "read", agent: "Grok Build", ranOnAgent: "Grok Build", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true, fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as RequirementsView["plan"] }));
+  expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Grok Build.");
 });
 
 it.each(["done", "next"] as const)("links a stage that is %s to the session that lists its earlier launches", state => {
@@ -138,20 +138,20 @@ it.each(["done", "next"] as const)("links a stage that is %s to the session that
   expect(detail).toContain("The server disconnected.");
 });
 
-it("tells a stopped requirements stage's fallback story in its details: the position, the limit, the first choice and what finishes it (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+it("tells a stopped requirements stage's fallback story in its details: the position, the limit, the first choice and what finishes it (Kiln Grok Build and Ordered Fallbacks AC-ROUTE-04)", () => {
   const snapshot = needsYouMessageSnapshot();
   const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };
   snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you", model: {
-    state: "running_on", choice: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" }, from: "model_defaults",
+    state: "running_on", choice: { agentId: "cursor", agent: "Grok Build", model: "composer-2.5", modelName: "Composer 2.5" }, from: "model_defaults",
     fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: fable, from: "model_defaults" },
   } as RequirementsRow["model"] })] });
   Object.assign(snapshot.needsYou!, { phaseId: "req-draft" });
   const shown = text(renderSession({ snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
   expect(shown).toContain("This stage started on the fallback (Fallback 1)");
-  expect(shown).toContain("Claude Code's weekly limit was at 97% when the stage began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The stage finishes on Cursor CLI.");
+  expect(shown).toContain("Claude Code's weekly limit was at 97% when the stage began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The stage finishes on Grok Build.");
 });
 
-it("tells the fallback chosen for a requirements stage that stopped before its session started (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+it("tells the fallback chosen for a requirements stage that stopped before its session started (Kiln Grok Build and Ordered Fallbacks AC-ROUTE-04)", () => {
   const snapshot = needsYouMessageSnapshot();
   const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };
   snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you",
@@ -171,7 +171,7 @@ it("tells the fallback chosen for a requirements stage that stopped before its s
   expect(done).toContain("Why Fallback 1: the fallback is set to be used for everything. The first choice was Claude Code · Fable · high.");
 });
 
-it("says a plan read waits for billing beside the plan it already has, what that plan was read on, and keeps Read again (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-02, AC-MODEL-06)", () => {
+it("says a plan read waits for billing beside the plan it already has, what that plan was read on, and keeps Read again (Kiln Grok Build and Ordered Fallbacks AC-SPEND-02, AC-MODEL-06)", () => {
   const shown = page(view({ plan: { status: "read", agent: "Claude Code", ranOnAgent: "Claude Code", ranOn: choice("fable"), waitsForBilling: true, methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true } }));
   expect(shown).toContain("Kiln reads the plan again once billing is approved for this PRD.");
   expect(shown).toContain("Read on Claude Code · Fable · high.");

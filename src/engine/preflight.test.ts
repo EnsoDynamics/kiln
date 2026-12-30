@@ -12,7 +12,7 @@ describe("reading a preflight's report (AC-PREFLIGHT-02, AC-PREFLIGHT-03, AC-PRE
     expect(readPreflightReport("\n  Preflight: ready  \n\n5 phases. The build runs to the end without stopping.")).toEqual({ outcome: "ready" });
   });
 
-  it("reads a Cursor session's report from its heading line, after the closing narration Cursor saves with it", () => {
+  it("reads a Grok Build session's report from its heading line, after the closing narration Grok Build saves with it", () => {
     const final = "All five checks are done. Node 26.9.0 satisfies the requirement and I changed nothing.\n\nPreflight: ready\n\n2 phases. The build runs to the end without stopping.";
     expect(readPreflightReport(final, true)).toEqual({ outcome: "ready" });
     expect(readPreflightReport("Two checks failed.\n\nPreflight: 1 item needs you\n\n1. Run `gh auth login`.", true)).toEqual({ outcome: "items", headline: "Preflight: 1 item needs you", items: ["Run `gh auth login`."] });

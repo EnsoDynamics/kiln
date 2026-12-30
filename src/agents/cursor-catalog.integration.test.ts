@@ -18,7 +18,7 @@ afterAll(async () => { await sandbox.cleanup(); });
 const read = (request?: Parameters<typeof readCursorCatalog>[2], env: NodeJS.ProcessEnv = {}) =>
   readCursorCatalog(cursor, { cwd: sandbox.root, env: { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_GROK: "1", ...env }, signal: AbortSignal.timeout(20000) }, request);
 
-describe("the catalog on Cursor CLI 2.x", () => {
+describe("the catalog on Grok Build 2.x", () => {
   it("offers each named model at its settings' current values, launched by its native spec, and leaves out Auto", async () => {
     const entries = await read();
     expect(entries.map(entry => [entry.value, entry.displayName, entry.cursor?.launchSpec])).toEqual([
@@ -78,11 +78,11 @@ describe("the catalog on Cursor CLI 2.x", () => {
   });
 
   // Kiln Run It Again AC-RETRY-01: only an error that denies the read refuses a launch.
-  it("tells an error of Cursor's own from one that refuses the read", async () => {
+  it("tells an error of Grok Build's own from one that refuses the read", async () => {
     const answered = (message: string) => read(undefined, { KILN_CURSOR_FIXTURE: "unreadable", KILN_CURSOR_FIXTURE_ERROR: message }).catch((error: Error) => error);
     const [own, denied, signedOut] = await Promise.all(["internal error", "access denied", "Please log in first"].map(answered));
     expect(own).toBeInstanceOf(MetadataUnanswered); expect((own as Error).message).toContain("internal error");
-    for (const refusal of [denied, signedOut]) { expect(refusal).not.toBeInstanceOf(MetadataUnanswered); expect((refusal as Error).message).toContain("Cursor refused the model catalog request"); }
+    for (const refusal of [denied, signedOut]) { expect(refusal).not.toBeInstanceOf(MetadataUnanswered); expect((refusal as Error).message).toContain("Grok Build refused the model catalog request"); }
   });
 
   it("keeps the last list, as unanswered, after an error that refuses nothing, and drops it after a refusal", async () => {
@@ -98,7 +98,7 @@ describe("the catalog on Cursor CLI 2.x", () => {
       env.KILN_CURSOR_FIXTURE_ERROR = "access denied";
       await info.refresh();
       expect(info.state.models).toBeUndefined(); expect(info.state.unanswered).toBeUndefined();
-      expect(info.state.blockers).toEqual([expect.stringContaining("Cursor refused the model catalog request")]);
+      expect(info.state.blockers).toEqual([expect.stringContaining("Grok Build refused the model catalog request")]);
     } finally { info.close(); }
   });
 

@@ -286,18 +286,18 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     expect(text(other)).toContain("Resume phase 2b");
   });
 
-  it("names what an Antigravity pause stopped and says how to hand its terminal back (Kiln Antigravity CLI AC-CTRL-01, AC-CTRL-03)", () => {
+  it("names what an Antigravity pause stopped and says how to hand its terminal back (Kiln Antigravity AC-CTRL-01, AC-CTRL-03)", () => {
     const stopped = { agent: "Antigravity" as const, lastCommand: undefined, stoppedCommands: [{ tool: "Bash", input: "npm run dev" }] };
     const words = text(held(pausedHoldSnapshot(stopped)));
     order(words,
       "Kiln stopped before Antigravity's next command. It also stopped npm run dev, which was running in the background. Nothing is running. Last thing Antigravity said: “Running the refund tests",
       "Or carry it on in a terminal, then resume",
-      "When you’re done there Exit Antigravity CLI, then press Resume . If you finished phase 2b there, Kiln sees that and offers to move on instead.",
+      "When you’re done there Exit Antigravity, then press Resume . If you finished phase 2b there, Kiln sees that and offers to move on instead.",
       "Changed the plan? Ask Antigravity to record those decisions in the requirements before you exit.");
-    expect(words).not.toMatch(/exit Claude|Exit Cursor/);
-    const inUse = held(pausedHoldSnapshot({ ...stopped, obstacle: { code: "terminal_in_use", reason: "Exit Antigravity CLI, then press Resume." } }));
-    order(text(inUse), "Or carry it on in a terminal, then resume", "Antigravity CLI is open on this conversation; exit it, then press Resume.");
-    expect(inUse).not.toMatch(/class="warning[^"]*"[^>]*>Exit Antigravity CLI/);
+    expect(words).not.toMatch(/exit Claude|Exit Grok Build/);
+    const inUse = held(pausedHoldSnapshot({ ...stopped, obstacle: { code: "terminal_in_use", reason: "Exit Antigravity, then press Resume." } }));
+    order(text(inUse), "Or carry it on in a terminal, then resume", "Antigravity is open on this conversation; exit it, then press Resume.");
+    expect(inUse).not.toMatch(/class="warning[^"]*"[^>]*>Exit Antigravity/);
   });
 
   it("shows Resume's refusal beside the button and keeps an unsent note", () => {

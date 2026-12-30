@@ -10,7 +10,7 @@ const [socketPath, event, results] = process.argv.slice(2);
 const guarded = event === "PreToolUse" || event === "UserPromptSubmit";
 try {
   const body = readFileSync(0);
-  if (!socketPath || !event || body.length > 4 * 1024 * 1024) throw new Error("Invalid Cursor hook.");
+  if (!socketPath || !event || body.length > 4 * 1024 * 1024) throw new Error("Invalid Grok Build hook.");
   // A completion can arrive after the controller exits. Preserve only its native identity so
   // recovery can settle the matching admitted operation.
   if (results && (event === "PostToolUse" || event === "PostToolUseFailure")) {
@@ -33,6 +33,6 @@ try {
   process.stdout.write(result);
 } catch {
   // Exit 2 denies a tool and blocks a prompt.
-  process.stderr.write("Kiln could not account for this Cursor operation. Resume from Kiln.");
+  process.stderr.write("Kiln could not account for this Grok Build operation. Resume from Kiln.");
   process.exitCode = guarded ? 2 : 1;
 }

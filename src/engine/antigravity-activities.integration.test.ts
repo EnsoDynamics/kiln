@@ -48,7 +48,7 @@ async function control(engine: Engine, action: string, inputs: Record<string, un
   return engine.commands.lookup(command_id).operation as Receipt;
 }
 
-describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
+describe("the kinds of work Antigravity does (AC-RUN-01)", () => {
   // Catches the engine no longer telling an Antigravity session that its phase merges back, so its last step never starts.
   it("shows a phase in a folder of its own merging back from its first rebase (Kiln Follow Your Run UI AC-NOW-01)", async () => {
     const own: AgySession = { turns: [[{ skill: "implement-from-requirements" }, { skill: "test-hardening" }, { command: "git commit -q --allow-empty -m work" }, { command: "git fetch -q origin && git rebase -q origin/develop" }, { text: "Rebasing." }]] };
@@ -61,7 +61,7 @@ describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
     expect(session(engine).steps.map(step => step.name)).toContain("Push");
   });
 
-  it("runs the preflight, every phase, the pull request and the merge, named as Antigravity CLI wherever the agent shows (AC-RUN-02, AC-RUN-05)", async () => {
+  it("runs the preflight, every phase, the pull request and the merge, named as Antigravity wherever the agent shows (AC-RUN-02, AC-RUN-05)", async () => {
     const merging: AgySession = { turns: [[{ run: `git push -q origin HEAD:develop && node "${MARK_MERGED}" ${KEY} "$(git rev-parse HEAD)"`, bypass: true }, { text: SUMMARY }]] };
     const made = await antigravityHarness([{ turns: [[{ skill: "build-preflight" }, { permission: { name: "run_command", rawInput: { CommandLine: "gh auth refresh" } } }], [{ subagent: "Check that the build tools are installed, and report as the preflight skill says.", output: "Preflight: 2 items need you\n1. Install Node 24.\n2. Sign in to gh." }, { text: "Preflight: ready" }]] }, landing("src/intake.txt"), landing("src/credit.txt"), landing("src/dashboard.txt"), pullRequest, merging], {}, { preflight: true, skills: ["build-preflight"] });
     ({ h, agy } = made); const engine = made.engine;
@@ -79,7 +79,7 @@ describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
     expect(agy.prompts().every(one => one.model === "gemini-4-neon" && one.thought_level === "high" && one.mode === "auto")).toBe(true);
     // The current page names the agent with its model and effort (AC-RUN-05).
     const page = buildSnapshot(engine);
-    expect(page.phases.find(one => one.id === "1")!.details).toMatchObject({ agent: "Antigravity CLI", model: "Gemini 4 Neon", effort: "high" });
+    expect(page.phases.find(one => one.id === "1")!.details).toMatchObject({ agent: "Antigravity", model: "Gemini 4 Neon", effort: "high" });
 
     // Merge with the agent: one more Antigravity session, and Merged only from GitHub's own reading.
     h.setPullRequestViews({ [KEY]: recordedPullRequest("open", { number: 218, base: "develop", url: "https://github.com/acme/acme-shop/pull/218", head: git(h.sandbox, engine.worktreePath, "rev-parse", "HEAD").trim() }) });
@@ -125,6 +125,20 @@ describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
     expect(engine.record.completedAt, JSON.stringify(buildSnapshot(engine).needsYou)).toEqual(expect.any(String));
     expect(h.claudeCalls()).toEqual([]);
   }, 300_000);
+
+  it("reads the requirements plan in always-approve mode where the terminal sandbox can't run (AC-RUN-02)", async () => {
+    const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+    const made = await antigravityHarness([{ turns: [[{ text: plan }]] }], { noSandbox: "AppArmor restricts unprivileged user namespaces" }, { sourceBrief: "# Count boxes\n", folder: "count-boxes", planSessions: [], choose: false, skills: ["prd-writing-standards", "phase-split", "stakeholder-review-package"] });
+    ({ h, agy } = made);
+    await waitFor(() => h!.engine.planView().status !== "reading" && !h!.engine.planReadingSince);
+    writeSettings(h.env, { rows: { requirements: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });
+    updatePlanFile(dirname(modelDefaultsPath(h.env)), file => { file.failures = {}; });
+    const engine = h.reopenFromDisk();
+    await engine.refreshAgents();
+    await waitFor(() => engine.planView().status === "read", 60_000);
+    expect(agy.prompts()).toHaveLength(1);
+    expect(agy.prompts()[0]).toMatchObject({ mode: "default", args: expect.arrayContaining(["--dangerously-skip-permissions"]) });
+  }, 120_000);
 
   it("reads the requirements plan and runs a requirements stage, ending each with what Kiln reads", async () => {
     const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
@@ -198,7 +212,7 @@ describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
   }, 240_000);
 });
 
-describe("a stop on Antigravity CLI", () => {
+describe("a stop on Antigravity", () => {
   it("doesn't fail work Git shows done over a refused action, and names the refused action when the phase then stops (AC-RUN-03)", async () => {
     const force = { permission: { name: "run_command", rawInput: { CommandLine: "git push --force origin develop" } } };
     const finishing = [{ write: { path: "src/intake.txt", content: "work\n" } }, { close: true }, { commit: "feat: intake" }, { push: true }, { text: "Phase landed; I couldn't force-push." }];
@@ -218,7 +232,7 @@ describe("a stop on Antigravity CLI", () => {
     expect(h.claudeCalls()).toEqual([]);
   }, 180_000);
 
-  it("keeps the conversation when a resume finds Antigravity CLI signed out, and refuses Resume once its saved file is gone", async () => {
+  it("keeps the conversation when a resume finds Antigravity signed out, and refuses Resume once its saved file is gone", async () => {
     const made = await antigravityHarness([{ turns: [[{ text: "Which mapping should I use?" }], [{ text: "Still unsure." }]] }]);
     ({ h, agy } = made); const engine = made.engine;
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
@@ -251,7 +265,7 @@ describe("a stop on Antigravity CLI", () => {
     // Its saved file removed: Resume is refused, and the page says why the conversation can't be reopened.
     rmSync(saved);
     expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: false, code: "recovery_unavailable" });
-    expect(engine.reopenCheck("1")).toEqual({ state: "unavailable", reason: "antigravity", detail: "Antigravity CLI has no saved conversation for this session." });
+    expect(engine.reopenCheck("1")).toEqual({ state: "unavailable", reason: "antigravity", detail: "Antigravity has no saved conversation for this session." });
     expect(agy.prompts()).toHaveLength(2);
   }, 180_000);
 
@@ -345,13 +359,13 @@ describe("a stop on Antigravity CLI", () => {
     expect((await reopened.decide()).kind).toBe("resume");
     await reopened.continue();
     expect(reopened.record.phases["1"]!.stop).toMatchObject({ kind: "not_resumable" });
-    expect(JSON.stringify(buildSnapshot(reopened).needsYou)).toContain("Antigravity CLI has no saved conversation for this session.");
+    expect(JSON.stringify(buildSnapshot(reopened).needsYou)).toContain("Antigravity has no saved conversation for this session.");
     expect(agy.prompts()).toHaveLength(2);
   }, 120_000);
 });
 
-describe("a run that names Antigravity CLI nowhere (AC-CHOOSE-07)", () => {
-  it.each([["isn't signed in", { signedOut: true }], ["can't report its usage", { usage: "not a usage report" }]])("starts, runs and finishes phase 1 on Claude Code while an installed Antigravity CLI %s", async (_, facts) => {
+describe("a run that names Antigravity nowhere (AC-CHOOSE-07)", () => {
+  it.each([["isn't signed in", { signedOut: true }], ["can't report its usage", { usage: "not a usage report" }]])("starts, runs and finishes phase 1 on Claude Code while an installed Antigravity %s", async (_, facts) => {
     const made = await antigravityHarness([], facts, { sessions: [landingSession()], choose: false });
     ({ h, agy } = made); const engine = made.engine;
     await engine.refreshAgents();

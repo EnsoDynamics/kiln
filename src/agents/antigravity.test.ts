@@ -209,7 +209,7 @@ describe("one reading", () => {
     });
   });
 
-  it("is too old below Antigravity CLI 1.5.32, and runs nothing after the version (AC-READY-02)", async () => {
+  it("is too old below Antigravity 1.5.32, and runs nothing after the version (AC-READY-02)", async () => {
     const agy = standIn({ version: "1.4.0" });
     expect(await readAntigravity(agy.executable, tmpdir(), process.env, signal())).toMatchObject({ tooOld: true, problem: tooOldProblem("1.4.0") });
     expect(agy.runs()).toHaveLength(1);
@@ -243,7 +243,7 @@ describe("an `agy -p` command that comes back as something other than that comma
   });
 });
 
-describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
+describe("Antigravity's readiness (AC-READY-02, AC-RUN-04)", () => {
   async function blockers(facts: StandIn): Promise<{ blockers: string[]; hooks: (string | undefined)[]; cwd: string }> {
     const agy = standIn(facts);
     const cwd = mkdtempSync(join(tmpdir(), "agy-work-"));
@@ -258,6 +258,32 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
     expect(await blockers({})).toMatchObject({ blockers: [], hooks: ["1"] });
   });
 
+  it("keeps what the last reading that saw the settings said of the terminal sandbox (AC-RUN-02)", () => {
+    const info = new AgentInfo({ agentId: "antigravity", executable: { claude: "claude", antigravity: "agy" }, cwd: tmpdir(), claudeCwd: tmpdir(), env: process.env });
+    infos.push(info);
+    const read = { at: "2026-12-27T20:00:00Z", startedAt: "2026-12-27T20:00:00Z", installed: true };
+    const config = { aiCredits: "off" as const };
+    info.noteSandbox({ ...read, config, sandboxProblem: "AppArmor restricts unprivileged user namespaces" });
+    info.noteSandbox({ ...read, failed: true });
+    expect(info.sandboxProblem).toBe("AppArmor restricts unprivileged user namespaces");
+    info.noteSandbox({ ...read, config });
+    expect(info.sandboxProblem).toBeUndefined();
+  });
+
+  it("ends a refresh queued behind another when Kiln closes, rather than asking again without end", async () => {
+    const agy = standIn({});
+    const info = new AgentInfo({ agentId: "antigravity", executable: { claude: "claude", antigravity: agy.executable }, cwd: tmpdir(), claudeCwd: tmpdir(), env: process.env });
+    infos.push(info);
+    const running = info.refresh();
+    let asked = 0;
+    // Asking without end would never let the event loop run, so the test's own limit couldn't stop it: the throw does.
+    const queued = info.refresh(() => { if (++asked > 5) throw new Error("asked again without end"); return [tmpdir(), "/another/folder"]; });
+    info.close();
+    await running;
+    await queued;
+    expect(asked).toBeLessThanOrEqual(2);
+  });
+
   it("explains how to fix strict tool permissions", async () => {
     expect((await blockers({ config: command("config", { config: { toolPermission: "strict" } }) })).blockers).toEqual([STRICT_TOOL_PERMISSION]);
   });
@@ -269,7 +295,7 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
   });
 
   it("explains how to retry an unreadable skills list", async () => {
-    expect((await blockers({ skills: "{}" })).blockers).toEqual([expect.stringMatching(/^Kiln couldn't read the skills Antigravity CLI loads in .*Press Refresh in the Accounts card\.$/)]);
+    expect((await blockers({ skills: "{}" })).blockers).toEqual([expect.stringMatching(/^Kiln couldn't read the skills Antigravity loads in .*Press Refresh in the Accounts card\.$/)]);
   });
 
   it("names the required upgrade for an old CLI", async () => {

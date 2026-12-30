@@ -119,6 +119,8 @@ it("settles an instruction given at a requirements review by where the requireme
   await waitFor(() => h.engine.reviewStop === "final", 60_000); await h.engine.settled();
   const at = (where: "early_review" | "stages" | "closed", outcome?: string): Edit => (receipt, record) => { record.requirements!.phase = where; if (outcome) record.controlApplied = { operationId: receipt.id, outcome }; };
   const text = "Staff need the date too."; const build = { refinement_confirmed: true };
+  const base = { repository: "acme/api", base_branch: "main" }; const answer = { repository: "acme/api", folder: h.sandbox.root };
+  const based = (branch: string): Edit => (_receipt, record) => { record.requirements!.repositories = [{ name: "api", address: "acme/api" }]; record.settings.bases = { api: branch }; };
   expectEach([
     ["the run is still at the early review", "continue", {}, at("early_review"), NOT_APPLIED],
     ["the run is still at the early review, though marked", "continue", {}, at("early_review", "completed"), NOT_APPLIED],
@@ -127,6 +129,11 @@ it("settles an instruction given at a requirements review by where the requireme
     ["the requirements side is closed", "start-build", build, at("closed"), COMPLETED],
     ["a saved message names it", "feedback", { text }, (receipt, record) => { record.requirements!.feedback.push({ id: "m-1", text, at: new Date().toISOString(), state: "waiting", operationId: receipt.id }); }, settled("completed", "feedback_sent")],
     ["no message names it", "feedback", { text }, marked, NOT_APPLIED],
+    // Another instruction may be applied while the check after a choice or an answer runs, and its mark replaces this one's.
+    ["the base branch was saved", "settings", base, based("main"), COMPLETED],
+    ["another base branch is saved", "settings", base, based("develop"), NOT_APPLIED],
+    ["no answer was remembered", "locate-repository", answer, undefined, NOT_APPLIED],
+    ["the answer was remembered", "locate-repository", answer, () => { rememberLocation(h.env, answer.repository, answer.folder, new Date()); }, settled("completed", "located")],
   ]);
 
   // Continue says it went on in the write that ends the early review, or the pause.

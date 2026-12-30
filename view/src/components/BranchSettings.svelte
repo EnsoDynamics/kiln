@@ -4,11 +4,14 @@
   // workspace folder; why a branch can't be used, which checkout Kiln uses, bringing a branch up to
   // date, linked documents Kiln didn't follow, and the commit it started from with what had changed
   // by then. Before the run starts each is a field, saved as it is typed or picked; from then on it
-  // is the text it was fixed at.
+  // is the text it was fixed at. At the final review of a PRD in several repositories, the base
+  // branches still open are fields again, and each repository says what it needs before the build can
+  // start (Kiln Start the Build Repositories AC-LIST-01 to 04, AC-HOLD-01).
   import { delivered } from "../../../src/engine/run-state.js";
   import type { RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
-  import { changeRepositoryLocation, changeSettings, locateRepository, type SettingsPageChange } from "../lib/api.js";
+  import { BASE_SET } from "../../../src/engine/setting-rows.js";
+  import { changeRepositoryLocation, changeSettings, checkStart, locateRepository, type SettingsPageChange } from "../lib/api.js";
   import { adoptedWorktreeHelp, linkedDocumentsLine, setOnce } from "../lib/documents-found.js";
   import { folderShown, repositoriesLine, repositoryLabel } from "../lib/progress.js";
   import { repositoryWork } from "../lib/settings-tab.js";
@@ -17,6 +20,7 @@
   import CatchUpOffer from "./CatchUpOffer.svelte";
   import RepositoryQuestion from "./RepositoryQuestion.svelte";
   import Segments from "./Segments.svelte";
+  import TakenBranch from "./TakenBranch.svelte";
 
   let { snapshot, saves, changed = [], onchange }: {
     snapshot: Snapshot; saves: SettingsSaves;
@@ -40,6 +44,8 @@
   const branchOpen = $derived(open && !settings.fixed.featureBranch);
   /** Whether a new branch or an existing one is offered: once Kiln has read the branches, and still in its place once a Start that failed partway fixed the branch. */
   const choosing = $derived(!!planned && snapshot.feature.state === "not_started");
+  /** A run under way: its branch and folders are fixed, whatever a base branch still is. */
+  const underway = $derived(snapshot.feature.startedAt !== undefined);
   /** Why the branch and its folders are fixed before the run has started. */
   const made = $derived(choosing && !branchOpen ? row.reason : undefined);
   const startRepository = (name: string) => planned?.repositories.find(one => one.name === name);
@@ -83,7 +89,17 @@
     return result.ok ? { ok: true } : { ok: false, reason: result.reason };
   }
   /** Change: the row asks again, its remembered answer standing until another is accepted (AC-ASK-05). */
-  const askAgain = (one: RepositoryRow) => { onchange?.(); void saves.send(() => changeRepositoryLocation(config, one.addressPath), "branch"); };
+  const askAgain = (one: RepositoryRow) => { onchange?.(); void saves.send(() => changeRepositoryLocation(config, one.addressPath!), "branch"); };
+  /** Check again, under what the person did in a terminal. */
+  let checking = $state(false);
+  async function checkAgain() {
+    if (checking) return;
+    checking = true;
+    await saves.send(() => checkStart(config), "branch");
+    checking = false;
+  }
+  /** A base branch the person can still choose: not of an origin Kiln has never read, which has none to offer. */
+  const choosable = (one: RepositoryRow) => open && !one.fixed && (!one.needs || !!one.baseBranches?.length);
   const files = (count: number | undefined) => `${count === undefined ? "an unknown number of" : count === 0 ? "no" : count} uncommitted ${count === 1 ? "file" : "files"}`;
 </script>
 
@@ -91,7 +107,7 @@
 
 <section class="branch" aria-labelledby="{uid}-h" data-setting="branch" data-can-change={open}>
   <h3 id="{uid}-h">Branch</h3>
-  {#if !open || choosing}
+  {#if !open || choosing || underway && row.reason}
     <div class="on" data-work-on>
       <span class="name">Work on</span>
       {#if choosing}
@@ -106,7 +122,7 @@
   <div class="fields">
     <div class="field">
       <label for="{uid}-branch">Feature branch</label>
-      {#if !branchOpen}<span class="value mono" id="{uid}-branch">{settings.featureBranch}</span>
+      {#if !branchOpen}<span class="value mono" class:changed={changed.includes("branch")} id="{uid}-branch">{settings.featureBranch}</span>
       {:else if existing}
         <!-- Every name, available or not; an unavailable name's reason is the field's message (run restart "The branch list"). -->
         {@const branches = planned!.branches}
@@ -140,10 +156,10 @@
     {:else if several}<span class="help">Used in every repository.</span>
     {:else}<span class="help">{inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} {setOnce("These three are")}</span>{/if}
   {/if}
-  {#if offer}<CatchUpOffer {offer} where="start" button={snapshot.start?.button ?? "Start the build"} ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
+  {#if offer}<CatchUpOffer {offer} nameRepositories={underway && several} where="start" button={snapshot.start?.button ?? "Start the build"} ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
 
   {#if several}
-    <div class="repositories">
+    <div class="repositories" data-repositories>
       <span class="label" id="{uid}-repos">{baseLabel}, in each repository</span>
       <ul aria-labelledby="{uid}-repos">
         {#each snapshot.repositories as one (one.name)}
@@ -151,8 +167,8 @@
             <div class="repository">
               <label for="{uid}-base-{one.name}" class="mono">{one.label}</label>
               <span class="work">{repositoryWork(snapshot, one)}</span>
-              {#if one.question}<select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" disabled><option value="">—</option></select>
-              {:else if open && !one.fixed}
+              {#if one.question && !one.baseSet}<select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" disabled><option value="">—</option></select>
+              {:else if choosable(one)}
                 <select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" value={one.baseBranch} onchange={(event) => chooseBase(one, event.currentTarget.value)}>
                   {#if one.baseBranch === ""}<option value=""></option>{/if}
                   {#each basesOf(one) as base (base)}<option value={base}>{base}</option>{/each}
@@ -160,10 +176,11 @@
               {:else}<span class="value mono" id="{uid}-base-{one.name}">{one.baseBranch}</span>{/if}
             </div>
             <!-- Which checkout Kiln uses (find repositories anywhere AC-SEE-04, AC-ASK-05). -->
-            <span class="where"><span class="mono">{one.addressPath}</span>{#if one.checkoutFolder}{" · "}<span class="mono">{one.checkoutFolder}</span>{/if}{#if open && one.located === "answer" && !one.question}{" · "}You told Kiln where this is <button type="button" class="link" disabled={documents?.checksFailed} onclick={() => askAgain(one)}>Change</button>{/if}</span>
+            {#if one.addressPath}<span class="where"><span class="mono">{one.addressPath}</span>{#if one.checkoutFolder}{" · "}<span class="mono">{one.checkoutFolder}</span>{/if}{#if one.baseSet}{" · "}<span data-base-set>{BASE_SET[one.baseSet]}</span>{/if}{#if open && one.located === "answer" && !one.question}{" · "}You told Kiln where this is <button type="button" class="link" disabled={!underway && documents?.checksFailed} onclick={() => askAgain(one)}>Change</button>{/if}</span>{/if}
             {#if open && existing && startRepository(one.name)?.hasBranch === false}<span class="where">The branch isn’t here yet. Kiln cuts it from this base.</span>{/if}
             {@render message(one.fieldErrors.baseBranch)}
-            {#if one.question}{#key one.question.kind + one.question.checkouts.length + (one.question.field ?? "")}<RepositoryQuestion question={one.question} disabled={!open} onanswer={(place) => answer(one, place)} />{/key}{/if}
+            {#each one.needs ?? [] as need (need.text)}{#if need.taken}<TakenBranch label={one.label} taken={need.taken} disabled={!open} {checking} onagain={checkAgain} />{:else}{@render message(need.detail)}{/if}{/each}
+            {#if one.question}{#key one.question.kind + one.question.checkouts.length + (one.question.field ?? "")}<RepositoryQuestion question={one.question} disabled={!open} beside={prdRow?.label} {checking} onagain={checkAgain} onanswer={(place) => answer(one, place)} />{/key}{/if}
           </li>
         {/each}
       </ul>
@@ -173,13 +190,17 @@
       {#if open && !settings.fixed.workspaceFolder && !adoptedFolder}
         <input id="{uid}-folder" type="text" class="mono" class:changed={changed.includes("worktree")} value={drafts.workspaceFolder ?? withSlash(settings.workspaceFolder)} oninput={(event) => typed("workspaceFolder", event.currentTarget.value)} onblur={() => committed("workspaceFolder")} />
       {:else if adoptedFolder}<span class="value mono" class:changed={changed.includes("worktree")} id="{uid}-folder">{withSlash(adoptedFolder)}</span>
-      {:else}<span class="value mono" id="{uid}-folder">{folder[0]}<wbr /><span class="end">{folder[1]}</span></span>{/if}
+      {:else}<span class="value mono" class:changed={changed.includes("worktree")} id="{uid}-folder">{folder[0]}<wbr /><span class="end">{folder[1]}</span></span>{/if}
       {@render message(settings.fieldErrors.workspaceFolder)}
-      {#if adoptedFolder}<span class="help">The branch’s worktrees are in this folder, so Kiln works here: {planned!.repositories.filter(one => one.worktree).map(one => `${repositoryLabel(snapshot, one.name)} with ${files(one.worktree!.uncommittedFiles)}`).join(", ")}. {setOnce("These are")}</span>
+      {#if underway && existing && planned?.repositories.some(one => one.worktree)}
+        {#each planned.repositories as one}
+          {#if one.worktree}<span class="help">{repositoryLabel(snapshot, one.name)} at <span class="mono">{one.worktree.path}</span> with {files(one.worktree.uncommittedFiles)}</span>{/if}
+        {/each}
+      {:else if adoptedFolder}<span class="help">The branch’s worktrees are in this folder, so Kiln works here: {planned!.repositories.filter(one => one.worktree).map(one => `${repositoryLabel(snapshot, one.name)} with ${files(one.worktree!.uncommittedFiles)}`).join(", ")}. {setOnce("These are")}</span>
       {:else if made}<span class="help" data-folder-fixed>{made}</span>
       {:else if finished}<span class="help">{repositoriesLine(snapshot.repositories)}. Kiln keeps the folder and its worktrees until you remove them.</span>
       {:else if !open}<span class="help">{repositoriesLine(snapshot.repositories)}</span>
-      {:else}<span class="help">Holds a worktree of each repository, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} {setOnce("These are")}</span>{/if}
+      {:else if !underway}<span class="help">Holds a worktree of each repository, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} {setOnce("These are")}</span>{/if}
     </div>
   {:else}
     <div class="field">
@@ -208,7 +229,7 @@
       </ul>
     </div>
   {/if}
-  {#if open && several}
+  {#if open && several && !underway}
     <span class="help sessions">Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.</span>
   {/if}
 </section>
@@ -235,7 +256,8 @@
   .repositories { display: flex; flex-direction: column; gap: 4px; }
   ul { margin: 0; padding: 0; list-style: none; }
   .repositories li { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
-  .repository { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 6px 14px; }
+  /* A select is as wide as its longest branch name, so its column is capped and the repository keeps its name. */
+  .repository { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) fit-content(40%); align-items: center; gap: 6px 14px; }
   .repository label { font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
   .work { font-size: 13px; line-height: 1.45; color: #a39c8e; }
   .where { font-size: 12px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
@@ -247,7 +269,7 @@
   .links li { display: flex; flex-direction: column; gap: 2px; }
   .target { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   @media (max-width: 640px) {
-    .repository { grid-template-columns: minmax(0, 1fr) auto; }
+    .repository { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
     .repository .work { grid-column: 1 / -1; order: 1; }
     input, select { font-size: 16px; }
   }

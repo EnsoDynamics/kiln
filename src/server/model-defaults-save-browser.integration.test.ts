@@ -46,6 +46,8 @@ const cursorQuiet = ({ engine }: Harness) => waitFor(() => !engine.readers.curso
 const field = `document.querySelector('[data-mark="claude_code"] input')`;
 const note = (page: BrowserPage, scope: string, provider: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(`${scope} [data-value="${provider}"] small`)})?.textContent.trim() ?? ""`);
 const noted = (scope: string, provider: string, text: string) => `document.querySelector(${JSON.stringify(`${scope} [data-value="${provider}"] small`)})?.textContent.trim() === ${JSON.stringify(text)}`;
+/** Whether the page's line has the green check and says the last change was saved, and where. */
+const savedLine = (standing: string) => `(() => { const line = document.querySelector("[data-scope-line]"); return !!line.querySelector("svg") && line.innerText.trim() === ${JSON.stringify(`Saved as your defaults. Every PRD without choices of its own uses them from the next thing it starts. ${standing}`)}; })()`;
 const PRESET = "claude-opus-4-8[context=300k,fast=false]";
 const PRESET_1M = "claude-opus-4-8[context=1m,fast=false]";
 
@@ -64,12 +66,44 @@ it("shows the person's defaults and nothing about one PRD, and saves the one mod
   await pick(page, ONE, "high");
   await waitFor(() => one().effort === "high");
   expect(json(defaults)).toEqual({ schemaVersion: 6, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" } });
+  await page.waitFor(savedLine("Customer returns has choices of its own and keeps them."));
   await pick(page, ONE, "sonnet");
   await waitFor(() => one().family === "sonnet");
   await pick(page, ONE, "codex");
   await waitFor(() => one().agentId === "codex");
   expect(json(defaults)).toMatchObject({ mode: "one_model", oneModel: { agentId: "codex", family: "sol" } });
   expect(readFileSync(own, "utf8")).toBe(ownFile);
+  expect(page.problems).toEqual([]);
+});
+
+it("says each change was saved and where, a percentage and when a fallback is used included, until the next one, and never for one that was refused (AC-VIEW-08)", async () => {
+  const { page, defaults, json } = await opened(h => { installCodex(h); writeSettings(h.env, { fallback: { use: "threshold" } }); });
+  const unsaved = `(() => { const line = document.querySelector("[data-scope-line]"); return !line.querySelector("svg") && line.innerText.trim() === "Every PRD without choices of its own uses these, from the next thing it starts. Customer returns is one of them. A change saves right away."; })()`;
+  const saved = savedLine("Customer returns is one of them.");
+  expect(await page.evaluate<boolean>(unsaved)).toBe(true);
+  await typeMark(page, "codex", "90", "leave");
+  await page.waitFor(saved);
+  expect(json(defaults).fallback.thresholds.codex).toBe(90);
+  // It stays while the page reads the defaults again, as it does after every save.
+  const reads = `performance.getEntriesByType("resource").filter(one => one.name.includes("/api/model-defaults?view=")).length`;
+  const before = await page.evaluate<number>(reads);
+  await refresh(page);
+  await page.waitFor(`${reads} > ${before}`);
+  expect(await page.evaluate<boolean>(saved)).toBe(true);
+
+  // The next change ends it until that one is saved, and a refused one doesn't bring it back.
+  await gate(page, { hold: true });
+  await pick(page, FALLBACK, "everything");
+  await held(page, 1);
+  await page.waitFor(unsaved);
+  await release(page);
+  await page.waitFor(saved);
+  expect(json(defaults).fallback.use).toBe("everything");
+  await gate(page, { hold: false, refuse: "Kiln could not write your defaults." });
+  await press(page, `${FALLBACK} [data-value="never"]`);
+  await page.waitFor(`document.querySelector("[data-model-defaults] [role=alert]")?.textContent === "Kiln could not write your defaults."`);
+  expect(await page.evaluate<boolean>(unsaved)).toBe(true);
+  expect(json(defaults).fallback.use).toBe("everything");
   expect(page.problems).toEqual([]);
 });
 
@@ -169,18 +203,20 @@ it("gives way to the reason when Model defaults can't be read, with Restore as i
   expect(json(defaults)).toEqual({ schemaVersion: 6 });
   await page.waitFor(`document.querySelector("[data-model-defaults] .notice") !== null && document.querySelectorAll("[data-row]").length === 8`);
   expect(await words(page, "[data-model-defaults] .notice")).toBe("Kiln's defaults are restored, and the fallback is now off.");
+  await page.waitFor(savedLine("Customer returns is one of them."));
   expect(await inForce(page, FALLBACK)).toBe("never");
 
   // A file a newer Kiln wrote is never written over.
   writeFileSync(defaults, JSON.stringify({ schemaVersion: 99 }));
   await page.waitFor(`document.querySelector("[data-unreadable]") !== null`);
   expect(await words(page, "[data-unreadable]")).toMatch(/update Kiln/i);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-scope-line] svg") === null`)).toBe(true);
   expect(await page.evaluate<boolean>(`[...document.querySelectorAll("[data-model-defaults] button")].every(one => one.matches(":disabled"))`)).toBe(true);
   // The browser logs each read of an unreadable file, which the route answers 409; nothing else went wrong.
   expect(page.problems.filter(problem => !/status of 409 \(Conflict\)/.test(problem))).toEqual([]);
 });
 
-it("holds Cursor CLI with no model picked, saving nothing and marking nothing, until a named model is, which saves the mode with it (AC-DEFAULTS-01, AC-DEFAULTS-05)", async () => {
+it("holds Grok Build with no model picked, saving nothing and marking nothing, until a named model is, which saves the mode with it (AC-DEFAULTS-01, AC-DEFAULTS-05)", async () => {
   const { page, defaults, json } = await opened(h => {
     Object.assign(h.tools, { claude: h.sandbox.root + "/missing-agent", codex: h.sandbox.root + "/missing-agent" });
     installReadCursor(h);
@@ -191,7 +227,7 @@ it("holds Cursor CLI with no model picked, saving nothing and marking nothing, u
   // On a Cursor-only computer the one model starts on Cursor CLI, with its model still to pick.
   await pick(page, MODE, "one_model");
   await page.waitFor(`document.querySelector('${ONE} input[type="search"]') !== null`);
-  expect(await editor(page, `${ONE} [data-model-editor]`)).toMatchObject({ providers: [{ name: "Cursor CLI", on: true }], model: "" });
+  expect(await editor(page, `${ONE} [data-model-editor]`)).toMatchObject({ providers: [{ name: "Grok Build", on: true }], model: "" });
   expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length + ${card}.querySelectorAll(".key").length`)).toBe(0);
   expect(readFileSync(defaults, "utf8")).toBe(saved);
   // Leaving the pick for the table drops it.
@@ -212,7 +248,7 @@ it("holds Cursor CLI with no model picked, saving nothing and marking nothing, u
   expect(page.problems).toEqual([]);
 });
 
-it("with Cursor CLI installed and read, gives it its own percentage beside its plan and reading, and a chosen provider's usage follows the model picked, here and from a plan row's Change (AC-DEFAULTS-01, AC-DEFAULTS-04, AC-THRESH-01)", async () => {
+it("with Grok Build installed and read, gives it its own percentage beside its plan and reading, and a chosen provider's usage follows the model picked, here and from a plan row's Change (AC-DEFAULTS-01, AC-DEFAULTS-04, AC-THRESH-01)", async () => {
   const { page, defaults, json } = await opened(h => {
     installReadCursor(h);
     // Codex with a limit for GPT Astra alone: it counts only while Astra is the model chosen.
@@ -223,18 +259,18 @@ it("with Cursor CLI installed and read, gives it its own percentage beside its p
     writeSettings(h.env, { fallback: { use: "threshold" }, rows: { mechanical: { fallbacks: [{ agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false } }] as never } } });
   });
   const card = `document.querySelector("main [data-accounts]")`;
-  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 4 && ${card}.innerText.includes("Cursor models") && document.querySelectorAll("[data-mark]").length === 3`);
+  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 4 && ${card}.innerText.includes("Grok Build models") && document.querySelectorAll("[data-mark]").length === 3`);
   // The Accounts card's Refresh is the page's only one (AC-DEFAULTS-01).
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main a, main button")].filter(one => /refresh/i.test(one.textContent)).map(one => one.textContent.trim())`)).toEqual(["Refresh"]);
   // Named by a row, Cursor CLI has its own percentage, 95 until changed, beside its plan and its highest reading now (AC-THRESH-01).
   const fields = await marks(page);
   expect(fields.map(one => one.agent)).toEqual(["claude_code", "codex", "cursor"]);
-  expect(fields[2]).toEqual({ agent: "cursor", value: "95", line: "Pro · Cursor models at 60% now" });
+  expect(fields[2]).toEqual({ agent: "cursor", value: "95", line: "Pro · Grok Build models at 60% now" });
 
   // The chosen provider's usage follows the model picked, by the page's own family-to-model translation (AC-DEFAULTS-04).
   const standard = await openCell(page, "standard", 1);
   expect(await note(page, standard, "codex")).toBe("5-hour 12% used");
-  expect(await note(page, standard, "cursor")).toBe("Cursor models 60% used");
+  expect(await note(page, standard, "cursor")).toBe("Grok Build models 60% used");
   await pick(page, standard, "astra");
   await page.waitFor(noted(standard, "codex", "Weekly · GPT Astra 70% used"));
   await pick(page, standard, "sol");
@@ -266,10 +302,10 @@ it("keeps a provider's percentage when another account signs in to it, whatever 
     writeSettings(h.env, { fallback: { use: "threshold", thresholds: { cursor: 80 } }, rows: { standard: { fallbacks: [{ agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false } }] as never } } });
   });
   const card = `document.querySelector("main [data-accounts]")`;
-  const entry = `[...${card}.querySelectorAll("[data-account]")].find(entry => entry.querySelector(".aname")?.textContent.trim() === "Cursor CLI")`;
+  const entry = `[...${card}.querySelectorAll("[data-account]")].find(entry => entry.querySelector(".aname")?.textContent.trim() === "Grok Build")`;
   await page.waitFor(`${entry}?.innerText.includes("cursor@example.test") && document.querySelector('[data-mark="cursor"]') !== null`);
   const shown = async () => ({ ...(await marks(page)).find(one => one.agent === "cursor"), ticks: await page.evaluate<string[]>(`[...new Set([...${entry}.querySelectorAll(".tick")].map(tick => tick.dataset.threshold))]`) });
-  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Pro · Cursor models at 60% now", ticks: ["80"] });
+  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Pro · Grok Build models at 60% now", ticks: ["80"] });
   const saved = readFileSync(defaults, "utf8");
 
   // Another person signs in to Cursor CLI, and the card's Refresh reads the new account: the percentage belongs to the
@@ -278,19 +314,19 @@ it("keeps a provider's percentage when another account signs in to it, whatever 
   writeFileSync(userFile, "other-user");
   await refresh(page);
   await page.waitFor(`${entry}?.innerText.includes("other-user@example.test") && ${entry}.querySelectorAll(".tick").length > 0`);
-  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Pro · Cursor models at 60% now", ticks: ["80"] });
-  // An account on another plan: still 80. Kiln hasn't qualified Cursor's Ultra plan, so its usage reads unknown.
+  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Pro · Grok Build models at 60% now", ticks: ["80"] });
+  // An account on another plan: still 80. Kiln doesn't run on Cursor's Business plan, so its usage reads unknown.
   await cursorQuiet(h);
-  writeFileSync(userFile, "ultra-user");
-  Object.assign(h.env, { KILN_CURSOR_FIXTURE_TIER: "Ultra" });
+  writeFileSync(userFile, "business-user");
+  Object.assign(h.env, { KILN_CURSOR_FIXTURE_TIER: "Business" });
   await refresh(page);
-  await page.waitFor(`${entry}?.innerText.includes("ultra-user@example.test · Ultra")`);
-  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Ultra · usage unknown", ticks: [] });
+  await page.waitFor(`${entry}?.innerText.includes("business-user@example.test · Business")`);
+  expect(await shown()).toEqual({ agent: "cursor", value: "80", line: "Business · usage unknown", ticks: [] });
   expect(readFileSync(defaults, "utf8")).toBe(saved);
   expect(page.problems).toEqual([]);
 });
 
-it("keeps a complete second Cursor preset through a fallback's removal and the Accounts card's Refresh, each change saved at once (AC-MODELS-02)", async () => {
+it("keeps a complete second Grok Build preset through a fallback's removal and the Accounts card's Refresh, each change saved at once (AC-MODELS-02)", async () => {
   const { h, page, json, defaults } = await opened(h => { Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) }); installCodex(h); });
   const fallbacks = () => json(defaults).rows.standard.fallbacks as unknown[];
   const cursor = expect.objectContaining({ agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } }) as unknown;
@@ -298,7 +334,7 @@ it("keeps a complete second Cursor preset through a fallback's removal and the A
   const add = async () => {
     await openCell(page, "standard", 2);
     // The place opens on Cursor CLI, the provider the row doesn't use, with no model picked and nothing saved.
-    expect(await words(page, cell("standard", 2))).toBe("Cursor CLI Pick a model");
+    expect(await words(page, cell("standard", 2))).toBe("Grok Build Pick a model");
     expect((await editor(page, standard)).model).toBe("");
     await search(page, standard, "claude-opus-4-8");
     await page.waitFor(`${listed(standard)}.some(one => one.includes("context=1m"))`);
@@ -316,7 +352,7 @@ it("keeps a complete second Cursor preset through a fallback's removal and the A
   // The row's other two places say which one it holds, and don't offer it again.
   for (const at of [0, 1] as const) {
     await openCell(page, "standard", at);
-    const held = (await editor(page, standard)).providers.find(one => one.name === "Cursor CLI")!;
+    const held = (await editor(page, standard)).providers.find(one => one.name === "Grok Build")!;
     expect([at, held.disabled, held.notes.at(-1)]).toEqual([at, true, "Already Fallback 2"]);
   }
   // Fallback 2 is removed by itself, and filled again.
@@ -335,12 +371,12 @@ it("keeps a complete second Cursor preset through a fallback's removal and the A
   expect(fallbacks()).toEqual([cursor]);
   // The Accounts card's Refresh clears stale catalog entries while the saved preset stays, with why it can't run.
   const problem = '[data-row="standard"] [data-problem]';
-  for (const [state, message] of [["signed-out", "sign in to cursor"], ["unreadable", "catalog"], ["empty", "no verified named models"]] as const) {
+  for (const [state, message] of [["signed-out", "sign in to grok build"], ["unreadable", "catalog"], ["empty", "no verified named models"]] as const) {
     h.env.KILN_CURSOR_FIXTURE = state;
     await refresh(page);
     await page.waitFor(`document.querySelector('${problem}')?.textContent.toLowerCase().includes(${JSON.stringify(message)})`);
     expect((await choices(page, "standard"))[1]).toContain("context=1m");
-    expect(await words(page, problem)).not.toContain("Install Cursor CLI");
+    expect(await words(page, problem)).not.toContain("Install Grok Build");
     expect(fallbacks()).toEqual([cursor]);
   }
   delete h.env.KILN_CURSOR_FIXTURE;
@@ -348,7 +384,7 @@ it("keeps a complete second Cursor preset through a fallback's removal and the A
   await page.waitFor(`document.querySelector('${problem}') === null`);
   Object.assign(h.tools, { cursor: defaults + ".missing-agent" });
   await refresh(page);
-  await page.waitFor(`document.querySelector('${problem}')?.textContent.includes("Install Cursor CLI")`);
+  await page.waitFor(`document.querySelector('${problem}')?.textContent.includes("Install Grok Build")`);
   expect((await choices(page, "standard"))[1]).toContain("context=1m");
   // Removed, the place fills with what is installed.
   await openCell(page, "standard", 1);
@@ -360,20 +396,20 @@ it("keeps a complete second Cursor preset through a fallback's removal and the A
   expect(page.problems).toEqual([]);
 });
 
-it("keeps the saved Cursor one model in view with each access problem's remedy through the Accounts card's Refresh, and one the account no longer offers until it is changed (AC-KEEP-01)", async () => {
+it("keeps the saved Grok Build one model in view with each access problem's remedy through the Accounts card's Refresh, and one the account no longer offers until it is changed (AC-KEEP-01)", async () => {
   const { h, page, defaults } = await opened(h => {
     Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) });
     writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } } });
   });
   let original = readFileSync(defaults, "utf8");
   await page.waitFor(`document.querySelector(${JSON.stringify(`${ONE} [data-value="${PRESET_1M}"]`)})?.getAttribute("aria-pressed") === "true"`);
-  for (const [state, remedy] of [["signed-out", "Sign in to Cursor"], ["unreadable", "catalog"], ["empty", "no verified named models"], ["missing", "Install Cursor CLI"]] as const) {
+  for (const [state, remedy] of [["signed-out", "Sign in to Grok Build"], ["unreadable", "catalog"], ["empty", "no verified named models"], ["missing", "Install Grok Build"]] as const) {
     if (state === "missing") Object.assign(h.tools, { cursor: defaults + ".missing-agent" });
     else h.env.KILN_CURSOR_FIXTURE = state;
     await refresh(page);
     await page.waitFor(`document.querySelector("${ONE}").innerText.includes(${JSON.stringify(remedy)})`);
     expect(await words(page, ONE), state).toContain(PRESET_1M);
-    if (state !== "missing") expect(await words(page, ONE)).not.toContain("Install Cursor CLI");
+    if (state !== "missing") expect(await words(page, ONE)).not.toContain("Install Grok Build");
   }
   expect(readFileSync(defaults, "utf8")).toBe(original);
 
@@ -386,8 +422,8 @@ it("keeps the saved Cursor one model in view with each access problem's remedy t
   for (let read = 0; read < 2; read += 1) {
     await refresh(page);
     await page.waitFor(`document.querySelector("[data-accounts] button[data-refresh]").disabled === false`);
-    await page.waitFor(`/Cursor no longer offers .+ on this account\\. .*choose a replacement\\./.test(document.querySelector("${ONE}")?.innerText.replace(/\\s+/g, " ") ?? "")`);
-    expect(await words(page, ONE)).toContain(`Cursor no longer offers ${withdrawn} on this account.`);
+    await page.waitFor(`/Grok Build no longer offers .+ on this account\\. .*choose a replacement\\./.test(document.querySelector("${ONE}")?.innerText.replace(/\\s+/g, " ") ?? "")`);
+    expect(await words(page, ONE)).toContain(`Grok Build no longer offers ${withdrawn} on this account.`);
     expect((await editor(page, `${ONE} [data-model-editor]`)).model).toBe("");
   }
   expect(readFileSync(defaults, "utf8")).toBe(original);
@@ -398,7 +434,7 @@ it("keeps the saved Cursor one model in view with each access problem's remedy t
 // start a new Cursor choice empty, list no automatic router, and find the account's named
 // configurations by display name or by exact ID; the control API refuses Auto, the default router
 // and a router alias, saving nothing.
-it("searches named Cursor models by display name and exact ID in every editor, starting empty and refusing Auto and routers", async () => {
+it("searches named Grok Build models by display name and exact ID in every editor, starting empty and refusing Auto and routers", async () => {
   const { h, page, defaults, json } = await opened(h => {
     installCodex(h);
     Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) });

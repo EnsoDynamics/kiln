@@ -45,7 +45,7 @@ describe("continuing a finished PRD", () => {
       .toEqual({ phases: {}, audits: { agentId: "claude_code", model: "sonnet", effort: "low" }, kept: { agentId: "claude_code", model: "opus", effort: "high" } });
   });
 
-  it("retains every parameter of an explicit Cursor choice across continuation", () => {
+  it("retains every parameter of an explicit Grok Build choice across continuation", () => {
     const choice = { agentId: "cursor" as const, model: "claude-opus-4-8", parameters: { context: "1m", fast: false } };
     expect(accepted({ phases: { "2": choice }, kept: choice })).toEqual({ phases: { "2": choice }, kept: choice });
   });

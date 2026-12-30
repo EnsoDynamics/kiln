@@ -36,7 +36,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const { fetch, AbortSignal } = globalThis;
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const folder = 'docs/prds/word-count';
-const purpose = 'installed Kiln multi-phase Antigravity CLI proof through both audits and a GitHub pull request';
+const purpose = 'installed Kiln multi-phase Antigravity proof through both audits and a GitHub pull request';
 const FAMILY = 'gemini-neon';
 const EFFORT = 'high';
 const [mode, argument] = process.argv.slice(2);
@@ -64,7 +64,7 @@ if (mode === 'seed') {
   command('git', ['config', 'user.email', 'kiln-proof@example.invalid'], repository);
   command('git', ['remote', 'add', 'origin', `https://github.com/${argument}.git`], repository);
   command('git', ['add', '.'], repository);
-  command('git', ['commit', '-m', 'test(proof): seed the two-phase word-count Antigravity CLI workflow'], repository);
+  command('git', ['commit', '-m', 'test(proof): seed the two-phase word-count Antigravity workflow'], repository);
   const pack = JSON.parse(command('npm', ['pack', '--json', '--pack-destination', root], source))[0];
   const prefix = join(root, 'prefix');
   command('npm', ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', join(root, pack.filename)], root);
@@ -76,7 +76,7 @@ if (mode === 'seed') {
   // answers `agy usage` from a file: the simulated reading. Every other command, sessions included, is real.
   // The program itself, never a wrapper that finds `agy` on the PATH again (cmux's would find this shim and loop).
   const agy = command('/usr/bin/which', ['-a', 'agy'], root).split('\n').find(path => !/cmux agy wrapper/.test(readFileSync(path, 'utf8').slice(0, 200)));
-  assert.ok(agy, 'Antigravity CLI is installed.');
+  assert.ok(agy, 'Antigravity is installed.');
   writeFileSync(join(bin, 'agy'), `#!/bin/sh\nif [ -n "$KILN_PROOF_AGY_USAGE" ] && [ "$1" = usage ]; then cat "$KILN_PROOF_AGY_USAGE"; exit 0; fi\nexec '${agy}' "$@"\n`, { mode: 0o755 });
   // The Codex stand-in: its usage reading is the simulated one that moves phase 1 to Antigravity CLI.
   const standIn = join(source, 'test/stand-ins/codex-work-stand-in.mjs');
@@ -86,7 +86,7 @@ if (mode === 'seed') {
   console.log(JSON.stringify(manifest));
 } else if (mode === 'publish') {
   const root = realpathSync(argument); const manifest = manifestOf(root);
-  command('gh', ['repo', 'create', manifest.github, '--private', '--description', 'Temporary: Kiln packaged Antigravity CLI proof fixture. Safe to delete.'], root);
+  command('gh', ['repo', 'create', manifest.github, '--private', '--description', 'Temporary: Kiln packaged Antigravity proof fixture. Safe to delete.'], root);
   const visibility = JSON.parse(command('gh', ['repo', 'view', manifest.github, '--json', 'visibility'], root)).visibility;
   assert.equal(visibility, 'PRIVATE', 'GitHub must report the proof repository as private before anything is pushed.');
   command('git', ['push', 'origin', 'main'], manifest.repository);
@@ -390,13 +390,13 @@ if (mode === 'seed') {
       evidence.sessions = sessions.map(({ key, session }) => ({ key, kind: session.kind, agentId: session.agentId, family: session.antigravity?.family, base: session.antigravity?.base, group: session.antigravity?.group, effort: session.effort, conversation: session.antigravity?.conversationId ? 'recorded' : undefined, runs: session.runs.map(run => ({ cause: run.cause, exitCode: run.exitCode, version: run.antigravity?.version, confirmed: run.antigravity?.confirmed, refusals: run.antigravity?.refusals?.length ?? 0, followUps: run.antigravity?.followUps ?? 0, preWorkRefusal: run.preWorkRefusal?.kind })), launch: session.launch && { attemptedSlots: session.launch.attemptedSlots, slot: session.launch.fallback?.slot, skipped: session.launch.fallback?.skipped } }));
       record();
       for (const { session } of sessions) {
-        assert.equal(session.agentId, 'antigravity', `${session.kind} ran on Antigravity CLI.`);
+        assert.equal(session.agentId, 'antigravity', `${session.kind} ran on Antigravity.`);
         assert.equal(session.antigravity.family, FAMILY, `${session.kind} ran on ${FAMILY}.`);
         assert.equal(session.antigravity.group, 'gemini', `${session.kind} drew on the Gemini limits.`);
         for (const run of session.runs.filter(run => run.antigravity?.confirmed)) assert.equal(run.antigravity.confirmed.effort, EFFORT);
       }
       const phase1 = sessions.find(item => item.key === '1').session;
-      assert.equal(phase1.launch?.fallback?.slot, 1, 'Phase 1 started on Fallback 1, Antigravity CLI.');
+      assert.equal(phase1.launch?.fallback?.slot, 1, 'Phase 1 started on Fallback 1, Antigravity.');
       const codexCalls = existsSync(env.KILN_CODEX_WORK_FIXTURE + '.calls') ? readFileSync(env.KILN_CODEX_WORK_FIXTURE + '.calls', 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
       evidence.codexTurns = codexCalls.filter(one => one.method === 'turn/start').length;
       assert.equal(evidence.codexTurns, 0, 'The Codex stand-in received no model turn.');
@@ -431,7 +431,7 @@ if (mode === 'seed') {
     const stopped = await Promise.race([exit.then(() => true), delay(60_000).then(() => false)]);
     if (!stopped) { stopFailure = new Error('Installed Kiln did not finish its native stop; inspect the retained proof before resuming.'); save(join(root, 'stop-failure.json'), { at: at(), problem: stopFailure.message }); }
   }
-  if (workFailure || stopFailure) throw new AggregateError([workFailure, stopFailure].filter(Boolean), 'Packaged Antigravity CLI proof failed; the retained folder holds its evidence.');
+  if (workFailure || stopFailure) throw new AggregateError([workFailure, stopFailure].filter(Boolean), 'Packaged Antigravity proof failed; the retained folder holds its evidence.');
 } else {
   throw new Error('Usage: node scripts/proof-run/antigravity-packaged-workflow-proof.mjs seed EnsoDynamics/kiln-temp-antigravity-proof-<run-id> | publish <owned-folder> | check <owned-folder> | run <owned-folder> | away <owned-folder>');
 }

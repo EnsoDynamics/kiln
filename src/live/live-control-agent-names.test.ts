@@ -10,13 +10,13 @@ const sources = (folder: string) => readdirSync(join(root, folder), { recursive:
   .filter(entry => entry.isFile() && /\.(ts|svelte)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name))
   .map(entry => join(entry.parentPath, entry.name));
 
-it("names Antigravity CLI wherever the live controls name the agents they support", () => {
+it("names Antigravity wherever the live controls name the agents they support", () => {
   const stale = [...sources("src"), ...sources("view/src")]
-    .filter(path => /Claude (and|or) Cursor\b/.test(readFileSync(path, "utf8")))
+    .filter(path => /Claude (and|or) Grok Build\b/.test(readFileSync(path, "utf8")))
     .map(path => relative(root, path));
   expect(stale).toEqual([]);
   // The reasons a bot reads name all three.
   const engine = readFileSync(join(root, "src/engine/engine.ts"), "utf8");
-  expect(engine).toContain("No active supported Claude, Cursor or Antigravity CLI input is available.");
-  expect(readFileSync(join(root, "src/control/server.ts"), "utf8")).toContain("No active supported Claude, Cursor or Antigravity CLI attempt is available. Refresh status.");
+  expect(engine).toContain("No active supported Claude, Grok Build or Antigravity input is available.");
+  expect(readFileSync(join(root, "src/control/server.ts"), "utf8")).toContain("No active supported Claude, Grok Build or Antigravity attempt is available. Refresh status.");
 });

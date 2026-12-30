@@ -279,6 +279,8 @@ it("holds at both reviews and refuses a build without phase documents, including
     const requirementsTip = git(h.sandbox, reopened.worktreePath, "rev-parse", "HEAD").trim();
     const pushedTip = () => git(h.sandbox, hosted.bare, "rev-parse", featureBranch).trim();
     expect(pushedTip()).not.toBe(requirementsTip);
+    // Opening the page checks the start again, and a press made as that finishes is refused as out of date.
+    await page.waitFor(`document.querySelector("[data-action=start-build]")?.disabled === false`);
     await page.click("main.prd [data-resume]");
     await waitFor(() => pushedTip() === requirementsTip);
     await openTab(page, "plan");
@@ -572,7 +574,8 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   expect(buildSnapshot(engine).estimates.basis).toBe("remaining");
   // A Kiln opened again here names the plan's repositories too, from the plan (AC-SETTINGS-04).
   engine = h.reopen();
-  await waitFor(() => merges().length === 2);
+  // Until the reopened review checks origin, the saved names can be shown without a confirmed branch.
+  await waitFor(() => engine.checkingRepositories === undefined && merges().length === 2);
   expect(merges()).toEqual(both);
   // The requirements' rows stay open here, since feedback runs on them.
   expect(saysNow()).toEqual({ final: "Waiting for you now", requirements: "open", refining: "open" });
@@ -587,6 +590,8 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     const token = async () => { log = ""; expect(await runKilnCommand(["status", dir, "--json"], context), log).toBe(0); return JSON.parse(log).status_token as string; };
     // Opened again, it reads the agents first: a reading that lands between the two commands makes the token stale.
     await waitFor(() => engine.buildRouteHold() === undefined);
+    // And it checks both repositories, which Start the build waits for (Kiln Start the Build Repositories AC-HOLD-04).
+    await waitFor(() => engine.checkingRepositories === undefined);
     log = "";
     expect(await runKilnCommand(["settings", dir, "--phases-run", "in-parallel", "--at-most", "3", "--only-if-status-matches", await token(), "--command-id", "final-in-parallel"], context), log).toBe(0);
     expect(engine.record.settings.phasesRun).toEqual({ max: 3 });
@@ -607,11 +612,22 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     expect(engine.record.phases["1"]?.parallel).toBeDefined();
     expect(engine.record.phases["2"]?.parallel).toBeDefined();
     expect(saysNow()).toEqual({ final: "Done", requirements: "Done", refining: "Done" });
-    // Once the build starts, early merges go to the repositories set up by then; Merge automatically still reaches the one phase 3 adds.
-    expect(engine.mergeBranches().map(one => [one.label, one.target?.baseBranch, one.setUp, one.automaticOnly])).toEqual([["acme-shop", "develop", true, undefined], ["returns-extra", "develop", false, true]]);
+    // Start the build set up the repository phase 3 changes too (Kiln Start the Build Repositories AC-SETUP-01), and its permission stands.
+    expect(engine.mergeBranches().map(one => [one.label, one.target?.baseBranch, one.setUp, one.covered])).toEqual([["acme-shop", "develop", true, false], ["returns-extra", "develop", true, true]]);
+    // Once the build starts, early merges go to the repositories set up by then; Merge automatically still reaches one the plan names later.
+    createRepository(h.sandbox, "returns-later", createGithubOrigin(h.sandbox, "acme", "returns-later").url);
+    git(h.sandbox, join(h.sandbox.root, "returns-later"), "push", "-q", "origin", "develop");
+    engine.record.plan!.find(phase => phase.id === "3")!.repositories.push("acme/returns-later");
+    (engine as unknown as { changed(): void }).changed();
+    await waitFor(() => engine.mergeBranches().length === 3);
+    expect(engine.mergeBranches().map(one => [one.label, one.target?.baseBranch, one.setUp, one.automaticOnly])).toEqual([["acme-shop", "develop", true, undefined], ["returns-extra", "develop", true, undefined], ["returns-later", "develop", false, true]]);
     // So a question that names it for early merges is refused.
     const automaticOnly = engine.mergeBranches().filter(one => one.automaticOnly).map(one => one.target!);
     expect(await engine.changeSettings({ earlyMerges: true, earlyMergeTargets: automaticOnly })).toMatchObject({ ok: false, reason: expect.stringContaining("changed since the question was shown") });
+    // Merge automatically is asked about all three, so its Yes names all three (Kiln Start the Build Repositories AC-MERGE-02).
+    const every = engine.mergeBranches().map(one => one.target!);
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: every.slice(0, 2) })).toMatchObject({ ok: false, status: 409 });
+    expect(await engine.changeSettings({ autoMerge: true, autoMergeTargets: every })).toEqual({ ok: true });
   } finally {
     writeFileSync(go(1), ""); writeFileSync(go(2), "");
     rmSync(instance, { force: true }); await server.close();

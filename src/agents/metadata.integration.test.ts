@@ -93,7 +93,7 @@ describe("Claude Code enabled-skill readiness", () => {
     mkdirSync(added);
     const missing = pluginSkills.filter(name => name !== "enso-method:deliverable-review");
     writeFileSync(commandsFile, JSON.stringify({ [sandbox.root]: pluginSkills, [added]: missing }));
-    await info!.refresh([sandbox.root, added]);
+    await info!.refresh(() => [sandbox.root, added]);
     expect(info!.state.blockers).toEqual([`Enable or install the Enso Method deliverable-review skill for Claude Code in ${added}.`]);
     writeFileSync(commandsFile, JSON.stringify({ [sandbox.root]: pluginSkills, [added]: pluginSkills }));
     await info!.refresh();

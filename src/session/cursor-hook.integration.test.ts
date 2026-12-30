@@ -19,7 +19,7 @@ it("blocks a tool and a prompt when the controller is gone, and keeps a completi
   expect(run("UserPromptSubmit", { prompt: "go" }).status).toBe(2);
   const done = run("PostToolUse", { tool_name: "run_terminal_command", tool_use_id: "call-1" });
   expect(done.status).toBe(1);
-  expect(done.stderr).toContain("Kiln could not account for this Cursor operation");
+  expect(done.stderr).toContain("Kiln could not account for this Grok Build operation");
   const [kept] = readdirSync(join(dir, "completed-tools"));
   expect(JSON.parse(readFileSync(join(dir, "completed-tools", kept!), "utf8"))).toEqual({ chat: "chat-1", tool: "run_terminal_command", id: "call-1" });
   expect(run("Stop", {}).status).toBe(1);

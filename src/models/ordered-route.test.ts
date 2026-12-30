@@ -49,14 +49,14 @@ describe("routes in saved order", () => {
 describe("each choice against its own agent's threshold (Kiln Accounts and Usage AC-THRESH-02, AC-THRESH-04)", () => {
   const thresholds = everyThreshold({ claude_code: 95, cursor: 80 });
 
-  it("keeps a first choice on Claude Code at 90% under its 95, and skips a fallback on Cursor CLI at 82% under its 80", () => {
+  it("keeps a first choice on Claude Code at 90% under its 95, and skips a fallback on Grok Build at 82% under its 80", () => {
     const claudeAt90 = position("claude_code", 0, 90);
     const cursorAt82 = position("cursor", 1, 82);
     expect(chooseRoute("threshold", thresholds, claudeAt90, [cursorAt82]).choice).toBe(claudeAt90);
     // The list opens on Claude Code's own 95; Cursor CLI is skipped on its own 80, which its reason names.
     const opened = chooseRoute("threshold", thresholds, position("claude_code", 0, 96), [cursorAt82, position("codex", 2, 90)]);
     expect(opened).toMatchObject({ choice: { slot: 2, agentId: "codex" }, fallback: { used: true, limit: { agentId: "claude_code", percent: 96 }, threshold: 95,
-      skipped: ["Fallback 1 (cursor-model): Cursor CLI's Weekly read 82%, at or above the 80% threshold."] } });
+      skipped: ["Fallback 1 (cursor-model): Grok Build's Weekly read 82%, at or above the 80% threshold."] } });
     // Codex at 90 is below its own 95, so it isn't skipped, where one threshold of 80 would have skipped it.
     expect(chooseRoute("threshold", everyThreshold({ claude_code: 95, codex: 95, cursor: 80 }), position("claude_code", 0, 96), [position("codex", 1, 90)]).choice.agentId).toBe("codex");
   });

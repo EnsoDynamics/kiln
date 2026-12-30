@@ -23,7 +23,7 @@ afterEach(() => { vi.restoreAllMocks(); sandbox?.cleanup(); sandbox = undefined;
 
 const ROWS = ["demanding", "standard", "mechanical", "audits", "preflight", "pull_request"] as const;
 
-it("finds agy on the person's PATH and reads Antigravity CLI's account only by running it (AC-RUN-04), and finds it and a Codex CLI put there since on Check again (Kiln Follow Your Run UI AC-START-07)", async () => {
+it("finds agy on the person's PATH and reads Antigravity's account only by running it (AC-RUN-04), and finds it and a Codex CLI put there since on Check again (Kiln Follow Your Run UI AC-START-07)", async () => {
   sandbox = createSandbox();
   const origin = createGithubOrigin(sandbox, "acme", "acme-shop");
   const repository = createRepository(sandbox, "acme-shop", origin.url);

@@ -2,7 +2,7 @@
 // design, "The prompts"). Everything in them is something a person could type (AC-RUN-06).
 
 import { readFileSync } from "node:fs";
-import { AGENT_NAMES, type AgentId } from "../state/records.js";
+import { AGENT_NAMES, AGENT_SAID, type AgentId } from "../state/agent-ids.js";
 import type { UnfollowedLink } from "../engine/plan-reconciliation.js";
 import type { CompletionPhase } from "../engine/stopped-audit.js";
 import type { PendingRepository } from "../engine/preflight.js";
@@ -141,6 +141,8 @@ export interface PhasePromptValues {
   /** The PRD's repository's worktree, absolute. */
   worktreePath: string;
   branch: string;
+  /** The PRD's repository's base branch, which its pull request opens into. */
+  baseBranch: string;
   /** The folder the PRD's repositories sit in, as shown: `~/devel/acme`. */
   parentFolder: string;
   /** Present for a multi-repository PRD: its workspace folder, absolute, and its repositories in list order. */
@@ -176,7 +178,7 @@ export interface PullRequestPromptValues {
 export function phaseSessionPrompt(values: PhasePromptValues): string {
   const { workspace, parallel } = values;
   const common = { phaseDoc: values.phaseDoc, featureName: values.featureName, prdFile: values.prdFile, branch: values.branch, parentFolder: values.parentFolder, ...(parallel ? { featureBranch: parallel.featureBranch, landing: landingSteps(values, parallel), prdWorktreePath: parallel.prdWorktreePath } : {}) };
-  if (!workspace) return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template(parallel ? "phase-session-parallel.txt" : "phase-session.txt"), { ...(parallel ? { workspaceFolder: parallel.workspaceFolder } : {}), ...common, worktreePath: values.worktreePath }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority, parallel !== undefined);
+  if (!workspace) return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template(parallel ? "phase-session-parallel.txt" : "phase-session.txt"), { ...(parallel ? { workspaceFolder: parallel.workspaceFolder } : {}), ...common, worktreePath: values.worktreePath, baseBranch: values.baseBranch }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority, parallel !== undefined);
   // Each repository by label and address path, with its worktree; the example of an own checkout is a listed repository's real one (find repositories anywhere, "A session's request").
   const list = workspace.repositories
     .map((repository) => `- \`${repository.label ?? repository.name}\` (\`${repository.github}\`): \`${repository.worktreePath}\`, base \`${repository.baseBranch}\`${repository.isPrd ? " (the PRD's repository)" : ""}${repository.prdWorktreePath === undefined ? "" : `; the PRD's worktree is \`${repository.prdWorktreePath}\``}`)
@@ -460,7 +462,7 @@ export interface ResumePromptValues {
  */
 export function resumePrompt(values: ResumePromptValues): string {
   const opening = values.usageLimit !== undefined
-    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: values.agentId === "codex" ? "Codex" : values.agentId === "cursor" ? "Cursor" : values.agentId === "antigravity" ? "Antigravity CLI" : "Claude", limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
+    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: AGENT_SAID[values.agentId ?? "claude_code"], limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
     : values.endedOnItsOwn
     ? fill(template("resume-opening-stopped.txt"), { time: values.time })
     : values.cause === undefined

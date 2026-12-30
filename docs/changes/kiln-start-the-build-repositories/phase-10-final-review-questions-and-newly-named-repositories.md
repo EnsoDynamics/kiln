@@ -1,0 +1,36 @@
+# Phase 10: Keep the final review's list, questions and choices usable in every state
+
+**Closed:** 2026-12-27
+**Added by delivery audit:** 2026-12-27, after every planned phase closed. It builds what earlier phases left out of the criteria below.
+**Parent PRD:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-prd.md
+**Technical design:** docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md — “The Repository Check”, “What Each Repository Can Need”, “What the Person Can Change”, “A Branch Name Already in Use” and “The Start Card”
+**Model tier:** standard
+
+## Summary
+
+Let the person answer a question, choose a base branch and check again in every state of the final review, including while a check runs. List each repository the plan comes to name as soon as it is named, with the phases it has now. Never take someone else's branch for Kiln's when a session adds a repository.
+
+## Acceptance criteria covered
+
+AC-LIST-01 (completes it; owned by phase 1), AC-LIST-02 (completes it; owned by phase 1), AC-LIST-03 (completes it; owned by phase 1), AC-LIST-04 (completes it; owned by phase 1), AC-CARD-01 (completes it; owned by phase 1), AC-CARD-02 (completes it; owned by phase 1), AC-HOLD-01 (completes it; owned by phase 1), AC-HOLD-02 (completes it; owned by phase 1), AC-HOLD-03 (completes it; owned by phase 1), AC-TAKEN-03 (completes it; owned by phase 1), AC-PLAN-01 (completes it; owned by phase 1)
+
+## What the audit found missing
+
+- **AC-HOLD-01, AC-HOLD-02, AC-HOLD-03** The person can't answer a repository's question once every base branch is fixed. It happens when a stopped setup made the branch in a repository whose checkout is then moved or deleted. `engine.ts::settingMoments` sets `repositoriesOpen` only for a row whose base isn't fixed, a `taken` need or a catch-up offer, so `setting-rows.ts` closes the Branch row. `BranchSettings.svelte` then disables the question's field, the checkout choices, **Use this folder** and the row's **Check again**. It is the same at the final review and while feedback is worked in, on a new and an existing branch. The start from finished documents already allows for it (`locatingRepositories`). The design's sentence on when the Branch row stays usable (“What the Person Can Change”) leaves this out, so it changes too.
+- **AC-LIST-03** In that same state the row shows a disabled “—” instead of its fixed base branch as text with when it was set. `BranchSettings.svelte` looks at `one.question` before `one.fixed` and `baseSet`. A row asking which checkout to use has the same fault.
+- **AC-HOLD-01** When a set-up repository's worktree folder is gone or unusable, the row rightly says Kiln couldn't read the worktree, and also says “Couldn't reach origin: …”, which is false. `repository-check.ts::readSetUp` runs every read in that folder and reports each failure as its own problem.
+- **AC-HOLD-01** On a new branch, a folder already standing where the worktree would go isn't mentioned while the plan's name reaches no repository. `repository-check.ts::checkRepositories` reads that folder only for a row that was found or has a question, and the “problem” branch of `listRepositories` leaves it out, so the person learns of it only after settling the first need. Phase 8 did this for a row with a question.
+- **AC-LIST-01, AC-CARD-01** When a plan that already names several repositories gains one, the new one isn't listed while the check runs. If that check fails, it stays unlisted and the start card's line can say “All 3 start from develop” of four. `engine.ts::buildRepositories` returns the rows it has as soon as there is more than one, without comparing the plan's names with `reviewNamesChecked`. `buildPhases` has the same fault. Phase 8 fixed only a plan that went from one repository to several. `kiln status` reads the same list.
+- **AC-LIST-01, AC-PLAN-01** After an edit that changes only which phases name a repository, the row and `kiln status` keep the old phases until the requirements review returns: after **Recheck the documents** with a stale review, or when feedback is sent. `engine.ts::keepReviewedPhases` compares only the names, and `leaveReview` starts no check.
+- **AC-PLAN-01** When feedback with **Go on to the build** is in, but the run pauses or is held by an exit before the build or the review starts, the list still shows the plan as it was before the feedback. **Check again** then reads only the repositories already listed (`readListed`), though no session is rewriting the plan any more. The holds are in `engine.ts::driveRequirements`.
+- **AC-LIST-04** On the check that finds Kiln's branch gone from a checkout the person had pointed to (deleted, or the folder cloned again), the base branch opens again, but the row doesn't say “You told Kiln where this is” or offer **Change**, and `kiln locate-repository` is refused. Both come back only on the next check. The set-up branch of `repository-check.ts::listRepositories`, through `readFound`, never sets `located`.
+- **AC-LIST-02** On the page, a base branch chosen while a check runs isn't sent until that check ends, and is lost if the page is closed first. `view/src/lib/api.ts::queueOf` puts every run-wide request in one queue, and `/api/start/check`, `/api/repository-location` and `/api/repository-location/change` are answered only after the whole check.
+- **AC-LIST-02, AC-HOLD-02** While `kiln check-again` runs from a terminal at the final review, a base branch choice, an answer or **Change** is refused as busy. The `check-again` case in `engine.ts` waits for `checkStartAgain` without `letOthersIn`, which the `settings` case and `locateAtReview` already call.
+- **AC-CARD-02** In a PRD in one repository, feedback that goes on to the build with the requirements refinement unconfirmed is no longer told “Confirm the documents have been through requirements refinement first.” when a start check also fails. `engine.ts::startBuildNow` now holds that refusal back after feedback whatever the number of repositories. Before this PRD it came first.
+- **AC-TAKEN-03** When a session runs `kiln add-repository` while feedback is worked in on a new branch, Kiln takes over a branch the row says is already in use. `engine.ts::addOne` goes straight to `finishAdd` when a worktree in the target folder has the branch open, without comparing the branch with the commit Kiln made it at or looking on origin. It is right on a run that works on an existing branch.
+- **AC-TAKEN-03** Before the build, `worktree-setup.ts::addEntryWorktree` and `undoEntry` take a branch as Kiln's own because it stands at the commit Kiln would have cut it from. A branch someone else made there is then reused, or deleted when the addition is undone. **Start the build** asks for the evidence that Kiln made it (Phase 3), and these two have to as well.
+- **AC-TAKEN-03** `engine.ts::addOne` says “That branch already exists in …” of Kiln's own unmoved branch when another checkout has it open, where the row rightly asks to switch that folder to another branch.
+
+## Phase dependencies
+
+3 (the evidence that Kiln made a branch), 6 (each need and its way out), 8 (the repository check and its questions), 9 (adding a repository before the build)

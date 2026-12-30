@@ -24,8 +24,8 @@ export interface TakeoverHold {
   obstacle?: { code: string; reason: string };
 }
 /** The agent as the live controls name it: "Message Cursor", "Exit Claude". */
-export type LiveAgent = "Claude" | "Cursor" | "Antigravity";
-export const liveAgentName = (agentId: string | undefined): LiveAgent => agentId === "cursor" ? "Cursor" : agentId === "antigravity" ? "Antigravity" : "Claude";
+export type LiveAgent = "Claude" | "Grok Build" | "Antigravity";
+export const liveAgentName = (agentId: string | undefined): LiveAgent => agentId === "cursor" ? "Grok Build" : agentId === "antigravity" ? "Antigravity" : "Claude";
 export interface LiveView {
   /** Whose conversation the target is. Absent from a snapshot saved by an earlier Kiln, which reads as Claude. */
   agent?: LiveAgent;
@@ -47,8 +47,8 @@ export function canonicalLiveTarget(target: LiveTarget): LiveTarget {
 /** Immutable text and correlated evidence live in the authoritative journal receipt. */
 export interface LiveMessage {
   text: string; uuid: string;
-  /** Whose conversation the message went to. Absent on a Claude message. */
-  agent?: LiveAgent;
+  /** Whose conversation the message went to. Absent on a Claude message. Older journals named Grok Build "Cursor". */
+  agent?: LiveAgent | "Cursor";
   /**
    * Accepted and not yet written: an earlier message to this Antigravity session hasn't read
    * Received, so this one waits in Kiln, reading Submitting (Kiln Antigravity CLI, "Send a message").
@@ -89,4 +89,4 @@ export function consumedUuids(event: Record<string, unknown>): string[] {
   return [...new Set(values.filter((v): v is string => typeof v === "string"))];
 }
 
-export const messageReceiptLabel = (delivery: LiveMessage["delivery"], agent: LiveAgent = "Claude"): string => ({ submitting: "Submitting", submitted: "Sent to session — not confirmed read", received: `Received by ${agent}`, not_sent: "Not sent", uncertain: "Delivery uncertain" })[delivery];
+export const messageReceiptLabel = (delivery: LiveMessage["delivery"], agent: LiveAgent | "Cursor" = "Claude"): string => ({ submitting: "Submitting", submitted: "Sent to session — not confirmed read", received: `Received by ${agent === "Cursor" ? "Grok Build" : agent}`, not_sent: "Not sent", uncertain: "Delivery uncertain" })[delivery];

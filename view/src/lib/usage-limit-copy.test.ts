@@ -64,7 +64,7 @@ describe("work stopped at a usage limit", () => {
   });
 
   it("has no reset line when nobody said when, and gives Codex’s own reason for not waiting", () => {
-    expect(limitStopCopy({ label: "A usage limit", resetPassed: false }, now, "Cursor CLI")).toEqual({ reported: "Cursor CLI reported that a usage limit on this account is used up." });
+    expect(limitStopCopy({ label: "A usage limit", resetPassed: false }, now, "Grok Build")).toEqual({ reported: "Grok Build reported that a usage limit on this account is used up." });
     const codex: LimitView = { ...scheduled, agentId: "codex", recovery: { state: "blocked", reason: "Codex says this account can’t start another turn yet." } };
     expect(limitStopCopy(codex, now, "Codex").reported).toBe("Codex reported that this account’s 5-hour usage limit is used up. Codex says this account can’t start another turn yet.");
   });

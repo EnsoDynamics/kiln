@@ -97,7 +97,7 @@ describe("the read through the CLI", () => {
     expect(await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_REPORT: join(dir, "report.json") }, signal, async () => true)).toEqual({ problem: CURSOR_USAGE_UNREADABLE, failed: true });
   });
 
-  it("waits for the Cursor CLI lock before it runs the command, since a terminal starting meanwhile opens no conversation", async () => {
+  it("waits for the Grok Build lock before it runs the command, since a terminal starting meanwhile opens no conversation", async () => {
     const { executable, env } = setup();
     writeFileSync(join(dir, "report.json"), report());
     const count = join(dir, "usage-reads.txt");

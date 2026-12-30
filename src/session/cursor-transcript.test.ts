@@ -11,9 +11,9 @@ it.each([
   ["two reset instants", "Usage limit exceeded. Resets at 2026-12-01T12:05:00Z, or resets at 2026-12-01T13:00:00Z", undefined],
   ["a billing-cycle date alone", "You've reached your monthly usage limit. Your usage resets at 2026-12-15 with your billing cycle.", undefined],
   ["no reset at all", "Usage limit reached. Check your plan.", undefined],
-])("reads a Cursor quota refusal with %s", (_case, error, resetsAt) => {
+])("reads a Grok Build quota refusal with %s", (_case, error, resetsAt) => {
   const refusal = cursorQuotaRefusal(error, at);
-  expect(refusal).toEqual({ agentId: "cursor", label: "Cursor usage", at: at.toISOString(), ...(resetsAt ? { resetsAt } : {}) });
+  expect(refusal).toEqual({ agentId: "cursor", label: "Grok Build usage", at: at.toISOString(), ...(resetsAt ? { resetsAt } : {}) });
 });
 
 it.each([

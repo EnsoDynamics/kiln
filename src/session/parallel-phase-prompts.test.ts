@@ -4,7 +4,7 @@ import { phaseSessionPrompt, resumePrompt, type PhasePromptValues } from "./prom
 
 const values: PhasePromptValues = {
   phaseDoc: "docs/prds/gift-cards/phase-2-refunds.md", featureName: "Gift cards", prdFile: "docs/prds/gift-cards/gift-cards-prd.md",
-  worktreePath: "/w/gift-cards-phase-2/shop", branch: "wt/gift-cards-phase-2", parentFolder: "~/w",
+  worktreePath: "/w/gift-cards-phase-2/shop", branch: "wt/gift-cards-phase-2", baseBranch: "release/2.4", parentFolder: "~/w",
   parallel: { featureBranch: "feature/gift-cards", prdWorktreePath: "/w/gift-cards/shop", workspaceFolder: "/w/gift-cards-phase-2" },
 };
 
@@ -12,6 +12,8 @@ describe("a phase built beside others", () => {
   it("is told where it works, that others work beside it, and how it lands", () => {
     const prompt = phaseSessionPrompt(values);
     expect(prompt).toContain("Other phases of this PRD are being built beside this one, each in a workspace of its own. Work in this worktree, `/w/gift-cards-phase-2/shop`, on branch `wt/gift-cards-phase-2`.");
+    // The base branch its PRD's pull request opens into (Kiln Start the Build Repositories AC-SETUP-02).
+    expect(prompt).toContain("already made for this phase from the PRD's branch, `feature/gift-cards`, base `release/2.4`, so");
     expect(prompt).toContain("Stay inside this workspace, `/w/gift-cards-phase-2`, and the PRD's worktree, `/w/gift-cards/shop`.");
     expect(prompt).toContain("Work by the method's rules for working beside another session");
     expect(prompt).toContain("land it on `feature/gift-cards` by the method's landing steps");

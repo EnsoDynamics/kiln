@@ -38,7 +38,7 @@ export async function takeCursorCliLock(env: NodeJS.ProcessEnv, cancelled: () =>
           else renameSync(aside, lock);
         } catch { /* Another waiter took it away first. */ }
       }
-      if (cancelled()) throw new Error("Cancelled while waiting for another Cursor CLI start or usage read.", { cause: error });
+      if (cancelled()) throw new Error("Cancelled while waiting for another Grok Build start or usage read.", { cause: error });
       await new Promise(resolve => setTimeout(resolve, 100));
     }
   }

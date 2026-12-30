@@ -2,7 +2,7 @@
 // pays (Kiln Antigravity CLI AC-CHOOSE-02, AC-CHOOSE-03, AC-CHOOSE-04, AC-LIMIT-01, AC-BILL-03).
 // The listings are `agy` 1.5.32's own output on a Google AI Ultra account, recorded 2026-12-17.
 import { describe, expect, it } from "vitest";
-import { accountKindOf, antigravityLimits, antigravityModels, antigravityStart, commandReply, isOrchestrator, parseConfig, parseModelList, parseSignIn, parseSkills, parseUsage, percentUsed, shownPercent } from "./antigravity-models.js";
+import { accountKindOf, antigravityLimits, antigravityModels, antigravityStart, commandReply, isOrchestrator, parseConfig, parseModelList, parseSandboxProblem, parseSignIn, parseSkills, parseUsage, percentUsed, shownPercent } from "./antigravity-models.js";
 
 const MODELS = `Fetching available models...
 gemini-4-neon-high\tGemini 4 Neon (High)
@@ -142,6 +142,14 @@ describe("how the account pays (AC-BILL-03)", () => {
     const log = "I applyAuthResult: email=, authMethod=consumer\nI applyAuthResult: email=sam@example.com, authMethod=consumer, quotaProject=\n";
     expect(parseSignIn(log)).toEqual({ email: "sam@example.com", authMethod: "consumer" });
     expect(parseSignIn("nothing here")).toEqual({});
+  });
+
+  it("reads why the terminal sandbox can't run from the read's log, without the fix agy adds, and nothing when the log doesn't say", () => {
+    // Recorded from agy 1.6.4 on Ubuntu 24.04.
+    const line = "W1227 15:51:08.058556       1 store.go:34] Terminal sandbox unavailable: AppArmor restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns = 1; fix: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 or add an AppArmor profile granting userns)";
+    expect(parseSandboxProblem(`I other\n${line}\nI applyAuthResult: email=sam@example.com, authMethod=consumer\n`)).toBe("AppArmor restricts unprivileged user namespaces");
+    expect(parseSandboxProblem("W1227 store.go:34] Terminal sandbox unavailable: no reason in brackets\nI next line\n")).toBe("no reason in brackets");
+    expect(parseSandboxProblem("I applyAuthResult: email=sam@example.com, authMethod=consumer\n")).toBeUndefined();
   });
 
   it("takes the first matching row of how the account pays", () => {

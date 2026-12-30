@@ -72,10 +72,10 @@ try {
   const offered = await waitFor(async () => {
     const cursor = (await snapshot()).agents?.find(agent => agent.agentId === 'cursor');
     lastCursor = cursor && { installed: cursor.installed, models: cursor.models?.map(one => one.value).slice(0, 12), fields: Object.keys(cursor) };
-    if (cursor && !cursor.installed) throw new Error('Cursor CLI is not installed on this machine.');
+    if (cursor && !cursor.installed) throw new Error('Grok Build is not installed on this machine.');
     const presets = Object.fromEntries(Object.entries(MODELS).map(([phase, model]) => [phase, cursor?.models?.find(one => one.model === model)]));
     return Object.values(presets).every(Boolean) && presets;
-  }, 180_000, "Cursor CLI's model list");
+  }, 180_000, "Grok Build's model list");
   for (const [phase, preset] of Object.entries(offered)) {
     // Composer 2.5 is qualified at standard speed only, whichever preset the list offers.
     const parameters = preset.model === 'composer-2.5' ? { ...preset.parameters, fast: false } : preset.parameters ?? {};
@@ -89,7 +89,7 @@ try {
     const routes = one.agents.find(agent => agent.agentId === 'cursor')?.spendingRoutes ?? [];
     const read = new Set(routes.filter(route => route.billing?.next?.spending).map(route => route.model));
     return cards.length === 1 && !cards[0].pending && !cards[0].checking && cards[0].usage?.length && read.size === 2 && one;
-  }, 240_000, "Cursor CLI's account card with both models read");
+  }, 240_000, "Grok Build's account card with both models read");
   const [card] = cardOf(view);
   result.configurations = [...new Set(view.agents.find(agent => agent.agentId === 'cursor').spendingRoutes.map(route => route.model))];
   log('card', { title: card.title, billed: card.billed, usage: card.usage });
@@ -98,15 +98,15 @@ try {
   const direct = (...args) => JSON.parse(execFileSync('agent', [...args, '--format', 'json'], { cwd: repository, env, encoding: 'utf8', timeout: 20_000 }));
   const about = direct('about'); const status = direct('status');
   const email = about.userEmail || status.userInfo?.email;
-  assert.equal(card.title, 'Cursor account');
+  assert.equal(card.title, 'Grok Build account');
   assert.equal(card.identity, email, 'the card names the signed-in account');
   assert.equal(card.plan, about.subscriptionTier, "the card names the account's plan");
   // Until Kiln's session driver is qualified on Cursor CLI 2.x (Grok Build), its billing check refuses a launch there,
   // before any usage read, with the hold's sentence.
   const held = !/^\d{4}\.\d{1,2}\.\d{1,2}(?:-|$)/.test(about.cliVersion);
   result.held = held;
-  if (held) assert.equal(card.unusable?.reason, "Kiln can't run Cursor sessions on Cursor CLI 2.x (Grok Build) yet. Its usage and models still show; choose another agent to run this work.");
-  else { assert.equal(card.line, 'Billing follows your Cursor account settings.'); assert.equal(card.billed, 'subscription'); assert.equal(card.unusable, undefined); }
+  if (held) assert.equal(card.unusable?.reason, "Kiln can't run Grok Build sessions on version 2.x yet. Its usage and models still show; choose another agent to run this work.");
+  else { assert.equal(card.line, 'Billing follows your Grok Build account settings.'); assert.equal(card.billed, 'subscription'); assert.equal(card.unusable, undefined); }
   assert.equal(card.separate, undefined, 'a subscription shows no separate-charges warning');
   assert.equal(card.lastLaunch, undefined, 'nothing has launched');
   const readAfter = Date.now() - 15 * 60_000;
@@ -118,7 +118,7 @@ try {
   // A read pool shows Cursor models with its figure and Other models unknown, never 0%, for the Opus phase; with no
   // payer Kiln can confirm, as under the hold, the card has one unknown line.
   const pools = card.usage.map(meter => meter.label).sort();
-  if (card.usage.some(meter => meter.percent !== null)) assert.deepEqual(pools, ['Cursor models', 'Other models']);
+  if (card.usage.some(meter => meter.percent !== null)) assert.deepEqual(pools, ['Grok Build models', 'Other models']);
   else assert.deepEqual(card.usage, [{ label: 'Usage', percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
   if (!held) {
     // The real usage report was read: the reviewed charge carries what it says of on-demand charges.
@@ -129,7 +129,7 @@ try {
   const rows = (view.activities ?? view.phases).filter(row => ['1', '2'].includes(row.id));
   for (const row of rows) assert.deepEqual(row.model.choices.map(choice => [choice.slot, choice.choice.agentId, choice.standing]), [[0, 'cursor', 'used']]);
   // Under the hold, billing holds the first phase and points at the card; otherwise nothing is held.
-  if (held) assert.equal(view.settings.models.spendingHold, "Billing holds Phase 1. Read why Kiln can't use the account in the Cursor account card.");
+  if (held) assert.equal(view.settings.models.spendingHold, "Billing holds Phase 1. Read why Kiln can't use the account in the Grok Build account card.");
   else assert.equal(view.settings.models.spendingHold, undefined);
   // `kiln status` carries the same card.
   const statusAnswer = JSON.parse(execFileSync(process.execPath, [CLI, 'status', FOLDER, '--json'], { cwd: repository, env, encoding: 'utf8', timeout: 60_000 }));

@@ -74,9 +74,9 @@ describe("the card of work waiting for usage (AC-LIMIT-01, AC-LIMIT-04; Kiln Fol
     expect(text(waitingPage(waitingSnapshot(), Date.parse("2026-10-17T19:42:00Z")))).toContain("Checking usage availability… It carries on by itself once usage is available and its checks pass.");
   });
 
-  it("signs in to the agent that waits, Cursor CLI's included (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-03)", () => {
-    const words = text(workCard(waitingPage(waitingWith({ agentId: "cursor", label: "usage limit" }, { agentId: "cursor", agent: "Cursor CLI" }))));
-    expect(words).toContain("Or use another Cursor CLI account: sign in to it in a terminal, then press Resume now agent login");
+  it("signs in to the agent that waits, Grok Build's included (Kiln Grok Build and Ordered Fallbacks AC-RUN-03)", () => {
+    const words = text(workCard(waitingPage(waitingWith({ agentId: "cursor", label: "usage limit" }, { agentId: "cursor", agent: "Grok Build" }))));
+    expect(words).toContain("Or use another Grok Build account: sign in to it in a terminal, then press Resume now agent login");
     expect(words).not.toMatch(/every 5 minutes|Claude/);
   });
 

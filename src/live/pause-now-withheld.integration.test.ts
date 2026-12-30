@@ -16,7 +16,7 @@ import { createHarness, landingSession, waitFor, type Harness } from "../test-su
 import { terminalOffer } from "../test-support/terminal-offers.js";
 
 const darwin = it.skipIf(process.platform !== "darwin");
-const UNAVAILABLE = "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit.";
+const UNAVAILABLE = "Pause now needs an active supported Claude, Grok Build or Antigravity phase or audit.";
 let h: Harness | undefined; let work: ReturnType<typeof codexWorkFixture> | undefined;
 let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined;
 afterEach(async () => {

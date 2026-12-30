@@ -43,14 +43,14 @@ async function onlyAntigravity(signedOut = false): Promise<Engine> {
   return h.engine;
 }
 
-it("starts on One model for everything with Antigravity CLI's start choice while no model choice is saved, and writes nothing (AC-CHOOSE-06)", async () => {
+it("starts on One model for everything with Antigravity's start choice while no model choice is saved, and writes nothing (AC-CHOOSE-06)", async () => {
   const engine = await onlyAntigravity();
   const start = { agentId: "antigravity", model: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high", from: "one_model" };
   for (const key of ["1", "2", "delivery_audit", "pull_request"]) expect(engine.notStartedChoice(key), key).toMatchObject(start);
   expect(engine.notStartedChoice("1").problem).toBeUndefined();
   expect(engine.fallbackOf("1")).toBeUndefined();
   expect(buildSnapshot(engine).settings.models).toMatchObject({ source: "defaults", mode: "one_model" });
-  expect(buildSnapshot(engine).modelsTab.table).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", agent: "Antigravity CLI", family: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" } });
+  expect(buildSnapshot(engine).modelsTab.table).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", agent: "Antigravity", family: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" } });
   expect(engine.isNeeded("antigravity")).toBe(true);
   expect(existsSync(modelDefaultsPath(h!.env))).toBe(false);
 
@@ -68,7 +68,7 @@ it("starts on One model for everything with Antigravity CLI's start choice while
   expect(buildSnapshot(engine).settings.models.mode).toBe("recommended");
 });
 
-it("shows the start choice without a model while Antigravity CLI isn't signed in, and Start gives the sign-in instruction (AC-CHOOSE-06)", async () => {
+it("shows the start choice without a model while Antigravity isn't signed in, and Start gives the sign-in instruction (AC-CHOOSE-06)", async () => {
   const engine = await onlyAntigravity(true);
   expect(engine.notStartedChoice("1")).toMatchObject({ agentId: "antigravity", modelName: "", from: "one_model", problem: ANTIGRAVITY_NOT_SIGNED_IN });
   expect(engine.notStartedChoice("1").model).toBeUndefined();

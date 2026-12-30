@@ -80,7 +80,7 @@ export function toolQuestion(request: unknown): string | undefined {
 }
 
 /** What Antigravity CLI's run says when its question holds no text Kiln can read: Kiln's words, not the agent's. */
-export const UNREAD_QUESTION = "Antigravity CLI asked a question.";
+export const UNREAD_QUESTION = "Antigravity asked a question.";
 
 /** The question a run ended on: its final message's block, else what it asked through its agent's question tool. */
 export function runQuestion(run: { result?: { text?: string }; question?: string }): string | undefined {

@@ -18,7 +18,7 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-12-17
+**Last Updated**: 2026-12-27
 **Status**: DRAFT - Pending business validation
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with [Kiln Antigravity CLI](kiln-antigravity-cli-prd.md). We're not waiting for answers: we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
@@ -133,7 +133,7 @@ Plans without Neon (Free, Google AI Plus and a standard Pro trial) have no Carbo
 
 **Basis**: The owner wants Gemini used through a plan already paid for, 2026-12-16: "We're adding in support for Anti Gravity primarily so that you can use the Gemini models where the economics are in favor of you using it through that subscription." The owner's own is a personal Google AI plan.
 
-Kiln refuses managed seats on every agent today: Claude Code runs only on personal Pro and Max plans, Codex only on personal Plus and Pro, and Cursor CLI turns team seats away as not qualified. Nobody on the project has a Google work account to test with. Leaving them out spends nothing, and adding them later changes nothing for personal plans.
+Kiln refuses most managed seats today: Claude Code runs only on personal Pro and Max plans, Codex on personal Plus and Pro and, since 2026-12-29, ChatGPT Business, and Cursor CLI turns team seats away as not qualified. Nobody on the project has a Google work account to test with. Leaving them out spends nothing, and adding them later changes nothing for personal plans.
 
 **Researched**: 2026-12-16; reframed from letting a work account's organization pay without asking. Tried: the owner's messages; Kiln's billing code; Google's plans and billing guide bundled with `agy`; the Claude Code, Codex and Cursor CLI requirements.
 
@@ -174,26 +174,6 @@ The program itself names only two tiers, `g1-pro-tier` and `free-tier`, so the n
 
 ---
 
-### LIMIT-001. Does a session stopped by a used-up limit end its turn, with that limit at 100% in the next usage reading?
-
-**Assumption**: Yes: when a limit of the running model's pair runs out, Antigravity **ends the turn**, as an error or early, and a usage reading taken straight afterwards shows **that limit at 100% with its reset**. Kiln then waits or stops as it does for Claude Code, and the same conversation can be resumed after the reset.
-
-**Evidence**: Version 1.5.32 holds separate messages for an individual and a third-party limit being reached, and its changelog says those errors stop the turn right away, while shorter waits of up to four minutes are retried. The usage report gave each limit's remaining share and reset in every reading. Conversations resumed normally after a cancelled turn.
-
-**Blocked by**: It shows only when a real limit runs out, which would use up the account's 5-hour or weekly allowance.
-
-**Would settle it**: Record the session's output and the next usage reading the first time a real session reaches a limit.
-
-**Researched**: 2026-12-16. Tried: the program's messages; the CLI changelog; live sessions and usage readings on a Pro account.
-
-**Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — the fact is: _______________
-
-**Confidence**: 75% | **Impact**: 🟡 MEDIUM
-
----
-
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
@@ -201,7 +181,8 @@ The program itself names only two tiers, `g1-pro-tier` and `free-tier`, so the n
 | BILL-001 | A Google AI plan and its AI credits are used without asking; Kiln asks first only where it runs on API tokens with no subscription behind them: a Gemini API key or a Google Cloud project | Answered 2026-12-16 | The owner, 2026-11-29: "You're not ever really giving budget approval to begin with. It's just assumed for whatever subscription you're running. The only time that there is any budget approval is if you are not running on a subscription and if it is using API tokens." Validated for every agent as USAGE-001 of Kiln Cursor CLI and Ordered Fallbacks. PRD AC-BILL-01 to AC-BILL-03 |
 | CTRL-001 | Every live control works on Antigravity as on Claude Code | Answered 2026-12-16 | The owner, 2026-11-28, on Cursor CLI: "why wouldn't that be everything? We need the Cursor CLI to support every control that we have within Kiln now, the same as it does for Claude Code and Codex. So it has to have full support of all the existing functionality." And on this work, 2026-12-16: "as similar an experience to Claude Code and Codex support as possible." PRD AC-CTRL-01. Pause now included, with one difference: CTRL-003 |
 | CTRL-002 | A running Antigravity session takes a message during its work and can be stopped between actions, with nothing added to the person's setup or the repository | Answered 2026-12-16 | Live sessions on 1.5.32: a second prompt reached the agent after the running command finished, and cancelling as an action finished left the three queued ones unrun, in two trials. Cancelling also ends background work: CTRL-003. Technical Design §Send a message, §Pause now |
-| PERM-001 | Antigravity finishes work unattended without always-approve | Answered 2026-12-16 | Live sessions on 1.5.32 in `auto` mode edited, tested, committed and pushed, in a worktree too, with no approval asked. No whole phase was run; AC-PROOF-01 proves that. Technical Design §Running a Session |
+| LIMIT-001 | A session stopped by a used-up limit ends its turn, and the conversation resumes after the reset; the next usage reading does **not** always show the limit at 100% | Answered 2026-12-27 | A live session ended on "Individual quota reached … Resets in 4h7m34s." while `agy usage` still showed 0.58% of the 5-hour Gemini limit left, with the same reset. Technical Design §Reaching a Limit During Work |
+| PERM-001 | Antigravity finishes work unattended without always-approve | Answered 2026-12-16 | Live sessions on 1.5.32 in `auto` mode edited, tested, committed and pushed, in a worktree too, with no approval asked. No whole phase was run; AC-PROOF-01 proves that. The exception, found 2026-12-27: a computer that can't run Antigravity's terminal sandbox has no `auto` mode, so sessions there use always-approve, as AC-RUN-02 allows. Technical Design §Running a Session |
 | PERM-002 | A saved deny rule ends an action the way a hook's deny does | No longer relied on, 2026-12-17 | Kiln records only the approvals Antigravity asks for, so nothing depends on how a deny rule words its block (RUN-002). Technical Design §Refused Actions, "A block without asking" |
 | PROOF-001 (models) | Antigravity's Claude models are offered without a run of their own, and the validation page lists them as not tested | Answered 2026-12-16 | The owner, 2026-12-16: "I guess you should be able to use any other models that it offers as well." The approved prototype's picker offers them. PRD AC-CHOOSE-02 and AC-PROOF-03 |
 | ROW-001 | A row's first choice and fallbacks each use a different agent, so a row can't use Antigravity on both pairs of limits, and a computer with only Antigravity CLI never has a fallback | Answered 2026-12-16 | The owner approved the prototype on 2026-12-16: "Okay, the mockups look good." Its picker disables an agent already on the row, Antigravity included. Every agent already follows the rule: Cursor CLI AC-CHOICE-02 requires a different CLI in each position, and Phase Model Tiers left out a fallback on the same agent. PRD AC-CHOOSE-01 |

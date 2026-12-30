@@ -50,7 +50,7 @@ function setUp(withClaudeCode: boolean) {
 
 type View = { mode: string; oneModel: Record<string, unknown>; rows: Record<string, { first: Record<string, unknown> }>; agents: { agentId: string; installed: boolean; families: unknown[]; modelListError?: string }[] };
 
-it("doesn't wait on Antigravity CLI's reading when no choice names it, and waits when one does (AC-CHOOSE-07)", async () => {
+it("doesn't wait on Antigravity's reading when no choice names it, and waits when one does (AC-CHOOSE-07)", async () => {
   const { env, release, run } = setUp(true);
   // Antigravity's reading can't finish: the command still answers, with Kiln's choices on Claude Code and Codex as before.
   const shown = await run([]);
@@ -58,7 +58,7 @@ it("doesn't wait on Antigravity CLI's reading when no choice names it, and waits
   const view = shown.answer.data as View;
   expect(view.mode).toBe("recommended");
   expect(view.rows.demanding!.first).toMatchObject({ agentId: "claude_code", family: "fable", set: false });
-  expect(view.agents.find(agent => agent.agentId === "antigravity")).toEqual({ agentId: "antigravity", agent: "Antigravity CLI", installed: true, readinessKnown: true, families: [], modelListError: ANTIGRAVITY_NOT_READ });
+  expect(view.agents.find(agent => agent.agentId === "antigravity")).toEqual({ agentId: "antigravity", agent: "Antigravity", installed: true, readinessKnown: true, families: [], modelListError: ANTIGRAVITY_NOT_READ });
   expect(view.agents.find(agent => agent.agentId === "claude_code")).toMatchObject({ installed: true, families: expect.arrayContaining([expect.objectContaining({ family: "opus" })]) });
   // A change that names no Antigravity model doesn't wait either, its threshold included.
   expect((await run(["fallback", "--threshold", "80", "--agent", "antigravity"])).answer.ok).toBe(true);
@@ -75,12 +75,12 @@ it("doesn't wait on Antigravity CLI's reading when no choice names it, and waits
   expect(named.agents.find(agent => agent.agentId === "antigravity")).not.toHaveProperty("modelListError");
 });
 
-it("prints the Antigravity CLI choice a computer without Claude Code or Codex starts with, and writes nothing (AC-CHOOSE-06)", async () => {
+it("prints the Antigravity choice a computer without Claude Code or Codex starts with, and writes nothing (AC-CHOOSE-06)", async () => {
   const { env, release, run } = setUp(false);
   writeFileSync(release, "");
   const shown = await run([]);
   expect(shown.answer.ok, JSON.stringify(shown.answer)).toBe(true);
-  expect(shown.lead).toContain("How models are picked: One for everything\nOne model: Antigravity CLI · Gemini Neon · high (Gemini 4 Neon), Kiln's default\n");
+  expect(shown.lead).toContain("How models are picked: One for everything\nOne model: Antigravity · Gemini Neon · high (Gemini 4 Neon), Kiln's default\n");
   expect(shown.answer.data as View).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", family: "gemini-neon", effort: "high", modelName: "Gemini 4 Neon", set: false } });
   expect(existsSync(modelDefaultsPath(env))).toBe(false);
 });

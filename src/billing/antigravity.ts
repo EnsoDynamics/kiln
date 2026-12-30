@@ -21,17 +21,17 @@ export const GOOGLE_CLOUD_BILLING_URL = "https://console.cloud.google.com/billin
 export const GOOGLE_AI_PLAN_URL = "https://one.google.com/ai";
 
 /** What works, said wherever Kiln can't use the account (AC-BILL-01). */
-export const ANTIGRAVITY_WHAT_WORKS = "Kiln can use Antigravity CLI signed in to a personal Google account, free or on a Google AI plan, or, once you allow its charges for a run, on a Gemini API key or a Google Cloud project.";
+export const ANTIGRAVITY_WHAT_WORKS = "Kiln can use Antigravity signed in to a personal Google account, free or on a Google AI plan, or, once you allow its charges for a run, on a Gemini API key or a Google Cloud project.";
 /** A free-tier account whose address isn't a personal one could be a Workspace account on its starter quota (BILL-002). */
 export const ANTIGRAVITY_NOT_PERSONAL = `Kiln can't tell that this Google account is a personal one, so it doesn't use it. ${ANTIGRAVITY_WHAT_WORKS}`;
-export const ANTIGRAVITY_UNIDENTIFIED = `Kiln can't identify how this Antigravity CLI account pays, so it doesn't use it. ${ANTIGRAVITY_WHAT_WORKS}`;
+export const ANTIGRAVITY_UNIDENTIFIED = `Kiln can't identify how this Antigravity account pays, so it doesn't use it. ${ANTIGRAVITY_WHAT_WORKS}`;
 /** A Cloud sign-in that carries a license tier is Gemini Enterprise, not a Cloud project billed for each request (BILL-002, ACCT-001). */
 export const ANTIGRAVITY_LICENSED_CLOUD = `This Google Cloud sign-in has a Gemini license, as Gemini Enterprise does, so Kiln doesn't use it. ${ANTIGRAVITY_WHAT_WORKS}`;
 export const ANTIGRAVITY_LICENSE_UNREAD = "Kiln couldn't read whether this Google Cloud sign-in has a Gemini license, so it can't tell how the account pays. Press Refresh in the Accounts card.";
 export const ANTIGRAVITY_PLAN_UNREAD = "Kiln couldn't read this Google account's plan, so it can't tell how the account pays. Press Refresh in the Accounts card.";
-export const ANTIGRAVITY_BASE_URL_SET = "GOOGLE_GEMINI_BASE_URL sends Antigravity CLI's requests to another address, so Kiln can't tell who pays for them. Unset it, then press Refresh in the Accounts card.";
-export const ANTIGRAVITY_ADC_NO_PROJECT = "Antigravity CLI is signed in with Application Default Credentials and its settings name no Cloud project, so Kiln can't tell who pays. Set the project in Antigravity's /config, or sign in with agy login, then press Refresh in the Accounts card.";
-export const ANTIGRAVITY_UNREAD = "Kiln couldn't read Antigravity CLI's account. Press Refresh in the Accounts card.";
+export const ANTIGRAVITY_BASE_URL_SET = "GOOGLE_GEMINI_BASE_URL sends Antigravity's requests to another address, so Kiln can't tell who pays for them. Unset it, then press Refresh in the Accounts card.";
+export const ANTIGRAVITY_ADC_NO_PROJECT = "Antigravity is signed in with Application Default Credentials and its settings name no Cloud project, so Kiln can't tell who pays. Set the project in Antigravity's /config, or sign in with agy login, then press Refresh in the Accounts card.";
+export const ANTIGRAVITY_UNREAD = "Kiln couldn't read Antigravity's account. Press Refresh in the Accounts card.";
 
 const signIn = (reading: Pick<AntigravityReading, "authMethod" | "config">) => signInOf(reading.authMethod, reading.config);
 /** A Cloud sign-in with a Cloud project set: a Cloud project, unless it carries a license tier. */
@@ -121,7 +121,7 @@ export function inspectAntigravityReading(reading: AntigravityReading | undefine
     return { summary, identity: credential, launchEnv: env, evidence: { agentId: "antigravity", credential, charges: [{
       payer: GEMINI_API_PAYER, plan: "Gemini API", route: GEMINI_API_PAYER,
       trigger: "Google bills this Gemini API key for each request, from the first one", exposure: "No spending limit is known",
-      instructions: "The key's owner can check its usage and billing in Google AI Studio. To use a plan instead, sign in to Antigravity CLI with a personal Google account.",
+      instructions: "The key's owner can check its usage and billing in Google AI Studio. To use a plan instead, sign in to Antigravity with a personal Google account.",
       settingsUrl: GEMINI_API_SETTINGS_URL, status: "payable",
     }] } };
   }
@@ -133,7 +133,7 @@ export function inspectAntigravityReading(reading: AntigravityReading | undefine
     return { summary, identity: credential, launchEnv: env, evidence: { agentId: "antigravity", credential, charges: [{
       payer: project, plan: "Google Cloud", route: "Google Cloud project",
       trigger: `Google bills the Google Cloud project ${project} for each request, from the first one`, exposure: "No spending limit is known",
-      instructions: "The project's owner can check its billing and budgets in the Google Cloud console. To use a plan instead, sign in to Antigravity CLI with a personal Google account.",
+      instructions: "The project's owner can check its billing and budgets in the Google Cloud console. To use a plan instead, sign in to Antigravity with a personal Google account.",
       settingsUrl: GOOGLE_CLOUD_BILLING_URL, status: "payable",
     }] } };
   }
@@ -145,13 +145,15 @@ export function inspectAntigravityReading(reading: AntigravityReading | undefine
 /**
  * Antigravity CLI's billing reading. A launch takes its own account reading, in the session's
  * folder with the session's environment; every other read shares `panel`, the reading the Accounts
- * card shows. `earlier` gives the accounts read before, for a plan read that fails this time.
+ * card shows. `earlier` gives the accounts read before, for a plan read that fails this time, and
+ * `landed` takes a launch's own reading.
  */
-export async function inspectAntigravity(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, options: { panel?: () => Promise<AntigravityReading | undefined>; earlier?: () => (EarlierAccount | undefined)[] } = {}): Promise<Inspection> {
+export async function inspectAntigravity(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, options: { panel?: () => Promise<AntigravityReading | undefined>; earlier?: () => (EarlierAccount | undefined)[]; landed?: (reading: AntigravityReading) => void } = {}): Promise<Inspection> {
   let reading: AntigravityReading | undefined;
   try {
     reading = options.panel ? await options.panel() : await readAntigravity(executable, cwd, { ...env, ...ANTIGRAVITY_ENV }, signal);
   } catch { /* an attempt that didn't finish reads as a failed reading */ }
+  if (reading && !options.panel) options.landed?.(reading);
   if (reading && !options.panel) reading = withEarlierPlan(reading, ...(options.earlier?.() ?? []));
   return inspectAntigravityReading(reading, env);
 }

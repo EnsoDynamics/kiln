@@ -25,6 +25,7 @@ import type { OptionalStep } from "../state/optional-steps.js";
 import { writeSessionRecord, type AccountIdentity, type AntigravityRunFacts, type LiveRunFacts, type RefusedAction, type SessionRecord, type SessionRun } from "../state/records.js";
 import type { CommandEvidence } from "../state/development-delivery.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
+import { mayBeQuotaNotice, quotaNotice, withoutQuotaNotice } from "./antigravity-quota.js";
 import { childEnd } from "./child-end.js";
 import { isCommandProcess, parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pause.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
@@ -48,7 +49,7 @@ const EXIT_GRACE_MS = 15_000;
 export const FOLLOW_UP_LIMIT = 10;
 /** A `run_command` call's input fields Kiln knows ("Command evidence"). */
 const COMMAND_FIELDS = new Set(["CommandLine", "WaitMsBeforeAsync", "toolSummary", "BypassSandbox", "IsDaemon", "NotificationTimeoutSeconds"]);
-export const SAVED_CONVERSATION_UNOPENED = "Kiln couldn't open the saved Antigravity CLI conversation.";
+export const SAVED_CONVERSATION_UNOPENED = "Kiln couldn't open the saved Antigravity conversation.";
 /** How often the program's direct children are read, and a pending Pause now is judged ("Pause now", step 2). */
 const PAUSE_WATCH_MS = 250;
 
@@ -66,6 +67,8 @@ export interface AntigravitySessionOptions {
   /** The base model and effort to set and confirm, such as `gemini-4-neon` and `high`. */
   model: string;
   effort?: string;
+  /** This computer can't run Antigravity's terminal sandbox, so the session runs in always-approve mode ("Without the terminal sandbox"). */
+  withoutSandbox?: boolean;
   /** The closing instruction a refusal's follow-up ends with, for work Kiln reads a report from. */
   followUpClosing?: string;
   /** A problem found before the program started, such as an unreadable skills list: the run ends as a failed session before any prompt. */
@@ -166,7 +169,7 @@ export class TurnText {
 }
 
 /** Kiln's own error for a call or prompt the program can no longer answer, not one Antigravity gave. */
-class ExitedBeforeAnswering extends Error { constructor() { super("Antigravity CLI exited before answering."); } }
+class ExitedBeforeAnswering extends Error { constructor() { super("Antigravity exited before answering."); } }
 
 const realPath = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
 const textOf = (value: unknown): string => typeof value === "string" ? value : Array.isArray(value) ? value.map(textOf).filter(Boolean).join("\n") : value && typeof value === "object" && "text" in value && typeof value.text === "string" ? value.text : value && typeof value === "object" && "content" in value ? textOf(value.content) : "";
@@ -240,7 +243,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const now = () => (o.now?.() ?? new Date()).toISOString();
   const { session } = o;
   const saved = session.antigravity;
-  if (!saved) throw new Error("The Antigravity CLI session has no saved model.");
+  if (!saved) throw new Error("The Antigravity session has no saved model.");
   const resume = o.cause !== "launch";
   const files = sessionFiles(o.stateDirectory, session);
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
@@ -283,7 +286,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     }
   }
 
-  const spawned = await spawnOwned(() => spawnDetached(o.executable, ["acp", ...o.additionalRoots.flatMap(root => ["--add-dir", root])], { cwd: o.cwd, env: { ...o.env, ...ANTIGRAVITY_ENV, KILN_CODEX_PROCESS_OWNER: facts.processOwner }, stdin: "pipe" }));
+  const spawned = await spawnOwned(() => spawnDetached(o.executable, ["acp", ...(o.withoutSandbox ? ["--dangerously-skip-permissions"] : []), ...o.additionalRoots.flatMap(root => ["--add-dir", root])], { cwd: o.cwd, env: { ...o.env, ...ANTIGRAVITY_ENV, KILN_CODEX_PROCESS_OWNER: facts.processOwner }, stdin: "pipe" }));
   if ("error" in spawned) {
     const { error } = spawned;
     run.endedAt = startedAt; run.spawnError = { code: error.code ?? "ERROR", message: error.message }; run.handoff = "not_started"; run.launchError = launchErrorText(error, o.env); save();
@@ -304,7 +307,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const call = (method: string, params: object, timeoutMs?: number) => new Promise<unknown>((done, fail) => {
     if (exited) { fail(new ExitedBeforeAnswering()); return; }
     const id = ++nextId;
-    const timer = timeoutMs ? setTimeout(() => { pending.delete(id); fail(new Error(`Antigravity CLI didn't answer ${method} within ${timeoutMs / 1000} seconds.`)); }, timeoutMs) : undefined;
+    const timer = timeoutMs ? setTimeout(() => { pending.delete(id); fail(new Error(`Antigravity didn't answer ${method} within ${timeoutMs / 1000} seconds.`)); }, timeoutMs) : undefined;
     timer?.unref();
     pending.set(id, { resolve: result => { clearTimeout(timer); done(result); }, reject: error => { clearTimeout(timer); fail(error); } });
     write({ id, method, params });
@@ -427,7 +430,14 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const flushText = (at: string) => {
     if (!unsaved?.text.trim()) { unsaved = undefined; return; }
     const text = unsaved.text; unsaved = undefined;
-    assistant([{ type: "text", text }], at);
+    // Its quota message is saved as Claude Code's usage-limit notice is: nothing the agent said, and no model response.
+    const notice = quotaNotice(text, at);
+    const said = notice ? withoutQuotaNotice(text) : text;
+    if (said.trim()) { responded(at); assistant([{ type: "text", text: said }], at); }
+    if (notice) emit({ type: "assistant", session_id: session.sessionId, parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: notice.text }] } }, at);
+    // Only the last thing a run said can be why it ended.
+    if (notice) facts.quotaNotice = { at, ...(notice.resetsAt ? { resetsAt: notice.resetsAt } : {}) };
+    else delete facts.quotaNotice;
   };
   /** A model response starts the activity and survives a sleep ("A model response"). */
   const responded = (at: string) => {
@@ -483,7 +493,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       facts.turnError = error.message;
       end({ subtype: error instanceof ExitedBeforeAnswering ? "antigravity_stop" : "error_during_execution", isError: true, text: error.message });
     } else if (reason === "cancelled" || stopped() || cancelledAt !== undefined) end();
-    else if (reason !== "end_turn") { facts.turnError = `Antigravity CLI ended the turn: ${reason}.`; end({ subtype: result === undefined ? "antigravity_stop" : "error_during_execution", isError: true, text: result ?? facts.turnError }); }
+    else if (reason !== "end_turn") { facts.turnError = `Antigravity ended the turn: ${reason}.`; end({ subtype: result === undefined ? "antigravity_stop" : "error_during_execution", isError: true, text: result ?? facts.turnError }); }
     else if (openQuestions.size > 0) {
       // The turn ended on a question nobody is here to answer: it is the session's result, and no follow-up is sent.
       facts.question = true;
@@ -575,11 +585,11 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (kind === "agent_message_chunk") {
       const text = textOf(one.content);
       if (!text) return;
-      responded(at);
       const messageId = typeof one.messageId === "string" ? one.messageId : undefined;
       if (unsaved && unsaved.messageId !== messageId) flushText(at);
       unsaved ??= { ...(messageId ? { messageId } : {}), text: "" };
       unsaved.text += text;
+      if (!mayBeQuotaNotice(unsaved.text)) responded(at);
       turn.message(text);
     } else if (kind === "agent_thought_chunk" || kind === "plan") {
       responded(at);
@@ -588,7 +598,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       if (thoughtMessage !== messageId) { thoughtMessage = messageId; appendJsonLine(files.events, { at, event: { type: "assistant", session_id: session.sessionId, parent_tool_use_id: null, message: { content: [] }, antigravity: kind } }); }
     } else if (kind === "tool_call") {
       responded(at);
-      flushText(at); turn.action(); thoughtMessage = undefined;
+      flushText(at); turn.action(); thoughtMessage = undefined; delete facts.quotaNotice;
       const toolCall = one as ToolCall;
       if (toolCall.name === "run_command") announceCommand(toolCall, at);
       if (toolCall.name === "ask_question") openQuestions.set(String(toolCall.toolCallId ?? ""), toolCall.rawInput);
@@ -657,7 +667,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (!message || typeof message !== "object" || (message.method === undefined && message.id === undefined)) {
       // A message that isn't valid JSON-RPC fails the session: the whole agent can't run.
       appendJsonLine(files.events, { at, event: { unparsed: line } });
-      protocolFailure ??= "Antigravity CLI wrote a message Kiln can't read.";
+      protocolFailure ??= "Antigravity wrote a message Kiln can't read.";
       closeInput(); child.stdin!.end();
       return;
     }
@@ -665,7 +675,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       const waiting = typeof message.id === "number" ? pending.get(message.id) : undefined;
       if (!waiting) return;
       pending.delete(message.id as number);
-      if (message.error) waiting.reject(Object.assign(new Error(String(message.error.message ?? "Antigravity CLI refused the request.")), typeof message.error.code === "number" ? { code: message.error.code } : {}));
+      if (message.error) waiting.reject(Object.assign(new Error(String(message.error.message ?? "Antigravity refused the request.")), typeof message.error.code === "number" ? { code: message.error.code } : {}));
       else waiting.resolve(message.result);
     } else if (message.id === undefined) {
       if (message.method === "session/update") update((message.params ?? {}) as { update?: Record<string, unknown> }, at);
@@ -735,7 +745,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const tracker = new CodexOwnedProcesses(run, save, error => { trackerFailure ??= error; });
   try {
     if (o.launchProblem) throw new LaunchFailed(o.launchProblem);
-    run.processStartTime = await launchedIdentity(pid, "Antigravity CLI", controls); save();
+    run.processStartTime = await launchedIdentity(pid, "Antigravity", controls); save();
     await tracker.start();
     const initialized = await call("initialize", { protocolVersion: 1, clientCapabilities: {} }, SETUP_TIMEOUT_MS) as { agentInfo?: { version?: unknown } } | undefined;
     if (typeof initialized?.agentInfo?.version === "string") facts.version = initialized.agentInfo.version;
@@ -750,17 +760,17 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     }
     if (!facts.failure) {
       if (!resume) {
-        if (typeof opened?.sessionId !== "string" || !opened.sessionId) throw new Error("Antigravity CLI opened no conversation.");
+        if (typeof opened?.sessionId !== "string" || !opened.sessionId) throw new Error("Antigravity opened no conversation.");
         conversationId = opened.sessionId;
         saved.conversationId = conversationId;
       }
       delete saved.resumeError;
       // The conversation's ID is saved before any prompt.
       save();
-      // The model, the effort and `auto` mode are set and read back before every first prompt: a
+      // The model, the effort and the mode, `auto` wherever the sandbox runs, are set and read back before every first prompt: a
       // resumed conversation comes back on Antigravity's own defaults ("Running the pick").
       const confirmed: Record<string, string> = {};
-      for (const [configId, value] of [["model", o.model], ...(o.effort ? [["thought_level", o.effort]] : []), ["mode", "auto"]] as [string, string][]) {
+      for (const [configId, value] of [["model", o.model], ...(o.effort ? [["thought_level", o.effort]] : []), ["mode", o.withoutSandbox ? "default" : "auto"]] as [string, string][]) {
         let read: string | undefined;
         try {
           const reply = await call("session/set_config_option", { sessionId: conversationId, configId, value }, SETUP_TIMEOUT_MS) as { configOptions?: { id?: unknown; currentValue?: unknown }[] } | undefined;
@@ -771,7 +781,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
           fail("refused_setting", refusedSetting(configId, value, (error as Error).message));
           break;
         }
-        if (read !== value) { fail("refused_setting", refusedSetting(configId, value, read === undefined ? "Antigravity CLI didn't report it back." : `Antigravity CLI reported ${read}.`)); break; }
+        if (read !== value) { fail("refused_setting", refusedSetting(configId, value, read === undefined ? "Antigravity didn't report it back." : `Antigravity reported ${read}.`)); break; }
         confirmed[configId] = read;
       }
       if (!facts.failure) {
@@ -782,7 +792,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
         o.checkSpending?.();
         // The gate is made as the first prompt goes, so no hold comes before the session has work to stop.
         if (o.live) { run.live = o.live.create(conversationId!); save(); watchPause(); }
-        if (exited || child.exitCode !== null || child.signalCode !== null || child.stdin!.writableEnded) throw new LaunchFailed("Antigravity CLI ended before Kiln sent it anything.");
+        if (exited || child.exitCode !== null || child.signalCode !== null || child.stdin!.writableEnded) throw new LaunchFailed("Antigravity ended before Kiln sent it anything.");
         run.handoff = "send_intent"; save();
         writePrompt("launch", prompt);
         // A conversation began: the prompt is written, after its model, effort and mode were confirmed.
@@ -871,5 +881,5 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
 const SETTING_NAMES: Record<string, string> = { model: "model", thought_level: "effort", mode: "mode" };
 /** Why a setting Kiln asked for isn't in force, as the stop shows it. */
 function refusedSetting(configId: string, value: string, detail: string): string {
-  return `Antigravity CLI didn't take the ${SETTING_NAMES[configId] ?? configId} ${value}. ${detail}`;
+  return `Antigravity didn't take the ${SETTING_NAMES[configId] ?? configId} ${value}. ${detail}`;
 }

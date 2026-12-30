@@ -86,12 +86,12 @@ it("under Threshold, keeps a first choice that can launch when its limit is reac
   expect(h.planReadCalls()).toHaveLength(1);
 });
 
-it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("under Threshold, reads on Cursor CLI's Fallback 1 when Claude Code's limit is at or above it, and keeps saying why (AC-ROUTE-02, AC-MODEL-06)", async () => {
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("under Threshold, reads on Grok Build's Fallback 1 when Claude Code's limit is at or above it, and keeps saying why (AC-ROUTE-02, AC-MODEL-06)", async () => {
   h = await harness();
   claudeUsage(h, 97);
   const cursor = cursorBeside(h, 10);
   writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } }, fallback: { use: "threshold", threshold: 95 } });
-  const why = { agent: "Cursor CLI", fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", percent: 97 } } };
+  const why = { agent: "Grok Build", fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", percent: 97 } } };
   expect(await read(h, { claude: h.tools.claude, cursor })).toMatchObject({ outcome: "read", ...why });
   expect(h.planReadCalls()).toHaveLength(0);
   // The next scan finds the plan known and still says why it was read on the fallback.
@@ -103,12 +103,12 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await list({})).toEqual({ outcome: "unavailable" });
 });
 
-it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("under Always, reads on Cursor CLI's Fallback 1 on its saved configuration, with Claude Code ready and below its limit (AC-ROUTE-01, AC-RUN-07)", async () => {
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("under Always, reads on Grok Build's Fallback 1 on its saved configuration, with Claude Code ready and below its limit (AC-ROUTE-01, AC-RUN-07)", async () => {
   h = await harness();
   claudeUsage(h, 10);
   const cursor = cursorBeside(h, 10);
   writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } }, fallback: { use: "everything" } });
-  expect(await read(h, { claude: h.tools.claude, cursor })).toMatchObject({ outcome: "read", agent: "Cursor CLI", fallback: { used: true, slot: 1 } });
+  expect(await read(h, { claude: h.tools.claude, cursor })).toMatchObject({ outcome: "read", agent: "Grok Build", fallback: { used: true, slot: 1 } });
   const turns = readFileSync(join(h.sandbox.root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { model: string });
   expect(turns.map(turn => turn.model)).toEqual(["composer-2.5[fast=false]"]);
   expect(h.planReadCalls()).toHaveLength(0);
@@ -122,7 +122,7 @@ it("under Never, uses the first choice even with its limit reached and a fallbac
   expect(h.planReadCalls()).toHaveLength(1);
 });
 
-it("with Claude Code missing, takes the row's Codex choice rather than an earlier Cursor fallback, and says why it can't run (AC-ROUTE-01)", async () => {
+it("with Claude Code missing, takes the row's Codex choice rather than an earlier Grok Build fallback, and says why it can't run (AC-ROUTE-01)", async () => {
   h = await harness();
   const cursor = cursorBeside(h, 10);
   writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallbacks: [{ agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, { agentId: "codex", family: "gpt-5.5", effort: "high" }] } } });
@@ -141,13 +141,13 @@ it("refuses a route Kiln can't qualify, such as a Claude Team seat, before any m
   expect(h.planReadCalls()).toHaveLength(0);
 });
 
-it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("reads the plan on Cursor CLI on a Cursor-only installation, on the saved configuration (AC-MODEL-08, AC-MODEL-02)", async () => {
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("reads the plan on Grok Build on a Grok Build-only installation, on the saved configuration (AC-MODEL-08, AC-MODEL-02)", async () => {
   h = await harness();
   const root = h.sandbox.root;
   const cursor = cursorBeside(h, 10);
   writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } });
   const result = await read(h, { claude: join(root, "missing-claude"), cursor });
-  expect(result, JSON.stringify(result)).toEqual({ outcome: "read", ...withoutBindings, agent: "Cursor CLI", ranOn: expect.objectContaining({ agent: "Cursor CLI", modelName: "Composer 2.5 · fast=false" }) });
+  expect(result, JSON.stringify(result)).toEqual({ outcome: "read", ...withoutBindings, agent: "Grok Build", ranOn: expect.objectContaining({ agent: "Grok Build", modelName: "Composer 2.5 · fast=false" }) });
   const file = readPlanFile(dirname(modelDefaultsPath(h.env)));
   expect(Object.values(file.plans.cursor ?? {})[0]?.stages.map(stage => stage.skill)).toEqual(["prd-writing-standards", "phase-split"]);
   const turns = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { model: string; prompt: string });
@@ -198,7 +198,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const rows = { stages: [{}, { title: "Split into phases" }] };
 
   scenario("No plan.");
-  const said = { outcome: "known", plan: rows, failure: "The session reading the plan ended without returning a plan.", agent: "Cursor CLI", ranOn: { modelName: "Composer 2.5 · fast=false" }, fallback: { used: true, slot: 1 } };
+  const said = { outcome: "known", plan: rows, failure: "The session reading the plan ended without returning a plan.", agent: "Grok Build", ranOn: { modelName: "Composer 2.5 · fast=false" }, fallback: { used: true, slot: 1 } };
   expect(await read(h, tools)).toMatchObject(said);
   // The failure is the fallback's own: it isn't paid for again, and the first choice's plan can still be read for its bindings.
   expect(await read(h, tools)).toMatchObject(said);
@@ -208,7 +208,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 
   updatePlanFile(root, file => { file.failures = {}; });
   scenario(withEvidence);
-  const why = { agent: "Cursor CLI", fallback: { used: true, slot: 1 } };
+  const why = { agent: "Grok Build", fallback: { used: true, slot: 1 } };
   expect(await read(h, tools)).toMatchObject({ outcome: "read", plan: { bindings: { version: 2 } }, ...why });
   const listed = await readPlanForHome({ repository: h.repository, tools, env: h.env, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal, knownOnly: true, fallbackPlans: true });
   expect(listed).toMatchObject({ outcome: "known", plan: { bindings: { version: 2 } }, ...why });
@@ -241,7 +241,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   claudeUsage(h, 10);
   const tools = { claude: h.tools.claude, cursor: cursorBeside(h, 10), codex: codexBeside(h, false) };
   writeSettings(h.env, { rows: { requirements: { first: fable, fallbacks: [sol, composer] } }, fallback: { use: "threshold", threshold: 95 } });
-  expect(await read(h, tools)).toMatchObject({ outcome: "read", agent: "Cursor CLI", ranOn: { model: "composer-2.5" }, fallback: { used: true, slot: 2, limit: { label: expect.stringContaining("refused the first request") }, skipped: [expect.stringContaining("using-the-enso-method")] } });
+  expect(await read(h, tools)).toMatchObject({ outcome: "read", agent: "Grok Build", ranOn: { model: "composer-2.5" }, fallback: { used: true, slot: 2, limit: { label: expect.stringContaining("refused the first request") }, skipped: [expect.stringContaining("using-the-enso-method")] } });
   expect(h.planReadCalls()).toHaveLength(1);
   expect(savedPlans().failures).toEqual({});
 });
@@ -289,7 +289,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   h = await harness();
   const tools = { claude: h.tools.claude, cursor: cursorBeside(h, 10), codex: codexBeside(h, true, { mismatch: true }) };
   writeSettings(h.env, { rows: { requirements: { first: fable, fallbacks: [sol, composer] } }, fallback: { use: "everything" } });
-  expect(await read(h, tools)).toMatchObject({ outcome: "read", agent: "Cursor CLI", fallback: { used: true, slot: 2, skipped: [expect.stringContaining("different-model")] } });
+  expect(await read(h, tools)).toMatchObject({ outcome: "read", agent: "Grok Build", fallback: { used: true, slot: 2, skipped: [expect.stringContaining("different-model")] } });
   expect(h.planReadCalls()).toHaveLength(0);
 });
 

@@ -60,7 +60,7 @@ describe("Model defaults are kept for every PRD (AC-DEFAULT-02)", () => {
 
   // Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-03: the token-protected control API reads and saves
   // ordered fallbacks with an exact Cursor preset, and a refused save leaves the file as it was.
-  it("saves and reads back ordered fallbacks with a Cursor preset through the control API, refusing malformed rows unchanged", async () => {
+  it("saves and reads back ordered fallbacks with a Grok Build preset through the control API, refusing malformed rows unchanged", async () => {
     const h = harness = await createHarness({ sessions: [] });
     const codex = installCodexMetadataFixture(h.sandbox);
     codex.set({ models: [["gpt-6.2-sol", ["low", "high", "xhigh"]]] });

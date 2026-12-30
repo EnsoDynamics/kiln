@@ -53,7 +53,7 @@ export function cursorParent(spec: string | undefined) {
 }
 
 /** Said when a saved Cursor choice is not one Kiln has qualified on the installed CLI. */
-export const CURSOR_PARENT_UNQUALIFIED = "Select a qualified Cursor model: Composer 2.5 at standard speed.";
+export const CURSOR_PARENT_UNQUALIFIED = "Select a qualified Grok Build model: Composer 2.5 at standard speed.";
 
 /**
  * The configuration the CLI resolved for this session, from `grok-asked-model` in its session
@@ -67,7 +67,7 @@ export function askedCursorModel(home: string, chat: string): { text: string; mo
   if (!existsSync(file)) return;
   const text = readFileSync(file, "utf8").trim();
   const match = /^([^[\]\s]+)(?:\[([^\]]*)\])?$/.exec(text);
-  if (!match) throw new Error("Cursor recorded a model Kiln can't read: " + text.slice(0, 120));
+  if (!match) throw new Error("Grok Build recorded a model Kiln can't read: " + text.slice(0, 120));
   const settings: Record<string, string> = {};
   for (const pair of match[2] ? match[2].split(",") : []) {
     const [id, value] = pair.split("=");
@@ -82,11 +82,11 @@ export function askedCursorModel(home: string, chat: string): { text: string; mo
  * doesn't name, such as the context window, is the model's own. Throws on a difference.
  */
 export function checkAskedCursorModel(selected: CursorChoice, asked: NonNullable<ReturnType<typeof askedCursorModel>>): void {
-  if (asked.model !== selected.model) throw new LaunchRefused("selection", `Cursor started ${asked.model} in place of the saved ${selected.model}. Press Refresh in the Accounts card and review the selection.`);
+  if (asked.model !== selected.model) throw new LaunchRefused("selection", `Grok Build started ${asked.model} in place of the saved ${selected.model}. Press Refresh in the Accounts card and review the selection.`);
   for (const [id, value] of Object.entries(selected.parameters)) {
     const recorded = asked.settings[id === "reasoning_effort" ? "effort" : id];
-    if (recorded === undefined) throw new LaunchRefused("selection", `Cursor did not confirm the saved ${id} setting for ${selected.model}.`);
-    if (recorded !== String(value)) throw new LaunchRefused("selection", `Cursor started ${selected.model} with ${id}=${recorded} in place of the saved ${id}=${value}. Press Refresh in the Accounts card and review the selection.`);
+    if (recorded === undefined) throw new LaunchRefused("selection", `Grok Build did not confirm the saved ${id} setting for ${selected.model}.`);
+    if (recorded !== String(value)) throw new LaunchRefused("selection", `Grok Build started ${selected.model} with ${id}=${recorded} in place of the saved ${id}=${value}. Press Refresh in the Accounts card and review the selection.`);
   }
 }
 

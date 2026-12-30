@@ -9,6 +9,7 @@ import { ensureObjects, gitError, isAncestor, localBranchCommit, runGit, shortSh
 import { judgedLeaf, judgedPhase, readPlanAt, type PlanRead } from "./plan-reading.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { CheckItem } from "./waivers.js";
+import { uncommittedFact } from "./uncommitted-files.js";
 import { joinNames } from "./worktree-setup.js";
 
 export const CHECK_NAMES = { closed: "Phase doc closed", committed: "Everything committed", pushed: "Pushed", pullRequest: "Pull request open", plan: "Phase plan reads", featureBranch: "Feature branch current", workspace: "Phase workspace ready", mergedBack: "Merged back" } as const;
@@ -239,10 +240,9 @@ interface RepositoryCommitted {
 }
 
 async function committedCheck(input: { git: GitContext }, repository: CheckedRepository): Promise<RepositoryCommitted> {
-  const status = await worktreeGit(input, repository, ["status", "--porcelain", "--untracked-files=all"]);
-  if (status.exitCode !== 0) return { passed: false, unavailable: true, fact: gitError(status) };
-  const count = status.stdout.split(/\r?\n/).filter((line) => line.trim() !== "").length;
-  if (count > 0) return { passed: false, fact: `${count} ${count === 1 ? "file" : "files"} changed, not committed` };
+  const uncommitted = await uncommittedFact(input.git, repository.mainCheckoutPath, repository.worktreePath);
+  if ("error" in uncommitted) return { passed: false, unavailable: true, fact: uncommitted.error };
+  if (uncommitted.fact !== undefined) return { passed: false, fact: uncommitted.fact };
   const head = await worktreeGit(input, repository, ["rev-parse", "HEAD"]);
   if (head.exitCode !== 0) return { passed: false, unavailable: true, fact: gitError(head) };
   return { passed: true, fact: `Latest commit ${shortSha(head.stdout.trim())}, tree clean` };

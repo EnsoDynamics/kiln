@@ -35,6 +35,8 @@ const BRANCH = "feature/customer-returns";
 interface Feature {
   sandbox: Sandbox;
   product: string;
+  /** Its bare origin. */
+  productBare: string;
   env: NodeJS.ProcessEnv;
   scenarioPath: string;
   ghStatePath: string;
@@ -99,7 +101,7 @@ function createWorkspaceFeature(sessions: ScenarioSession[], lines: Record<strin
     KILN_PORT_RANGE: PORTS,
     KILN_NO_BROWSER: "1",
   };
-  feature = { sandbox, product, env, scenarioPath, ghStatePath, code };
+  feature = { sandbox, product, productBare: productOrigin.bare, env, scenarioPath, ghStatePath, code };
   return feature;
 }
 
@@ -430,8 +432,41 @@ describe("kiln run on a PRD across repositories", () => {
         },
       },
     });
-    expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/returns", workspaceFolder: join(f.code["returns-api"]!.checkout, "work"), bases: { storefront: "trunk" } })).toMatchObject({ status: 200 });
+    // The card says it once, at its own field: no repository needs anything, and the line doesn't count it (Kiln Start the Build Repositories AC-SAME-01).
+    const taken = await snapshotOf(address, token);
+    expect([taken.start!.repositories!.line, taken.repositories.map((row) => row.needs)]).toEqual(["All 3 start from develop", [[], [], []]]);
+    expect(taken.start!.holds.filter((hold) => hold.repository !== undefined || hold.text.includes("already exists"))).toEqual([expect.objectContaining({ text: expect.stringMatching(/^Feature branch: That branch already exists in returns-api and storefront/) })]);
+    const named = (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.target!);
+    const agree = async () => expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
+    const covered = async () => (await snapshotOf(address, token)).settingsRows.mergeBranches.map(one => one.covered);
+    await agree();
+    // A page drawn before a folder went away can still change that repository's base, which ends both there for good (Kiln Start the Build Repositories AC-MERGE-02, AC-MERGE-03).
+    const folder = f.code.storefront!.checkout;
+    renameSync(folder, `${folder}-away`);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    // Meanwhile both questions name the base branch still saved for it, which a Yes covers once the folder is back (AC-MERGE-01).
+    const away = await snapshotOf(address, token);
+    expect(away.repositories.find(one => one.name === "storefront")).toMatchObject({ baseBranch: "", needs: [{ kind: "other", text: expect.stringContaining("storefront") }] });
+    expect(away.settingsRows.mergeBranches.map(one => one.target)).toEqual(named);
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "trunk" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+    // The others keep their early merges, so that setting is still on; turned off by hand, it blames no base change (AC-MERGE-03).
+    const ended = async () => (await snapshotOf(address, token)).settingsRows.rows.flatMap(one => one.endedBy ? [[one.key, one.endedBy]] : []);
+    expect(await ended()).toEqual([["pull_request", { label: "storefront", branch: "trunk" }]]);
+    expect(await api(address, token, "POST", "/api/settings", { earlyMerges: false })).toMatchObject({ status: 200 });
+    expect(await ended()).toEqual([["pull_request", { label: "storefront", branch: "trunk" }]]);
+    const kept = named.filter(one => !one.repository.endsWith("/storefront"));
+    expect(await api(address, token, "POST", "/api/settings", { earlyMerges: true, earlyMergeTargets: kept })).toMatchObject({ status: 200 });
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" } })).toMatchObject({ status: 200, body: { ended: [] } });
+    renameSync(`${folder}-away`, folder);
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    expect(await covered()).toEqual([true, true, false]);
+    await agree();
+    expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/returns", workspaceFolder: join(f.code["returns-api"]!.checkout, "work"), bases: { storefront: "trunk" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+    expect(await covered()).toEqual([true, true, false]);
     const snapshot = await snapshotOf(address, token);
+    expect(snapshot.start!.checked!.passed).toBe(false);
+    expect(snapshot.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(snapshot.start!.holds.filter(hold => hold.repository)).toMatchObject([{ repository: "storefront" }]);
     expect(snapshot.settings.fieldErrors).toEqual({ workspaceFolder: "That folder is inside a checkout of returns-api. Choose one outside it." });
     expect(snapshot.repositories.map((row) => [row.name, row.fieldErrors])).toEqual([
       ["product", {}],
@@ -456,8 +491,29 @@ describe("kiln run on a PRD across repositories", () => {
     await kiln.done;
   });
 
-  it("fixes the base of a repository whose branch Kiln made before its Start failed", async () => {
+  it("says an origin can't be reached before any base branch is filled in for it, and settles it once it can (Kiln Start the Build Repositories AC-SAME-01)", async () => {
     const f = createWorkspaceFeature([]);
+    const { bare } = f.code.storefront!;
+    renameSync(bare, `${bare}-away`);
+    const kiln = startKiln(f);
+    const address = await kiln.address;
+    const token = await tokenOf(address);
+    const checkedAgain = async () => { expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200); return snapshotOf(address, token); };
+    const unreached = await checkedAgain();
+    const need = { kind: "origin", text: expect.stringMatching(/^storefront’s base branch: Couldn’t reach origin: \S/) };
+    expect(unreached.repositories.map((row) => [row.name, row.baseBranch, row.needs])).toEqual([["product", "develop", []], ["returns-api", "develop", []], ["storefront", "", [expect.objectContaining(need)]]]);
+    expect(unreached.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(unreached.start!.holds.filter((hold) => hold.repository !== undefined)).toEqual([expect.objectContaining({ repository: "storefront", text: need.text })]);
+    renameSync(`${bare}-away`, bare);
+    expect((await checkedAgain()).start!.repositories!.line).toBe("All 3 start from develop");
+    kiln.signals.emit("SIGINT");
+    await kiln.done;
+  });
+
+  it("fixes the base of a repository whose branch Kiln made before its Start failed, and keeps the question about another one open", async () => {
+    // notifications is the last to be set up, and is on main only.
+    const f = createWorkspaceFeature([], { ...DEFAULT_LINES, "phase-3-returns-dashboard.md": "**Repositories:** storefront, acme/notifications" });
+    f.env.HOME = f.sandbox.root; f.env.USERPROFILE = f.sandbox.root;
     // A post-checkout hook that fails: git makes storefront's branch, then fails the add.
     const hook = join(f.code.storefront!.checkout, ".git", "hooks", "post-checkout");
     writeFileSync(hook, "#!/bin/sh\nexit 1\n");
@@ -465,10 +521,44 @@ describe("kiln run on a PRD across repositories", () => {
     const kiln = startKiln(f);
     const address = await kiln.address;
     const token = await tokenOf(address);
-    expect((await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).status).toBe(409);
+    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("storefront") } });
     expect(recordOf(f).repositories.find((entry) => entry.name === "storefront")).toMatchObject({ createdBranch: { name: BRANCH, baseBranch: "develop" } });
     expect((await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")).toMatchObject({ fixed: true });
     expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" } })).toMatchObject({ status: 409 });
+    // A fixed row says when it was set, as at the final review (Kiln Start the Build Repositories AC-SAME-01).
+    expect((await snapshotOf(address, token)).repositories.map((row) => [row.name, row.baseSet])).toEqual([["product", "run_start"], ["returns-api", "build_start"], ["storefront", "build_start"], ["notifications", undefined]]);
+    // An origin that can't be read says nothing of whose branch it is: Kiln's own isn't called taken, and origin is the only need.
+    const shown = async () => { expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200); await waitFor(async () => (await snapshotOf(address, token)).settings.baseCheck !== "checking"); return snapshotOf(address, token); };
+    const needsOf = (snapshot: Snapshot) => Object.fromEntries(snapshot.repositories.map((row) => [row.name, row.needs?.map((need) => need.kind)]));
+    // The worktree git left with the failed hook is cleared, so the branch alone says whose it is.
+    git(f.sandbox, f.code.storefront!.checkout, "worktree", "remove", "--force", join(f.sandbox.root, ".worktrees", FOLDER, "storefront"));
+    rmSync(hook);
+    expect(needsOf(await shown())).toEqual({ product: [], "returns-api": [], storefront: [], notifications: [] });
+    const storefrontUrl = git(f.sandbox, f.code.storefront!.checkout, "remote", "get-url", "origin").trim();
+    git(f.sandbox, f.code.storefront!.checkout, "remote", "set-url", "origin", join(f.sandbox.root, "gone.git"));
+    let away = await shown();
+    expect([needsOf(away), away.settings.fieldErrors.featureBranch]).toEqual([{ product: [], "returns-api": [], storefront: ["origin"], notifications: [] }, undefined]);
+    git(f.sandbox, f.code.storefront!.checkout, "remote", "set-url", "origin", storefrontUrl);
+    // A set-up repository whose checkout has gone says so of its worktree, and nothing of an origin nobody asked. Start says the same.
+    const { checkout: returnsApi } = f.code["returns-api"]!;
+    renameSync(returnsApi, `${returnsApi}-away`);
+    away = await shown();
+    expect(away.repositories.find((row) => row.name === "returns-api")!.needs).toEqual([{ kind: "other", text: expect.stringContaining("returns-api: Kiln couldn’t read its worktree at "), detail: expect.any(String) }]);
+    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { reason: "The settings don’t pass their checks. Each one that needs fixing is marked on the page." } });
+    renameSync(`${returnsApi}-away`, returnsApi);
+    // With only its worktree gone, its checkout still reaches origin, so that alone is said.
+    const itsWorktree = join(f.sandbox.root, ".worktrees", FOLDER, "returns-api");
+    renameSync(itsWorktree, `${itsWorktree}-away`);
+    expect(needsOf(await shown())["returns-api"]).toEqual(["other"]);
+    renameSync(`${itsWorktree}-away`, itsWorktree);
+    expect(needsOf(await shown())).toEqual({ product: [], "returns-api": [], storefront: [], notifications: [] });
+    // Its checkout goes away: the Branch row holds the question's field and Check again, so it stays open though every base it lists is fixed (Kiln Start the Build Repositories AC-HOLD-03).
+    rmSync(f.code.notifications!.checkout, { recursive: true });
+    expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
+    const asking = await snapshotOf(address, token);
+    expect(asking.repositories.find((row) => row.name === "notifications")).toMatchObject({ question: { kind: "where", repository: "acme/notifications" } });
+    expect(asking.repositories.filter((row) => !row.question).every((row) => row.fixed)).toBe(true);
+    expect(asking.settingsRows.rows.find((row) => row.key === "branch")).toMatchObject({ canChange: true });
     kiln.signals.emit("SIGINT");
     await kiln.done;
   });
@@ -498,6 +588,19 @@ describe("kiln run on a PRD across repositories", () => {
     record.startedAt = "2026-10-22T13:00:00.000Z";
     record.refinementConfirmedAt = record.startedAt;
     record.repositories = [entry("product", "prd", f.product), entry("returns-api", "named", f.code["returns-api"]!.checkout), entry("storefront", "named", f.code.storefront!.checkout)];
+    writeFileSync(recordPath, JSON.stringify(record));
+
+    // Someone made the branch there meanwhile, at the very commit Kiln would have: Kiln neither uses it nor records it as its own (Kiln Start the Build Repositories AC-TAKEN-03).
+    const { checkout } = f.code.storefront!;
+    git(f.sandbox, checkout, "branch", BRANCH, "develop");
+    const taken = startKiln(f);
+    await taken.address;
+    await waitFor(() => recordOf(f).startedAt === undefined);
+    expect(taken.lines().join("\n")).toContain(`${BRANCH} already exists in storefront and isn't the branch Kiln made.`);
+    expect(recordOf(f).repositories.map((one) => [one.name, one.createdBranch !== undefined])).toEqual([["product", false], ["returns-api", false]]);
+    taken.signals.emit("SIGINT");
+    await taken.done;
+    git(f.sandbox, checkout, "branch", "-D", BRANCH);
     writeFileSync(recordPath, JSON.stringify(record));
 
     const again = startKiln(f, true);
@@ -537,6 +640,12 @@ describe("kiln run on a PRD across repositories", () => {
     // Start runs the field checks, as a view connecting does.
     expect(await api(address2, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { fieldErrors: { baseBranch: message } } });
     expect((await snapshotOf(address2, token)).repositories[0]!.fieldErrors).toEqual({ baseBranch: message });
+    // Its origin out of reach is said beside that (Kiln Start the Build Repositories AC-SAME-01).
+    renameSync(f.productBare, `${f.productBare}-away`);
+    expect((await api(address2, token, "POST", "/api/start/check")).status).toBe(200);
+    const unreached = await snapshotOf(address2, token);
+    expect(unreached.repositories[0]!.needs).toEqual([{ kind: "base", text: `product: ${message}` }, { kind: "origin", text: expect.stringMatching(/^product: Couldn’t reach origin: /), detail: expect.stringMatching(/^Couldn’t reach origin: /) }]);
+    expect(unreached.start!.holds.filter(hold => hold.repository === "product")).toHaveLength(2);
     again.signals.emit("SIGINT");
     await again.done;
   });
@@ -558,7 +667,7 @@ describe("kiln run on a PRD across repositories", () => {
     // AC-CHECK-02: each failed fact names its repository.
     expect(snapshot.needsYou!.checks.map((check) => [check.name, check.passed, check.facts])).toEqual([
       ["Phase doc closed", true, ["Closed line in phase-1-return-intake.md"]],
-      ["Everything committed", false, ["returns-api: 1 file changed, not committed"]],
+      ["Everything committed", false, ["returns-api: 1 new file (src/intake.ts), not committed"]],
       ["Pushed", false, [expect.stringMatching(/^product: feature\/customer-returns isn't on origin yet$/)]],
     ]);
     // AC-SPACE-04: the resume command changes to the folder the session started in, the workspace.
@@ -851,6 +960,14 @@ describe("starting several repositories on a branch that already exists (run res
     const token = await tokenOf(address);
     expect((await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } })).status).toBe(200);
     const snapshot = await snapshotWithModelsRead(address, token);
+    const origin = git(f.sandbox, f.product, "remote", "get-url", "origin").trim();
+    git(f.sandbox, f.product, "remote", "set-url", "origin", "git@github.com:acme/missing.git");
+    await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } });
+    const failed = await snapshotOf(address, token);
+    expect(failed.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(failed.start!.holds.filter(hold => hold.repository)).toMatchObject([{ repository: "product", text: expect.stringContaining("reach origin") }]);
+    git(f.sandbox, f.product, "remote", "set-url", "origin", origin);
+    await api(address, token, "POST", "/api/settings", { start: { from: "existing", bringUpToDate: true } });
     const start = snapshot.documents!.start!;
     expect(start).toMatchObject({ from: "existing", workspaceFolder: displayPath(workspace), planSource: { kind: "branch", branch: BRANCH, sha: productTip }, startAt: { id: "2b" } });
     expect(start.repositories.map(repository => [repository.name, repository.hasBranch])).toEqual([["product", true], ["returns-api", true], ["storefront", false]]);

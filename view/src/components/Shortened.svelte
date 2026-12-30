@@ -12,7 +12,8 @@
   let box: HTMLSpanElement | undefined = $state();
   const presses = $derived(cut || open || !!whole);
 
-  const measure = () => { if (box && !open) cut = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1; };
+  // A hidden box has no width and cuts nothing. Shown again before the next frame, it has no new size to observe, so what was last measured stays.
+  const measure = () => { if (box?.clientWidth && !open) cut = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1; };
   onMount(() => {
     const observer = new ResizeObserver(measure);
     observer.observe(box!);

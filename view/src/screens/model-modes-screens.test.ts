@@ -115,7 +115,7 @@ describe("the audits' and the pull request's rows before Start, and what a tier 
     expect(rowText(page, "planned-test-audit")).toBe("TA Test audit Checks the tests would notice each criterion breaking Sonnet 5.5 · low Claude Code Changed by you Change Planned");
   });
 
-  it("stands the audits after the phases and the pull request last, each with its own choice (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05)", () => {
+  it("stands the audits after the phases and the pull request last, each with its own choice (Kiln Grok Build and Ordered Fallbacks AC-ROUTE-05)", () => {
     const snapshot = withAuditRows(documentsFoundSnapshot(), { state: "will_run_on", choice: FABLE, from: "model_defaults" });
     snapshot.activities = [...snapshot.activities!, { id: "planned-pull-request", kind: "final_delivery", title: "Pull request", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: ASTRA, from: "model_defaults" } }];
     const page = documentsFound(snapshot);

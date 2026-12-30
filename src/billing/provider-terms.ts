@@ -7,10 +7,17 @@ import { reviewSpending } from "./spending.js";
 import type { BillingState } from "./authority.js";
 import { ANTHROPIC_API_SETTINGS_URL } from "./cards.js";
 import { ANTIGRAVITY_UNIDENTIFIED } from "./antigravity.js";
+import { codexPlanKind } from "./codex.js";
 import { readingFailed } from "./contract.js";
 
 /** A Claude Code reading that failed: Kiln couldn't check the account, which says nothing about its plan (AC-ROUTE-05). */
 export const CLAUDE_READING_FAILED = "Kiln couldn't check the Claude Code account: reading its settings failed.";
+
+/** Said of a Codex sign-in on a plan Kiln doesn't run on, or with no plan reported. */
+export const CODEX_PLAN_UNSUPPORTED = "Kiln runs Codex on a ChatGPT Plus, Pro or Business (formerly Team) plan. Sign in to Codex with one of those.";
+/** The charge routes of a Codex subscription. */
+export const CODEX_PERSONAL_ROUTE = "ChatGPT personal credits";
+export const CODEX_WORKSPACE_ROUTE = "ChatGPT workspace credits";
 
 export function providerTerms(read: Inspection, continuingSubscription = false): SpendingEvidence {
   const s = read.summary;
@@ -34,11 +41,18 @@ export function providerTerms(read: Inspection, continuingSubscription = false):
       instructions: "The account owner can turn off usage credits in Claude Settings → Usage. Turning off auto-reload leaves existing credits available. Changes during a turn can still incur charges.",
       settingsUrl: "https://claude.ai/settings/usage", status: s.fastMode ? "payable" : s.overflow ? s.overflow.enabled ? "payable" : "overflow-off" : "overflow-unknown" };
   } else if (s.agentId === "codex") {
-    if (!subscription || (!missingPlanAllowed && !/^(plus|pro)$/i.test(s.plan ?? ""))) return { ...evidence, unavailable: "Use a ChatGPT-authenticated personal seat with a verified billing account. A workspace balance alone cannot establish the member’s contract." };
+    const kind = codexPlanKind(s.plan);
+    if (!subscription || (!missingPlanAllowed && !kind)) return { ...evidence, unavailable: CODEX_PLAN_UNSUPPORTED };
     const paid = s.credits?.some(c => c.hasCredits === true || c.unlimited || Number(c.balance) > 0);
-    charge = { payer: s.email ?? "Signed-in subscription", plan: s.plan ?? "Subscription plan unavailable", route: "ChatGPT personal credits", trigger: "Credit draw after the included allowance", exposure: "Reload and spending limit unreadable, potentially uncapped",
+    const status = paid ? "payable" : "overflow-unknown";
+    if (kind === "business" || kind === "business_credits") {
+      charge = { payer: s.email ? `ChatGPT Business workspace of ${s.email}` : "ChatGPT Business workspace", plan: s.plan!, route: CODEX_WORKSPACE_ROUTE,
+        trigger: kind === "business_credits" ? "Workspace credits from the first request" : "Workspace credits after the seat's included allowance", exposure: "Workspace credit and member limits unreadable, potentially uncapped",
+        instructions: "A workspace owner can review credits, auto-reload and member limits in ChatGPT Workspace settings → Billing. An in-flight turn can still draw credits.",
+        settingsUrl: "https://chatgpt.com/codex/settings/usage", status };
+    } else charge = { payer: s.email ?? "Signed-in subscription", plan: s.plan ?? "Subscription plan unavailable", route: CODEX_PERSONAL_ROUTE, trigger: "Credit draw after the included allowance", exposure: "Reload and spending limit unreadable, potentially uncapped",
       instructions: "The account owner can review credits and auto-reload in ChatGPT Settings → Usage. Turning off auto-reload leaves existing credits available. An in-flight turn can still draw credits.",
-      settingsUrl: "https://chatgpt.com/codex/settings/usage", status: paid ? "payable" : "overflow-unknown" };
+      settingsUrl: "https://chatgpt.com/codex/settings/usage", status };
   } else if (s.agentId === "antigravity") {
     // Antigravity CLI's inspection gives its own terms (`inspectAntigravityReading`); a reading with none names no payer Kiln can use.
     return { ...evidence, unavailable: ANTIGRAVITY_UNIDENTIFIED };

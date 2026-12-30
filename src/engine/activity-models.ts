@@ -26,8 +26,8 @@ export interface AgentNeed { activities: string[]; fallbackOnly: boolean }
 
 /** What a person does about an agent that isn't installed: today's Codex message, and Claude Code's. */
 export function installRemedy(agentId: AgentId): string {
-  if (agentId === "cursor") return "Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card.";
-  if (agentId === "antigravity") return `Antigravity CLI is not on PATH. Install Antigravity CLI ${ANTIGRAVITY_MINIMUM} or newer, sign in with agy login, then press Refresh in the Accounts card.`;
+  if (agentId === "cursor") return "Install the Grok Build command (agent) on PATH and sign in with agent login, then press Refresh in the Accounts card.";
+  if (agentId === "antigravity") return `Antigravity is not on PATH. Install Antigravity ${ANTIGRAVITY_MINIMUM} or newer, sign in with agy login, then press Refresh in the Accounts card.`;
   return agentId === "codex" ? `Codex is not on PATH. Install ${requirement("codex")} and sign in with codex login.` : `Claude Code is not on PATH. Install ${requirement("claudeCode")} and sign in.`;
 }
 

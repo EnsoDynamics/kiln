@@ -32,7 +32,7 @@ const stages = [
 const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
 
 // Kiln runs Cursor only on macOS with tmux; elsewhere Cursor is never ready, so the route checks this test makes can't pass.
-it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("saves a Cursor model for a stage and remembers one for a skill from the page, keeps both in the catalog after Refresh, and routes design stages from Refining the design (AC-MODEL-01, AC-CHOICE-03, AC-MODEL-05, AC-CHOICE-04)", async () => {
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("saves a Grok Build model for a stage and remembers one for a skill from the page, keeps both in the catalog after Refresh, and routes design stages from Refining the design (AC-MODEL-01, AC-CHOICE-03, AC-MODEL-05, AC-CHOICE-04)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: "The method's stages:\n" + plan }, { exit: 0 }] }], sessions: [{ actions: [{ result: "I need a moment." }, { exit: 0 }] }] });
   const remote = createGithubOrigin(h.sandbox, "acme", "acme-shop");
   git(h.sandbox, h.origin, "push", "-q", "--mirror", remote.bare);
@@ -54,7 +54,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 
   // AC-CHOICE-04: a design stage's fallbacks come from Refining the design; a PRD stage's from Requirements stages.
   // Start and the billing cards read the same standings.
-  expect(model("autonomous-design-refinement#1").choices).toMatchObject([{ slot: 0, choice: { agent: "Claude Code" } }, { slot: 1, choice: { agent: "Cursor CLI" } }]);
+  expect(model("autonomous-design-refinement#1").choices).toMatchObject([{ slot: 0, choice: { agent: "Claude Code" } }, { slot: 1, choice: { agent: "Grok Build" } }]);
   expect(model("prd-writing-standards#1").choices).toMatchObject([{ slot: 0, choice: { agent: "Claude Code" } }, { slot: 1, choice: { agent: "Codex" } }]);
   // AC-ROUTE-05: Start's route check reads the same rows. Under Always, only Refining the design's unready Codex fallback holds it.
   writeSettings(h.env, { rows: {
@@ -81,7 +81,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   // AC-MODEL-01, AC-CHOICE-03: a stage takes a Cursor configuration for this PRD, one the catalog hasn't loaded yet, and another is remembered for its skill as Cursor.
   expect(engine.readers.cursor.state.models!.map(entry => entry.value)).not.toContain("composer-2.5[fast=true]");
   expect(await post({ target: { stage: "technical-design-writing-standards#1" }, choice: { agentId: "cursor", model: "composer-2.5", parameters: { fast: true } } })).toBe(200);
-  expect(model("technical-design-writing-standards#1")).toMatchObject({ from: "changed", choice: { agent: "Cursor CLI" } });
+  expect(model("technical-design-writing-standards#1")).toMatchObject({ from: "changed", choice: { agent: "Grok Build" } });
   const opusLaunch = "claude-opus-4-8[context=1m,effort=high,fast=false,thinking=true]";
   const opus = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false, thinking: true, effort: "high" } };
 
@@ -95,7 +95,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const fast = await kiln(["model", prdPath, "--stage", "autonomous-design-refinement#1", "--agent", "cursor", "--model", "composer-2.5[fast=true]", "--only-if-status-matches", await token(), "--command-id", "draft-on-composer", "--json"]);
   expect(fast.code, fast.log).toBe(0);
   await engine.commands.settled();
-  expect(model("autonomous-design-refinement#1")).toMatchObject({ from: "changed", choice: { agent: "Cursor CLI" } });
+  expect(model("autonomous-design-refinement#1")).toMatchObject({ from: "changed", choice: { agent: "Grok Build" } });
   // The 1m context is a configuration the catalog hasn't loaded yet: the command looks it up, as the page does, rather than calling it withdrawn.
   expect(engine.readers.cursor.state.models!.map(entry => entry.value)).not.toContain(opusLaunch);
   const remembered = await kiln(["model", prdPath, "--stage", "phase-split#1", "--agent", "cursor", "--model", opusLaunch, "--remember", "--only-if-status-matches", await token(), "--command-id", "plan-on-opus", "--json"]);
@@ -109,7 +109,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(presetValues).toContain(opusLaunch);
   expect(await post({ target: { stage: "review-technical-design#1" }, choice: opus, remember: true })).toBe(200);
   expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8")).skills).toMatchObject({ "review-technical-design": opus });
-  expect(model("review-technical-design#1")).toMatchObject({ from: "saved", choice: { agent: "Cursor CLI" } });
+  expect(model("review-technical-design#1")).toMatchObject({ from: "saved", choice: { agent: "Grok Build" } });
   expect(await post({ target: { stage: "review-technical-design#1" }, choice: { agentId: "cursor", model: "composer-2.5" } })).toBe(400);
 
   // AC-MODEL-05: after Refresh, the catalog still offers both saved configurations, so neither reads as withdrawn.
@@ -119,11 +119,11 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(values).toEqual(expect.arrayContaining(["composer-2.5[fast=true]", opusLaunch]));
   expect(model("technical-design-writing-standards#1").problem).toBeUndefined();
   expect(model("review-technical-design#1").problem).toBeUndefined();
-  expect(model("phase-split#1")).toMatchObject({ from: "saved", choice: { agent: "Cursor CLI" } });
+  expect(model("phase-split#1")).toMatchObject({ from: "saved", choice: { agent: "Grok Build" } });
   expect(model("phase-split#1").problem).toBeUndefined();
 });
 
-it("remembers a Cursor configuration through POST /api/model-defaults, reads each remembered configuration whole on the page's API and `kiln model-defaults`, and keeps Model defaults' Cursor choices in the catalog after Refresh while the PRD has its own settings (AC-CHOICE-03, AC-MODEL-01, AC-MODEL-05)", async () => {
+it("remembers a Grok Build configuration through POST /api/model-defaults, reads each remembered configuration whole on the page's API and `kiln model-defaults`, and keeps Model defaults' Grok Build choices in the catalog after Refresh while the PRD has its own settings (AC-CHOICE-03, AC-MODEL-01, AC-MODEL-05)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: "The method's stages:\n" + plan }, { exit: 0 }] }], sessions: [] });
   const root = h.sandbox.root;
   const bin = join(root, "bin");
@@ -162,12 +162,12 @@ it("remembers a Cursor configuration through POST /api/model-defaults, reads eac
   expect((await defaults({ remember: { skill: "review-technical-design", choice: threeHundredK } })).status).toBe(200);
   expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8")).skills).toMatchObject({ "phase-split": oneM, "review-technical-design": threeHundredK });
   const incomplete = await defaults({ remember: { skill: "phase-split", choice: { agentId: "cursor", model: "claude-opus-4-8" } } });
-  expect(incomplete).toEqual({ status: 400, body: { ok: false, reason: "A Cursor choice takes model and parameters." } });
+  expect(incomplete).toEqual({ status: 400, body: { ok: false, reason: "A Grok Build choice takes model and parameters." } });
   // A configuration the account doesn't offer is still refused after the lookup, and nothing is saved.
   const before = readFileSync(modelDefaultsPath(h.env), "utf8");
   const unoffered = await defaults({ remember: { skill: "phase-split", choice: { ...oneM, parameters: { ...oneM.parameters, context: "9m" } } } });
   expect(unoffered.status).toBe(422);
-  expect(unoffered.body.reason).toContain("Cursor no longer offers claude-opus-4-8[context=9m,");
+  expect(unoffered.body.reason).toContain("Grok Build no longer offers claude-opus-4-8[context=9m,");
   expect(readFileSync(modelDefaultsPath(h.env), "utf8")).toBe(before);
 
   // GET /api/model-defaults returns each configuration whole, and names them apart.
@@ -180,8 +180,8 @@ it("remembers a Cursor configuration through POST /api/model-defaults, reads eac
   let log = "";
   const context = { cwd: h.repository, env: h.env, stdout: { write: (text: string) => log += text }, stderr: { write: (text: string) => log += text } };
   expect(await runKilnCommand(["model-defaults"], context), log).toBe(0);
-  expect(log).toMatch(new RegExp(`Saved for every PRD, phase-split: Cursor CLI · ${oneMLaunch.replace(/[[\]]/g, "\\$&")} \\(Opus 4\\.8 · context=1m[^)]*\\)`));
-  expect(log).toContain("Saved for every PRD, review-technical-design: Cursor CLI · claude-opus-4-8[context=300k,");
+  expect(log).toMatch(new RegExp(`Saved for every PRD, phase-split: Grok Build · ${oneMLaunch.replace(/[[\]]/g, "\\$&")} \\(Opus 4\\.8 · context=1m[^)]*\\)`));
+  expect(log).toContain("Saved for every PRD, review-technical-design: Grok Build · claude-opus-4-8[context=300k,");
   log = "";
   expect(await runKilnCommand(["model-defaults", "--json"], context), log).toBe(0);
   expect((JSON.parse(log) as { data: { skills: unknown[] } }).data.skills).toEqual(expect.arrayContaining([expect.objectContaining({ skill: "phase-split", parameters: oneM.parameters, name: oneMLaunch })]));
@@ -196,6 +196,6 @@ it("remembers a Cursor configuration through POST /api/model-defaults, reads eac
   await waitFor(() => !engine.readers.cursor.state.pending && !!engine.readers.cursor.state.models);
   expect(values()).toEqual(expect.arrayContaining([oneMLaunch, "composer-2.5[fast=true]"]));
   const stage = buildSnapshot(engine).requirements!.rows.find(row => row.key === "phase-split#1")!.model!;
-  expect(stage).toMatchObject({ from: "saved", choice: { agent: "Cursor CLI" } });
+  expect(stage).toMatchObject({ from: "saved", choice: { agent: "Grok Build" } });
   expect(stage.problem).toBeUndefined();
 });

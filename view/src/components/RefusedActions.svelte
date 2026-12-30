@@ -6,7 +6,7 @@
 
 {#if actions?.length}
   <div class="refused" data-refused-actions>
-    <span class="eyebrow">Refused by Antigravity CLI in this session</span>
+    <span class="eyebrow">Refused by Antigravity in this session</span>
     {#each actions as refused, index (index)}<span><code>{refused.action}</code></span>{/each}
   </div>
 {/if}

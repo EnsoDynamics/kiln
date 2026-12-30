@@ -68,6 +68,17 @@ export function wholePathForm(addressPath: string): string {
   return addressPath.split("/").join("+");
 }
 
+/**
+ * The short name of a repository from what Kiln calls it, which is its whole path where another
+ * had the short name first.
+ *
+ *   shortNameIn("acme+admin", "acme/admin")  // "admin"
+ *   shortNameIn("returns", "acme/returns-api")  // "returns"
+ */
+export function shortNameIn(name: string, addressPath: string): string {
+  return name === addressPath || name === wholePathForm(addressPath) ? lastPart(addressPath) : name;
+}
+
 export interface RemoteAddress {
   host: string;
   /** The part after the host, without a leading `/`, a trailing `/` or a trailing `.git`. */

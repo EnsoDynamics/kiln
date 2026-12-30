@@ -118,13 +118,13 @@ describe("every installed agent's account is read wherever the Accounts card sho
     expect(cursorEntry()).not.toHaveProperty("noAccount");
   });
 
-  it("reads Cursor CLI's usage and Codex's account when a page connects, with neither needed, and nothing they read holds Start or moves a launch", async () => {
+  it("reads Grok Build's usage and Codex's account when a page connects, with neither needed, and nothing they read holds Start or moves a launch", async () => {
     const { h, reads, codexMetadataReads } = await claudeRunWithOthersInstalled();
     const startHold = h.engine.startBlockedBy;
     const codexReadAt = reading(h, "codex").readAt!;
     // Cursor's usage is read only for a page: nothing before one connects.
     expect(reads()).toBe(0);
-    expect(reading(h, "cursor")).toMatchObject({ status: "unread", needed: false, reading: false, limits: [{ label: "Cursor models", state: "unknown" }] });
+    expect(reading(h, "cursor")).toMatchObject({ status: "unread", needed: false, reading: false, limits: [{ label: "Grok Build models", state: "unknown" }] });
     expect(reading(h, "cursor")).not.toHaveProperty("readAt");
 
     // Codex's reading from when Kiln started is now older than the schedule's interval, so a page connecting reads it again, with its billing for no particular model.
@@ -140,7 +140,7 @@ describe("every installed agent's account is read wherever the Accounts card sho
       expect(h.engine.billing.routeView(h.engine.billingTarget("codex", "")).next).toMatchObject({ agentId: "codex" });
       // AC-READ-01: the monthly limit with its percent, its reset and the on-demand setting, read whatever the run chose.
       expect(reading(h, "cursor")).toMatchObject({ needed: false, status: "read", email: "cursor@example.test", plan: "Pro", onDemand: { state: "off" }, readAt: expect.any(String),
-        limits: [{ label: "Cursor models", state: "read", percent: 98, resetsAt: "2026-12-15T16:44:36.000Z" }] });
+        limits: [{ label: "Grok Build models", state: "read", percent: 98, resetsAt: "2026-12-15T16:44:36.000Z" }] });
       expect(reading(h, "codex")).toMatchObject({ needed: false, status: "read", limits: [{ state: "read", percent: 99, durationMinutes: 300 }] });
 
       // Nothing read for an agent the run doesn't need holds Start, adds a needed agent, or moves the launch.
@@ -332,7 +332,7 @@ describe("every installed agent's account is read wherever the Accounts card sho
 });
 
 describe("the one Refresh (AC-ACCT-06's engine side)", () => {
-  it("rereads every installed agent in full, takes Cursor's terminal read once, joins reads in flight, and marks only its own reads as reading", async () => {
+  it("rereads every installed agent in full, takes Grok Build's terminal read once, joins reads in flight, and marks only its own reads as reading", async () => {
     const { h, codexConfig, reads, codexMetadataReads } = await claudeRunWithOthersInstalled();
     // A read started on connect is in flight when Refresh is pressed: the Refresh joins it.
     codex!.set({ ...codexConfig, usageDelayMs: 800 });
@@ -397,13 +397,13 @@ describe("the one Refresh (AC-ACCT-06's engine side)", () => {
   });
 });
 
-describe("Cursor CLI's account reading behind its launch", () => {
-  it("lets a launch's own fresh usage read replace the account reading, and counts Cursor's limit for Composer and for no other provider's model", async () => {
+describe("Grok Build's account reading behind its launch", () => {
+  it("lets a launch's own fresh usage read replace the account reading, and counts Grok Build's limit for Composer and for no other provider's model", async () => {
     const { h, panel, reads } = await claudeRunWithOthersInstalled();
     const leave = h.engine.pageConnected();
     try { await waitFor(() => reading(h, "cursor").status === "read", 20_000); } finally { leave(); }
     const first = reading(h, "cursor").readAt!;
-    expect(h.engine.cursorUsage("composer-2.5[fast=false]")).toMatchObject({ label: "Cursor models", percent: 98 });
+    expect(h.engine.cursorUsage("composer-2.5[fast=false]")).toMatchObject({ label: "Grok Build models", percent: 98 });
     // Opus draws on an allowance Cursor CLI doesn't report: its usage is unknown.
     expect(h.engine.cursorUsage("claude-opus-4-8[context=300k,thinking=true,effort=high]")).toBeUndefined();
 
@@ -423,7 +423,7 @@ describe("Cursor CLI's account reading behind its launch", () => {
     writeFileSync(panel, REPORT(12, { usedPercent: null, payAsYouGo: { mode: "enabled" } }));
     await h.engine.readers.cursor.readCursorAccount();
     expect(reading(h, "cursor")).toMatchObject({ status: "read", onDemand: { state: "on" },
-      usageProblem: "Cursor CLI reported no monthly usage percent for this plan.", limits: [{ label: "Cursor models", state: "unknown" }] });
+      usageProblem: "Grok Build reported no monthly usage percent for this plan.", limits: [{ label: "Grok Build models", state: "unknown" }] });
     expect(reading(h, "cursor")).not.toHaveProperty("failed");
   });
 
@@ -433,6 +433,6 @@ describe("Cursor CLI's account reading behind its launch", () => {
     const good = reading(h, "cursor").readAt!;
     writeFileSync(panel, REPORT(12, { partialFailure: { reason: "billing unavailable" }, payAsYouGo: { mode: "enabled" } }));
     await h.engine.readers.cursor.readCursorAccount();
-    expect(reading(h, "cursor")).toMatchObject({ status: "failed", failed: { lastGoodAt: good }, onDemand: { state: "off" }, limits: [{ label: "Cursor models", state: "unknown" }] });
+    expect(reading(h, "cursor")).toMatchObject({ status: "failed", failed: { lastGoodAt: good }, onDemand: { state: "off" }, limits: [{ label: "Grok Build models", state: "unknown" }] });
   });
 });

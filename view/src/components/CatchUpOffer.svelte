@@ -5,9 +5,9 @@
   // the start; on a stopped phase's page, every button below that starts or resumes the phase.
   import type { CatchUpOffer } from "../../../src/engine/start-from.js";
 
-  let { offer, where, button, activity, ticked = $bindable(true), disabled = false, onchange }: { offer: CatchUpOffer; where: "start" | "stop"; /** The start card's button, before a start. */ button?: string | undefined; activity?: string; ticked?: boolean; disabled?: boolean; onchange?: (ticked: boolean) => void } = $props();
+  let { offer, nameRepositories = false, where, button, activity, ticked = $bindable(true), disabled = false, onchange }: { offer: CatchUpOffer; nameRepositories?: boolean; where: "start" | "stop"; /** The start card's button, before a start. */ button?: string | undefined; activity?: string; ticked?: boolean; disabled?: boolean; onchange?: (ticked: boolean) => void } = $props();
   const commits = (count: number) => `${count} ${count === 1 ? "commit" : "commits"}`;
-  const multi = $derived(offer.repositories.length > 1);
+  const multi = $derived(nameRepositories || offer.repositories.length > 1);
   // Each repository is named with its own base; the box names the base only when every repository shares it.
   const bases = $derived([...new Set(offer.repositories.map((repository) => repository.base))]);
 </script>

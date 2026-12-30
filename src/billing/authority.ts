@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { AGENT_IDS, type AgentId } from "../state/agent-ids.js";
 import { emptySpending, grantSpending, reviewSpending, type SpendingDecision, type SpendingLedger } from "./spending.js";
-import { providerTerms } from "./provider-terms.js";
+import { CODEX_PERSONAL_ROUTE, CODEX_WORKSPACE_ROUTE, providerTerms } from "./provider-terms.js";
 import { ANTIGRAVITY_PLAN_ROUTE } from "./antigravity.js";
 import type { BillingSummary, Inspection } from "./inspection.js";
 import type { ReasonAbout } from "./cards.js";
@@ -112,7 +112,7 @@ export class BillingAuthority {
     const scoped = inspection && this.forDispatch(inspection, target);
     const summary = scoped?.summary;
     const review = summary?.spending;
-    const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && d.kind === "paid" && !d.withdrawnAt && !["Claude subscription", "Claude model usage credits", "ChatGPT personal credits", "Cursor personal included pools", ANTIGRAVITY_PLAN_ROUTE].includes(d.terms.route)) ?? [];
+    const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && d.kind === "paid" && !d.withdrawnAt && !["Claude subscription", "Claude model usage credits", CODEX_PERSONAL_ROUTE, CODEX_WORKSPACE_ROUTE, "Cursor personal included pools", ANTIGRAVITY_PLAN_ROUTE].includes(d.terms.route)) ?? [];
     const charge = review?.charges[0];
     const reason = scoped?.readinessError ?? review?.unavailable;
     const next = summary && { ...summary, readingId: charge?.readingId ?? "", canClear: false, ...(reason ? { readinessError: reason } : {}) };

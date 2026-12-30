@@ -136,7 +136,7 @@ it("gives up the choice made on the plan when the first choice its row already s
   expect(page.problems).toEqual([]);
 });
 
-it("offers Cursor CLI's own models, which the tab reads apart from the others, and saves the one picked for this PRD (AC-MODELS-01, AC-MODELS-02)", async () => {
+it("offers Grok Build's own models, which the tab reads apart from the others, and saves the one picked for this PRD (AC-MODELS-01, AC-MODELS-02)", async () => {
   const { page, own, json } = await opened(h => { Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) }); });
   const standard = await openCell(page, "standard", 2);
   await search(page, standard, "claude-opus-4-8");
@@ -197,11 +197,14 @@ it("makes the tab the person's defaults, which another tab and Model defaults th
 });
 
 it("saves the mode, the one model and the percentages as they are changed, one at a time and in order, and keeps what was there when one is refused (AC-MODELS-01, AC-DEFAULTS-01)", async () => {
-  const { page, own, json } = await opened(h => writeSettings(h.env, { fallback: { use: "threshold" } }));
+  const { page, defaults, own, json } = await opened(h => writeSettings(h.env, { fallback: { use: "threshold" } }));
   // One percentage for each provider the table names, whichever are installed.
   expect((await marks(page)).map(one => [one.agent, one.value])).toEqual([["claude_code", "95"], ["codex", "95"]]);
   await typeMark(page, "codex", "80", "leave");
   await waitFor(() => existsSync(own) && json(own).fallback?.thresholds?.codex === 80);
+  // A percentage counts as a choice of the PRD's own like any other (AC-DEFAULTS-02).
+  await page.waitFor(lineIs(OWN_LINE));
+  expect(await ways(page)).toEqual(["Save as my defaults", "Go back to my defaults", "Open Model defaults"]);
 
   // Two changes in a row: the second is sent once the first has answered.
   await gate(page, { hold: true });
@@ -237,6 +240,15 @@ it("saves the mode, the one model and the percentages as they are changed, one a
   await page.waitFor(`document.querySelector("${ONE} [role=alert]")?.textContent === "Kiln could not write this PRD’s choices."`);
   await page.waitFor(`document.querySelector('${ONE} [data-value="${family}"]').getAttribute("aria-pressed") === "true"`);
   expect(readFileSync(own, "utf8")).toBe(before);
+
+  // By kind of work again, the percentages become the person's defaults with the rest of the tab.
+  await gate(page, { refuse: null });
+  await pick(page, MODE, "recommended");
+  await waitFor(() => json(own).mode === "recommended");
+  await page.waitFor(`document.querySelector("[data-models-tab] [data-marks]") !== null`);
+  await pressText(page, "Save as my defaults");
+  await page.waitFor(lineIs(SAVED_LINE));
+  expect(json(defaults).fallback).toMatchObject({ use: "threshold", thresholds: { claude_code: 90, codex: 80 } });
   expect(page.problems).toEqual([]);
 });
 

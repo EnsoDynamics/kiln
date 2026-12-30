@@ -55,7 +55,7 @@ const CANARY_KEY = "AIza-secret-canary";
 const filesUnder = (folder: string): string[] => readdirSync(folder, { withFileTypes: true, recursive: true }).filter(one => one.isFile()).map(one => join(one.parentPath, one.name));
 const allow = (engine: Engine) => engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: entry(engine).next!.readingId, kind: "paid", approved: true });
 
-describe("a phase on Antigravity CLI", () => {
+describe("a phase on Antigravity", () => {
   it("launches on the picked model's base and effort, shows its steps, and is Done only by Kiln's own check (AC-CHOOSE-05, AC-RUN-01, AC-RUN-02, AC-RUN-04, AC-RUN-05)", async () => {
     // The weekly Claude and GPT limit is used up: a Gemini model doesn't draw on it, so the phase starts on Antigravity rather than its fallback (AC-LIMIT-02).
     const engine = await onAntigravity([landing, landing], { usage: usageWith({ "3p-weekly": 0 }) }, { sessions: [landingSession()] }, false);
@@ -111,7 +111,7 @@ describe("a phase on Antigravity CLI", () => {
   it.each([
     ["on", { useG1Credits: true, toolPermission: "request-review" }, "Google AI Ultra plan. AI credits are on."],
     ["unknown", { toolPermission: "request-review" }, "Google AI Ultra plan. Kiln couldn't read whether AI credits are on."],
-  ] as [string, Record<string, unknown>, string][])("starts on another agent at Antigravity CLI's threshold with AI credits %s: the threshold decides where an activity starts (AC-BILL-03)", async (_credits, config, line) => {
+  ] as [string, Record<string, unknown>, string][])("starts on another agent at Antigravity's threshold with AI credits %s: the threshold decides where an activity starts (AC-BILL-03)", async (_credits, config, line) => {
     const engine = await onAntigravity([], { usage: usageWith({ "gemini-weekly": 0.03 }), config }, { sessions: [landingSession()] }, false);
     await rowsOn(engine, GEMINI_NEON, [OPUS], "threshold");
     expect(buildSnapshot(engine).accounts.entries.find(one => one.agentId === "antigravity")!.billingLine).toBe(line);
@@ -149,7 +149,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(JSON.stringify(buildSnapshot(engine))).not.toContain(SIGN_IN_TOKEN);
   }, 120_000);
 
-  it("starts on another agent when a Gemini limit reads at Antigravity CLI's threshold, and sends Antigravity no prompt (AC-LIMIT-02, AC-PROOF-02)", async () => {
+  it("starts on another agent when a Gemini limit reads at Antigravity's threshold, and sends Antigravity no prompt (AC-LIMIT-02, AC-PROOF-02)", async () => {
     const engine = await onAntigravity([], { usage: usageWith({ "gemini-weekly": 0.03 }) }, { sessions: [landingSession()] }, false);
     await rowsOn(engine, GEMINI_NEON, [OPUS], "threshold");
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
@@ -158,7 +158,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(agy.prompts()).toEqual([]);
   }, 120_000);
 
-  it("starts on Antigravity CLI, Fallback 1, when the Claude Code first choice reads at its threshold, reading Antigravity's own usage (AC-LIMIT-02, AC-PROOF-02)", async () => {
+  it("starts on Antigravity, Fallback 1, when the Claude Code first choice reads at its threshold, reading Antigravity's own usage (AC-LIMIT-02, AC-PROOF-02)", async () => {
     // Claude Code's weekly limit reads 97% at every reading; Antigravity's limits read as the stand-in reports them, well below.
     const claude = new ScriptedClaude(() => new Date());
     claude.queue(...Array.from({ length: 200 }, () => signedIn([usageRow("session", 20), usageRow("weekly_all", 97)])));
@@ -171,7 +171,26 @@ describe("a phase on Antigravity CLI", () => {
     expect(h!.claudeCalls()).toEqual([]);
   }, 120_000);
 
-  it("moves to the next fallback when Antigravity CLI, running as one, refuses the model, and sends it no prompt (AC-CHOOSE-05)", async () => {
+  it("does a phase in always-approve mode where the computer can't run Antigravity's terminal sandbox, says so on the account, and goes back to auto mode once it can (AC-RUN-02)", async () => {
+    const engine = await onAntigravity([{ turns: [[{ skill: "implement-from-requirements" }, { text: "Half way through the intake form." }], finishing] }, landing], { noSandbox: "AppArmor restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns = 1; fix: …)" });
+    const account = () => buildSnapshot(engine).accounts!.entries.find(one => one.agentId === "antigravity")!;
+    expect(account().sandboxProblem).toBe("AppArmor restricts unprivileged user namespaces");
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await engine.settled();
+    expect(agy.prompts()[0]).toMatchObject({ model: "gemini-4-neon", thought_level: "high", mode: "default" });
+    expect(agy.prompts()[0]!.args).toContain("--dangerously-skip-permissions");
+    // Only the sessions that do work carry the flag: a reading's plan session never does.
+    expect(agy.runs().filter(one => one.args.includes("--gemini-dir")).some(one => one.args.includes("--dangerously-skip-permissions"))).toBe(false);
+    // The sandbox is turned on while the phase is stopped: the resume's own reading finds it, with no Refresh.
+    agy.setFacts(facts({}));
+    await engine.resume(recoveryRequest(engine));
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(agy.prompts()[1]).toMatchObject({ resumed: true, mode: "auto" });
+    expect(agy.prompts()[1]!.args).not.toContain("--dangerously-skip-permissions");
+    expect(account()).not.toHaveProperty("sandboxProblem");
+  }, 120_000);
+
+  it("moves to the next fallback when Antigravity, running as one, refuses the model, and sends it no prompt (AC-CHOOSE-05)", async () => {
     const engine = await onAntigravity([], { refuseConfig: "model" }, { sessions: [landingSession()] }, false);
     // Everything runs on the fallbacks; the first choice is a Cursor CLI this computer doesn't have.
     await rowsOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, [GEMINI_NEON, OPUS], "everything");
@@ -186,7 +205,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(h!.claudeCalls()).toHaveLength(1);
   }, 120_000);
 
-  it("stops with Antigravity CLI's answer when the first choice reads back another model, and never runs on that model (AC-CHOOSE-05)", async () => {
+  it("stops with Antigravity's answer when the first choice reads back another model, and never runs on that model (AC-CHOOSE-05)", async () => {
     const engine = await onAntigravity([landing], { readsBack: { model: "gemini-4-hydrogen" } });
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await engine.settled();
@@ -197,7 +216,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(agy.prompts()).toEqual([]);
   }, 120_000);
 
-  it("pauses after the phase on Antigravity CLI: the phase finishes on its own conversation and the next doesn't start (AC-CTRL-01, AC-PROOF-03)", async () => {
+  it("pauses after the phase on Antigravity: the phase finishes on its own conversation and the next doesn't start (AC-CTRL-01, AC-PROOF-03)", async () => {
     const engine = await onAntigravity([]);
     const flag = join(h!.sandbox.root, "turn-ends");
     agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { waitForFile: flag }, ...finishing]] }, landing]);
@@ -251,6 +270,61 @@ describe("a phase on Antigravity CLI", () => {
     expect(h!.claudeCalls()).toEqual([]);
   }, 180_000);
 
+  it("waits when Antigravity says its quota is reached while its report still shows a little left, whatever AI credits read, and resumes by itself once the limit resets (AC-LIMIT-04)", async () => {
+    const config = { useG1Credits: undefined, toolPermission: "request-review" };
+    const engine = await onAntigravity([], { config });
+    const flag = join(h!.sandbox.root, "turn-ends");
+    // The 5-hour limit resets in four hours, as the message says; the report rounds down to 99% used until then.
+    const reset = new Date(Date.now() + 4 * 3_600_000);
+    const usage = (remaining: number, resetsAt: Date) => {
+      const report = usageWith({ "gemini-5h": remaining }) as { groups: { buckets: { id: string; reset_time?: string }[] }[] };
+      report.groups[0]!.buckets.find(bucket => bucket.id === "gemini-5h")!.reset_time = resetsAt.toISOString();
+      return report;
+    };
+    const quota = "⚠️ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h59m58s.";
+    agy.setSessions([{ turns: [[...unfinishedUntil(flag), { text: quota }], finishing] }]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => agy.prompts().length === 1, 60_000);
+    agy.setFacts(facts({ config, usage: usage(0.0057645, reset) }));
+    writeFileSync(flag, "");
+    await waitFor(() => engine.waitingPhaseKey() === "1", 60_000);
+    expect(session(engine).runs[0]!.limitRefusal).toMatchObject({ rateLimitType: "antigravity_gemini_5h", label: "5-hour · Gemini", resetsAt: reset.toISOString(), reported: { percent: expect.closeTo(99.42, 1) } });
+    // Another reading of the same 99% keeps waiting, and the screen shows the limit as used up until its reset.
+    await engine.readers.antigravity.refresh();
+    expect(engine.waitingPhaseKey()).toBe("1");
+    expect(agy.prompts()).toHaveLength(1);
+    const shown = buildSnapshot(engine);
+    expect(shown.waiting!.limit).toMatchObject({ label: "5-hour · Gemini", account: { percent: 100, atLimitUntil: reset.toISOString() }, automaticResume: { label: "5-hour · Gemini", at: new Date(reset.getTime() + 60_000).toISOString() } });
+    // Kiln says the limit is used up; Antigravity's message isn't shown as something the agent said.
+    expect(shown.work!.find(card => card.key === "1")!.said?.text ?? "").not.toContain("quota reached");
+    expect(engine.outputLines(session(engine)).find(line => line.text === quota)?.source).toBe("stderr");
+    // The limit's next window has begun: Kiln resumes the same conversation by itself.
+    agy.setFacts(facts({ config, usage: usage(1, new Date(reset.getTime() + 5 * 3_600_000)) }));
+    await engine.readers.antigravity.refresh();
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(session(engine).runs[1]).toMatchObject({ cause: "limit_resume" });
+    expect(agy.prompts()[1]).toMatchObject({ resumed: true });
+    expect(agy.prompts()[1]!.text).toContain("the 5-hour Gemini usage limit");
+  }, 180_000);
+
+  it("waits for the message's own reset when the quota message comes before an error and no limit has that reset, and resumes at once on another account (AC-LIMIT-04)", async () => {
+    const engine = await onAntigravity([], { usage: usageWith({ "gemini-5h": 0.0057645 }) });
+    agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { text: "⚠️ Individual quota reached. Resets in 2h." }, { error: { code: -32603, message: "stream closed" } }], finishing] }]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => engine.waitingPhaseKey() === "1", 60_000);
+    const refusal = session(engine).runs[0]!.limitRefusal!;
+    expect(refusal).toMatchObject({ label: "A usage limit", resetsAt: expect.any(String), reported: {} });
+    await engine.readers.antigravity.refresh();
+    expect(engine.waitingPhaseKey()).toBe("1");
+    expect(agy.prompts()).toHaveLength(1);
+    expect(buildSnapshot(engine).waiting!.limit.automaticResume).toEqual({ label: "A usage limit", at: new Date(Date.parse(refusal.resetsAt!) + 60_000).toISOString() });
+    // The message was about the account signed in then: one with usage left ends the wait.
+    agy.setFacts(facts({ signIn: { email: "robin@example.com", authMethod: "consumer" } }));
+    await engine.readers.antigravity.refresh();
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(session(engine).runs[1]).toMatchObject({ cause: "limit_resume" });
+  }, 120_000);
+
   it("names the other Gemini limit still at 100% on the waiting screen once the stopping limit's reset has passed (AC-LIMIT-04)", async () => {
     // The 5-hour limit's reset time has already passed while it still reads 100%, as a reading late after a reset can.
     const passed = (remaining: Parameters<typeof usageWith>[0]) => {
@@ -280,7 +354,8 @@ describe("a phase on Antigravity CLI", () => {
     const engine = await onAntigravity([]);
     const [flag, second, third] = ["turn-ends", "second-ends", "third-ends"].map(name => join(h!.sandbox.root, name));
     const refused = (until: string) => [{ waitForFile: until }, { error: { code: -32603, message: "RESOURCE_EXHAUSTED: quota" } }];
-    agy.setSessions([{ turns: [unfinishedUntil(flag!), refused(second!), refused(third!)] }]);
+    // The last refusal comes as Antigravity's own message, which is no response: it counts as refused again too.
+    agy.setSessions([{ turns: [unfinishedUntil(flag!), refused(second!), [{ waitForFile: third! }, { text: "⚠️ Individual quota reached. Resets in 4h7m34s." }]] }]);
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await waitFor(() => agy.prompts().length === 1, 60_000);
     agy.setFacts(facts({ usage: usageWith({ "gemini-5h": 0 }) }));
@@ -353,7 +428,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(entry(engine).next?.spending).toMatchObject({ permitted: false, charges: [{ required: "paid", payer: "Gemini API key", route: "Gemini API key" }] });
     // The Accounts entry warns who bills and offers the choice for this run (AC-BILL-02).
     const card = buildSnapshot(engine).billingCards.find(one => one.agentId === "antigravity");
-    expect(card).toMatchObject({ agent: "Antigravity CLI", title: "Gemini API", billed: "separate", held: true,
+    expect(card).toMatchObject({ agent: "Antigravity", title: "Gemini API", billed: "separate", held: true,
       separate: { terms: "Google bills this Gemini API key for each request, from the first one. No spending limit is known.", canAccept: true, usedBy: expect.arrayContaining([{ activity: "the pull request session", as: "First choice" }]) } });
     const refused = await engine.start({ refinementConfirmed: true });
     expect(refused).toMatchObject({ ok: false, reason: expect.stringContaining("Allow separate charges in the Gemini API card.") });
@@ -366,13 +441,13 @@ describe("a phase on Antigravity CLI", () => {
     expect(filesUnder(h!.stateDirectory).filter(file => readFileSync(file, "utf8").includes(CANARY_KEY))).toEqual([]);
   }, 120_000);
 
-  it("passes over Antigravity CLI as a fallback while its separate billing hasn't been allowed (AC-BILL-02)", async () => {
+  it("passes over Antigravity as a fallback while its separate billing hasn't been allowed (AC-BILL-02)", async () => {
     const engine = await onAntigravity([landing], { signIn: { email: "sam@example.com", authMethod: "api-key" }, tier: null }, { sessions: [landingSession()] }, false);
     await rowsOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, [GEMINI_NEON, OPUS], "everything");
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
     expect(sessionIds(engine)).toHaveLength(1);
-    expect(session(engine)).toMatchObject({ agentId: "claude_code", launch: { fallback: { slot: 2, skipped: [expect.stringContaining("Antigravity CLI")] } } });
+    expect(session(engine)).toMatchObject({ agentId: "claude_code", launch: { fallback: { slot: 2, skipped: [expect.stringContaining("Antigravity")] } } });
     expect(agy.prompts()).toEqual([]);
   }, 120_000);
 
@@ -401,7 +476,7 @@ describe("a phase on Antigravity CLI", () => {
     expect(session(engine).runs[2]!.billing).toMatchObject({ route: "metered", approved: true });
   }, 180_000);
 
-  it("starts a run without a pick on a computer with Antigravity CLI and neither Claude Code nor Codex, and saves no choice (AC-CHOOSE-06)", async () => {
+  it("starts a run without a pick on a computer with Antigravity and neither Claude Code nor Codex, and saves no choice (AC-CHOOSE-06)", async () => {
     const engine = await onAntigravity([landing], {}, { claude: "/nonexistent/kiln-test/claude" }, false);
     await engine.refreshAgents();
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
@@ -411,18 +486,18 @@ describe("a phase on Antigravity CLI", () => {
     expect(existsSync(modelDefaultsPath(h!.env))).toBe(false);
   }, 120_000);
 
-  it("names the fallback Antigravity CLI ran as, and why, on the phase's details (AC-RUN-05)", async () => {
+  it("names the fallback Antigravity ran as, and why, on the phase's details (AC-RUN-05)", async () => {
     const engine = await onAntigravity([landing], {}, { sessions: [landingSession()] }, false);
     await rowsOn(engine, { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, [GEMINI_NEON, OPUS], "everything");
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
     expect(session(engine)).toMatchObject({ agentId: "antigravity", launch: { fallback: { used: true, slot: 1 } } });
     const details = buildSnapshot(engine).phases.find(one => one.id === "1")!.details;
-    expect(details).toMatchObject({ agent: "Antigravity CLI", model: "Gemini 4 Neon", effort: "high", fallback: { used: true, slot: 1, forEverything: true, first: { agent: "Cursor CLI" } } });
+    expect(details).toMatchObject({ agent: "Antigravity", model: "Gemini 4 Neon", effort: "high", fallback: { used: true, slot: 1, forEverything: true, first: { agent: "Grok Build" } } });
     expect(h!.claudeCalls()).toEqual([]);
   }, 120_000);
 
-  it("shows the running session on Antigravity CLI as it happens: the current card, the plan and the control API (AC-RUN-05)", async () => {
+  it("shows the running session on Antigravity as it happens: the current card, the plan and the control API (AC-RUN-05)", async () => {
     const engine = await onAntigravity([]);
     const flag = join(h!.sandbox.root, "turn-ends");
     agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { text: "Half way through the intake form." }, { write: { path: "src/intake.txt", content: "half\n" } }, { waitForFile: flag }, ...finishing]] }]);
@@ -434,13 +509,13 @@ describe("a phase on Antigravity CLI", () => {
       ["skill", "Skill implement-from-requirements"], ["antigravity", "Half way through the intake form."], ["tool", "edit_file <worktree>/src/intake.txt"]]);
     // The current phase's card names Antigravity CLI with the model and effort, and its progress step.
     const page = buildSnapshot(engine);
-    expect(page.current).toMatchObject({ phaseId: "1", agentId: "antigravity", agent: "Antigravity CLI", model: "Gemini 4 Neon", effort: "high", requested: { model: "gemini-neon", effort: "high" }, effective: { model: "gemini-4-neon", effort: "high" } });
+    expect(page.current).toMatchObject({ phaseId: "1", agentId: "antigravity", agent: "Antigravity", model: "Gemini 4 Neon", effort: "high", requested: { model: "gemini-neon", effort: "high" }, effective: { model: "gemini-4-neon", effort: "high" } });
     expect(page.current!.steps[0]).toMatchObject({ name: "Build", state: "current" });
     // The plan's rows: the phase running on it, and a later one that will.
-    const on = { agentId: "antigravity", agent: "Antigravity CLI", model: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" };
+    const on = { agentId: "antigravity", agent: "Antigravity", model: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" };
     expect(page.activities!.find(one => one.id === "1")!.model).toMatchObject({ state: "running_on", choice: on });
     expect(page.activities!.find(one => one.id === "3")!.model).toMatchObject({ state: "will_run_on", choice: on });
-    expect(page.mergeAgent).toBe("Antigravity CLI");
+    expect(page.mergeAgent).toBe("Antigravity");
     // The control API (`kiln status`) says the same.
     const status = statusProjection(readWork(stateRoot(h!.env), h!.stateDirectory), engine) as unknown as { agent: string; model: unknown; plan_models: { id: string; model: unknown }[]; progress: { key: string; model: unknown }[] };
     expect(status).toMatchObject({ agent: "antigravity", model: { model: "gemini-neon", effort: "high" } });

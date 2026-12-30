@@ -6,6 +6,7 @@ import type { AgentAccount } from "../agents/metadata.js";
 import { creditWords } from "../agents/usage-figures.js";
 import type { ModelEntry } from "../account/model-list.js";
 import type { BillingCard } from "../billing/cards.js";
+import { codexPlanName } from "../billing/codex.js";
 import { CURSOR_OTHER_LABEL, countedFor, recordedLimit } from "../models/counted-limits.js";
 import { installRemedy, signInRemedy } from "./activity-models.js";
 import { shownPercent } from "../agents/antigravity-models.js";
@@ -158,8 +159,7 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
   const inUse = (agentId: AgentId) => context.besideOn?.includes(agentId) || (context.several ? !!phasesOn[agentId] : agentId === (subject?.agentId ?? context.last));
   for (const group of groups) for (const entry of group.entries) {
     entry.shown = inUse(group.agentId) ? "in_use" : named.has(group.agentId) ? "named" : "other";
-    const falls = fallsTo(context, group.agentId);
-    if (falls) entry.falls = falls;
+    Object.assign(entry, fallsTo(context, group.agentId));
   }
   for (const { agentId, closeness } of closenessOf(context, groups)) {
     const group = groups.find(one => one.agentId === agentId);
@@ -259,8 +259,10 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
   const identity = separatePayer ?? (payer ? card?.reading?.route === "metered" && card.reading.orgId ? `Organization ${card.reading.orgId}` : card?.identity : signedIn ? reading?.email ?? unreadSignIn : undefined);
   // Its plan reads as unknown too when the plan read gave none: Model defaults' entry has no billing line to say so.
   const unreadPlan = agentId === "antigravity" && !!reading && reading.status !== "unread" ? ANTIGRAVITY_PLAN_UNKNOWN : undefined;
-  const plan = separatePayer ?? (payer ? card?.plan : signedIn ? reading?.plan ?? unreadPlan : undefined);
+  const reportedPlan = agentId === "codex" && reading?.plan ? codexPlanName(reading.plan) : reading?.plan;
+  const plan = separatePayer ?? (payer ? card?.plan : signedIn ? reportedPlan ?? unreadPlan : undefined);
   const billingLine = billingLineOf(agentId, signedIn ? reading : undefined, card);
+  const billingSummary = !payer && plan && billingLine && reading ? billingSummaryOf(agentId, reading) : undefined;
   // A failed attempt has its own line; any other reason the limits read Unknown is told here.
   const usageProblem = reading && !reading.failed && limits.some(limit => limit.shown.state === "unknown") ? reading.usageProblem : undefined;
   const entry: AccountEntry = {
@@ -274,6 +276,8 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
     ...(top ? { headline: { label: top.label, percent: top.percent!, ...(top.resetsAt ? { resetsAt: top.resetsAt } : {}), ...(top.resetsOn ? { resetsOn: top.resetsOn } : {}) } } : {}),
     ...(usageProblem ? { usageProblem } : {}),
     ...(billingLine ? { billingLine } : {}),
+    ...(billingSummary !== undefined ? { billingSummary } : {}),
+    ...(reading?.sandboxProblem ? { sandboxProblem: reading.sandboxProblem } : {}),
     ...(reading?.readAt ? { readAt: reading.readAt } : {}),
     ...(reading?.failed ? { failed: reading.failed } : {}),
     ...(reading?.reading ? { reading: true as const } : {}),
@@ -288,7 +292,7 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
 /** A billing card of an agent beyond the account's own: no limits, billed separately or unknown. */
 function cardEntry(card: BillingCard, place: Place): AccountEntry {
   return {
-    id: card.id, agentId: card.agentId, agent: card.agent, tag: place.tag, shown: "other", ...(place.slot ? { slot: place.slot } : {}),
+    id: card.id, agentId: card.agentId, agent: AGENT_NAMES[card.agentId], tag: place.tag, shown: "other", ...(place.slot ? { slot: place.slot } : {}),
     ...(card.identity ? { identity: card.identity } : {}), ...(card.plan ? { plan: card.plan } : {}),
     usage: card.billed === "separate" ? "separate" : "unknown", limits: [], billingLine: separateLine(card), billing: card,
   };
@@ -363,13 +367,26 @@ export function billingLineOf(agentId: AgentId, reading: AccountReading | undefi
     return `Claude subscription.${extra ? extra.enabled ? ` Usage credits apply past the plan allowance${extra.limit ? `, up to ${extra.limit} a month` : ""}.` : " Usage credits are off." : ""}`;
   }
   if (agentId === "codex") {
-    // Never "unlimited": Kiln doesn't claim credits are unlimited, whatever the reading reports (billing safeguards).
-    const credit = reading.credits?.find(one => one.balance !== undefined || one.hasCredits !== undefined);
-    const words = !credit ? "" : credit.balance !== undefined ? ` ${creditWords(credit.balance)} workspace credits available.` : credit.hasCredits ? " Workspace credits available." : " No workspace credits.";
-    return `ChatGPT plan.${words}`;
+    const words = codexCredits(reading);
+    return words ? `ChatGPT plan. ${words}` : "ChatGPT plan.";
   }
   if (agentId === "antigravity") return antigravityBillingLine(reading);
-  return `Cursor plan. ${onDemandWords(reading.onDemand)}`;
+  return `Grok Build plan. ${onDemandWords(reading.onDemand)}`;
+}
+
+function codexCredits(reading: AccountReading): string {
+  const credit = reading.credits?.find(one => one.balance !== undefined || one.hasCredits !== undefined);
+  if (!credit) return "";
+  if (credit.balance !== undefined) return `${creditWords(credit.balance)} workspace credits available.`;
+  return credit.hasCredits ? "Workspace credits available." : "No workspace credits.";
+}
+
+function billingSummaryOf(agentId: AgentId, reading: AccountReading): string | undefined {
+  if (agentId === "claude_code") return reading.extraUsage?.enabled ? undefined : reading.extraUsage ? "Usage credits off" : "";
+  if (agentId === "antigravity") return !reading.aiCredits ? "" : reading.aiCredits === "unknown" ? "AI credit status unknown" : `AI credits ${reading.aiCredits}`;
+  if (agentId === "cursor") return onDemandWords(reading.onDemand);
+  if (agentId === "codex") return codexCredits(reading);
+  return undefined;
 }
 
 /** Who is signed in to Antigravity CLI, when its log doesn't say (AC-LIMIT-01). */
@@ -415,13 +432,14 @@ function countedTop(limits: ShownLimit[], model: string, models: ModelEntry[] | 
 }
 
 /** The agent new work goes to from this one, by the order of the choices it stands in. */
-function fallsTo(context: AccountsContext, agentId: AgentId): AccountEntry["falls"] {
+function fallsTo(context: AccountsContext, agentId: AgentId): Pick<AccountEntry, "falls" | "lastFallback"> {
   const order = [context.next?.choices ?? [], context.subject?.positions ?? []].map(one => one.map(choice => choice.agentId)).find(one => one.includes(agentId));
-  if (!order) return undefined;
-  if (context.policy === "never") return "nowhere";
-  if (context.policy === "everything" && order[0] === agentId && order.length > 1) return "skipped";
+  if (!order) return {};
+  if (context.policy === "never") return { falls: "nowhere" };
+  if (context.policy === "everything" && order[0] === agentId && order.length > 1) return { falls: "skipped" };
   const to = order.slice(order.lastIndexOf(agentId) + 1).find(one => one !== agentId);
-  return to ? { agentId: to, agent: AGENT_NAMES[to] } : "nowhere";
+  if (to) return { falls: { agentId: to, agent: AGENT_NAMES[to] } };
+  return order[0] !== agentId ? { falls: "nowhere", lastFallback: true } : { falls: "nowhere" };
 }
 
 /** How far below its mark an account reads when its line first shows, where that comes before 80%. */

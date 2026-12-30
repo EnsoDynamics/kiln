@@ -7,7 +7,7 @@ import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // Real git throughout, a temporary home folder, origins reached as github.com through an SSH stand-in.
 
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Snapshot } from "./engine/snapshot.js";
@@ -121,7 +121,7 @@ async function connectOnce(address: string, token: string): Promise<Snapshot> {
 
 const snapshotOf = async (address: string, token: string) => (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
 /**
- * Waits until no field check runs. A reload starts none while one runs, and the running one shows what it read
+ * Waits until no field check runs. A reload starts none while one reads the same repositories, and the running one shows what it read
  * when it began, so a test changes what Kiln will find, or reads what a reload found, only once the page has settled.
  * It can be awaited straight after a reload: the server marks that reload's check as running before it sends the first snapshot.
  */
@@ -174,6 +174,11 @@ describe("kiln run on a plan that names repositories by their address path", () 
       ["returns-api", "returns-api", "acme/returns-api", displayPath(join(f.home, "code", "acme", "returns-api")), "beside", undefined],
       ["storefront", "storefront", "acme-labs/storefront", undefined, undefined, "where"],
     ]);
+    await connectOnce(address, token);
+    await waitFor(async () => (snapshot = await snapshotOf(address, token)).settings.baseCheck === "ok");
+    expect(snapshot.start!.repositories).toEqual({ line: "3, and Kiln can’t find 1 of them", checking: false });
+    expect(snapshot.start!.holds).toContainEqual(expect.objectContaining({ repository: "storefront", text: "Tell Kiln where acme-labs/storefront is, or clone it." }));
+    expect(snapshot.repositories[2]!.question!.clone).toMatchObject({ command: expect.stringContaining("git clone"), folder: expect.stringContaining("storefront") });
     expect(snapshot.repositories[2]!.question).toMatchObject({ repository: "acme-labs/storefront", searchedFrom: displayPath(join(f.home, "code", "acme")), checkouts: [], found: 0 });
     expect(snapshot.documents!.checks.find((check) => check.locate)).toEqual({ name: "1 repository to locate", passed: true, locate: true });
     expect(snapshot.settings.startBlockedBy).toBe("Tell Kiln where acme-labs/storefront is to start.");
@@ -222,6 +227,20 @@ describe("kiln run on a plan that names repositories by their address path", () 
     snapshot = await snapshotOf(address, token);
     expect(snapshot.repositories[2]!.question).toMatchObject({ kind: "where", field: displayPath(storefront) });
     expect(readRememberedLocation(f.env, "acme-labs/storefront").kind).toBe("remembered");
+    // It is on this computer, so the card neither offers a clone nor says Kiln can't find it (Kiln Start the Build Repositories AC-CARD-01, AC-SAME-01).
+    await checksSettled(address, token);
+    snapshot = await snapshotOf(address, token);
+    expect([snapshot.repositories[2]!.needs, snapshot.start!.repositories!.line]).toEqual([[{ kind: "where", text: "Tell Kiln where acme-labs/storefront is." }], "3, and 1 needs an answer"]);
+    // While Kiln asks, both merge questions still name it at its base, and a base changed on a page drawn before Change ends what was agreed (Kiln Start the Build Repositories AC-MERGE-01, AC-MERGE-02).
+    const merges = (rows = snapshot.settingsRows) => rows.mergeBranches.map((one) => [one.label, one.target?.baseBranch, one.covered]);
+    expect(merges()).toEqual([["product", "develop", false], ["returns-api", "develop", false], ["storefront", "develop", false]]);
+    const named = snapshot.settingsRows.mergeBranches.map((one) => one.target!);
+    expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "main" } })).toMatchObject({ status: 200, body: { ended: ["merge_automatically", "early_merges"] } });
+    snapshot = await snapshotOf(address, token);
+    expect(merges()).toEqual([["product", "develop", true], ["returns-api", "develop", true], ["storefront", "main", false]]);
+    expect(snapshot.settingsRows.rows.filter((row) => row.endedBy).map((row) => [row.key, row.endedBy])).toEqual([["pull_request", { label: "storefront", branch: "main" }]]);
+    expect(await api(address, token, "POST", "/api/settings", { bases: { storefront: "develop" }, earlyMerges: false })).toMatchObject({ status: 200 });
     // Check again returns the row to its answer, and Start then has nothing left to ask (Kiln Follow Your Run UI AC-START-07).
     expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200);
     snapshot = await snapshotOf(address, token);
@@ -238,6 +257,20 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(readRememberedLocation(f.env, "acme-labs/storefront")).toMatchObject({ kind: "remembered", location: { folder: copy } });
     expect((readRememberedLocation(f.env, "acme-labs/storefront") as { location: { answeredAt: string } }).location.answeredAt >= answeredBefore).toBe(true);
     expect((await snapshotOf(address, token)).repositories[2]).toMatchObject({ checkoutFolder: displayPath(copy), located: "answer" });
+    // Its folder gone, neither Change nor a press of Start waits for a check to give the command that clones it (Kiln Start the Build Repositories AC-SAME-01).
+    await checksSettled(address, token);
+    const cloned = async () => (await snapshotOf(address, token)).repositories[2]!.question?.clone?.command;
+    renameSync(copy, `${copy}-away`);
+    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { reason: "Tell Kiln where acme-labs/storefront is to start." } });
+    expect(await cloned()).toMatch(/^git clone .*acme-labs\/storefront/);
+    renameSync(`${copy}-away`, copy);
+    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: copy })).toMatchObject({ status: 200 });
+    await checksSettled(address, token);
+    renameSync(copy, `${copy}-away`);
+    expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toMatchObject({ status: 200 });
+    expect(await cloned()).toMatch(/^git clone .*acme-labs\/storefront/);
+    renameSync(`${copy}-away`, copy);
+    expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: copy })).toMatchObject({ status: 200 });
     // Changed back to the first folder for the rest of the run.
     expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toMatchObject({ status: 200 });
     expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toMatchObject({ status: 200 });
@@ -314,6 +347,104 @@ describe("kiln run on a plan that names repositories by their address path", () 
     await kiln.done;
   }, 90_000);
 
+  it("keeps each repository's base branch, label and place in the merge questions as names come and go and the plan breaks (Kiln Start the Build Repositories AC-MERGE-01, AC-SAME-01)", async () => {
+    const f = createFeature(
+      { "phase-1-return-intake.md": "**Repositories:** acme-labs/billing" },
+      { "acme/billing": "home/code/acme/billing", "acme-labs/billing": "home/code/acme-labs/billing" },
+    );
+    const labs = join(f.home, "code", "acme-labs", "billing"), beside = join(f.home, "code", "acme", "billing");
+    git(f.sandbox, labs, "push", "-q", "origin", "develop:refs/heads/main");
+    let kiln = startKiln(f);
+    let address = await kiln.address;
+    let token = await tokenOf(address);
+    await checksSettled(address, token);
+    // The start card's line, counted from the base branches chosen (AC-CARD-01).
+    const line = async () => (await snapshotOf(address, token)).start!.repositories!.line;
+    const shown = async () => { const now = await snapshotOf(address, token); return { rows: now.repositories.map((row) => [row.label, row.baseBranch]), merges: now.settingsRows.mergeBranches.map((one) => [one.label, one.target?.baseBranch]) }; };
+    const check = async () => { expect((await api(address, token, "POST", "/api/start/check")).status).toBe(200); await checksSettled(address, token); return shown(); };
+    await check();
+    expect(await line()).toBe("Both start from develop");
+    expect(await api(address, token, "POST", "/api/settings", { bases: { billing: "main" } })).toMatchObject({ status: 200 });
+    await checksSettled(address, token);
+    const alone = [["product", "develop"], ["billing", "main"]];
+    expect(await shown()).toEqual({ rows: alone, merges: alone });
+    expect(await line()).toBe("1 from develop, 1 from main");
+    // What the person agrees to is for these, and stays with each whatever it comes to be called; no other gains it.
+    const named = (await snapshotOf(address, token)).settingsRows.mergeBranches.map((one) => one.target!);
+    expect(await api(address, token, "POST", "/api/settings", { autoMerge: true, autoMergeTargets: named, earlyMerges: true, earlyMergeTargets: named })).toMatchObject({ status: 200 });
+    const covered = async () => (await snapshotOf(address, token)).settingsRows.mergeBranches.map((one) => [one.label, one.covered]);
+    const agreed = [["product", true], ["acme-labs/billing", true], ["acme/billing", false]];
+
+    // The plan comes to name another with its short name, by its folder: the choice follows the repository, not the name.
+    const phase = join(f.product, `docs/prds/${FOLDER}`, "phase-3-returns-dashboard.md");
+    const [title, ...rest] = readFileSync(phase, "utf8").split("\n");
+    writeFileSync(phase, [title, "", "**Repositories:** billing", ...rest].join("\n"));
+    git(f.sandbox, f.product, "commit", "-qam", "name billing"); git(f.sandbox, f.product, "push", "-q", "origin", "develop");
+    const both = [["product", "develop"], ["acme-labs/billing", "main"], ["acme/billing", "develop"]];
+    expect(await check()).toEqual({ rows: both, merges: both });
+    expect(await line()).toBe("2 from develop, 1 from main");
+    expect(await covered()).toEqual(agreed);
+    // Asked about, once its checkout can't be found, it is still told apart at its base branch.
+    const hidden = join(f.home, "code", "acme-labs", ".billing");
+    renameSync(labs, hidden);
+    expect((await check()).merges).toEqual([both[0], both[2], both[1]]);
+    expect((await snapshotOf(address, token)).repositories.find((row) => row.label === "acme-labs/billing")!.question).toMatchObject({ kind: "where" });
+    renameSync(hidden, labs);
+    expect(await check()).toEqual({ rows: both, merges: both });
+
+    // The other's folder goes: this one keeps its name and base branch, and the questions tell the two apart.
+    renameSync(beside, `${beside}-away`);
+    const gone = await check();
+    expect(gone.merges).toEqual(both);
+    expect(await covered()).toEqual(agreed);
+    expect(gone.rows.map(([, base]) => base)).toEqual(["develop", "main", ""]);
+    expect((await snapshotOf(address, token)).start!.holds.filter((one) => one.text.includes("names billing"))).toHaveLength(1);
+    // With a problem in the plan too, what was listed stays, with what it needs.
+    const twin = join(f.product, `docs/prds/${FOLDER}`, "phase-1-twin.md");
+    writeFileSync(twin, readFileSync(join(f.product, `docs/prds/${FOLDER}`, "phase-1-return-intake.md")));
+    expect(await check()).toEqual(gone);
+    const broken = await snapshotOf(address, token);
+    expect(broken.documents!.checksFailed).toBe(true);
+    expect(await covered()).toEqual(agreed);
+    expect(broken.start!.repositories!.line).toBe("3, and 1 needs an answer");
+    expect(broken.start!.holds.filter((one) => one.repository !== undefined)).toHaveLength(1);
+    renameSync(`${beside}-away`, beside);
+    expect(await check()).toEqual({ rows: both, merges: both });
+    rmSync(twin);
+    expect(await check()).toEqual({ rows: both, merges: both });
+
+    // On a branch that exists, which names both, they are told apart the same way.
+    git(f.sandbox, f.product, "branch", "feature/by-hand"); git(f.sandbox, f.product, "push", "-q", "origin", "feature/by-hand");
+    const begin = async (from: "new" | "existing", featureBranch: string) => { expect(await api(address, token, "POST", "/api/settings", { featureBranch, start: { from, bringUpToDate: false } })).toMatchObject({ status: 200 }); };
+    await begin("existing", "feature/by-hand");
+    expect(await check()).toEqual({ rows: both, merges: both });
+    expect(await line()).toBe("2 into develop, 1 into main");
+    const chosen = (await snapshotOf(address, token)).repositories.find((row) => row.label === "acme-labs/billing")!.name;
+    const choose = async (base: string) => { expect(await api(address, token, "POST", "/api/settings", { bases: { [chosen]: base } })).toMatchObject({ status: 200 }); await checksSettled(address, token); };
+    await choose("develop");
+    expect(await line()).toBe("All 3 merge into develop");
+    await choose("main");
+    expect(await check()).toEqual({ rows: both, merges: both });
+
+    // Opened again once the checkout's plan names only one of them, its base branch is still the one chosen, before the branch is read too.
+    kiln.signals.emit("SIGINT");
+    await kiln.done;
+    git(f.sandbox, f.product, "revert", "--no-edit", "HEAD"); git(f.sandbox, f.product, "push", "-q", "origin", "develop");
+    kiln = startKiln(f); address = await kiln.address; token = await tokenOf(address);
+    expect((await shown()).merges[1]![1]).toBe("main");
+    expect(await check()).toEqual({ rows: both, merges: both });
+    // With neither plan to read, what the branch's own named stays, not the checkout's one repository.
+    writeFileSync(twin, readFileSync(join(f.product, `docs/prds/${FOLDER}`, "phase-1-return-intake.md")));
+    const origin = git(f.sandbox, f.product, "remote", "get-url", "origin").trim();
+    git(f.sandbox, f.product, "remote", "set-url", "origin", join(f.sandbox.root, "gone.git"));
+    expect((await check()).merges).toEqual(both);
+    git(f.sandbox, f.product, "remote", "set-url", "origin", origin); rmSync(twin);
+    await begin("new", "feature/afresh");
+    expect(await check()).toEqual({ rows: alone, merges: alone });
+    kiln.signals.emit("SIGINT");
+    await kiln.done;
+  }, 90_000);
+
   it("labels a plan folder name by the repository its folder reaches, and the PRD's repository in the header and the clean check (AC-FOLDER-02)", async () => {
     const f = createFeature(
       { "phase-1-return-intake.md": "**Repositories:** acme-labs/admin, other/product", "phase-3-returns-dashboard.md": "**Repositories:** admin" },
@@ -367,13 +498,19 @@ describe("kiln run on a plan that names repositories by their address path", () 
     await waitFor(async () => { const now = await snapshotOf(address, token); return now.settings.baseCheck !== "checking" && now.repositories.every((row) => row.baseCheck !== "checking"); });
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 200, body: { ok: true } });
     await waitFor(async () => (await snapshotOf(address, token)).reset?.available === true, 60_000);
-    const before = await snapshotOf(address, token);
-    const reset = await fetch(`${new URL(address).origin}/api/reset`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: new URL(address).origin, "X-Kiln-Status": before.controlToken!, "X-Kiln-Command-Id": "reset-find-04" } });
-    expect(reset.status, await reset.clone().text()).toBe(200);
-
     // The folder goes, and a checkout of the same repository the search would find is elsewhere.
     rmSync(join(f.home, "code", "acme", "billing"), { recursive: true, force: true });
     createRepository(f.sandbox, "home/code/archive/billing", "git@github.com:acme/billing.git");
+    const before = await snapshotOf(address, token);
+    const reset = await fetch(`${new URL(address).origin}/api/reset`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: new URL(address).origin, "X-Kiln-Status": before.controlToken!, "X-Kiln-Command-Id": "reset-find-04" } });
+    expect(reset.status, await reset.clone().text()).toBe(200);
+    await checksSettled(address, token);
+    // The page still open has its row, count, link and place in the merge questions at once (Kiln Start the Build Repositories AC-SAME-01, AC-MERGE-01).
+    const open = await snapshotOf(address, token);
+    expect(open.repositories.map((row) => row.needs?.map((need) => need.kind))).toEqual([[], ["other"]]);
+    expect(open.start!.repositories!.line).toBe("2, and 1 needs an answer");
+    expect(open.start!.holds.filter((one) => one.text.includes("names billing"))).toMatchObject([{ repository: "billing" }]);
+    expect(open.settingsRows.mergeBranches.map((one) => one.label)).toContain("billing");
     await connectOnce(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).documents?.checksFailed === true, 30_000);
     const snapshot = await snapshotOf(address, token);
@@ -384,6 +521,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
     // The questions that let Kiln merge name it all the same (Kiln Follow Your Run UI AC-SETTINGS-04).
     expect(snapshot.settingsRows.mergeBranches.map((one) => one.label)).toContain("billing");
+    expect(snapshot.start!.holds.filter(one => one.text.includes("names billing"))).toMatchObject([{ repository: "billing" }]);
     // The start card says which check failed (Kiln Follow Your Run UI AC-START-07).
     expect(snapshot.settings.startCheckFailures).toEqual([expect.stringMatching(/^phase-3-returns-dashboard\.md names billing, which isn’t in /)]);
     kiln.signals.emit("SIGINT");
@@ -436,7 +574,8 @@ describe("kiln run on a plan that names repositories by their address path", () 
     await connectOnce(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")!.checkoutFolder === undefined, 30_000);
 
-    // The failed check is reported, and nothing about the repository Kiln would ask about.
+    // The failed check is reported, and the question about the repository waits.
+    await checksSettled(address, token);
     let snapshot = await snapshotOf(address, token);
     expect(snapshot.feature.state).toBe("not_started");
     expect(snapshot.documents!.checksFailed).toBe(true);
@@ -444,6 +583,10 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.find((row) => row.name === "storefront")).toMatchObject({ addressPath: "acme-labs/storefront" });
     expect(snapshot.repositories.some((row) => row.question !== undefined)).toBe(false);
+    // It still counts on the card, whose link leads to a row that says when Kiln asks (Kiln Start the Build Repositories AC-SAME-01).
+    expect(snapshot.start!.repositories).toEqual({ line: "2, and Kiln can’t find 1 of them", checking: false });
+    expect(snapshot.start!.holds).toContainEqual(expect.objectContaining({ repository: "storefront", text: "Tell Kiln where acme-labs/storefront is, or clone it." }));
+    expect(snapshot.repositories.find((row) => row.name === "storefront")!.needs).toMatchObject([{ kind: "where", detail: "Kiln asks where its checkout is once the start checks pass." }]);
     expect(snapshot.settings.startBlockedBy).toBe("Fix what failed, then press Check again.");
     expect(snapshot.settings.startCheckFailures).toEqual([expect.stringContaining("notes.md")]);
     // An answer waits too.

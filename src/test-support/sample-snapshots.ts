@@ -312,7 +312,7 @@ export function needsYouMessageSnapshot(): Snapshot {
       lastSkill: { name: "deliverable-review", at: "2026-10-17T15:44:00Z" },
       checks: [
         { name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-2b-store-credit.md"] },
-        { name: "Everything committed", passed: false, facts: ["12 files changed, not committed"] },
+        { name: "Everything committed", passed: false, facts: ["12 new files in src/store-credit/, not committed"] },
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T15:52:00Z",
@@ -584,7 +584,7 @@ export function needsYouRepositoriesSnapshot(): Snapshot {
       ...snapshot.needsYou!,
       checks: [
         { name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-3-returns-dashboard.md"] },
-        { name: "Everything committed", passed: false, facts: ["storefront: 3 files changed, not committed"] },
+        { name: "Everything committed", passed: false, facts: ["storefront: 3 changed files (README.md, src/email.ts and src/receipt.ts), not committed"] },
         { name: "Pushed", passed: false, facts: ["product: 2f7b9e0 on origin", "storefront: 8d4a1c6 isn’t on origin yet"] },
       ],
       repositories: [
@@ -723,7 +723,7 @@ export function needsYouUsageLimitSnapshot(): Snapshot {
       lastSkill: { name: "implement-from-requirements", at: "2026-10-17T18:25:00Z" },
       checks: [
         { name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-2b-store-credit.md"] },
-        { name: "Everything committed", passed: false, facts: ["3 files changed, not committed"] },
+        { name: "Everything committed", passed: false, facts: ["3 changed files (README.md, src/email.ts and src/receipt.ts), not committed"] },
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T18:28:00Z",
@@ -1179,7 +1179,7 @@ const CODEX_READING = { agentId: "codex" as const, route: "subscription" as cons
   credits: [{ bucketId: "workspace", accountId: "ws-acme", observedAt: ACCOUNTS_READ_AT, scope: "workspace" as const, balance: "58906" }] };
 const CODEX_CARD: BillingCard = { id: "codex:sam@acme.example:subscription", agentId: "codex", agent: "Codex", ...billingHeading(CODEX_READING), billed: "subscription", reading: CODEX_READING, pending: false };
 const CURSOR_READING = { agentId: "cursor" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Pro plan" };
-const CURSOR_CARD: BillingCard = { id: "cursor:sam@acme.example:subscription", agentId: "cursor", agent: "Cursor CLI", ...billingHeading(CURSOR_READING), billed: "subscription", reading: CURSOR_READING, pending: false };
+const CURSOR_CARD: BillingCard = { id: "cursor:sam@acme.example:subscription", agentId: "cursor", agent: "Grok Build", ...billingHeading(CURSOR_READING), billed: "subscription", reading: CURSOR_READING, pending: false };
 const API_READING = { agentId: "claude_code" as const, route: "metered" as const, provider: "Anthropic API", approved: false, observedAt: ACCOUNTS_READ_AT, sources: ["ANTHROPIC_API_KEY"], diagnostics: [], orgId: "acme-engineering" };
 /** Claude Code signed in with an API key: billed for each request, with the warning and the acceptance. */
 export const API_CARD: BillingCard = { id: "claude_code:acme-engineering:metered", agentId: "claude_code", agent: "Claude Code", ...billingHeading(API_READING), billed: "separate", settingsUrl: "https://platform.claude.com/settings/limits", reading: API_READING, pending: false, held: true,
@@ -1205,7 +1205,7 @@ function claudeEntry(change: Partial<AccountEntry> = {}): AccountEntry {
 function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
     id: CODEX_CARD.id, agentId: "codex", agent: "Codex", tag: "fallback", shown: "named", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
-    billingLine: "ChatGPT plan. 58,906 workspace credits available.", billing: CODEX_CARD,
+    billingLine: "ChatGPT plan. 58,906 workspace credits available.", billingSummary: "58,906 workspace credits available.", billing: CODEX_CARD,
     limits: [
       { label: "5-hour", state: "read", percent: 12, resetsAt: IN_2H_10M, near: false },
       { label: "Weekly", state: "read", percent: 31, resetsAt: IN_5_DAYS, near: false },
@@ -1218,10 +1218,10 @@ function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
 /** Cursor CLI, signed in and not used by this run: its pool for Cursor's own models, which counts for Composer only, and Other models, which it gives no figure for. */
 function cursorEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
-    id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", shown: "other", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
-    billingLine: "Cursor plan. On-demand spending is off.", billing: CURSOR_CARD,
-    limits: [{ label: "Cursor models", state: "read", percent: 64, resetsAt: IN_14_DAYS, near: false, scope: { by: "model", name: "composer" } }, { label: "Other models", state: "not_reported", near: false }],
-    headline: { label: "Cursor models", percent: 64, resetsAt: IN_14_DAYS },
+    id: CURSOR_CARD.id, agentId: "cursor", agent: "Grok Build", tag: "not_used", shown: "other", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
+    billingLine: "Grok Build plan. On-demand spending is off.", billing: CURSOR_CARD,
+    limits: [{ label: "Grok Build models", state: "read", percent: 64, resetsAt: IN_14_DAYS, near: false, scope: { by: "model", name: "composer" } }, { label: "Other models", state: "not_reported", near: false }],
+    headline: { label: "Grok Build models", percent: 64, resetsAt: IN_14_DAYS },
     ...change,
   };
 }
@@ -1265,7 +1265,7 @@ export function accountsSample(state: AccountsState): AccountsView {
     case "reading_failed": return view([claudeEntry({ closeness: close }), codexEntry(), drop(cursorEntry({
       usage: "unknown", readAt: at(RUNNING_NOW - 155 * MINUTE),
       failed: { at: at(RUNNING_NOW - 155 * MINUTE), lastGoodAt: "2026-10-16T19:20:00Z" },
-      limits: [{ label: "Cursor models", state: "unknown", near: false, scope: { by: "model", name: "composer" } }],
+      limits: [{ label: "Grok Build models", state: "unknown", near: false, scope: { by: "model", name: "composer" } }],
     }), "headline", "threshold")]);
     case "reading": return view([claudeEntry({ closeness: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
     case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", closeness: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);

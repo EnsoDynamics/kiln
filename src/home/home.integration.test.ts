@@ -805,7 +805,7 @@ it("tells the page the plan read stayed on Claude Code at its limit because its 
   });
 });
 
-it("starts a read that couldn't launch once its choice changes and once its account does, and kiln home list says what read it with no home open (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-01, AC-SPEND-01, AC-MODEL-06, AC-ROUTE-04)", async () => {
+it("starts a read that couldn't launch once its choice changes and once its account does, and kiln home list says what read it with no home open (Kiln Grok Build and Ordered Fallbacks AC-CHOICE-01, AC-SPEND-01, AC-MODEL-06, AC-ROUTE-04)", async () => {
   sandbox = createSandbox();
   const repo = repository("shop");
   const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
@@ -955,8 +955,9 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
 
     // A file a newer Kiln wrote: every line shows in its own group, the page says why, and both routes refuse (AC-ASIDE-03; technical design "Set Aside").
     writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 2, repositories: { [repo]: { "docs/prds/saved-addresses": { at: "x" } } } }));
-    await waitFor(async () => !!(await page.list()).setAsideProblem, 20_000);
-    const refused = await page.list();
+    // The page reads the problem at once; its lines follow with the next scan.
+    let refused = await page.list();
+    await waitFor(async () => (refused = await page.list()).idle.some(item => item.title === "Saved addresses" && !item.canSetAside), 20_000);
     expect(refused.setAsideProblem).toBe(`${setAsidePath(root)} was written by a newer Kiln. Update Kiln to set work aside or put it back.`);
     expect(refused.idle.find(item => item.title === "Saved addresses")).toMatchObject({ canSetAside: false, canPutBack: false });
     expect((await page.post("set-aside", quiet.id)).status).toBe(409);

@@ -28,4 +28,4 @@ None.
 - "Changes to Earlier Designs": the pointers for a launch that is launched again (Kiln v1 §Starting a phase's session, Requirements Stages §How a stage ends, Build Preflight, Completion Audits §Provider Sessions and Development Delivery, After Delivery's merge and push launch, Cursor CLI and Ordered Fallbacks) and Run Restart's (`launchFailure` for every step; carry-on and start-again receipts settle by "Settling").
 
 ## Pending human actions
-- Someone signed in to Cursor CLI on a Pro plan runs `npm run build && node scripts/proof-run/launch-again-provider-proof.mjs cursor`. Kiln has qualified no other plan and holds the launch on any other, so no Cursor session has run this proof yet.
+- Someone signed in to Cursor CLI on an individual Pro, Pro+ or Ultra plan runs `npm run build && node scripts/proof-run/launch-again-provider-proof.mjs cursor`. Kiln runs on no other plan and holds the launch on any other, so no Cursor session has run this proof yet.

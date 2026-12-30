@@ -81,10 +81,10 @@ describe("one Accounts card on every page of a run (AC-ACCT-01, AC-ACCT-06)", ()
     snapshot.accounts = accountsSample("near_limit");
     const body = draw(snapshot).body.replace(/<!--[\s\S]*?-->/g, "");
     expect(body.match(/data-accounts/g)).toHaveLength(1);
-    expect(body).toMatch(/<h2 [^>]*class="eyebrow[^"]*">Accounts<\/h2>/);
+    expect(body).toMatch(/<h2 [^>]*class="eyebrow[^"]*">Accounts · % used<\/h2>/);
     expect(body.match(/>Refresh<\/button>/g)).toHaveLength(1);
-    expect(body).not.toMatch(/Recheck billing|Refresh Codex information|Refresh Cursor information|Refresh agent information/);
+    expect(body).not.toMatch(/Recheck billing|Refresh Codex information|Refresh Grok Build information|Refresh agent information/);
     // No account panel or billing card beside it.
-    expect(body).not.toMatch(/data-billing-card|aria-label="(Claude|Codex|Cursor) billing"|>(Claude|Codex) account( · in use now)?</);
+    expect(body).not.toMatch(/data-billing-card|aria-label="(Claude|Codex|Grok Build) billing"|>(Claude|Codex) account( · in use now)?</);
   });
 });

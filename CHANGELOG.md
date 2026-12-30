@@ -12,6 +12,83 @@ section to the new version.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-29
+
+### Highlights
+
+- A PRD whose plan spans several repositories lets you choose each one's base branch before the
+  build starts, and says everything any of them still needs, all at once.
+- Codex works with a ChatGPT Business (formerly Team) login, and Grok Build (formerly Cursor) with an
+  individual Pro+ or Ultra plan.
+- Antigravity resumes by itself once a usage limit it reached resets, and works on Linux servers that
+  can't run its sandbox, such as Ubuntu 24.04.
+- Accounts shows usage, billing and fallback thresholds for every agent in the run at a glance.
+
+### Added
+
+- Kiln runs Codex on a ChatGPT Business (formerly Team) workspace seat, including one that pays with
+  workspace credits. It used to accept only personal Plus and Pro plans. ChatGPT Enterprise and Edu
+  still aren't supported, and the message now says which plans are.
+- Kiln runs Grok Build on an individual Pro+ or Ultra plan. It used to accept only Pro. Team accounts
+  still aren't supported.
+- At the final review or before starting from finished documents, Settings lists every repository
+  the phase plan names. Choose the branch each one starts from and its pull request merges into. The
+  card beside **Start the build** says in one line where they stand, such as "3 from develop, 1 from
+  main", and lists everything any of them still needs, each linked to its row. **Start the build**
+  waits until nothing is needed.
+- At either start, when Kiln can't find a repository, it gives you a clone command, the folder
+  that command creates and **Check again**.
+- At the final review, `kiln status` lists the repositories and the commands to settle each need.
+  You can choose a base branch or checkout from the terminal.
+- When a repository already has a branch with the feature branch's name, its row says where the
+  branch is, how many commits it has and when the last one was made, and gives one command that
+  renames it to a free name, on origin too, without losing a commit. If that name has been taken
+  meanwhile, the command changes nothing. If the branch belongs to another PRD that Kiln has
+  started, the row says so.
+
+### Changed
+
+- Accounts shows fallback usage bars immediately. Only unused accounts start collapsed.
+- Kiln now calls Cursor CLI **Grok Build** and Antigravity CLI **Antigravity**. Existing settings and commands still work.
+- Changing a saved base branch turns off automatic merging for the PRD and ends early merges
+  for that repository. You can give permission again in Settings.
+- If a repository or base branch named in the question for **Merge automatically** changed after the
+  question appeared, agreeing saves nothing, and Kiln asks you to look at the branches again.
+- On an existing branch, **Start the build** uses the worktree that already holds it, even outside
+  the workspace. If the branch or worktree changed since your last check, Kiln asks before going on.
+- **Start the build** makes the branch and worktree of every repository the phase plan names, from
+  the base branches you chose, instead of adding each one just before its first phase. If one can't
+  be set up, or Kiln stops partway, Kiln says why, and the next press makes only what's missing. A
+  branch someone else made under that name meanwhile is left alone.
+- A failed **Everything committed** check on a phase names what is uncommitted and tells new files
+  from changed ones, with a folder of new files as one item, such as "18 new files in .remotion/,
+  not committed". It gave only a count.
+- Where a computer can't run Antigravity's terminal sandbox, Kiln starts its sessions in
+  always-approve mode, without Antigravity's own safety review, and its account shows an
+  **Always-approve** tag that says why. The README says how to turn the sandbox on instead.
+
+### Fixed
+
+- When you start on an existing branch and one of the plan's repositories no longer has it, Kiln
+  makes it there from the base branch, even if an earlier PRD used the same name. It used to refuse
+  the start.
+- After a Start that set up only some of the plan's repositories, you can still tell Kiln where another
+  one is. The folder field and **Check again** were greyed out. A folder on this computer that Kiln
+  can't read no longer hides what the other repositories need.
+- On a narrow screen, a command too long for its line opens when pressed, as it should. It could stay
+  cut short if the page's fonts finished loading while its tab was hidden.
+- **Model defaults** says each change was saved, with a check mark, as it did before 1.8.0. The
+  change was saved, but nothing on the page said so.
+- Antigravity sessions no longer end at launch with "Auto mode is not available" on Linux
+  computers that block unprivileged user namespaces, as Ubuntu 24.04 does by default.
+- Antigravity no longer shows as not ready with "Kiln couldn't read the skills Antigravity
+  loads" before a run starts, or after a worktree is removed. Kiln was looking in a worktree that
+  wasn't there, so **Refresh** couldn't clear it.
+- Work on Antigravity that stops with "Individual quota reached" now waits for the limit and
+  resumes by itself, as it does on the other agents. Antigravity can refuse work while its usage
+  report still shows a little left, so Kiln took the stop for unfinished work and asked you to
+  resume it.
+
 ## [1.8.0] - 2026-12-26
 
 ### Highlights

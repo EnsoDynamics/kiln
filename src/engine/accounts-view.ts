@@ -60,6 +60,10 @@ export interface AccountEntry {
    * card's own line says something else, and Cursor's on-demand setting is only in its account reading.
    */
   billingLine?: string;
+  /** Credit or spending facts beside the plan, with the full billing line in Details. */
+  billingSummary?: string;
+  /** Why Antigravity CLI's terminal sandbox can't run on this computer, so its sessions run in always-approve mode (Kiln Antigravity CLI AC-RUN-02). */
+  sandboxProblem?: string;
   /** When the entry's latest attempt finished; absent before its first read. */
   readAt?: string;
   /** The latest attempt failed: `at` is that attempt, so it equals `readAt`. */
@@ -80,11 +84,13 @@ export interface AccountEntry {
   /** While more than one phase holds a place, how many are on this account: "In use by 2 phases" (Kiln Parallel Phases AC-CARD-01). */
   phases?: number;
   /**
-   * What the card shows of it before Show every limit is pressed (Kiln Follow Your Run UI
-   * AC-ACCOUNTS-01): in full, on one line, or not at all. In use covers the account work in
+   * What the card shows of it before Unused accounts is pressed (Kiln Follow Your Run UI
+   * AC-ACCOUNTS-01): in use and named show all limits, others open on request. In use covers the account work in
    * progress runs on, else the one the next work would, else the one the last work ran on.
    */
   shown: "in_use" | "named" | "other";
+  /** Still the final fallback when the in-use tag replaces its slot. */
+  lastFallback?: true;
   /** Where new work goes from it at its mark or its limit: the next choice's agent, `nowhere`, or `skipped` while fallbacks are used for everything. Absent for an account that work doesn't name. */
   falls?: { agentId: AgentId; agent: string } | "nowhere" | "skipped";
   /** The line about the next work, on the accounts that work would use only (Kiln Follow Your Run UI AC-ACCOUNTS-02). */

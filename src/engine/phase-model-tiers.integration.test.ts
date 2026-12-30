@@ -155,7 +155,7 @@ it("reads the billing of a choice a changed tier line brings in, with no Refresh
   expect(onCursor()).toBe(true);
   await waitFor(() => !!reading() && !!card()?.unusable);
   // So what that account bills is on its card before Start, here that Kiln can't use it.
-  expect(card()).toMatchObject({ plan: "Pro", unusable: { reason: expect.stringContaining("managed Cursor route") } });
+  expect(card()).toMatchObject({ plan: "Pro", unusable: { reason: expect.stringContaining("managed Grok Build route") } });
 });
 
 describe("Model defaults reach every activity that hasn't started (AC-PICK-01)", () => {

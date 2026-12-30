@@ -18,24 +18,26 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-29
 **Status**: Proceeding with two provisional assumptions.
 
 ## Release scope
 
-### BILLING-001. Which managed accounts must work in the first release?
+### BILLING-001. Which managed accounts must work besides ChatGPT Business? — ⏳ PENDING (Ruled 2026-12-29 — we read your words; 80% confidence)
 
-**Assumption**: Release with the managed account types qualified for subscription sign-in or for a disclosed, separately billed API or cloud route. Show other managed routes as unavailable and explain why. A customer may still use a different qualified route. Qualified subscriptions follow provider settings across all three agents, including after an account switch.
+**Assumption**: **ChatGPT Business (formerly Team) works for Codex**, on every kind of seat it has. **Every other managed subscription stays unavailable**, with the reason shown: Claude Team and Enterprise, ChatGPT Enterprise and Edu, and Grok Build teams. A customer may still use a different qualified route. Qualified subscriptions follow provider settings across all three agents, including after an account switch.
 
-**If they choose otherwise**: Requiring a particular seat at launch makes proving coverage for that seat a release condition, even if other seats already work.
+**Why your 2026-12-29 answer didn't close this**: Doug, after a Kiln user reported that ChatGPT Teams logins don't work: “I want to make sure that we do support that. He's trying to use it not with an individual login, but with a ChatGPT Teams login.” We read that as ChatGPT Business alone, so the other managed accounts still need an answer.
 
-**Basis**: The spending decision in USAGE-001 covers every provider. The reviewed requirements and contracts identify several distinct seats but name none as indispensable for launch. An administrator’s account can show shared credit while the individual member’s agreement determines whether that credit applies.
+**If they choose otherwise**: Kiln would also start work on the managed seats named, under that workspace's own spending settings.
+
+**Basis**: The spending decision in USAGE-001 covers every provider. The reviewed requirements and contracts identify several distinct seats but name no other as indispensable. An administrator’s account can show shared credit while the individual member’s agreement determines whether that credit applies.
 
 **Researched**: 2026-11-28, provider terms, versioned CLI observations and stakeholder rulings in the validated table.
 
 **Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Require these managed seats or contracts for the first release: _______________
+- [ ] Correct — ChatGPT Business only
+- [ ] Also support these managed seats or contracts: _______________
 
 **Confidence**: 80% | **Impact**: 🔴 HIGH
 

@@ -88,7 +88,7 @@ describe("on Codex", () => {
   });
 });
 
-describe("on Cursor", () => {
+describe("on Grok Build", () => {
   it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("shows a skipped step as skipped while its phase runs, and keeps it skipped though the session runs it", { timeout: 240_000 }, async () => {
     h = await createHarness({ sessions: [] });
     const root = h.sandbox.root;

@@ -10,6 +10,7 @@ import { createBareOrigin, createRepository, createSandbox, git, type Sandbox } 
 import * as helpers from "../platform/helper-process.js";
 import { runGit } from "./git-reads.js";
 import { runParallelDoneCheck, type DoneCheckOutcome } from "./checks.js";
+import { proveClosedOutside } from "./plan-commit.js";
 import type { PlanRead } from "./plan-reading.js";
 import { addToWorkspace, bringCurrent, makeWorkspace, phaseWorkspaceNames, readWorkspaceState, removePrepared, removeWorkspace, restoreWorkspace, type WorkspaceContext } from "./phase-workspace.js";
 
@@ -119,7 +120,7 @@ test("two phases land one after the other, each is done only once its work is on
 
   land(one); land(two);
   writeFileSync(join(one, "left.txt"), "left");
-  expect((await check(first, "1", [product])).checks.map(row => [row.name, row.passed, row.facts])).toContainEqual(["Everything committed", false, ["1 file changed, not committed"]]);
+  expect((await check(first, "1", [product])).checks.map(row => [row.name, row.passed, row.facts])).toContainEqual(["Everything committed", false, ["1 new file (left.txt), not committed"]]);
   rmSync(join(one, "left.txt"));
   const done = await check(second, "2", [product]);
   expect(done.passed).toBe(true);
@@ -153,8 +154,13 @@ test("a phase in several repositories has a worktree of each, and one it didn't 
   writeFileSync(join(workspaceFolder, "returns-api", "draft.txt"), "draft\n");
   const dirty = await check(facts, "2", [product, returns]);
   expect(dirty.passed).toBe(false);
-  expect(dirty.checks[1]).toMatchObject({ name: "Everything committed", passed: false, facts: ["returns-api: 1 file changed, not committed"] });
+  expect(dirty.checks[1]).toMatchObject({ name: "Everything committed", passed: false, facts: ["returns-api: 1 new file (draft.txt), not committed"] });
   rmSync(join(workspaceFolder, "returns-api", "draft.txt"));
+  // So does a file in the PRD's own worktree of it, for a phase closed outside the run.
+  writeFileSync(join(returns.worktreePath, "draft.txt"), "draft\n");
+  const tip = run(product.worktreePath, "ls-remote", "origin", `refs/heads/${FEATURE}`).split("\t")[0]!;
+  expect(await proveClosedOutside(context, { phaseId: "2", prd: product, repositories: [product, returns], directory: "docs", commit: { revision: tip, origin: tip } })).toEqual({ ok: false, facts: ["returns-api: 1 new file (draft.txt), not committed"] });
+  rmSync(join(returns.worktreePath, "draft.txt"));
   commit(join(workspaceFolder, "returns-api"), "api.txt");
   expect((await check(facts, "2", [product, returns])).checks[2]!.facts).toEqual([expect.stringMatching(/^returns-api: [0-9a-f]{7} hasn't merged back: feature\/gift-cards isn't on origin yet$/)]);
   // A repository added mid-phase gets the phase's own worktree, on its own branch.

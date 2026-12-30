@@ -625,6 +625,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     } catch { return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500); }
   };
 
+  /**
+   * Whether no other instruction owns control, once one being accepted just now has let go of it: a base
+   * branch chosen right after an answer is saved, not refused (Kiln Start the Build Repositories AC-LIST-02, AC-HOLD-02).
+   */
+  const controlFree = async () => !engine.commands.heldBack && await engine.idleWithin(() => engine.commands.busy);
+
   /** What a settings change answers: the settings, and the Settings tab as it now stands. */
   const settingsAnswer = () => { const { settings, settingsRows } = snapshot(); return { settings, settingsRows }; };
 
@@ -636,7 +642,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (body.start !== undefined) {
       const start = body.start as Record<string, unknown> | null;
       if (!start || typeof start !== "object" || !["new", "existing"].includes(start.from as string) || typeof start.bringUpToDate !== "boolean" || Object.keys(start).some(key => !["from", "bringUpToDate"].includes(key))) return refuse(c, 400, "start must be { from: \"new\" | \"existing\", bringUpToDate: boolean }.");
-      if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
+      if (!await controlFree()) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
       const { start: _start, ...rest } = body;
       void _start;
       const result = await engine.changeStart({ from: start.from as "new" | "existing", bringUpToDate: start.bringUpToDate as boolean });
@@ -654,9 +660,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     // During a run they change through the settings control, as keep-awake does; before Start they are a draft field.
     if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview", "steps", "phasesRun"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && !change.steps && !change.phasesRun && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.steps ?? {}), ...(change.phasesRun?.choice === undefined ? {} : { phases_run: change.phasesRun.choice }), ...(change.phasesRun?.atMost === undefined ? {} : { at_most: change.phasesRun.atMost }), ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
-    if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
+    if (change.bases || change.baseBranch !== undefined ? !await controlFree() : engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
-    return result.ok ? c.json(settingsAnswer()) : commandRefused(c, result);
+    if (result.ok) return c.json({ ...settingsAnswer(), ended: result.ended ?? [] });
+    const refused = commandRefused(c, result);
+    // With the tab as it is now, so a page that hasn't heard of the change asks with the current branches next time.
+    return refused.status === 409 ? c.json({ ...await refused.json() as object, settingsRows: snapshot().settingsRows }, 409) : refused;
   });
 
   /**
@@ -686,11 +695,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const unread = (refusal: Refusal) => ({ source: refusal.source, reason: refusal.reason, path: refusal.path, canRestore: refusal.canRestore, revision: refusal.revision });
   app.get("/api/cursor-presets", async c => {
     const group = c.req.query("model");
-    if (!group || group.length > 128) return refuse(c, 400, "Give a named Cursor model ID.");
+    if (!group || group.length > 128) return refuse(c, 400, "Give a named Grok Build model ID.");
     try {
       const entries = await engine.readers.cursor.cursorPresets(group);
       return c.json({ entries: entries.map(one => ({ value: one.value, name: one.displayName, efforts: [] })) });
-    } catch (error) { return refuse(c, 422, `Could not refresh Cursor presets. ${(error as Error).message}`); }
+    } catch (error) { return refuse(c, 422, `Could not refresh Grok Build presets. ${(error as Error).message}`); }
   });
   app.get("/api/model-defaults", (c) => {
     const asked = c.req.query("view");
@@ -901,7 +910,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/repository-location", async (c) => {
     const body = await jsonBody(c);
     if (typeof body?.repository !== "string" || body.repository.trim() === "" || typeof body.folder !== "string") return refuse(c, 400, "The body must be { \"repository\": \"<address path>\", \"folder\": \"<folder>\" }.");
-    // At a stop after Start it is the `locate-repository` action, with the page's status token and command id (AC-ASK-07).
+    // At a stop after Start, and at the final review, it is the `locate-repository` action, with the page's status token and command id (AC-ASK-07); the review's names no phase.
     if (engine.record.startedAt !== undefined) { const { repository, folder } = body as { repository: string; folder: string }; return onPhase(c, "locate-repository", () => locateAtStop(c, repository.trim(), folder)); }
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.locateRepository(body.repository.trim(), body.folder);
@@ -913,12 +922,14 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const status = c.req.header("X-Kiln-Status") ?? engine.controlView().token;
     const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
     try {
+      if (!engine.commands.has(id)) await controlFree();
       const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "locate-repository", inputs: { repository, folder }, ...namedPhase(c) }, "caller", true, "browser");
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message, ...heldIn(answer) }, exitFor(answer) === 4 ? 503 : 409); }
       await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, controlToken: engine.controlView().token };
-      if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "control_unavailable", reason: op.reason, ...extra }, op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
+      // An answer git couldn't check is settled, so giving the same one again is a new instruction and checks it again (Kiln Start the Build Repositories AC-HOLD-02).
+      if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "control_unavailable", reason: op.reason, ...extra, ...(op.state === "failed" && op.outcome === "check_unavailable" ? { retryWithNewCommand: true } : {}) }, op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
       if (op.outcome === "folder_not_accepted") return c.json({ ok: false, code: "folder_not_accepted", reason: op.reason, ...extra }, 422);
       return c.json({ repository, folder: op.located?.folder ?? folder, outcome: op.outcome, ...extra });
     } catch (error) {
@@ -930,7 +941,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/repository-location/change", async (c) => {
     const body = await jsonBody(c);
     if (typeof body?.repository !== "string" || body.repository.trim() === "") return refuse(c, 400, "The body must be { \"repository\": \"<address path>\" }.");
-    if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
+    if (!await controlFree()) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeRepositoryLocation(body.repository.trim());
     return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
   });
@@ -1390,6 +1401,11 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
     if (change.earlyMerges !== true || !Array.isArray(body.earlyMergeTargets) || !body.earlyMergeTargets.length) return "earlyMergeTargets goes with earlyMerges on, and names each repository and base branch.";
     try { change.earlyMergeTargets = body.earlyMergeTargets.map(target => normalizeMergeTarget(target)); } catch (error) { return (error as Error).message; }
   }
+  if (change.autoMerge === true || body.autoMergeTargets !== undefined) {
+    // The same for Merge automatically, which needs them: with none named, Kiln couldn't tell which branches the person saw (Kiln Start the Build Repositories AC-MERGE-02).
+    if (change.autoMerge !== true || !Array.isArray(body.autoMergeTargets)) return "autoMergeTargets goes with autoMerge on, and names each repository and base branch the question named.";
+    try { change.autoMergeTargets = body.autoMergeTargets.map(target => normalizeMergeTarget(target)); } catch (error) { return (error as Error).message; }
+  }
   if (body.bases !== undefined) {
     // The other repositories' bases, by name; the PRD's repository's is baseBranch (multi-repo technical design, "HTTP API").
     const bases = body.bases;
@@ -1401,7 +1417,7 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "earlyMergeTargets", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "earlyMergeTargets", "autoMerge", "autoMergeTargets", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }
@@ -1421,7 +1437,7 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
     // A stage takes a Cursor configuration as a phase does (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-03).
     if (isRecord(body.choice) && body.choice.agentId === "cursor") {
       const cursor = cursorChoice(body.choice);
-      return cursor ? { stage: target.stage, remember, choice: cursor } : "A Cursor choice takes model and parameters.";
+      return cursor ? { stage: target.stage, remember, choice: cursor } : "A Grok Build choice takes model and parameters.";
     }
     const choice = modelChoiceOf(body.choice, "model");
     return typeof choice === "string" ? choice : { stage: target.stage, remember, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
@@ -1432,7 +1448,7 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
   if (body.choice === "default") return { target: parsedTarget, choice: "default" };
   if (isRecord(body.choice) && body.choice.agentId === "cursor") {
     const choice = cursorChoice(body.choice);
-    return choice ? { target: parsedTarget, choice } : "A Cursor choice takes model and parameters.";
+    return choice ? { target: parsedTarget, choice } : "A Grok Build choice takes model and parameters.";
   }
   const choice = modelChoiceOf(body.choice, "model");
   return typeof choice === "string" ? choice : { target: parsedTarget, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
@@ -1440,7 +1456,7 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
 
 /** The exact choice a launch takes, as `POST /api/model` takes one; a string is why it was refused. */
 function launchChoiceOf(raw: unknown): ModelChoice | string {
-  if (isRecord(raw) && raw.agentId === "cursor") return cursorChoice(raw) ?? "A Cursor choice takes model and parameters.";
+  if (isRecord(raw) && raw.agentId === "cursor") return cursorChoice(raw) ?? "A Grok Build choice takes model and parameters.";
   const choice = modelChoiceOf(raw, "model");
   return typeof choice === "string" ? choice : { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) };
 }
@@ -1487,7 +1503,7 @@ function settingsRequest(body: Record<string, unknown>): { save: { target: SaveT
     // A Cursor configuration is taken whole, as a save's choices are (AC-CHOICE-03).
     if (isRecord(raw) && raw.agentId === "cursor") {
       const cursor = cursorChoice(raw);
-      return cursor ? { remember: { skill: remember.skill, choice: cursor } } : "A Cursor choice takes model and parameters.";
+      return cursor ? { remember: { skill: remember.skill, choice: cursor } } : "A Grok Build choice takes model and parameters.";
     }
     const family = !!raw && typeof raw === "object" && "family" in raw;
     const choice = modelChoiceOf(raw, family ? "family" : "model");
@@ -1514,7 +1530,7 @@ function settingsChangeOf(value: unknown): SettingsChange | string {
   const change: SettingsChange = {};
   if (value.restore !== undefined) { if (value.restore !== true) return "restore is true."; change.restore = true; }
   if (value.mode !== undefined) { if (value.mode !== "recommended" && value.mode !== "one_model") return "mode is recommended or one_model."; change.mode = value.mode; }
-  const family = (given: unknown): FamilyChoice | string => { if (isRecord(given) && given.agentId === "cursor") return cursorChoice(given) ?? "A Cursor choice takes model and parameters."; const choice = modelChoiceOf(given, "family"); return typeof choice === "string" ? choice : { agentId: choice.agentId, family: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) }; };
+  const family = (given: unknown): FamilyChoice | string => { if (isRecord(given) && given.agentId === "cursor") return cursorChoice(given) ?? "A Grok Build choice takes model and parameters."; const choice = modelChoiceOf(given, "family"); return typeof choice === "string" ? choice : { agentId: choice.agentId, family: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) }; };
   if (value.oneModel !== undefined) { const choice = family(value.oneModel); if (typeof choice === "string") return choice; change.oneModel = choice; }
   if (value.rows !== undefined) {
     if (!isRecord(value.rows) || !Object.keys(value.rows).length) return "rows names at least one row.";

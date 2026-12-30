@@ -99,7 +99,7 @@ it("writes an instruction only into the empty prompt editor", () => {
   expect(cursorEditorText(["  │ ❯ " + "x".repeat(40), "  │ more │", "  ╰" + "─".repeat(20) + " Composer 2.5 · auto-review ─╯"].join("\n"))).toContain("more");
 });
 
-it("recognises the Cursor CLI holding a conversation open from its full command line", () => {
+it("recognises the Grok Build holding a conversation open from its full command line", () => {
   const chat = "0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b";
   const native = `/home/person/.local/bin/agent --trust --sandbox disabled --always-approve --plugin-dir /tmp/kiln-cr-x/plugin --model composer-2.5[fast=false] --resume ${chat} -- Continue.`;
   expect(cursorOwns(native, chat)).toBe(true);
@@ -119,7 +119,7 @@ it("recognises the Cursor CLI holding a conversation open from its full command 
   expect(cursorOwns(`grep -- --resume ${chat}`, chat)).toBe(false);
 });
 
-it("reads past a row Cursor wrote itself to wake the conversation, and still refuses a typed stranger", () => {
+it("reads past a row Grok Build wrote itself to wake the conversation, and still refuses a typed stranger", () => {
   const prompt = "Build the phase.";
   const wake = { role: "user", message: { content: [{ type: "text", text: "<user_query>Perform any necessary follow-up actions in response to the subagent completion above.</user_query>" }] } };
   const path = transcript([user(prompt), said("started the check"), wake, said("the check passed")]);
@@ -162,7 +162,7 @@ it("closes the gate of an attempt whose controller died, leaving unaccounted wor
 });
 
 it("holds hand-back when it cannot read the process list, as ownership it could not establish", async () => {
-  await expect(requireNoCursorTerminal("0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b", join(tmpdir(), "kiln-no-such-folder"))).rejects.toMatchObject({ code: "ownership_unknown", message: "Cannot check whether another terminal owns this Cursor conversation." });
+  await expect(requireNoCursorTerminal("0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b", join(tmpdir(), "kiln-no-such-folder"))).rejects.toMatchObject({ code: "ownership_unknown", message: "Cannot check whether another terminal owns this Grok Build conversation." });
   await expect(requireNoCursorTerminal("0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b", tmpdir())).resolves.toBeUndefined();
 });
 

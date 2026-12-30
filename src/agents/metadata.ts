@@ -59,7 +59,7 @@ export interface AgentAccount extends Omit<AccountView, "limits"> {
   project?: string;
   location?: string;
   aiCredits?: "on" | "off" | "unknown";
-  limits: { /** A reset day with no time, shown only; no reader gives one now that Cursor gives a reset time in `resetsAt`. */ resetsOn?: string; scope?: LimitScope; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
+  limits: { /** A reset day with no time, shown only; no reader gives one now that Grok Build gives a reset time in `resetsAt`. */ resetsOn?: string; scope?: LimitScope; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
 }
 /**
  * The latest attempt at an agent's account reading (Kiln Accounts and Usage, "Account Readings"):
@@ -107,7 +107,7 @@ export function antigravityAccountOf(reading: AntigravityReading): AgentAccount 
     account.limits = reading.limits.map(limit => ({ id: limit.id, kind: limit.kind, label: limit.label, shortLabel: limit.label, scope: { by: "group" as const, name: limit.group, models: limit.models },
       ...(limit.percent === undefined ? {} : { percent: limit.percent }), ...(limit.resetsAt ? { resetsAt: limit.resetsAt } : {}), nearLimit: limit.percent !== undefined && limit.percent >= NEAR_LIMIT_PERCENT }));
     account.limitsObservedAt = reading.at;
-  } else if (!reading.signedOut && reading.accountKind !== "api_key" && reading.accountKind !== "cloud_project") account.limitsError = reading.usageProblem ?? reading.problem ?? "Kiln couldn't read Antigravity CLI's usage report.";
+  } else if (!reading.signedOut && reading.accountKind !== "api_key" && reading.accountKind !== "cloud_project") account.limitsError = reading.usageProblem ?? reading.problem ?? "Kiln couldn't read Antigravity's usage report.";
   return account;
 }
 
@@ -226,14 +226,15 @@ export class AgentInfo {
     await pending;
     return this.state.models?.filter(item => item.cursor?.model === group) ?? [];
   }
-  private contexts: string[];
+  /** The folders skills are read in, asked for at each read, since a worktree can be made or removed between two. */
+  private contexts: () => string[];
   private readonly abort = new AbortController();
   private offClaude;
   private lastClaudeAccount: AccountView | undefined;
   /** The Claude Code reading last noted as an attempt. */
   private notedClaude: AccountView | undefined;
   constructor(private options: { agentId: AgentId; cursorChoices?: import("../models/cursor-choice.js").CursorChoice[]; savedCursorChoices?: () => import("../models/cursor-choice.js").CursorChoice[]; generation?: number; claude?: ClaudeInfoSource; executable: { claude: string; codex?: string; cursor?: string; antigravity?: string }; cwd: string; claudeCwd: string; env: NodeJS.ProcessEnv }) {
-    this.contexts = [options.cwd];
+    this.contexts = () => [options.cwd];
     this.state = { agentId: options.agentId, generation: options.generation ?? 0, pending: true, blockers: [] };
     this.ownClaude = !options.claude;
     this.claude = options.claude ?? new ClaudeInfo({ claude: options.executable.claude, cwd: options.claudeCwd, env: options.env });
@@ -253,18 +254,24 @@ export class AgentInfo {
     if (this.state.agentId !== "claude_code") return this.refresh();
     // The optional build-preflight skill is read too: a planned Preflight row on a finished run's Continue offer needs it.
     const state = this.state;
-    const [, skills] = await Promise.all([this.refreshClaudeModels(), Promise.all(this.contexts.map(cwd => readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal })))]);
+    const [, skills] = await Promise.all([this.refreshClaudeModels(), Promise.all([...new Set(this.contexts())].map(cwd => readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal })))]);
     if (state !== this.state || this.abort.signal.aborted) return;
     state.auditSkills = auditSkills(skills.map(result => result.ok ? result.skills : []));
     state.entrySkill = entrySkill(skills.map(result => result.ok ? result.skills : undefined));
     state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(result => result.ok && listsOneSkill(result.skills, "build-preflight")) };
     this.changed();
   }
-  refresh(directories = this.contexts): Promise<void> {
-    const cwds = [...new Set(directories)];
+  /** Reads everything again; `directories` are the folders this read and later ones check skills in, else the last given. */
+  refresh(directories?: () => string[]): Promise<void> {
+    // Once closed nothing is read again, a refresh queued behind the last read included.
+    if (this.abort.signal.aborted) return Promise.resolve();
+    const contexts = directories ?? this.contexts;
+    const cwds = [...new Set(contexts())];
     const contextKey = JSON.stringify(cwds);
-    if (this.reading) return this.readingContexts === contextKey ? this.reading : this.reading.then(() => this.refresh(cwds));
-    this.contexts = cwds;
+    if (this.reading && this.readingContexts !== contextKey) return this.reading.then(() => this.refresh(directories));
+    // A read that joins one of the same folders still sets where later ones look: these can name other folders by then.
+    this.contexts = contexts;
+    if (this.reading) return this.reading;
     this.readingContexts = contextKey;
     const state = this.state;
     const previous = state.account;
@@ -290,8 +297,8 @@ export class AgentInfo {
           state.unanswered = undefined;
           state.modelListError = undefined;
           const installed = cursorSkills(cwds, this.options.env);
-          state.blockers = METHOD_SKILLS.filter(name => installed.get(name)?.size !== 1).map(name => `Enable exactly one installed ${name} skill for Cursor in the assigned workspace.`);
-          if (process.platform !== "darwin" || !findExecutable("tmux", this.options.env)) state.blockers.push("Cursor execution requires the qualified macOS native terminal and tmux.");
+          state.blockers = METHOD_SKILLS.filter(name => installed.get(name)?.size !== 1).map(name => `Enable exactly one installed ${name} skill for Grok Build in the assigned workspace.`);
+          if (process.platform !== "darwin" || !findExecutable("tmux", this.options.env)) state.blockers.push("Grok Build execution requires the qualified macOS native terminal and tmux.");
           state.optionalSkills = { buildPreflight: installed.get("build-preflight")?.size === 1 };
           state.entrySkill = installed.get(METHOD_ENTRY_SKILL)?.size === 1;
           state.auditSkills = { delivery_audit: installed.get("delivery-audit")?.size === 1, test_audit: installed.get("test-audit")?.size === 1 };
@@ -299,7 +306,7 @@ export class AgentInfo {
           if (state !== this.state || this.abort.signal.aborted) return;
           state.unanswered = error instanceof MetadataUnanswered ? error.message : undefined;
           state.models = state.unanswered ? previousModels : undefined;
-          state.modelListError = error instanceof Error ? error.message : "Cursor's model catalog couldn't be read. Press Refresh in the Accounts card.";
+          state.modelListError = error instanceof Error ? error.message : "Grok Build's model catalog couldn't be read. Press Refresh in the Accounts card.";
           state.blockers = [state.modelListError];
         }
       } else if (state.agentId === "antigravity") {
@@ -368,13 +375,22 @@ export class AgentInfo {
   }
   /** Antigravity CLI's latest reading as read, for the billing check, which needs facts the account doesn't keep (its tier). */
   private antigravityReading: AntigravityReading | undefined;
+  /** Why Antigravity's terminal sandbox can't run here, so a session runs in always-approve mode; undefined where it can (Kiln Antigravity CLI AC-RUN-02). */
+  sandboxProblem: string | undefined;
+  /**
+   * Takes what a reading says of the terminal sandbox, a launch's own reading included, so a session
+   * and the account's tag go by the latest. One that never saw the settings says nothing: the last that did stands.
+   */
+  noteSandbox(reading: AntigravityReading): void {
+    if (reading.config) this.sandboxProblem = reading.sandboxProblem;
+  }
   /**
    * Antigravity CLI's account reading for a billing check that isn't a launch's: it joins a read in
    * flight, as a Refresh starts, and takes one only when none has been taken, so every billing
    * target reads the one reading the Accounts card shows.
    */
   async readAntigravityAccount(): Promise<AntigravityReading | undefined> {
-    if (this.state.agentId !== "antigravity") throw new Error("Only Antigravity CLI's reader takes an Antigravity account reading.");
+    if (this.state.agentId !== "antigravity") throw new Error("Only Antigravity's reader takes an Antigravity account reading.");
     // A read tells its listeners it is pending before it can be joined: a billing check one of them starts lets it get under way first, never starting a second.
     if (this.state.pending && !this.reading) await Promise.resolve();
     if (this.reading || !this.antigravityReading) await this.refresh();
@@ -392,10 +408,11 @@ export class AgentInfo {
     const reading = withEarlierPlan(await readAntigravity(executable, this.options.cwd, env, this.abort.signal), state.account, this.accountAttempt?.lastGood?.account);
     if (state !== this.state || this.abort.signal.aborted) return;
     this.antigravityReading = reading;
+    this.noteSandbox(reading);
     state.account = reading.installed ? antigravityAccountOf(reading) : undefined;
     state.unanswered = reading.failed && !reading.signedOut ? reading.problem : undefined;
     state.models = reading.models ?? (state.unanswered ? state.models : undefined);
-    state.modelListError = reading.models ? undefined : reading.signedOut ? ANTIGRAVITY_NOT_SIGNED_IN : reading.problem ?? "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card.";
+    state.modelListError = reading.models ? undefined : reading.signedOut ? ANTIGRAVITY_NOT_SIGNED_IN : reading.problem ?? "Install Antigravity on PATH, sign in with agy login, then press Refresh in the Accounts card.";
     state.blockers = reading.models ? [] : [state.modelListError!];
     if (state.unanswered) return;
     if (!reading.models) { state.auditSkills = { delivery_audit: false, test_audit: false }; state.optionalSkills = { buildPreflight: false }; state.entrySkill = undefined; return; }
@@ -406,7 +423,7 @@ export class AgentInfo {
     if (state !== this.state || this.abort.signal.aborted) return;
     const names = lists.map(one => one.skills?.map(skill => skill.name));
     for (const { cwd, skills } of lists) {
-      if (!skills) { state.blockers.push(`Kiln couldn't read the skills Antigravity CLI loads in ${cwd}. Press Refresh in the Accounts card.`); continue; }
+      if (!skills) { state.blockers.push(`Kiln couldn't read the skills Antigravity loads in ${cwd}. Press Refresh in the Accounts card.`); continue; }
       for (const required of METHOD_SKILLS) if (!listsOneSkill(skills.map(skill => skill.name), required)) state.blockers.push(missingSkillProblem(required, cwd));
     }
     if (state.blockers.length && state.blockers.every(reason => reason === SETTINGS_UNREAD || reason.startsWith("Kiln couldn't read the skills"))) {
@@ -436,7 +453,7 @@ export class AgentInfo {
     const [auth, , skills, versionBlocker] = await Promise.all([
       readAuthStatus({ claude: this.options.executable.claude, cwd, env, signal }).then(auth => { authObservedAt = new Date().toISOString(); return auth; }),
       this.claude.refreshModels?.(),
-      Promise.all([...new Set([cwd, ...this.contexts])].map(async directory => ({ directory, result: await readLaunchCatalogue({ claude: this.options.executable.claude, cwd: directory, env, signal }) }))),
+      Promise.all([...new Set([cwd, ...this.contexts()])].map(async directory => ({ directory, result: await readLaunchCatalogue({ claude: this.options.executable.claude, cwd: directory, env, signal }) }))),
       claudeVersionBlocker(this.options.executable.claude, cwd, env, signal),
     ]);
     // A switch to another agent before or during this read leaves that agent's catalogue and account alone.
@@ -540,7 +557,7 @@ export class AgentInfo {
    * usage read and every Cursor target reads its pool from it.
    */
   readCursorAccount(): Promise<CursorAccountReading> {
-    if (this.state.agentId !== "cursor") throw new Error("Only Cursor CLI's reader takes a Cursor account reading.");
+    if (this.state.agentId !== "cursor") throw new Error("Only Grok Build's reader takes a Grok Build account reading.");
     if (this.cursorAccountRead) return this.cursorAccountRead;
     const read = readCursorAccount(this.options.executable.cursor ?? "agent", this.options.cwd, this.options.env, this.abort.signal)
       .then(reading => { this.landCursorReading(reading); return reading; })

@@ -154,7 +154,7 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
 }
 
 /** One choice an editor offers: a model (a row's Change) or a family (Model defaults). */
-export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined; /** Antigravity CLI: the pair of limits it is listed under; null under no heading (AC-CHOOSE-02). */ group?: AntigravityPlace | undefined }
+export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined; /** Antigravity: the pair of limits it is listed under; null under no heading (AC-CHOOSE-02). */ group?: AntigravityPlace | undefined }
 type AntigravityPlace = import("../../../src/agents/antigravity-models.js").AntigravityPlace;
 /** A choice as an editor's buttons give it: a model or a family by its value, empty while a provider's model is still to be picked. */
 export interface PickedModel { agentId: string; value: string; effort?: string }

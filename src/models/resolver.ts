@@ -89,7 +89,7 @@ export function cursorOnlyInstallation(lists: Partial<Record<AgentId, ModelList>
 
 /** A family's name as a person reads it: Claude Code's alias capitalised, Codex's after "GPT". */
 export function familyName(choice: FamilyChoice): string {
-  if (choice.agentId === "cursor") return choice.model ? cursorKey(choice) : "Choose a named Cursor model";
+  if (choice.agentId === "cursor") return choice.model ? cursorKey(choice) : "Choose a named Grok Build model";
   if (choice.agentId === "antigravity") return antigravityFamilyName(choice.family);
   const word = choice.family.charAt(0).toUpperCase() + choice.family.slice(1);
   return choice.agentId === "codex" ? `GPT ${word}` : word;
@@ -121,9 +121,9 @@ function compareVersions(a: number[], b: number[]): number {
 export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { entry?: ModelEntry; problem?: string } {
   const name = familyName(choice);
   if (choice.agentId === "cursor") {
-    if (!choice.model) return { problem: "Choose a named Cursor model to finish setup." };
+    if (!choice.model) return { problem: "Choose a named Grok Build model to finish setup." };
     const entry = namedCursorModel(choice.model) ? models.find(one => one.cursor && cursorKey(one.cursor) === name) : undefined;
-    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. Press Refresh in the Accounts card or choose a replacement.` };
+    return entry ? { entry } : { problem: `Grok Build no longer offers ${name} on this account. Press Refresh in the Accounts card or choose a replacement.` };
   }
   if (choice.agentId === "claude_code") {
     const entry = models.find(one => one.value === choice.family);
@@ -133,9 +133,9 @@ export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { en
   if (choice.agentId === "antigravity") {
     if (isOrchestrator(choice.family)) return { problem: ORCHESTRATOR_REFUSED };
     // The start choice of a computer with only Antigravity CLI names no model while the account lists none (AC-CHOOSE-06).
-    if (!choice.family) return { problem: "Antigravity CLI lists no models on this account. Press Refresh in the Accounts card." };
+    if (!choice.family) return { problem: "Antigravity lists no models on this account. Press Refresh in the Accounts card." };
     const entry = models.find(one => one.value === choice.family.toLowerCase());
-    return entry ? { entry } : { problem: `Antigravity CLI doesn't offer ${name} on this account.` };
+    return entry ? { entry } : { problem: `Antigravity doesn't offer ${name} on this account.` };
   }
   const family = choice.family.toLowerCase();
   const candidates = models.flatMap(entry => { const parsed = codexFamilyOf(entry.value); return parsed?.family === family ? [{ entry, version: parsed.version }] : []; });

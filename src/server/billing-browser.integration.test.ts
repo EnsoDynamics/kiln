@@ -23,7 +23,7 @@ async function open(width = 1280) {
 const panel = `([...document.querySelectorAll('[data-accounts] [data-account^="claude_code:"]')].find(e => e.querySelector('[data-separate-charges]')) ?? document.querySelector('[data-accounts] [data-account^="claude_code:"]'))`;
 // The warning, its terms and its acceptance are in the entry of the account that pays (AC-PAY-01).
 const review = panel;
-// The entry's billing line, under its limits.
+// The entry's plan and billing summary, above its limits.
 const billingLine = `[...${panel}.querySelectorAll('.bill')].at(-1).querySelector('span').textContent`;
 // Details are closed until pressed (AC-ACCT-05); opening them again is harmless after a redraw closed them.
 const details = `${panel}.querySelector('[data-details]')`;
@@ -57,7 +57,7 @@ describe("Claude billing browser controls", () => {
     await h.engine.refreshAgents(); await h.engine.refreshBilling(); const page = await open();
     await page.waitFor(`${review}.innerText.includes('cannot identify')`);
     // The billing line names the payer and how it bills; Details name the source that set the route.
-    expect(await page.evaluate(billingLine)).toBe(example.line);
+    expect(await page.evaluate(billingLine)).toBe(`API payer identity unavailable · ${example.line}`);
     expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
     await openDetails(page); expect(await page.evaluate(fact("Source"))).toContain(example.source);
     const text = await page.evaluate<string>(`${panel}.innerText`);
@@ -76,7 +76,7 @@ describe("Claude billing browser controls", () => {
     report(true); await h.engine.refreshAgents(); await h.engine.refreshBilling(); const page = await open(360);
     // Enabled usage credits are a fact on the billing line and in Details, never an approval warning (AC-ACCT-05).
     await page.waitFor(`${billingLine}.includes('Usage credits apply')`);
-    expect(await page.evaluate(billingLine)).toBe("Claude subscription. Usage credits apply past the plan allowance.");
+    expect(await page.evaluate(billingLine)).toBe("alex@acme-shop.dev · Max plan · Claude subscription. Usage credits apply past the plan allowance.");
     await openDetails(page);
     expect(await page.evaluate(`${details}.querySelector('a[href="https://claude.ai/settings/usage"]') !== null`)).toBe(true);
     expect(await page.evaluate(fact("Usage credits"))).toBe("On. Your account's spending limits apply.");
@@ -88,7 +88,7 @@ describe("Claude billing browser controls", () => {
     for (const enabled of [false, undefined]) {
       report(enabled); await h.engine.refreshAgents(); await h.engine.refreshBilling();
       await page.waitFor(`!${billingLine}.includes('Usage credits apply')`);
-      expect(await page.evaluate(billingLine)).toBe(enabled === false ? "Claude subscription. Usage credits are off." : "Claude subscription.");
+      expect(await page.evaluate(billingLine)).toBe(enabled === false ? "alex@acme-shop.dev · Max plan · Usage credits off" : "alex@acme-shop.dev · Max plan");
       expect(h.engine.billing.view.canLaunch).toBe(true);
       expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
     }
@@ -150,7 +150,7 @@ describe("Claude billing browser controls", () => {
     const page = await open(1280);
     await page.waitFor(`${billingLine}.includes('Claude subscription')`);
     expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toMatch(/^alex@acme-shop\.dev( · |$)/);
-    expect(await page.evaluate(billingLine)).toBe("Claude subscription. Usage credits apply past the plan allowance.");
+    expect(await page.evaluate(billingLine)).toBe("alex@acme-shop.dev · Max plan · Claude subscription. Usage credits apply past the plan allowance.");
     // The existing usage is the same entry's limits now, so its meters sit beside the billing line.
     expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter]').length`)).toBeGreaterThan(0);
     expect(await page.evaluate(`${panel}.innerText.includes('Fable')`)).toBe(true);
@@ -205,7 +205,7 @@ describe("Claude billing browser controls", () => {
   it("keeps unavailable optional billing neutral and recheck separate from approval, with bounded API validation", async () => {
     h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "unrecognised"; await h.engine.refreshBilling(); const page = await open();
     await page.waitFor(`${billingLine}.includes('Claude Code settings')`);
-    expect(await page.evaluate(billingLine)).toBe("Claude Code settings. Billing follows your Claude Code settings.");
+    expect(await page.evaluate(billingLine)).toBe("alex@acme-shop.dev · Claude Code settings. Billing follows your Claude Code settings.");
     // Neutral: no hold names the account and there is no warning to accept.
     expect(await page.evaluate(`${panel}.querySelector('[data-separate-charges]')`)).toBeNull();
     expect(billingCards(h.engine).filter(card => card.agentId === "claude_code").every(card => !card.held)).toBe(true);
@@ -264,7 +264,7 @@ describe("Claude billing browser controls", () => {
     await page.waitFor(`${billingLine}.includes('Configured provider')`);
     await openDetails(page);
     expect(await page.evaluate(fact("Billing at the last launch"))).toMatch(new RegExp(`^${historicalTitle}\\b`));
-    expect(await page.evaluate(billingLine)).toBe("Configured provider. This provider may bill separately from your Claude subscription.");
+    expect(await page.evaluate(billingLine)).toBe("API payer identity unavailable · Configured provider. This provider may bill separately from your Claude subscription.");
     expect(await page.evaluate(`${review}.querySelectorAll("input:not(:disabled):not(:checked)").length`)).toBe(0);
     expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
     writeFileSync("/tmp/kiln-billing-running-1280.png", await page.screenshot());

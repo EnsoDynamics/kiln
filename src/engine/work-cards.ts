@@ -143,7 +143,6 @@ export interface PauseWords {
   held?: string;
 }
 
-const AGENT_LABELS: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI", antigravity: "Antigravity CLI" };
 const COUNT = ["No", "One", "Two", "Three"];
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 const areDone = (ids: readonly string[]) => `${phasesWord(ids)} ${ids.length > 1 ? "are" : "is"} done`;
@@ -198,7 +197,7 @@ function messageOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefi
   const never = item.kind === "preflight" ? "The preflight" : item.kind === "pull_request" ? "The pull request’s session" : item.kind === "plan_push" ? "The push of the plan" : undefined;
   if (never) return { available: false, reason: `${never} can’t be messaged or paused.` };
   // Interrupted work goes on in the same session, which then takes no message either, and nor will the one being got ready.
-  if (facts?.takesNoMessages && (item.state === "interrupted" || item.state === "running" && facts.stage === "preparing")) return { available: false, reason: facts.agentId === "codex" ? CODEX_TAKES_NONE : `${facts.agentId ? AGENT_LABELS[facts.agentId] : "Its session"} can’t be messaged here.` };
+  if (facts?.takesNoMessages && (item.state === "interrupted" || item.state === "running" && facts.stage === "preparing")) return { available: false, reason: facts.agentId === "codex" ? CODEX_TAKES_NONE : `${facts.agentId ? AGENT_NAMES[facts.agentId] : "Its session"} can’t be messaged here.` };
   const atRest = AT_REST[item.state];
   if (atRest) return { available: false, reason: atRest };
   if (facts?.agentId === "codex") return { available: false, reason: CODEX_TAKES_NONE };
@@ -226,7 +225,7 @@ function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined
   const row = rowOf(snapshot, item.key);
   const stage = stageRow(snapshot, item.key);
   const choice = current?.choice ?? (row?.model ?? stage?.model)?.choice;
-  const agent = facts?.agentId ? AGENT_LABELS[facts.agentId] : (stop ?? waiting ?? current)?.agent ?? choice?.agent;
+  const agent = facts?.agentId ? AGENT_NAMES[facts.agentId] : (stop ?? waiting ?? current)?.agent ?? choice?.agent;
   const model = current?.choice?.modelName ?? (current?.model || stop?.model || waiting?.model || choice?.modelName);
   const effort = current ? current.choice?.effort ?? current.effort : stop?.effort ?? waiting?.effort ?? choice?.effort;
   const tier = current?.tier ?? row?.tier;
@@ -555,7 +554,7 @@ function pauseOne(snapshot: Snapshot, one: WorkItem, name: string, facts: WorkFa
   if (none) return NO_SESSION[none](kind);
   if (facts?.agentId === "codex") return one.kind === "phase" ? CODEX(one.key, mergesBack) : `Codex can’t be paused part way, so it finishes the ${kind} first.`;
   if (live?.pauses === "at_end") return ENDS_FIRST(name);
-  if (!live || live.pauses === "never") return `Kiln can’t stop ${facts?.agentId ? AGENT_LABELS[facts.agentId] : "this session"} part way here, so it finishes the ${kind} first.`;
+  if (!live || live.pauses === "never") return `Kiln can’t stop ${facts?.agentId ? AGENT_NAMES[facts.agentId] : "this session"} part way here, so it finishes the ${kind} first.`;
   return `Stops after the command it is running, usually within seconds. The ${kind} stays open.`;
 }
 

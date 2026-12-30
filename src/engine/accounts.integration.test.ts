@@ -123,7 +123,7 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     expect(entry(h, "claude_code").limits.some(limit => limit.past)).toBe(false);
     expect(entry(h, "codex").headline).toMatchObject({ label: "5-hour", percent: 10 });
     // Cursor CLI isn't installed and the run doesn't need it: its entry says how to install it (AC-ACCT-01).
-    expect(entry(h, "cursor")).toMatchObject({ tag: "not_used", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: expect.stringContaining("Install the Cursor CLI") } });
+    expect(entry(h, "cursor")).toMatchObject({ tag: "not_used", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: expect.stringContaining("Install the Grok Build") } });
     expect(entry(h, "cursor")).not.toHaveProperty("problem");
   });
 
@@ -138,7 +138,7 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     writeRows(h, "everything", { agentId: "claude_code", family: "opus", effort: "medium" }, [{ agentId: "cursor", model: "composer-2.5", parameters: {} }, { agentId: "codex", family: "sol", effort: "high" }]);
     await applied(h);
     expect(order(h)).toEqual(["codex fallback 2", "claude_code first_choice", "cursor fallback 1", "antigravity not_used"]);
-    expect(entry(h, "cursor")).toMatchObject({ usage: "none", limits: [], problem: expect.stringContaining("Install the Cursor CLI") });
+    expect(entry(h, "cursor")).toMatchObject({ usage: "none", limits: [], problem: expect.stringContaining("Install the Grok Build") });
   });
 
   it("while One model for everything is in force, still lists every signed-in account, the one model's agent leading", async () => {

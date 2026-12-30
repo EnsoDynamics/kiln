@@ -151,7 +151,7 @@ try {
     // What the process list shows for that terminal: the CLI with the conversation, and its helpers.
     summary.processLines = execFileSync('/bin/ps', ['-ww', '-axo', 'command='], { encoding: 'utf8' }).split('\n').filter(line => line.includes(session.cursor.chatId) || /agent host-server|\.grok\/runtime/.test(line)).map(line => line.replaceAll(homedir(), '~').slice(0, 200));
   } finally { spawnSync('tmux', ['-L', other, 'kill-server']); }
-  assert.match(summary.terminalInUse, /^Exit Cursor, then press Resume\./);
+  assert.match(summary.terminalInUse, /^Exit Grok Build, then press Resume\./);
   await until('the competing terminal to exit', async () => { try { await requireNoCursorTerminal(session.cursor.chatId, workspace); return true; } catch { return false; } }, 30_000);
 
   log('6. hand-back: Resume on the saved model with a note');

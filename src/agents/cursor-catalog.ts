@@ -11,7 +11,7 @@ import { runHelper } from "../platform/helper-process.js";
 import { MetadataRpc, MetadataUnanswered } from "./codex-metadata-rpc.js";
 
 const methods = new Set(["initialize", "authenticate", "cursor/list_available_models"]);
-const refresh = "Cannot read the Cursor model catalog. Press Refresh in the Accounts card or update Cursor CLI.";
+const refresh = "Cannot read the Grok Build model catalog. Press Refresh in the Accounts card or update Grok Build.";
 interface Context { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }
 interface Option { id: string; currentValue: string; options: { value: string }[] }
 interface NativeModel { name: string; value: string; configOptions: Option[] }
@@ -19,7 +19,7 @@ interface NativeModel { name: string; value: string; configOptions: Option[] }
 async function inspect(executable: string, args: string[], context: Context) {
   const result = await runHelper(executable, [...args, "--format", "json"], { ...context, timeoutMs: 15_000 });
   if (result.exitCode !== 0) {
-    if (/sign[ -]?in|login|unauthenticated/i.test(result.stderr + result.stdout)) throw new Error("Cursor sign-in failed. Run agent login, then press Refresh in the Accounts card.");
+    if (/sign[ -]?in|login|unauthenticated/i.test(result.stderr + result.stdout)) throw new Error("Grok Build sign-in failed. Run agent login, then press Refresh in the Accounts card.");
     throw new MetadataUnanswered(refresh);
   }
   try { return JSON.parse(result.stdout); } catch { throw new MetadataUnanswered(refresh); }
@@ -28,11 +28,11 @@ async function inspect(executable: string, args: string[], context: Context) {
 async function identity(executable: string, context: Context) {
   const status = await inspect(executable, ["status"], context);
   if (typeof status?.isAuthenticated !== "boolean") throw new MetadataUnanswered(refresh);
-  if (!status.isAuthenticated || !status.userInfo?.userId) throw new Error("Sign in to Cursor with agent login, then press Refresh in the Accounts card.");
+  if (!status.isAuthenticated || !status.userInfo?.userId) throw new Error("Sign in to Grok Build with agent login, then press Refresh in the Accounts card.");
   const [about, team] = await Promise.all([inspect(executable, ["about"], context), inspect(executable, ["team", "list"], context)]);
   if (!about?.cliVersion || !Array.isArray(team?.teams)) throw new MetadataUnanswered(refresh);
   const active = team.teams.filter((entry: { isActive: boolean }) => entry.isActive);
-  if (active.length !== (team.teams.length ? 1 : 0)) throw new Error("Select the active Cursor team, then press Refresh in the Accounts card.");
+  if (active.length !== (team.teams.length ? 1 : 0)) throw new Error("Select the active Grok Build team, then press Refresh in the Accounts card.");
   return { user: String(status.userInfo.userId), version: String(about.cliVersion), team: active[0]?.id ?? null };
 }
 
@@ -124,7 +124,7 @@ interface CatalogRequest {
  */
 export async function readCursorCatalog(executable: string, context: Context, request: CatalogRequest = {}): Promise<ModelEntry[]> {
   const before = await identity(executable, context);
-  const rpc = new MetadataRpc(executable, context.cwd, context.env, context.signal, 30_000, ["acp"], "Cursor", methods);
+  const rpc = new MetadataRpc(executable, context.cwd, context.env, context.signal, 30_000, ["acp"], "cursor", methods);
   let models: NativeModel[];
   try {
     await rpc.call("initialize", { protocolVersion: 1, clientCapabilities: { _meta: { parameterizedModelPicker: true } }, clientInfo: { name: "kiln", version: "1" } });
@@ -133,7 +133,7 @@ export async function readCursorCatalog(executable: string, context: Context, re
     if (!Array.isArray(catalog?.models) || !catalog.models.every(wellFormed)) throw new MetadataUnanswered(refresh);
     models = catalog.models.filter(model => namedCursorModel(model.value));
   } finally { await rpc.close(); }
-  if (!sameAccount(before, await identity(executable, context))) throw new Error("Cursor account or team changed. Press Refresh in the Accounts card.");
+  if (!sameAccount(before, await identity(executable, context))) throw new Error("Grok Build account or team changed. Press Refresh in the Accounts card.");
   const entries = new Map<string, ModelEntry>();
   const windows = contextWindows(context.env, before.version);
   const add = (item: NativeModel, wanted: Record<string, string>) => {
@@ -148,6 +148,6 @@ export async function readCursorCatalog(executable: string, context: Context, re
   }
   request.publish?.([...entries.values()]);
   request.scope?.(JSON.stringify(before));
-  if (!entries.size) throw new Error("Cursor offers no verified named models on this account. Check team access, then press Refresh in the Accounts card.");
+  if (!entries.size) throw new Error("Grok Build offers no verified named models on this account. Check team access, then press Refresh in the Accounts card.");
   return [...entries.values()];
 }

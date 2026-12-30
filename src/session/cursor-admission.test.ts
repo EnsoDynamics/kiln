@@ -31,7 +31,7 @@ it("qualifies Composer 2.5 at standard speed only", () => {
     "claude-opus-4-8[thinking=true,context=300k,effort=high]", "claude-opus-4-8[context=1m,thinking=true,fast=false,effort=high]"]) expect(cursorParent(choice)).toBeUndefined();
 });
 
-it("confirms the configuration Cursor's session store records against the saved choice", () => {
+it("confirms the configuration Grok Build's session store records against the saved choice", () => {
   const home = mkdtempSync(join(tmpdir(), "cursor-asked-")); dirs.push(home);
   const store = join(home, "agent-host", "sessions", "chat"); mkdirSync(store, { recursive: true });
   expect(askedCursorModel(home, "chat")).toBeUndefined();
@@ -39,9 +39,9 @@ it("confirms the configuration Cursor's session store records against the saved 
   const selected = cursorParent(spec)!.selected;
   expect(record("composer-2.5[fast=false]")).toEqual({ text: "composer-2.5[fast=false]", model: "composer-2.5", settings: { fast: "false" } });
   expect(() => checkAskedCursorModel(selected, record("composer-2.5[fast=false]"))).not.toThrow();
-  expect(() => checkAskedCursorModel(selected, record("composer-2.5[fast=true]"))).toThrow("Cursor started composer-2.5 with fast=true in place of the saved fast=false.");
-  expect(() => checkAskedCursorModel(selected, record("composer-2"))).toThrow("Cursor started composer-2 in place of the saved composer-2.5.");
-  expect(() => checkAskedCursorModel(selected, record("composer-2.5"))).toThrow("Cursor did not confirm the saved fast setting for composer-2.5.");
+  expect(() => checkAskedCursorModel(selected, record("composer-2.5[fast=true]"))).toThrow("Grok Build started composer-2.5 with fast=true in place of the saved fast=false.");
+  expect(() => checkAskedCursorModel(selected, record("composer-2"))).toThrow("Grok Build started composer-2 in place of the saved composer-2.5.");
+  expect(() => checkAskedCursorModel(selected, record("composer-2.5"))).toThrow("Grok Build did not confirm the saved fast setting for composer-2.5.");
   // Effort is recorded as `effort`; a setting the choice doesn't name, such as the context window, is the model's own.
   const opus = { agentId: "cursor" as const, model: "claude-opus-5-5", parameters: { fast: false, reasoning_effort: "low" } };
   expect(() => checkAskedCursorModel(opus, record("claude-opus-5-5[context=300k,effort=low,fast=false]"))).not.toThrow();

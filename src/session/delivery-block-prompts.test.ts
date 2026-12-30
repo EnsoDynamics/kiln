@@ -39,6 +39,8 @@ describe("the block in the pull request prompts (AC-LEFT-01)", () => {
   it.each([["the pull request session", undefined], ["development finalization", JSON.stringify({ executionId: "e", grants: [] })]])("%s gets it with nothing listed, for every pull request, editing one already open", (_name, deliveryAuthority) => {
     const prompt = pullRequestSessionPrompt({ ...values, ...(deliveryAuthority ? { deliveryAuthority } : {}) });
     expect(prompt).toContain(`Open each pull request's description with the block below, word for word, before anything else you write there. Where a pull request is already open, edit its description (\`gh pr edit\`) so this block replaces any block an earlier session wrote, keeping the rest.\n\n${BLOCK}`);
+    // Each is told the base branch its repository's pull request opens into (Kiln Start the Build Repositories AC-SETUP-02).
+    expect(prompt).toContain("- `product` (`acme/product`), worktree `/w/product`, into `main`\n- `returns-api` (`acme/returns-api`), worktree `/w/returns-api`, into `develop`");
   });
   it.each([["the pull request session", undefined], ["development finalization", JSON.stringify({ executionId: "e", grants: [] })]])("every resume of %s carries the current block after its carry-on line", (_name, deliveryAuthority) => {
     for (const opening of [{ cause: "sleep" as const }, { endedOnItsOwn: true }, { usageLimit: "" }, {}]) {

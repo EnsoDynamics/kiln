@@ -125,6 +125,12 @@ describe("a row before and after its moment (AC-SETTINGS-01)", () => {
     expect(page).not.toContain("data-early-uncovered");
   });
 
+  it("says under Final pull request which base branch change put Kiln back to waiting (Kiln Start the Build Repositories AC-MERGE-02)", () => {
+    const after = (endedBy: { label?: string; branch: string }) => { const snapshot = rowsAt(documentsFoundSnapshot(), {}); snapshot.settingsRows.rows.find(row => row.key === "pull_request")!.endedBy = endedBy; return text(tabOf(draw(snapshot), "settings")); };
+    expect(after({ branch: "main" })).toContain("This PRD now merges into main, so Kiln is back to waiting for you. Choose Merge automatically again if it may merge there too.");
+    expect(after({ label: "loyalty-api", branch: "main" })).toContain("loyalty-api now merges into main, so Kiln is back to waiting for you.");
+  });
+
   it("has nothing to choose for the final stakeholder review, which always waits", () => {
     const row = settingRow(draw(rowsAt(documentsFoundSnapshot(), { requirements: AHEAD })), "final_review");
     expect(text(row)).toBe("Final stakeholder review Once the phases are planned, before anything is built Always waits for you");

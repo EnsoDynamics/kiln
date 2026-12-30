@@ -268,6 +268,17 @@ export function parseSignIn(log: string): { email?: string; authMethod?: string 
 }
 
 /**
+ * Why this computer can't run Antigravity's terminal sandbox, from the `/config` read's log, without the
+ * fix `agy` adds in brackets; undefined when the log doesn't say so (technical design, "Without the terminal sandbox").
+ *
+ *   parseSandboxProblem("W1227 … Terminal sandbox unavailable: AppArmor restricts unprivileged user namespaces (kernel… = 1; fix: …)")
+ *   // "AppArmor restricts unprivileged user namespaces"
+ */
+export function parseSandboxProblem(log: string): string | undefined {
+  return /Terminal sandbox unavailable:[ \t]*([^\r\n(]*[^\r\n(\s])/.exec(log)?.[1];
+}
+
+/**
  * How the account signed in, as far as the rules for how it pays tell sign-ins apart: with a Gemini
  * API key, through Google Cloud, or with a Google account.
  *
@@ -307,7 +318,7 @@ export function accountKindOf(facts: { authMethod?: string | undefined; email?: 
 
 
 /** The too-old check's sentence. */
-export const tooOldProblem = (version: string) => `Antigravity CLI ${version} is older than Kiln supports. Install Antigravity CLI ${ANTIGRAVITY_MINIMUM} or later.`;
+export const tooOldProblem = (version: string) => `Antigravity ${version} is older than Kiln supports. Install Antigravity ${ANTIGRAVITY_MINIMUM} or later.`;
 
 /** The skills Antigravity loads, from `/skills`'s JSON reply, by name with each one's path; undefined when the reply isn't the command's. */
 export function parseSkills(stdout: string): { name: string; path: string }[] | undefined {
@@ -318,10 +329,10 @@ export function parseSkills(stdout: string): { name: string; path: string }[] | 
 }
 
 /** The check that fails while `/config` can't be read: Kiln hasn't seen the Tool Permission setting, so it can't say a session would work with nobody there (AC-READY-02). */
-export const SETTINGS_UNREAD = "Kiln couldn't read Antigravity CLI's settings, so it can't check that its Tool Permission lets a session work with nobody there. Press Refresh in the Accounts card.";
+export const SETTINGS_UNREAD = "Kiln couldn't read Antigravity's settings, so it can't check that its Tool Permission lets a session work with nobody there. Press Refresh in the Accounts card.";
 
 /** The check that strict Tool Permission fails (technical design, "Not ready"). */
-export const STRICT_TOOL_PERMISSION = "Antigravity CLI's Tool Permission is strict, so it would ask before every action with nobody there to answer. Choose another Tool Permission in Antigravity's /config, then press Refresh in the Accounts card.";
+export const STRICT_TOOL_PERMISSION = "Antigravity's Tool Permission is strict, so it would ask before every action with nobody there to answer. Choose another Tool Permission in Antigravity's /config, then press Refresh in the Accounts card.";
 
 /** A required skill Antigravity doesn't load. */
-export const missingSkillProblem = (name: string, folder: string) => `Antigravity CLI can't find the Enso Method ${name} skill in ${folder}. Install it in ${ANTIGRAVITY_SKILL_FOLDERS}, then press Refresh in the Accounts card.`;
+export const missingSkillProblem = (name: string, folder: string) => `Antigravity can't find the Enso Method ${name} skill in ${folder}. Install it in ${ANTIGRAVITY_SKILL_FOLDERS}, then press Refresh in the Accounts card.`;

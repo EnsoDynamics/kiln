@@ -49,8 +49,8 @@ function topLevelHelp(): string {
   const names = (group: CommandGroup) => commandContracts.filter(c => c.group === group && c.side_effect !== "group").map(c => c.path.join(" "));
   const helpers = commandContracts.filter(c => c.group === "kiln-sessions" && c.side_effect !== "group").length;
   return [
-    "Kiln runs an Enso Method phase plan with Claude Code, Codex, Cursor CLI or",
-    "Antigravity CLI.",
+    "Kiln runs an Enso Method phase plan with Claude Code, Codex, Grok Build or",
+    "Antigravity.",
     "",
     "Start:        kiln run <PRD-path>",
     "Home screen:  kiln new, or kiln alone",

@@ -67,7 +67,7 @@ describe("there is no loop stop (AC-STOP-04)", () => {
     expect(words).toContain("Kiln no longer stops at a loop limit. Check again to go on.");
     // Beside the stop's own Check again, only how many phases to build at once, over the cards (Kiln Follow Your Run UI AC-PARALLEL-01), and the Accounts card's Refresh, its other account and Details, on every page of a run (Kiln Accounts and Usage
     // AC-ACCT-01, Kiln Follow Your Run UI AC-ACCOUNTS-02). The tabs under the cards hold the plan, the models and the settings.
-    expect(buttons(stop)).toEqual(["One phase at a time", "Check again", "Refresh", "Use another Claude account", "Details"]);
+    expect(buttons(stop)).toEqual(["One phase at a time", "Check again", "Refresh", "Details", "Use another Claude account"]);
   });
 
   it("offers no Allow, Accept, Reply, Mark complete or loop settings", () => {

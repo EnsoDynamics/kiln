@@ -136,7 +136,7 @@ describe("agent selection before work", () => {
     chrome = await launchChrome(); const page = await chrome.open(server.address, { timeZone: "America/New_York" });
     const entry = `document.querySelector('[data-accounts] [data-account^="codex:"]')`;
     const row = (label: string) => `${entry}.querySelector('[data-limit=${JSON.stringify(label)}]')`;
-    await page.waitFor(`${entry}?.querySelector('.aemail')?.textContent === 'fixture@example.test · pro'`);
+    await page.waitFor(`${entry}?.querySelector('.aemail')?.textContent === 'fixture@example.test · ChatGPT pro'`);
     const successfulAt = h.engine.readers.codex.state.account!.limitsObservedAt!;
     const identityAt = h.engine.readers.codex.state.account!.updatedAt;
     // Every usage row the reading holds is on the entry: the 7-day "codex · primary" under the card's name for it, Weekly.

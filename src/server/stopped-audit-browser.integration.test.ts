@@ -213,15 +213,15 @@ it("holds a choice made with Change on the page, asks whether it could launch, a
 it.each([
   { agent: "Codex", modelName: "GPT-6.1 Sol", preset: "gpt-6.1-sol", choice: { agentId: "codex", model: "gpt-6.1-sol", effort: "high" }, line: "Codex · GPT-6.1 Sol · high" },
   // Cursor CLI's choice is a preset, sent as its model and parameters.
-  { agent: "Cursor CLI", modelName: "Composer 2.5 · fast=false", preset: "composer-2.5[fast=false]", choice: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, line: "Composer 2.5 · fast=false" },
+  { agent: "Grok Build", modelName: "Composer 2.5 · fast=false", preset: "composer-2.5[fast=false]", choice: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, line: "Composer 2.5 · fast=false" },
 ])("offers every agent the Audits choice offers, and holds and sends a pick on $agent (AC-PAGE-04)", async ({ agent, modelName, preset, choice, line }) => {
   const sent: unknown[] = [];
   const snapshot = stoppedAuditSnapshot();
   const installed = { installed: true, pending: false, neededBy: { activities: [], fallbackOnly: false } };
   snapshot.agents = [...snapshot.agents,
     { agentId: "codex", agent: "Codex", ...installed, models: [{ value: "gpt-6.1-sol", displayName: "GPT-6.1 Sol", efforts: ["high", "low"], defaultEffort: "low" }] },
-    { agentId: "cursor", agent: "Cursor CLI", ...installed, models: [{ value: "composer-2.5[fast=false]", displayName: "Composer 2.5 · fast=false", efforts: [] }] },
-    { agentId: "antigravity", agent: "Antigravity CLI", ...installed, models: [{ value: "gemini-neon", displayName: "Gemini 4 Neon", efforts: ["high", "medium"], defaultEffort: "high" }] }];
+    { agentId: "cursor", agent: "Grok Build", ...installed, models: [{ value: "composer-2.5[fast=false]", displayName: "Composer 2.5 · fast=false", efforts: [] }] },
+    { agentId: "antigravity", agent: "Antigravity", ...installed, models: [{ value: "gemini-neon", displayName: "Gemini 4 Neon", efforts: ["high", "medium"], defaultEffort: "high" }] }];
   const { page, close } = await open(snapshot, { respond: async (_command, body) => {
     sent.push(JSON.parse(body));
     return { status: 200, body: { ok: true, available: true, choice: { ...choice, agent, modelName } } };

@@ -1,6 +1,6 @@
 Use the implement-from-requirements skill to implement `{{phaseDoc}}` of the `{{featureName}}` PRD (`{{prdFile}}`).
 
-Other phases of this PRD are being built beside this one, each in a workspace of its own. Work in this worktree, `{{worktreePath}}`, on branch `{{branch}}`. They are the parallel-session worktree and branch the Enso Method calls for, already made for this phase from the PRD's branch, `{{featureBranch}}`, so make no other worktree or branch and don't switch branches, whatever other instructions say. Bring no other branch into `{{branch}}` or `{{featureBranch}}` beyond landing your own work: bringing `{{featureBranch}}` current with the shared branch is done outside this phase. Stay inside this workspace, `{{workspaceFolder}}`, and the PRD's worktree, `{{prdWorktreePath}}`.
+Other phases of this PRD are being built beside this one, each in a workspace of its own. Work in this worktree, `{{worktreePath}}`, on branch `{{branch}}`. They are the parallel-session worktree and branch the Enso Method calls for, already made for this phase from the PRD's branch, `{{featureBranch}}`, base `{{baseBranch}}`, so make no other worktree or branch and don't switch branches, whatever other instructions say. Bring no other branch into `{{branch}}` or `{{featureBranch}}` beyond landing your own work: bringing `{{featureBranch}}` current with the shared branch is done outside this phase. Stay inside this workspace, `{{workspaceFolder}}`, and the PRD's worktree, `{{prdWorktreePath}}`.
 
 {{landing}}
 

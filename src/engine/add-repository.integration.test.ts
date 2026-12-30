@@ -175,9 +175,19 @@ describe("adding a repository after Start", () => {
     chmodSync(join(second, ".git", "hooks", "post-checkout"), 0o755);
     expect(await h.engine.addRepository("storefront")).toMatchObject({ ok: false });
     rmSync(join(second, ".git", "hooks", "post-checkout"));
+    expect(h.engine.record.repositories[1]).not.toHaveProperty("adoptedWorktree");
     git(h.sandbox, second, "worktree", "remove", "--force", join(workspace, "storefront"));
     expect(await h.engine.addRepository("storefront")).toMatchObject({ ok: true, added: true, baseBranch: "develop" });
     expect(git(h.sandbox, join(workspace, "storefront"), "branch", "--show-current").trim()).toBe(BRANCH);
+
+    // On an existing branch, a worktree git finished may hold work since, so it counts as adopted (Kiln Start the Build Repositories AC-SETUP-04).
+    const third = await stoppedWithNeighbourAgain(h, "labels");
+    writeFileSync(join(third, ".git", "hooks", "post-checkout"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(third, ".git", "hooks", "post-checkout"), 0o755);
+    expect(await h.engine.addRepository("labels")).toMatchObject({ ok: false });
+    h.engine.record.start = { from: "existing", bringUpToDate: false };
+    expect(await h.engine.addRepository("labels")).toMatchObject({ ok: true });
+    expect(h.engine.record.repositories.find(one => one.name === "labels")).toMatchObject({ adoptedWorktree: true });
   });
 
   it("answers a retry on Kiln's own branch that can't reach origin in the failed check's words, and changes nothing", async () => {

@@ -33,6 +33,8 @@ export interface PlanReadOptions {
   codex?: string;
   cursor?: string;
   antigravity?: string;
+  /** Antigravity CLI's terminal sandbox can't run here, so its session runs in always-approve mode. */
+  withoutSandbox?: boolean;
   /** A Cursor launch's reviewed billing, saved on its run, and the check before its prompt that it still holds. */
   billing?: BillingSummary;
   checkSpending?: () => void;
@@ -63,8 +65,8 @@ export interface PlanReadFailure {
  */
 export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadResult> {
   // A Cursor read launches only on its saved configuration, with its reviewed billing: never Cursor's default model.
-  if (options.agentId === "antigravity" && !options.choice.base) return { ok: false, reason: `Antigravity CLI's model list doesn't offer ${options.choice.modelName}.` };
-  if (options.agentId === "cursor" && (!options.choice.launchSpec || !options.billing)) return { ok: false, reason: "The Requirements stages choice on Cursor CLI has no saved configuration and reviewed billing to read the plan on." };
+  if (options.agentId === "antigravity" && !options.choice.base) return { ok: false, reason: `Antigravity's model list doesn't offer ${options.choice.modelName}.` };
+  if (options.agentId === "cursor" && (!options.choice.launchSpec || !options.billing)) return { ok: false, reason: "The Requirements stages choice on Grok Build has no saved configuration and reviewed billing to read the plan on." };
   const sessionId = randomUUID();
   const directory = join(options.root, PLAN_SESSIONS, sessionId, "work");
   ensurePrivateDirectory(directory);
@@ -93,7 +95,7 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
       run = record.runs.at(-1)!;
     } else if (options.agentId === "antigravity") {
       run = await runAntigravitySession({ executable: options.antigravity ?? "agy", stateDirectory: options.root, cwd: directory, additionalRoots: [], env: { ...options.env, ...ANTIGRAVITY_ENV }, session: record, cause: "launch", prompt,
-        model: options.choice.base!, ...(options.choice.effort ? { effort: options.choice.effort } : {}), followUpClosing: antigravityClosing("plan")!, ...(options.billing ? { billing: options.billing } : {}),
+        model: options.choice.base!, ...(options.withoutSandbox ? { withoutSandbox: true } : {}), ...(options.choice.effort ? { effort: options.choice.effort } : {}), followUpClosing: antigravityClosing("plan")!, ...(options.billing ? { billing: options.billing } : {}),
         checkSpending: () => options.checkSpending?.(), onSpawned: one => { control = one; }, stopping: () => timedOut || options.signal.aborted });
     } else run = options.agentId === "codex"
       ? await runCodexSession({ executable: options.codex ?? "codex", cwd: directory, writableRoots: [directory], repositories: [], planRead: true, env: options.env, signal: options.signal, record, stateDirectory: options.root, prompt, cause: "launch", onSpawned: one => { control = one; } })

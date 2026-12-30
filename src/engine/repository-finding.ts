@@ -75,6 +75,8 @@ export interface ResolveInput {
   names: { name: string; namedIn: string }[];
   /** Address paths whose remembered answer is being changed (AC-ASK-05): asked as if nothing were remembered. */
   changing?: string[];
+  /** An entry not set up whose checkout is gone is looked for as any other repository is (Kiln Start the Build Repositories AC-HOLD-03). */
+  lookAgain?: boolean;
   /** One line for the terminal: a forgotten answer, an unreadable candidate, a newer store file. */
   say?: (text: string) => void;
   /** What has been said in this `kiln run`, so a line is said once. */
@@ -85,6 +87,8 @@ export interface ResolveInput {
 const real = (path: string) => { try { return realpathSync.native(path); } catch { return resolve(path); } };
 const listed = (parent: string, name: string) => { try { return readdirSync(parent).includes(name); } catch { return false; } };
 const isLink = (path: string) => { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } };
+/** Whether an entry holds only what a setup that stopped left, in a checkout that isn't there any more. */
+export const lostCheckout = (entry: RepositoryEntry): boolean => entry.kind !== "prd" && entry.setupCompletedAt === undefined && !existsSync(join(expandHome(entry.mainCheckoutPath), ".git"));
 const samePath = (a: string, b: string) => (process.platform === "linux" ? real(a) === real(b) : real(a).toLowerCase() === real(b).toLowerCase());
 
 /**
@@ -96,6 +100,7 @@ const samePath = (a: string, b: string) => (process.platform === "linux" ? real(
  */
 export async function resolveNames(input: ResolveInput): Promise<Resolution> {
   const parent = repositoriesParent(input.prd.mainCheckoutPath);
+  const reachable = input.lookAgain ? input.entries.filter((entry) => !lostCheckout(entry)) : input.entries;
   const said = input.said ?? new Set<string>();
   const sayOnce = (text: string) => { if (said.has(text)) return; said.add(text); input.say?.(text); };
   const repositories: NamedRepository[] = [];
@@ -129,14 +134,14 @@ export async function resolveNames(input: ResolveInput): Promise<Resolution> {
     // or in the recorded checkout once the folder is gone. On macOS and Windows a path compared
     // without case would otherwise let `Admin` reach the entry recorded as `admin`.
     const spelled = existsSync(besideFolder) ? listed(parent, name) : true;
-    const besideEntry = isLink(besideFolder) || !spelled ? undefined : input.entries.find((entry) => basename(expandHome(entry.mainCheckoutPath)) === name && samePath(besideFolder, expandHome(entry.mainCheckoutPath)));
+    const besideEntry = isLink(besideFolder) || !spelled ? undefined : reachable.find((entry) => basename(expandHome(entry.mainCheckoutPath)) === name && samePath(besideFolder, expandHome(entry.mainCheckoutPath)));
     if (besideEntry) { reachEntry(besideEntry, index); continue; }
     // Step 3: today's four checks beside the PRD's repository.
     const lookup = await findRepository(input.git, parent, name, namedIn);
     if (!lookup.ok) { problem(lookup.problem, lookup.unavailable); continue; }
     if (sameAddressPath(lookup.repository.github, input.prd.github)) { reachPrd(); continue; }
     // Any recorded entry, its setup finished or not, so one repository never gets a second entry.
-    const recorded = input.entries.find((entry) => sameAddressPath(entry.github, lookup.repository.github));
+    const recorded = reachable.find((entry) => sameAddressPath(entry.github, lookup.repository.github));
     if (recorded) { reachEntry(recorded, index); continue; }
     const same = repositories.find((repository) => sameAddressPath(repository.addressPath, lookup.repository.github));
     if (same) { same.written.push(name); reachRepository(same); continue; }
@@ -148,7 +153,8 @@ export async function resolveNames(input: ResolveInput): Promise<Resolution> {
 
   let search: Promise<SearchResult> | undefined;
   const searched = () => (search ??= searchCheckouts({ git: input.git, prdMainCheckoutPath: input.prd.mainCheckoutPath, home: input.home ?? homeFolder(input.env) }).then((result) => {
-    for (const unreadable of result.unreadable) sayOnce(`Kiln couldn’t read ${displayPath(unreadable.folder)} while searching for checkouts (${unreadable.error}).`);
+    // One stopped before it ended names folders it only didn't get to.
+    if (!input.git.signal?.aborted) for (const unreadable of result.unreadable) sayOnce(`Kiln couldn’t read ${displayPath(unreadable.folder)} while searching for checkouts (${unreadable.error}).`);
     return result;
   }));
 
@@ -157,7 +163,7 @@ export async function resolveNames(input: ResolveInput): Promise<Resolution> {
     // Step 1: the PRD's repository.
     if (sameAddressPath(addressPath, input.prd.github)) { reachPrd(); continue; }
     // Step 2: an entry Kiln recorded, set up or not.
-    const entry = input.entries.find((one) => sameAddressPath(one.github, addressPath));
+    const entry = reachable.find((one) => sameAddressPath(one.github, addressPath));
     if (entry) { reachEntry(entry, index); continue; }
     // Step 4: a repository a folder name, or an earlier spelling, already reaches.
     const same = repositories.find((repository) => sameAddressPath(repository.addressPath, addressPath));

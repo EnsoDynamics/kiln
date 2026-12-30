@@ -4,7 +4,7 @@ import { phaseSessionPrompt, type PhasePromptValues } from "./prompts.js";
 
 const values: PhasePromptValues = {
   phaseDoc: "docs/prds/customer-returns/phase-1-return-intake.md", featureName: "Customer returns", prdFile: "docs/prds/customer-returns/customer-returns-prd.md",
-  worktreePath: "/home/person/devel/shop-customer-returns", branch: "feature/customer-returns", parentFolder: "~/devel",
+  worktreePath: "/home/person/devel/shop-customer-returns", branch: "feature/customer-returns", baseBranch: "develop", parentFolder: "~/devel",
 };
 const link = { from: "docs/prds/customer-returns/technical-design.md", href: "../../../billing-service/docs/event-history.md", target: "billing-service/docs/event-history.md", reason: "not in this repository" as const };
 

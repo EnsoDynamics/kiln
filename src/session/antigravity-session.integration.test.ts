@@ -235,16 +235,16 @@ describe("a session that can't start its conversation", () => {
 
   it("is a failed session that writes no prompt when Kiln found a problem before the program started", async () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }]);
-    const run = await f.run({ launchProblem: "Kiln couldn't read Antigravity CLI's skills list." });
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "protocol", message: "Kiln couldn't read Antigravity CLI's skills list." } } });
+    const run = await f.run({ launchProblem: "Kiln couldn't read Antigravity's skills list." });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "protocol", message: "Kiln couldn't read Antigravity's skills list." } } });
     expect(f.agy.prompts()).toEqual([]);
   });
 
   it.each([
-    ["a model Antigravity refuses", { refuseConfig: "model" }, "Antigravity CLI didn't take the model gemini-4-neon. Unknown model ID: gemini-4-neon"],
-    ["an effort that reads back as another", { readsBack: { thought_level: "medium" } }, "Antigravity CLI didn't take the effort high. Antigravity CLI reported medium."],
-    ["auto mode that reads back as another", { readsBack: { mode: "default" } }, "Antigravity CLI didn't take the mode auto. Antigravity CLI reported default."],
-    ["auto mode refused", { refuseConfig: "mode" }, "Antigravity CLI didn't take the mode auto. Unknown value for mode: auto"],
+    ["a model Antigravity refuses", { refuseConfig: "model" }, "Antigravity didn't take the model gemini-4-neon. Unknown model ID: gemini-4-neon"],
+    ["an effort that reads back as another", { readsBack: { thought_level: "medium" } }, "Antigravity didn't take the effort high. Antigravity reported medium."],
+    ["auto mode that reads back as another", { readsBack: { mode: "default" } }, "Antigravity didn't take the mode auto. Antigravity reported default."],
+    ["auto mode refused", { refuseConfig: "mode" }, "Antigravity didn't take the mode auto. Unknown value for mode: auto"],
   ] as const)("ends before any prompt on %s (AC-CHOOSE-05)", async (_name, facts, message) => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], facts as AgyFacts);
     const run = await f.run();
@@ -259,7 +259,7 @@ describe("a session that can't start its conversation", () => {
   it("fails the session on a message that isn't valid JSON-RPC", async () => {
     const f = fixture([{ turns: [[{ raw: "not json" }, { sleepFor: 200 }, { text: "ignored" }]] }]);
     const run = await f.run();
-    expect(run).toMatchObject({ antigravity: { failure: { kind: "protocol", message: "Antigravity CLI wrote a message Kiln can't read." } }, result: { isError: true } });
+    expect(run).toMatchObject({ antigravity: { failure: { kind: "protocol", message: "Antigravity wrote a message Kiln can't read." } }, result: { isError: true } });
   });
 
   // Kiln Run It Again AC-PAGE-01, AC-AGAIN-01: Kiln's account of the end is never taken for the agent's last message.
@@ -279,6 +279,25 @@ describe("a session that can't start its conversation", () => {
     const run = await f.run();
     expect(run).toMatchObject({ antigravity: { turnError: "RESOURCE_EXHAUSTED: quota" }, result: { subtype: "error_during_execution", isError: true, text: "RESOURCE_EXHAUSTED: quota" } });
     expect(run.antigravity!.failure).toBeUndefined();
+  });
+});
+
+describe("on a computer that can't run Antigravity's terminal sandbox (AC-RUN-02)", () => {
+  const noSandbox = "AppArmor restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns = 1; fix: …)";
+  it("runs in always-approve mode, at launch and at resume, where auto mode would be refused", async () => {
+    const f = fixture([{ turns: [[{ text: "First part done." }], [{ text: "Finished." }]] }], { noSandbox });
+    const first = await f.run({ withoutSandbox: true });
+    const second = await f.run({ withoutSandbox: true, prompt: "Carry on." });
+    expect(first).toMatchObject({ exitCode: 0, antigravity: { confirmed: { model: "gemini-4-neon", effort: "high", mode: "default" } }, result: { text: "First part done." } });
+    expect(second).toMatchObject({ cause: "resume", exitCode: 0, result: { text: "Finished." } });
+    expect(f.agy.prompts().map(one => [one.resumed, one.mode, one.args])).toEqual([[false, "default", ["acp", "--dangerously-skip-permissions"]], [true, "default", ["acp", "--dangerously-skip-permissions"]]]);
+  });
+
+  it("is refused before any prompt when Kiln wasn't told, and never falls back to always-approve by itself", async () => {
+    const f = fixture([{ turns: [[{ text: "never reached" }]] }], { noSandbox });
+    expect(await f.run()).toMatchObject({ exitCode: 1, preWorkRefusal: { kind: "selection", reason: expect.stringContaining("Auto mode is not available") } });
+    expect(f.agy.runs().map(one => one.args)).toEqual([["acp"]]);
+    expect(f.agy.prompts()).toEqual([]);
   });
 });
 
@@ -402,4 +421,25 @@ it("keeps the saved events of a session free of unparsed lines for a clean run",
   const events = readJsonLines<{ event: { type?: string; unparsed?: string } }>(sessionFiles(join(f.root, "state"), f.session).events);
   expect(events.some(saved => saved.event.unparsed !== undefined)).toBe(false);
   expect(events.map(saved => saved.event.type)).toEqual(["system", "assistant", "user", "assistant", "result"]);
+});
+
+describe("Antigravity's own quota message (AC-LIMIT-04)", () => {
+  const QUOTA = "⚠️ Individual quota reached. Resets in 4h7m34s.";
+  it("is no response and nothing the agent said when it is all a run wrote", async () => {
+    const f = fixture([{ turns: [[{ text: QUOTA }]] }]);
+    const run = await f.run();
+    expect(run.antigravity!.quotaNotice).toEqual({ at: expect.any(String), resetsAt: expect.any(String) });
+    expect(f.session.firstResponseAt).toBeUndefined();
+    expect(f.lines()).toContain(`stderr: ${QUOTA}`);
+  });
+  it("is parted from what the agent said before it, and forgotten once the agent goes on", async () => {
+    const f = fixture([{ turns: [[{ text: `Reading the plan. ${QUOTA}` }]] }]);
+    const run = await f.run();
+    expect(run.antigravity!.quotaNotice).toBeDefined();
+    expect(f.session.firstResponseAt).toBeDefined();
+    expect(f.lines()).toEqual(expect.arrayContaining(["antigravity: Reading the plan.", `stderr: ${QUOTA}`]));
+    expect(agentMessage({ ...run, limitRefusal: { label: "5-hour · Gemini", at: run.endedAt! } })).toBe("Reading the plan.");
+    const other = fixture([{ turns: [[{ text: QUOTA }, { text: "Usage is back, so I carried on." }]] }]);
+    expect((await other.run()).antigravity!.quotaNotice).toBeUndefined();
+  });
 });

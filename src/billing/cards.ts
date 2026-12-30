@@ -2,6 +2,7 @@
 // Cards"): what the page and `kiln status` say about how that account is billed. The cards are
 // put together in the snapshot from the readings Kiln already takes for each activity's choices.
 import type { AgentId } from "../state/records.js";
+import { codexPlanName } from "./codex.js";
 import type { BillingSummary } from "./inspection.js";
 import type { ReviewedCharge } from "./spending.js";
 
@@ -49,12 +50,12 @@ export function cardReading(next: BillingSummary & { readingId?: string; canAppr
 
 /** How a billing reading is headed: the account, its plan and how it is billed. */
 export function billingHeading(s: BillingSummary): Pick<BillingCard, "title" | "identity" | "organization" | "plan" | "line" | "settingsUrl"> {
-  if (s.agentId === "codex") return { title: "ChatGPT account", identity: s.email ?? "Account identity unavailable", plan: s.plan ?? "Plan unavailable", line: "Billing follows your ChatGPT account settings.", settingsUrl: "https://chatgpt.com/codex/settings/usage" };
+  if (s.agentId === "codex") return { title: "ChatGPT account", identity: s.email ?? "Account identity unavailable", plan: s.plan ? codexPlanName(s.plan) : "Plan unavailable", line: "Billing follows your ChatGPT account settings.", settingsUrl: "https://chatgpt.com/codex/settings/usage" };
   // A Gemini API key or a Google Cloud project is headed by who bills, with Google's own page for that billing (Kiln Antigravity CLI AC-BILL-02).
-  if (s.agentId === "antigravity" && s.route === "metered") return { title: s.provider ?? "Antigravity CLI billing", identity: s.accountId ?? (s.provider === "Gemini API" ? "Gemini API key" : "Payer identity unavailable"),
+  if (s.agentId === "antigravity" && s.route === "metered") return { title: s.provider ?? "Antigravity billing", identity: s.accountId ?? (s.provider === "Gemini API" ? "Gemini API key" : "Payer identity unavailable"),
     line: "Charged separately from a subscription. Google's billing settings apply.", settingsUrl: s.provider === "Gemini API" ? "https://aistudio.google.com/usage" : "https://console.cloud.google.com/billing" };
-  if (s.agentId === "antigravity") return { title: "Antigravity CLI account", identity: s.email ?? "Account identity unavailable", ...(s.plan ? { plan: s.plan } : {}), line: "Billing follows your Google AI plan settings.", settingsUrl: "https://one.google.com/ai" };
-  if (s.agentId === "cursor") return { title: "Cursor account", identity: s.email ?? "Account identity unavailable", ...(s.plan ? { plan: s.plan } : {}), line: "Billing follows your Cursor account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" };
+  if (s.agentId === "antigravity") return { title: "Antigravity account", identity: s.email ?? "Account identity unavailable", ...(s.plan ? { plan: s.plan } : {}), line: "Billing follows your Google AI plan settings.", settingsUrl: "https://one.google.com/ai" };
+  if (s.agentId === "cursor") return { title: "Grok Build account", identity: s.email ?? "Account identity unavailable", ...(s.plan ? { plan: s.plan } : {}), line: "Billing follows your Grok Build account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" };
   if (s.route === "subscription") return { title: "Claude subscription", identity: s.email ?? "Account identity unavailable", ...(s.orgId ? { organization: s.orgId } : {}), line: "Billing follows your Claude account settings." };
   if (s.route === "settings") return { title: "Claude Code settings", ...(s.email ? { identity: s.email } : {}), ...(s.orgId ? { organization: s.orgId } : {}), line: "Billing follows your Claude Code settings." };
   // An Anthropic API credential links Anthropic's settings whether or not Kiln can identify the organization that pays (AC-ACCT-05).

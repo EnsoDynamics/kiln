@@ -27,6 +27,8 @@ Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safegu
 
 ### Target identity and PRD-scoped choices
 
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Permissions to Merge (before a start, a changed base branch removes that repository's permission, where the choice used to follow the branch).
+
 New authorization targets are `{ repository: "github.com/owner/repo", baseBranch }`. Normalize GitHub identity case-insensitively and preserve the exact Git branch. Delivery checkpoints retain a separate `{ repository, baseBranch, environment }` identity: the agent reads the actual environment from the versioned project workflow and binds evidence to it. Authorization never asks the person to name or classify that environment.
 
 Before Start, **Allow early merges** is off. Checking it covers every participating repository at its currently configured base branch. Compact read-only cards show **May merge into <repository> / <branch>**; there are no individual selection boxes. The view sends the enabled option without requiring target rows. At Start, after the repository and branch checks pass, Kiln constructs the complete target set from that checked repository list and saves it with the execution grants before workspace/session dispatch. A changed configured base before Start is reflected in the summary and saved target set. A new repository added after Start does not expand that saved authority. Required checks still apply, and the repository’s existing CI/CD may run before the PRD finishes.
@@ -48,6 +50,8 @@ Needs you exposes **Allow early merges** with the same repository cards and disc
 First-grant activation retains `developmentAuthorization.activationRecovery: { stoppedPhaseId, phaseIds[], repositoryNames[] }`. Capture completed leaves through the stopped leaf, in plan order, and the already assigned repositories in the same atomic grant write. If the stop occurred before its first provider session, clearing the original blocker launches that stopped leaf/finalization session under the saved recovery scope. The stopped conversation may recover the first unresolved captured leaf; it cannot skip an earlier unresolved obligation or assess future work. A finalization conversation may prepare a criterion-required historical checkpoint within that scope; the final review remainder remains ineligible for merging. Delivery status supplies each recovery leaf's current digest and evidence check. Keep the original stop while these checks are unresolved, rather than creating a new historical phase-completion event. A schema 1–4 execution receives an execution identity on migration when it already started, while its authority remains disabled.
 
 ### The Allow early merges switch after Start
+
+Superseded in part by: `docs/changes/kiln-start-the-build-repositories/kiln-start-the-build-repositories-technical-design.md`, §Permissions to Merge (a changed base branch removes that repository's permissions at once).
 
 Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Letting Kiln Merge (at the final review, the targets also include the repositories the plan names that aren't set up yet).
 

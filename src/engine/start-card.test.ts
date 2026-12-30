@@ -8,7 +8,7 @@ import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, findReposit
 import { sampleModelsTab, sampleSettingsRows } from "../test-support/sample-tabs.js";
 import { phasesAtOnceEstimate } from "./parallel-estimate.js";
 import type { RequirementsView, Snapshot } from "./snapshot.js";
-import { startButtonOf, startCard } from "./start-card.js";
+import { repositoriesStand, startButtonOf, startCard } from "./start-card.js";
 
 type Holds = { text: string; settle?: object; waiting?: true }[];
 /** Each hold's words and what settles it. */
@@ -177,16 +177,16 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
   it("says every agent that isn't ready and every charge to allow together, but not billing that is only still being read", () => {
     const { models } = documentsFoundSnapshot().settings;
     const charges = "Billing holds the test audit. Allow separate charges in the Anthropic API card.";
-    const held = { ...models, problem: "Codex isn’t signed in.", spendingHold: "Billing holds Phase 1. Kiln is still checking how Codex is billed.", otherHolds: ["Cursor CLI isn’t installed.", "Billing holds Phase 1. Kiln is still checking how Codex is billed.", charges] };
-    const all = [{ text: "Codex isn’t signed in.", settle: { tab: "models", checkAgain: true } }, { text: "Cursor CLI isn’t installed.", settle: { tab: "models", checkAgain: true } }, { text: charges, settle: { accounts: true, checkAgain: true } }];
+    const held = { ...models, problem: "Codex isn’t signed in.", spendingHold: "Billing holds Phase 1. Kiln is still checking how Codex is billed.", otherHolds: ["Grok Build isn’t installed.", "Billing holds Phase 1. Kiln is still checking how Codex is billed.", charges] };
+    const all = [{ text: "Codex isn’t signed in.", settle: { tab: "models", checkAgain: true } }, { text: "Grok Build isn’t installed.", settle: { tab: "models", checkAgain: true } }, { text: charges, settle: { accounts: true, checkAgain: true } }];
     expect(holds(documentsFoundSnapshot({ settings: { models: held } }))).toEqual(all);
-    expect(holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold: held.problem, otherHolds: ["Cursor CLI isn’t installed.", charges] } }))).toEqual(all);
+    expect(holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold: held.problem, otherHolds: ["Grok Build isn’t installed.", charges] } }))).toEqual(all);
   });
   it("says one thing Kiln is still reading at the final review, however many agents and bills are being read", () => {
     const build = (routeHold: string, ...otherHolds: string[]) => holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold, otherHolds } }));
     const reading = "Reading Claude Code models and readiness…";
     expect(build(reading, "Reading Codex models and readiness…", "Billing holds Phase 1. Kiln is still checking how Codex is billed.")).toEqual([{ text: reading, waiting: true }]);
-    expect(build(reading, "Cursor CLI isn’t installed.")).toEqual([{ text: reading, waiting: true }, { text: "Cursor CLI isn’t installed.", settle: { tab: "models", checkAgain: true } }]);
+    expect(build(reading, "Grok Build isn’t installed.")).toEqual([{ text: reading, waiting: true }, { text: "Grok Build isn’t installed.", settle: { tab: "models", checkAgain: true } }]);
   });
   it("says what failed on a page with no list of checks, never only that something did", () => {
     const failed = requirements({}); failed.settings.startBlockedBy = "Fix what failed, then press Check again."; failed.settings.startCheckFailures = ["Couldn’t reach acme-labs/storefront"];
@@ -207,6 +207,37 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
     ]);
     expect(holds(requirements({ ...review("early"), build }))).toEqual([]);
   });
+});
+
+describe("where the PRD's repositories stand (Kiln Start the Build Repositories AC-CARD-01)", () => {
+  type Row = Parameters<typeof repositoriesStand>[0][number];
+  const on = (...bases: string[]): Row[] => bases.map(baseBranch => ({ baseBranch, needs: [] }));
+  const needing = (...kinds: string[]): Row => ({ baseBranch: "develop", needs: kinds.map(kind => ({ kind, text: kind })) as NonNullable<Row["needs"]> });
+  it.each([
+    ["one base for all", on("develop", "develop", "develop"), {}, "All 3 start from develop"],
+    ["two repositories on one base", on("develop", "develop"), {}, "Both start from develop"],
+    ["several bases, in the list's order", on("main", "develop", "main", "release/2.4"), {}, "2 from main, 1 from develop, 1 from release/2.4"],
+    ["on an existing branch", on("develop", "develop", "develop"), { existingBranch: true }, "All 3 merge into develop"],
+    ["two on an existing branch", on("develop", "main"), { existingBranch: true }, "1 into develop, 1 into main"],
+    ["none found", [...on("develop"), needing("where"), needing("where")], {}, "3, and Kiln can’t find 2 of them"],
+    ["a checkout Change asks about again", [...on("develop"), { ...needing("where"), question: { field: "~/acme/api" } }], {}, "2, and 1 needs an answer"],
+    ["one need of another kind", [...on("develop"), needing("where", "base")], {}, "2, and 1 needs an answer"],
+    ["needs of several kinds", [...on("develop"), needing("where"), needing("taken")], {}, "3, and 2 need an answer"],
+    ["being checked", [...on("develop"), needing("where")], { checking: 3 }, "Checking 3 repositories…"],
+    ["never read, one with no base branch", on("develop", "").map(row => ({ ...row, unread: true as const })), {}, "2, and Kiln hasn’t checked them yet"],
+    ["never read, each with a base branch saved", on("develop", "develop").map(row => ({ ...row, unread: true as const })), {}, "2, and Kiln hasn’t checked them yet"],
+    ["never read, one known to be missing", [...on("develop").map(row => ({ ...row, unread: true as const })), needing("where")], {}, "2, and Kiln can’t find 1 of them"],
+    ["being checked for the first time", on("develop", "").map(row => ({ ...row, unread: true as const })), { checking: 2 }, "Checking 2 repositories…"],
+  ])("%s", (_name, rows, facts, line) => expect(repositoriesStand(rows, facts)).toBe(line));
+});
+
+it("links the same need of two repositories to each one's own row (Kiln Start the Build Repositories AC-SAME-01)", () => {
+  const snapshot = findRepositoriesSnapshot(2);
+  const need = { kind: "other" as const, text: "Kiln can’t tell these two apart." };
+  snapshot.repositories = snapshot.repositories.map((row, at) => { const { question: _question, ...rest } = row; void _question; return { ...rest, needs: at ? [need] : [] }; });
+  const asked = snapshot.repositories.slice(1).map(row => row.name);
+  expect(asked.length).toBeGreaterThan(1);
+  expect(startCard(snapshot)!.holds.filter(hold => hold.text === need.text).map(hold => hold.repository)).toEqual(asked);
 });
 
 describe("a start that didn't happen", () => {
