@@ -325,7 +325,7 @@ export class AgentInfo {
           state.optionalSkills = { buildPreflight: result.skills.length > 0 && result.skills.every(one => one.entries.some(entry => entry.enabled && (entry.name === "build-preflight" || entry.name === "enso-method:build-preflight"))) };
         }
       } else {
-        const [, , versionBlocker] = await Promise.all([this.claude.refreshAccount(), this.claude.refreshModels?.(), claudeVersionBlocker(this.options.executable.claude, this.options.cwd, this.options.env, this.abort.signal)]);
+        const [, , versionBlocker] = await Promise.all([this.claude.refreshAccount(), this.switchedModels ?? this.claude.refreshModels?.(), claudeVersionBlocker(this.options.executable.claude, this.options.cwd, this.options.env, this.abort.signal)]);
         if (this.state !== state || this.abort.signal.aborted) return;
         this.claudeVersionProblem = versionBlocker;
         this.updateClaude();
@@ -364,7 +364,7 @@ export class AgentInfo {
       if (this.state === state) { if (state.account) { delete state.account.credits; state.account.stale = true; state.account.codexUsageStale = true; } state.models = undefined; state.unanswered = undefined; state.modelListError = "Could not refresh agent metadata."; state.blockers = ["Could not refresh agent readiness. Check the selected agent in a terminal."]; }
     }).finally(() => {
       if (this.state === state && !this.abort.signal.aborted) {
-        state.pending = false; this.reading = undefined;
+        state.pending = false; this.reading = undefined; this.switchedModels = undefined;
         // Codex's one metadata read is its account reading; Claude Code's is noted as its account arrives.
         if ((state.agentId === "codex" || state.agentId === "antigravity") && state.account) this.noteAttempt(state.account);
         this.changed();
@@ -434,11 +434,17 @@ export class AgentInfo {
     state.entrySkill = entrySkill(names);
     state.optionalSkills = { buildPreflight: names.length > 0 && names.every(list => !!list && listsOneSkill(list, "build-preflight")) };
   }
+  /** A launch needs the replacement catalogue without waiting for the second usage or skills read. */
+  private switchedModels: Promise<void> | undefined;
+  get pendingClaudeModels(): Promise<void> | undefined {
+    return this.state.models ? undefined : this.switchedModels ?? this.reading;
+  }
   /** Publish the required catalogue independently of an optional account/usage refresh. */
   async refreshClaudeModels(): Promise<void> {
     const state = this.state;
+    const signedIn = this.claudeSignIn;
     await this.claude.refreshModels?.();
-    if (state !== this.state || this.abort.signal.aborted) return;
+    if (state !== this.state || this.abort.signal.aborted || signedIn !== this.claudeSignIn) return;
     this.takeClaudeModels();
     // A models-only read (an agent the run doesn't need) ends the reader's pending state unless a full read is under way.
     if (!this.reading) state.pending = false;
@@ -511,7 +517,11 @@ export class AgentInfo {
     const account = this.state.account;
     if (this.claude.refreshModels && (previous?.email !== account?.email || previous?.orgId !== account?.orgId || previous?.plan !== account?.plan || previous?.error !== account?.error)) {
       // A sign-in check that got no answer names no other account, so the list read for this one stays.
-      if (signedIn !== this.claudeSignIn) this.state.models = undefined;
+      if (signedIn !== this.claudeSignIn) {
+        this.state.models = undefined;
+        this.state.modelListError = undefined;
+        this.switchedModels = this.refreshClaudeModels();
+      }
       void this.refresh();
     } else this.changed();
   }

@@ -21,6 +21,28 @@ afterEach(async () => {
 });
 
 describe("Claude Code's account and usage", () => {
+  it("discards an older model list that arrives after the new account's read failed", async () => {
+    sandbox = createSandbox();
+    const { claude } = installStandIns(join(sandbox.root, "bin"));
+    const scenario = join(sandbox.root, "scenario.json");
+    const release = join(sandbox.root, "release-models");
+    const failure = join(sandbox.root, "failure.json");
+    writeFileSync(scenario, JSON.stringify({ sessions: [] }));
+    writeFileSync(failure, JSON.stringify({ fail: "models: request timed out" }));
+    const env: NodeJS.ProcessEnv = { ...sandbox.env, KILN_STANDIN_SCENARIO: scenario, KILN_STANDIN_MODELS_WAIT: release };
+    info = new ClaudeInfo({ claude, env, cwd: sandbox.root });
+    const earlier = info.refreshModels();
+    await waitFor(() => existsSync(`${scenario}.helpers.jsonl`));
+    delete env.KILN_STANDIN_MODELS_WAIT;
+    env.KILN_STANDIN_MODELS = failure;
+    await info.refreshModels();
+    expect(info.modelListError).toContain("Couldn’t load");
+    writeFileSync(release, "");
+    await earlier;
+    expect(info.models).toBeUndefined();
+    expect(info.modelListError).toContain("Couldn’t load");
+  });
+
   it("are read at start and again on the refresh timer, and a refresh asked for mid-read joins it", async () => {
     sandbox = createSandbox();
     const { claude } = installStandIns(join(sandbox.root, "bin"));

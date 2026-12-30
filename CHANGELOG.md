@@ -12,6 +12,15 @@ section to the new version.
 
 ## [Unreleased]
 
+### Highlights
+
+- Kiln waits for Claude Code’s new model list when you switch accounts.
+
+### Fixed
+
+- Switching Claude Code accounts between sessions could stop a run at **Needs you** and
+  suggest changing model settings while Kiln was still reading the new account’s models.
+
 ## [1.9.0] - 2026-12-29
 
 ### Highlights

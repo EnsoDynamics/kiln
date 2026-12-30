@@ -51,9 +51,14 @@ export class ClaudeInfo implements ClaudeInfoSource {
     void this.refreshModels();
   }
 
+  // A sign-in change can start a second read while the previous account's list is still in flight.
+  private modelRead = 0;
+  private publishedModelRead = 0;
   async refreshModels(): Promise<void> {
+    const read = ++this.modelRead;
     const result = await readModelList({ ...this.options, signal: this.abort.signal });
-    if (this.abort.signal.aborted) return;
+    if (this.abort.signal.aborted || read < this.publishedModelRead) return;
+    this.publishedModelRead = read;
     if (result.ok) { this.models = result.models; this.modelListError = undefined; }
     else { this.models = undefined; this.modelListError = modelListErrorMessage(result.error); }
     this.changed();

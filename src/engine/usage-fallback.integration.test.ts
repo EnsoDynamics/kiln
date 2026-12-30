@@ -42,7 +42,8 @@ const DIRECTORY = "docs/prds/customer-returns";
 /** A Claude account reader that answers every reading at once with the reading the test set last. */
 class SetClaude implements ClaudeInfoSource {
   account: AccountView | undefined;
-  readonly models = new ScriptedClaude(() => new Date()).models;
+  refreshModels?: () => Promise<void>;
+  models: ClaudeInfoSource["models"] = new ScriptedClaude(() => new Date()).models;
   modelListError: string | undefined;
   asked = 0;
   private readonly listeners = new Set<() => void>();
@@ -94,6 +95,60 @@ const row = (engine: Engine, id: string): PhaseView => { const snapshot = buildS
 const weekly = (percent: number) => signedIn([usageRow("session", 20), usageRow("weekly_all", percent)]);
 
 describe("Kiln decides only as it launches an activity that hasn't started (AC-FALLBACK-02, AC-FALLBACK-03)", () => {
+  it.each([
+    ["available", undefined],
+    ["fallback", undefined],
+    ["fallback off", undefined],
+    ["unreadable", "Couldn’t load Claude Code’s models"],
+    ["missing Opus", "Claude Code doesn't offer Opus on this account."],
+  ] as const)("checks the new list after an account switch during launch (%s)", async (outcome, problem) => {
+    const claude = new SetClaude(weekly(20));
+    const fallback = outcome === "fallback";
+    const h = await fixture([landingSession("src/one.txt")], claude, { withCodex: fallback, codexPercent: 99 });
+    const opus = { agentId: "claude_code" as const, family: "opus", effort: "medium" };
+    writeModelDefaults(h.env, fallback ? { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: opus } } : {}, { enabled: outcome !== "fallback off", threshold: 95 });
+    await applyChoices(h.engine);
+    // With thresholds the first list wins the race. Without them the readiness check sees
+    // the account first. In both cases the replacement list arrives on a later turn.
+    claude.reading = { ...weekly(20), orgId: "other-org" };
+    const auth = join(h.sandbox.root, "new-account.json");
+    writeFileSync(auth, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: claude.reading.orgId, email: claude.reading.email, subscriptionType: "max" }));
+    const original = claude.models!;
+    let replaced = false;
+    claude.refreshModels = async () => {
+      if (claude.account?.orgId !== claude.reading.orgId) {
+        if (outcome === "fallback off") await new Promise<void>(resolve => setImmediate(resolve));
+        return;
+      }
+      await new Promise<void>(resolve => setImmediate(resolve));
+      h.env.KILN_STANDIN_ACCOUNT = auth;
+      replaced = true;
+      if (outcome === "unreadable") {
+        claude.models = undefined;
+        claude.modelListError = "Couldn’t load Claude Code’s models: timed out after 30 seconds";
+      } else if (outcome === "missing Opus") claude.models = original.filter(model => model.value !== "opus");
+    };
+    const stops = new Set<string>();
+    h.engine.onChange(() => {
+      const stop = h.engine.record.phases["1"]?.stop;
+      if (stop) stops.add(stop.kind);
+    });
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => h.engine.isPhaseDone("1") || h.engine.stoppedPhaseKey() !== undefined);
+    expect(claude.account?.orgId).toBe(claude.reading.orgId);
+    expect(replaced).toBe(true);
+    if (problem) {
+      expect([...stops]).toEqual(["selection"]);
+      expect(h.engine.record.phases["1"]?.stop?.checks[0]?.facts[0]).toContain(problem);
+      expect(h.engine.record.phases["1"]?.sessionIds).toEqual([]);
+      return;
+    }
+    expect([...stops], JSON.stringify(h.engine.latestSession("1")?.launch)).toEqual([]);
+    expect(h.engine.startedSessionOf("1")).toMatchObject({ agentId: "claude_code", model: "opus" });
+    if (fallback) expect(h.engine.startedSessionOf("1")?.launch?.fallback?.used).toBe(true);
+    expect(h.engine.isPhaseDone("1")).toBe(true);
+  });
+
   it("launches on the fallback when the first choice's account reads at or above the threshold, says so, and decides again for the next launch", async () => {
     const claude = new SetClaude(weekly(97));
     const h = await fixture([landingSession("src/three.txt")], claude, { withCodex: true });

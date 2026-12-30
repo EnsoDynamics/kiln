@@ -170,7 +170,7 @@ import { inspectCursor, inspectCursorContinuation } from "../billing/cursor.js";
 import { inspectAntigravity } from "../billing/antigravity.js";
 import { readAccount, type AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
-import type { ModelEntry } from "../account/model-list.js";
+import { modelListErrorMessage, type ModelEntry } from "../account/model-list.js";
 import { isAncestorOf } from "../plan/phase-ids.js";
 import { leavesOf, namedRepositories, structureOf, type PhaseFile, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { endProcessTree } from "../platform/helper-process.js";
@@ -4524,6 +4524,15 @@ export class Engine {
     return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate), refused);
   }
 
+  private async waitForClaudeModels(): Promise<string | undefined> {
+    const reader = this.readers.claude_code;
+    const pending = reader.pendingClaudeModels;
+    if (!pending) return undefined;
+    const finished = await raceTimeout(pending, RESUME_READING_MS);
+    if (reader.state.models) return undefined;
+    return finished ? reader.state.modelListError : modelListErrorMessage(`timed out after ${RESUME_READING_MS / 1000} seconds`);
+  }
+
   /** Re-read the candidate catalogs, applicable metering and payer terms before authorizing a position.
    * A settled pre-work refusal carries its decision forward only across remaining slots.
    */
@@ -4544,8 +4553,12 @@ export class Engine {
         else await reader.refreshModels();
       }
     }));
+    // The account read can invalidate the list that arrived alongside it, for a primary or a fallback.
+    const listError = eligible.some(position => position.agentId === "claude_code") ? await this.waitForClaudeModels() : undefined;
+    const context = this.modelContext;
+    if (listError) context.lists.claude_code = { installed: true, error: listError };
     // The fresh catalog can withdraw a family member or change its supported effort.
-    const plan = this.routesFor(key);
+    const plan = this.routesFor(key, context);
     const positions = [plan.first, ...plan.alternatives];
     const [first, ...alternatives] = await Promise.all(positions.map(async position => {
       const target = this.billingTarget(position.agentId, position.launchSpec ?? position.model ?? "");
@@ -13110,8 +13123,9 @@ export class Engine {
       if (agentId !== "claude_code") await reader.refresh(this.agentFolders(nextKey));
       else { void this.claude?.refreshAccount(); await reader.refreshClaudeModels(); }
     }
+    const listError = agentId === "claude_code" && !this.startedSessionOf(nextKey) ? await this.waitForClaudeModels() : undefined;
     if (this.stopping) return false;
-    const selectionError = this.selectionIssue(nextKey, agentId === "claude_code", true);
+    const selectionError = listError ?? this.selectionIssue(nextKey, agentId === "claude_code", true);
     if (selectionError) {
       this.current = undefined;
       this.recordStop(nextKey, "selection", [{ name: "Agent selection and readiness", passed: false, facts: [this.launchStopFact(nextKey, selectionError)] }]);
