@@ -15,11 +15,16 @@ section to the new version.
 ### Highlights
 
 - Kiln waits for Claude Code’s new model list when you switch accounts.
+- **Check again** works on the card for a phase plan that needs fixing.
 
 ### Fixed
 
 - Switching Claude Code accounts between sessions could stop a run at **Needs you** and
   suggest changing model settings while Kiln was still reading the new account’s models.
+- When a phase’s session ended on a phase plan Kiln couldn’t read, **Check again** on the
+  **Needs you · the whole run** card was refused every time with “Refresh the stopped
+  conversation before acting”, even once the plan was fixed. It now checks again, and the run
+  goes on once the plan reads.
 
 ## [1.9.0] - 2026-12-29
 

@@ -4,15 +4,20 @@
 // card says is proved in stop-words.test.ts, terminal-answer.test.ts and the screen tests.
 //
 // Set KILN_SCREENSHOTS=<folder> to also write each page as a PNG, for looking at it by eye.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
-import type { Snapshot } from "../engine/snapshot.js";
+import type { Engine } from "../engine/engine.js";
+import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
 import { runStopFound } from "../engine/stop-words.js";
+import { createHarness, landingSession, type Harness } from "../test-support/engine-harness.js";
+import { git } from "../test-support/git-repositories.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { completeSnapshot, handBackSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, offerSample, pausedHoldSnapshot, pausingSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleTerminal } from "../test-support/sample-work-facts.js";
+import { preflight, submit } from "../test-support/stopped-run.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
+import { startLocalServer, type LocalServer } from "./local-server.js";
 
 let chrome: HeadlessChrome;
 const servers: ViewFixtureServer[] = [];
@@ -175,4 +180,84 @@ it("prepares the new phases again from Retry preparation, for the ones already a
   await expect.poll(sent).toHaveLength(1);
   expect(sent()[0]).toMatch(/^POST \/api\/continuation\/retry /);
   expect(JSON.parse(sent()[0]!.slice(sent()[0]!.indexOf("{")))).toMatchObject({ acceptanceId: id, executionId: completedExecutionId, statusToken: "execution:finished" });
+});
+
+const COPIES = ["a", "b"].map(copy => `docs/prds/customer-returns/phase-9-copy-${copy}.md`);
+/** Two documents for one phase, so the phase plan doesn't read. */
+const COPY = "# Phase 9: A copy\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone\n";
+const CHECK_AGAIN = "[data-run-stop] [data-check-again]", CHECK_IDLE = `document.querySelector("${CHECK_AGAIN}") && !document.querySelector("${CHECK_AGAIN}").disabled`;
+const REFUSED = `document.querySelector("[data-run-stop] [role=alert]")?.innerText`;
+/** What became of each check asked for on the page. */
+const checksAsked = (engine: Engine) => engine.commands.all().filter(one => one.origin === "browser" && one.instruction.action === "verify-and-advance").map(one => one.outcome);
+/** The run's page from Kiln's own server, once the whole run's stop can be checked. */
+async function runPage(engine: Engine): Promise<{ server: LocalServer; page: BrowserPage }> {
+  const server = await startLocalServer({ engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+  const page = await chrome.open(server.address, { width: 1280, height: 900 });
+  pages.push(page);
+  await page.waitFor(CHECK_IDLE, 30_000);
+  expect(await page.evaluate<string>(`document.querySelector("[data-run-stop]").innerText`)).toContain("The phase plan needs fixing");
+  return { server, page };
+}
+/** Presses it while the plan is still broken: it is checked, and the card stays with nothing refused. */
+async function stillBroken(engine: Engine, page: BrowserPage): Promise<void> {
+  await page.click(CHECK_AGAIN);
+  await expect.poll(async () => checksAsked(engine).length || await page.evaluate(REFUSED), { timeout: 10_000 }).toBeTruthy();
+  await page.waitFor(CHECK_IDLE, 30_000);
+  expect(await page.evaluate(`${REFUSED} ?? null`)).toBeNull();
+  expect(checksAsked(engine)).toEqual(["completion_checks_failed"]);
+  expect(await page.evaluate<string>(`document.querySelector("[data-run-stop]").innerText`)).toContain("The phase plan needs fixing");
+  expect(engine.record.phases["1"]!.doneAt).toBeUndefined();
+}
+
+// The page, Kiln's own server and the engine together: a stop whose session ran names the conversation it is about.
+it("rechecks a phase plan its one phase's session left unreadable, and goes on once it is mended (AC-STOP-03)", async () => {
+  let harness: Harness | undefined, server: LocalServer | undefined, page: BrowserPage;
+  try {
+    harness = await createHarness({ sessions: [{ actions: [...COPIES.map(path => ({ write: { path, content: COPY } })), ...landingSession("src/intake.txt").actions] }, { actions: [{ result: "Which card?" }, { exit: 0 }] }] });
+    const { engine } = harness;
+    await engine.start({ refinementConfirmed: true });
+    await engine.settled();
+    expect(engine.record.phases["1"]!.stop!.checks.filter(check => !check.passed).map(check => check.name)).toEqual(["Phase plan reads"]);
+    ({ server, page } = await runPage(engine));
+    await stillBroken(engine, page);
+    // Mended, committed and pushed: the phase is done and the run goes on.
+    for (const path of COPIES) rmSync(join(engine.worktreePath, path));
+    git(harness.sandbox, engine.worktreePath, "commit", "-qam", "docs: remove the copies");
+    git(harness.sandbox, engine.worktreePath, "push", "-q");
+    await page.click(CHECK_AGAIN);
+    await expect.poll(() => engine.record.phases["1"]!.doneAt, { timeout: 30_000 }).toBeDefined();
+    await page.waitFor(`!document.querySelector("[data-run-stop]")`, 30_000);
+    await engine.settled();
+    expect(checksAsked(engine)).toEqual(["completion_checks_failed", "advanced"]);
+    expect(Object.keys(engine.record.phases).filter(key => engine.record.phases[key]!.sessionIds.length)).toEqual(["1", "2b"]);
+  } finally { await server?.close(); await harness?.cleanup(); }
+});
+
+it("rechecks it too while a preflight that stopped ahead of the phase puts both in progress (AC-STOP-03)", async () => {
+  let harness: Harness | undefined, server: LocalServer | undefined, page: BrowserPage;
+  try {
+    harness = await createHarness({ preflight: true, sessions: [{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 7_200 } }, { exit: 1 }] }] });
+    writeFileSync(harness.scenarioPath, JSON.stringify({ ...JSON.parse(readFileSync(harness.scenarioPath, "utf8")) as object, preflightSessions: [preflight("I ran out of time."), preflight("Preflight: 1 item needs you\n\n1. AWS access: sign in.")] }));
+    await harness.engine.start({ refinementConfirmed: true });
+    await expect.poll(() => harness!.engine.record.phases["1"]?.wait, { timeout: 30_000 }).toBeDefined();
+    // That preflight reached no verdict, so after a restart another goes before the waiting phase, and stops; the wait then becomes a stop as well.
+    await harness.engine.stop("sigint");
+    const engine = harness.reopenFromDisk();
+    await engine.refreshAgents();
+    await engine.decide({ review: true });
+    await engine.start();
+    await engine.settled();
+    await submit(engine, "resume");
+    await expect.poll(() => Object.entries(engine.record.phases).some(([key, facts]) => key.startsWith("preflight-") && facts.stop), { timeout: 10_000 }).toBe(true);
+    await engine.settled();
+    expect(await engine.changeSettings({ resumeAfterUsageLimit: false })).toMatchObject({ ok: true });
+    await engine.settled();
+    for (const path of COPIES) writeFileSync(join(engine.worktreePath, path), COPY);
+    await submit(engine, "verify-and-advance", {}, "1");
+    const { runStops, inProgress } = buildSnapshot(engine);
+    expect(runStops!.map(stop => stop.phaseId)).toEqual(["1"]);
+    expect(inProgress!.map(one => one.key)).toContain("1");
+    ({ server, page } = await runPage(engine));
+    await stillBroken(engine, page);
+  } finally { await server?.close(); await harness?.cleanup(); }
 });

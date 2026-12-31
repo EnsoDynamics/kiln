@@ -133,8 +133,8 @@ function sideBySide(): Snapshot {
 }
 
 it.each([1200, 390])("shows a card per phase, the run's stop above them, the header's words and the plan's lines, and acts on each phase with its own token at width %i", async width => {
-  const sent: { command: string; headers: IncomingHttpHeaders }[] = [];
-  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: sideBySide(), respond: async (command, _body, headers) => { sent.push({ command, headers }); return { status: 200, body: { ok: true } }; } });
+  const sent: { command: string; body: string; headers: IncomingHttpHeaders }[] = [];
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: sideBySide(), respond: async (command, body, headers) => { sent.push({ command, body, headers }); return { status: 200, body: { ok: true } }; } });
   const page = await chrome.open(server.address, { width, height: 1100 });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2`);
@@ -175,11 +175,12 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     expect(await page.evaluate<string>("document.querySelector('li[data-phase=\"4\"]').innerText")).toMatch(/Runs alone[\s\S]*Merges in phase 2a[\s\S]*Starts when a phase in progress finishes/);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 
-    // The run's Check again names no phase.
+    // The run's Check again names no phase, nor a conversation of one.
     await page.evaluate(`document.querySelector('[data-run-stop] [data-check-again]').click()`);
     await page.waitFor(`!document.querySelector('[data-run-stop] [data-check-again]').disabled`);
     const run = sent.find(one => one.command === "POST /api/check-again")!;
     expect(run.headers["x-kiln-phase"]).toBeUndefined();
+    expect(run.body).toBe("");
 
     // The stopped card's reply and resume go to phase 3, with phase 3's token.
     sent.length = 0;
@@ -397,7 +398,7 @@ it("shows the whole run's stop on a card above the one phase that holds a place,
     server.commands.length = 0;
     await page.evaluate(`document.querySelector('[data-run-stop] [data-check-again]').click()`);
     await page.waitFor(`!document.querySelector('[data-run-stop] [data-check-again]').disabled`);
-    expect(server.commands.map(command => command.split(" ").slice(0, 2).join(" "))).toEqual(["POST /api/check-again"]);
+    expect(server.commands).toEqual(["POST /api/check-again"]);
   } finally { await page.close(); await server.close(); }
 });
 

@@ -5,7 +5,7 @@
   // command, one Check again rechecks them all, and going on without a fix acts on the first.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ItemChange } from "../../../src/engine/waivers.js";
-  import { checkAgain, checkAgainRun, markComplete, markCompleteRun } from "../lib/api.js";
+  import { checkAgain, checkAgainRun, markComplete, markCompleteRun, verifyPhase } from "../lib/api.js";
   import { instructionLock, viewContext } from "../lib/view-context.js";
   import BusyStatus from "./BusyStatus.svelte";
   import CheckedLine from "./CheckedLine.svelte";
@@ -37,7 +37,11 @@
   async function check() {
     if (busy) return;
     pending = "check"; reason = changes = problem = undefined;
-    const answer = await (beside ? checkAgainRun(config) : checkAgain(config));
+    // A stop left by work whose session ran is checked by naming that conversation, as its own card would,
+    // whatever else is in progress. The run's own stop and a billing decision name none.
+    const own = snapshot.needsYou?.phaseId === first?.phaseId && first?.kind !== "billing";
+    const target = own ? snapshot.needsYou?.phaseRecovery?.target : undefined;
+    const answer = await (target ? verifyPhase(config, target, "verify") : beside ? checkAgainRun(config) : checkAgain(config));
     pending = undefined;
     // What a check that couldn't finish met stands with what it found.
     reason = answer.ok || stops.some(stop => stop.found.unfinished?.reason === answer.reason) ? undefined : answer.reason;
