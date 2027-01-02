@@ -23,6 +23,8 @@
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with [Kiln Fast Track](kiln-fast-track-prd.md). We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry is a business assumption.
 
+**Technical details** are documented in the [Technical Design Document](kiln-fast-track-technical-design.md).
+
 ---
 
 ## Decided by the Project Team
@@ -54,50 +56,84 @@ Track-independent settings (how many phases run at once, resume after a usage li
 
 **Confidence**: 80% | **Impact**: 🟡 MEDIUM
 
----
+### SWITCH-002. When a person switches a run to Fast while it is paused at the early stakeholder review, does Kiln stay paused until they continue?
 
-### SWITCH-001. When a person switches tracks while a requirements stage is already running, does the running stage finish first?
+**Assumption**: **Yes: switching to Fast while paused at the early stakeholder review updates the track, swaps to Fast's audit limits, clears any open track notice, and keeps the run paused until the person continues or sends feedback**, applying Fast from the next stage to start — whether switched via **Switch to Fast**, **Go back to Fast**, Settings, or the terminal. While paused at that review, the Settings tab's **Early stakeholder review** row keeps its live state (**Waiting for you now**) rather than reading **Skipped on Fast**.
 
-**Assumption**: **Yes: switching between Full and Fast while a requirements stage is already running lets that stage finish first, and applies the new track at that stage boundary** — governing whether Kiln pauses for a review, which next requirements stage runs, and the build's audit limits.
+**If they choose otherwise**: Pressing **Switch to Fast** or **Go back to Fast** on the early-review banner (or any switch to Fast at the early review) leaves the early review immediately and starts the next Fast stage without a second click.
 
-**If they choose otherwise**: Switching from Full to Fast while a Full-only stage (such as full PRD refinement or design refinement) is currently running stops that stage immediately and discards or hands off its in-progress edits so Fast's shorter stage starts right away.
-
-**Example**: A run started on Full from a brief, drafted a PRD that recommends Fast, and has already started **Refine the PRD**. Five minutes later, the person presses **Switch to Fast** on the run page banner. **Refine the PRD** finishes its current stage, and Kiln then skips the early stakeholder review, technical design overview, design refinement, final stakeholder review and test audit.
+**Example**: You started from a brief on Full, and Kiln paused at the early stakeholder review with the **Fast is recommended for this PRD** banner open. You press **Switch to Fast**. Kiln switches the run to Fast, updates the summary and audit limits, closes the banner, and stays on the early review page (showing **Waiting for you now** on **Early stakeholder review** in Settings) so you can still send feedback, turn **Final stakeholder review** on, or adjust audit limits before pressing **Continue the requirements** to start the next Fast stage.
 
 **Why we think so**:
-- Kiln's product owner (2026-12-04, on changing settings mid-run): *"The next phase that it starts should honor that setting."* Every mid-run setting in Kiln follows that same rule — running work finishes on what it started with, and changes apply to what has not started yet, avoiding interrupted sessions and half-written worktree files.
-- The prototype's mid-run Fast offer banner (shown 2027-01-01 without comment) lists only subsequent skipped stages (*"Fast would skip both stakeholder reviews, the technical design overview, design refinement and the test audit. The build would start without waiting for you."*), not stopping the running PRD refinement stage.
-- **Against:** the product owner did not comment on the two mid-run banners on 2027-01-01, and clicking **Switch to Fast** minutes after full PRD refinement starts still lets that stage finish before Fast skips the remaining stages and audits.
+- Standing `AC-SETTINGS-01` (Kiln Follow Your Run UI) states *"A change made during a run applies to what hasn't started"*, and Kiln's product owner ruled on 2026-12-04: *"The next phase that it starts should honor that setting."*
+- `AC-LIVE-01` states that pressing **Switch to Fast** moves the run to Fast from the next stage rather than abandoning the current pause.
+- The Settings tab has no Save button (every change saves right away): leaving the early review immediately on a track switch would yank the person off Settings before they can turn **Final stakeholder review** on or adjust Fast's audit limits.
+- Keeping **Early stakeholder review** on **Waiting for you now** while the review is actively paused keeps the Settings tab truthful about the live state.
+- **Against:** the product owner was not asked about this case and did not comment on the mid-run banners on 2027-01-01; someone returning to a run that moved to Full unexpectedly may expect **Go back to Fast** or **Switch to Fast** on the banner to resume in one click.
 
-**Researched**: 2027-01-02; brief, approved prototype, prior Kiln PRDs and briefs, Kiln engine/settings code, installed Enso Method (raw 2027-01-01 prototype chat transcript not in repo).
+**Researched**: 2027-01-02; brief, approved prototype, prior Kiln PRDs and validated assumptions, Kiln settings/review engine code, installed Enso Method (raw 2027-01-01 prototype chat transcript not in repo).
 
 **Confirm or Correct**:
-- [ ] Correct — let the running stage finish, then apply the new track at that stage boundary
-- [ ] Wrong — stop a Full-only stage right away when switching to Fast
+- [ ] Correct — stay paused at the early stakeholder review until the person continues or sends feedback (keeping **Waiting for you now** in Settings)
+- [ ] Wrong — leave the early review immediately and start the next Fast stage when switching to Fast there
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 90% | **Impact**: 🟡 MEDIUM
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
+
+### AUDITS-001. On a Fast run where someone raises delivery audits above 1 and turns test audit on, does a test-audit code change still run an unused delivery audit loop?
+
+**Assumption**: **Yes: on a Fast run, the track sets the starting audit limits (1 delivery, 0 test, or saved Fast defaults / Track-line counts), and Kiln's existing audit-loop rule continues to govern started runs uniformly.** When someone raises **Max delivery audit loops** above 1 and enables **Max test audit loops**, if the test audit changes implementation code while a delivery audit loop is still unused, Kiln runs another delivery audit (up to the configured limit) before finishing. On Fast's default 1 delivery audit loop (even if test audit is enabled), no second delivery audit runs because the 1 delivery loop is already used.
+
+**If they choose otherwise**: On a Fast run, once the test audit runs, Kiln skips any further delivery audit even when delivery audit loops remain unused and the test audit changed implementation code, matching the manual Enso Method's Fast rule.
+
+**Example**: You run a Fast PRD and set **Max delivery audit loops** to 2 and **Max test audit loops** to 1 (or start from a Track line naming `up to 2 delivery audits and a test audit`). Delivery audit 1 of 2 passes cleanly. Test audit 1 of 1 fixes a small bug in runtime code. Kiln uses Delivery audit 2 of 2 to verify that fix before opening the pull request. If you chose otherwise, Kiln would open the pull request immediately after Test audit 1 without using the second delivery loop.
+
+**Why we think so**:
+- Kiln's product owner (2027-01-01): *"If you do use Kiln, Kiln can then do those settings for you"* and *"You could still basically override them if need be"* — describing Fast in Kiln as setting a run's starting audit limits rather than introducing a separate audit state machine.
+- The approved brief states: *"That track only sets the audit limits the run starts with, and they can be changed in Settings, as on any run."*
+- Standing `AC-LAST-02` and `AC-LAST-03` (`kiln-deliver-when-audit-loops-run-out`) define Kiln's uniform audit-loop rule once a run has started: re-running delivery audit only when a test audit changes implementation code and a delivery audit loop remains unused.
+- **Against:** the released Enso Method (`using-the-enso-method` and `test-audit`) says completing `test-audit` on Fast finishes the PRD without needing another delivery audit, and hand-run Fast PRDs on the home screen (`AC-HOME-02`) follow that Track-line rule.
+
+**Researched**: 2027-01-02; brief, approved prototype, prior Kiln audit PRDs, Kiln audit workflow code, installed Enso Method (raw 2027-01-01 prototype chat transcript not in repo).
+
+**Confirm or Correct**:
+- [ ] Correct — keep Kiln's existing audit-loop rule once a run starts (using an unused delivery audit loop if a test audit changes implementation code)
+- [ ] Wrong — skip any further delivery audit on Fast once the test audit runs, even if delivery loops remain unused
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
+
+### HOME-001. On a computer whose installed Enso Method does not support Fast yet, how does the home screen show a hand-run Fast PRD?
+
+**Assumption**: **For a hand-run (unstarted) Fast PRD still in requirements, the home screen reports Next step unknown** with the last fact established from the repository and the reason `"This PRD is on Fast, which requires updating the installed Enso Method."`, omitting the skill name and next-step highlight rather than asking for Full-only stages.
+
+**Once all phases are closed, the home screen and hand-run pickup still honor the PRD's Fast Track line for audits** (1 delivery audit and Test audit skipped unless the Track line adds more), matching finished-documents builds whose audit limits come from the PRD itself. (A started Kiln run on Full still follows its own run record.)
+
+**If they choose otherwise**: Either (a) the home screen evaluates a hand-run Fast PRD's requirements progress along Full on an un-updated computer (showing Full's next stage, such as `technical-design-overview`), or (b) the home screen also falls back to Full's audits once phases are closed, asking for a clean delivery audit and a test audit instead of **Ready to merge**.
+
+**Example**: A teammate creates a Fast PRD (`**Track:** Fast (recommended).`) on an updated computer, finishes PRD review and design review, and pushes the branch. On another computer whose installed Enso Method predates Fast, the home screen shows **Next step unknown** (*"This PRD is on Fast, which requires updating the installed Enso Method."*) instead of falsely asking for `technical-design-overview`. Once all phases and the one Fast delivery audit's completion phases are closed, the home screen reads the PRD's Track line directly and shows **Needs you · Ready to merge** (Delivery audit done, Test audit skipped).
+
+**Why we think so**:
+- Stakeholder feedback (2026-12-08, `NEXT-002` / `AC-NEXT-07`): *"I would rather say 'unknown' than make a guess if the guess is not pretty confident."*
+- `AC-HOME-01` requires never asking for Full-only stages on a Fast PRD, and standing `AC-HAND-03` requires unknown lines to make no promise that Start contradicts.
+- For audits once phases are closed, the product owner's 2027-01-01 brief states *"it has to know a PRD on Fast needs one delivery audit and no test audit, or it will keep asking for more"*; `kiln-home-next-step` keeps build, audit, and merge facts usable independent of the method plan, and finished-documents builds read Fast's starting audit limits directly from the PRD itself.
+- **Against:** `AC-METHOD-04` says Kiln runs on Full when the installed method defines no Fast track, and standing `AC-NEXT-02` says a home line reflects what a session started on this computer would run.
+
+**Researched**: 2027-01-02; brief, approved prototype, prior Home and hand-run pickup PRDs and 2026-12-08 stakeholder feedback, Kiln home scan/audit code, installed Enso Method (raw 2027-01-01 prototype chat transcript not in repo).
+
+**Confirm or Correct**:
+- [ ] Correct — show **Next step unknown** during requirements (stating Fast requires updating the installed Enso Method) and still honor the PRD's Fast Track line for audits once phases are closed
+- [ ] Wrong — evaluate a hand-run Fast PRD along Full during requirements on an un-updated computer (showing Full's next stage)
+- [ ] Wrong — also fall back to Full's audits once phases are closed on an un-updated computer
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟡 MEDIUM
 
 ---
 
-### UI-001. Do shared screen parts outside the PRD's Design to Build list keep their existing look?
+## Validated Assumptions
 
-**Assumption**: **Yes: the new Track header item and the Fast Models row state appear only on the screens the PRD's Design to Build section names (the start page on finished documents and the run page, with their tabs).** The page header on the individual session page and the missing-folder page keeps its existing look without a Track item, and the Models table on the global Model Defaults page (which has no active PRD) and the missing-folder setup panel keeps **Refining the design** unchanged.
-
-**If they choose otherwise**: Also show **Track** in the page header on the individual session page (and the missing-folder page), and show **Not on Fast** on the missing-folder setup panel when a missing-folder run was interrupted during Fast requirements.
-
-**Example**: Opening a running phase's individual session log shows Repository, PRD folder, and Branch in the header as today, while the main run page and the finished-documents start page show **Track** beside them.
-
-**Why we think so**:
-- The PRD's `## Design to Build` section and AC-CARD-03 / AC-PLAN-02 name only the start page (finished documents), the run page, and the Settings, Plan, and Models tabs on those pages; the individual session page, missing-folder page, and global Model Defaults page are not named or mocked.
-- The global Model Defaults page sets computer-wide defaults across all PRDs rather than one Fast PRD, so **Refining the design** must remain editable there.
-- **Against:** the individual session page shares the same top header bar as the run page, so showing Track there too would keep the header identical when drilling into a session log.
-
-**Researched**: 2027-01-02; PRD Design to Build section, mockups 1.1–2.3, and Kiln's page header and Models table views.
-
-**Confirm or Correct**:
-- [ ] Correct — keep the individual session page, missing-folder page, and global Model Defaults page unchanged
-- [ ] Wrong — also show **Track** on the individual session page (and missing-folder page)
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 90% | **Impact**: 🟢 LOW
+| ID | Assumption | Validated | Notes |
+|----|------------|-----------|-------|
+| SWITCH-001 | Switching tracks while a requirements stage is already running lets that stage finish first and applies the new track at that stage boundary | Answered 2027-01-02 | Product owner ruling (2026-12-04): *"The next phase that it starts should honor that setting"*, carried into standing `AC-SETTINGS-01` (Kiln Follow Your Run UI PRD); recorded in `AC-TRACK-05` and Technical Design §Switching Tracks and Mid-Run Banners |
+| UI-001 | Shared screen parts outside the PRD's Design to Build list keep their existing look (Track header item only on finished-documents start page and run page; Not on Fast Models row only on active PRD start/run pages) | Moved to design 2027-01-02 | A build choice: Technical Design §Design Decisions |
