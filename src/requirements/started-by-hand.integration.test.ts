@@ -634,11 +634,25 @@ it("starts a PRD that is only on a branch from that branch, and asks for --branc
     expect(snapshot.requirements).toBeUndefined();
     expect(snapshot.documents).toMatchObject({ design: { file: "technical-design.md" }, plan: { phaseDocCount: Object.keys(PHASES).length }, start: { from: "existing", planSource: { kind: "branch", branch: "feature/gift-cards-spike" } } });
     expect(snapshot.settings.featureBranch).toBe("feature/gift-cards-spike");
+    // A phase's document is read from that branch, whichever branch the build is to use (Kiln Follow Your Run UI AC-PLAN-05).
+    const record = () => JSON.parse(readFileSync(join(prdStateDirectory(stateRoot(h!.env), h!.repository, "acme-shop", "docs/changes/gift-cards"), "prd.json"), "utf8")) as { token: string; repositories: { kind: string; worktreePath: string }[] };
+    const intake = async () => (await (await fetch(`${new URL(page.address).origin}/api/phases/1/document`, { headers: { "X-Kiln-Token": record().token } })).json() as { markdown: string }).markdown;
+    const [name, written] = Object.entries(PHASES).find(([file]) => file.startsWith("phase-1-"))!;
+    expect(await intake()).toBe(written);
+    expect((await page.post("/api/settings", { start: { from: "new", bringUpToDate: true }, featureBranch: "feature/another" })).status).toBe(200);
+    expect(await intake()).toBe(written);
+    expect((await page.post("/api/settings", { start: { from: "existing", bringUpToDate: false }, featureBranch: "feature/gift-cards-spike" })).status).toBe(200);
+    await waitFor(async () => (await page.snapshot()).documents?.start?.planSource?.branch === "feature/gift-cards-spike", 20_000);
     // Start builds on that branch: its worktree is the branch, though the checkout never held the PRD.
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok", 20_000);
     const started = await page.post("/api/start", { refinementConfirmed: true, previewId: (await page.snapshot()).documents!.start!.previewId });
     expect(started.status, JSON.stringify(started.body)).toBe(200);
     await waitFor(async () => (await page.snapshot()).feature.state !== "not_started", 20_000);
+    // With phases one at a time it is the worktree's, as it is being written.
+    const file = join(record().repositories.find(entry => entry.kind === "prd")!.worktreePath.replace(/^~/, process.env.HOME ?? ""), "docs/changes/gift-cards", name);
+    writeFileSync(file, `${written}\nNot committed yet.\n`);
+    expect(await intake()).toBe(`${written}\nNot committed yet.\n`);
+    writeFileSync(file, written);
   });
   expect(planned.address, planned.out).toMatch(/\/gift-cards$/);
   const built = JSON.parse(readFileSync(join(prdStateDirectory(stateRoot(h.env), h.repository, "acme-shop", "docs/changes/gift-cards"), "prd.json"), "utf8"));

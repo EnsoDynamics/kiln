@@ -357,6 +357,8 @@ it("after a reset, counts documents only an unmerged branch holds whichever bran
     const onBranch = await criteria({ start: { from: "existing", bringUpToDate: false }, featureBranch: "docs/returns" });
     expect(onBranch).toMatch(/^[1-9]\d* criteria/);
     expect(await criteria({ start: { from: "new", bringUpToDate: true }, featureBranch: "feature/another" })).toBe(onBranch);
+    // So is a phase's document (AC-PLAN-05).
+    expect(await (await fetch(`${new URL(address).origin}/api/phases/1/document`, { headers: { "X-Kiln-Token": readPrdRecord(h.stateDirectory)!.token } })).json()).toMatchObject({ markdown: expect.stringContaining("# Phase 1") });
     await criteria({ start: { from: "existing", bringUpToDate: false }, featureBranch: "docs/returns", worktreePath: join(h.sandbox.root, "returns-again") });
     await waitFor(async () => { const now = await page.snapshot(); return now.start!.holds.length === 0 && now.agents.every(agent => !agent.pending); }, 20_000);
 

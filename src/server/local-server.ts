@@ -460,6 +460,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     return found ? c.json(found) : refuse(c, 404, "No work with that identity belongs to this execution.");
   });
 
+  // A phase's document, read when a person opens its Summary (Kiln Follow Your Run UI AC-PLAN-05).
+  app.get("/api/phases/:id/document", (c) => {
+    const found = engine.phaseDocument(c.req.param("id"));
+    return found ? c.json(found) : refuse(c, 404, "Kiln can’t find a document for this phase that it can read.");
+  });
+
   app.post("/api/live/message", async c => {
     const body = await liveBody(c);
     // Aimed at a requirements session, a message is feedback, up to 32 KiB: one too long to deliver live is applied by a fresh session (AC-TALK-01).

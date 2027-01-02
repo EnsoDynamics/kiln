@@ -320,7 +320,7 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     expect(freeCard).toMatch(/claude auth login[\s\S]*--email/i);
     expect(freeCard).toContain("This account’s 5-hour usage limit is at 100% until 3:40 PM.");
     // Resume now is its one action: no Check again and no terminal hand-back.
-    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="1"] button')).map(e=>e.textContent.trim()).filter(Boolean)`)).toEqual(["Resume now"]);
+    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="1"] button')).map(e=>e.textContent.trim()).filter(Boolean)`)).toEqual(["Summary", "Resume now"]);
     // Each resting card shows its own progress steps.
     const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.innerText.trim())`);
     expect([waitingSnapshot().waiting!.steps!.length, pausedHoldSnapshot().needsYou!.steps!.length]).toEqual([6, 6]);
@@ -460,7 +460,7 @@ it("gives each Needs you card the actions today's page offers for its stop, each
   const page = await chrome.open(server.address, { width: 1200, height: 1600 });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===3`);
-    const buttons = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] button')).map(e=>e.textContent.trim())`);
+    const buttons = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] button')).filter(e=>!e.matches('[data-phase-summary]')).map(e=>e.textContent.trim())`);
     // Going on without a fix on the rechecked stop, Start again where the session never began, and a reply to a new session where the conversation can't be reopened.
     expect((await buttons("2b")).filter(Boolean)).toEqual(["Resume", "Check again", "Mark phase 2b done anyway"]);
     expect((await buttons("3")).filter(Boolean)).toEqual(["Check again", "Start Phase 3 again"]);
@@ -521,7 +521,7 @@ it("leaves nothing but copying and reading usable on the phases' cards while an 
   const usable = () => page.evaluate<string[]>("Array.from(document.querySelectorAll('.cards button, .cards input, .cards textarea')).filter(e=>!e.disabled&&e.offsetParent!==null).map(e=>e.getAttribute('aria-label')||e.textContent.trim()||e.name||e.type)");
   try {
     await page.waitFor("document.querySelector('[data-held-instruction]') && document.querySelectorAll('[data-phase-card]').length===2");
-    expect((await usable()).filter(label => !/^(Your reply to Claude|One phase at a time)$|Copy /.test(label))).toEqual([]);
+    expect((await usable()).filter(label => !/^(Your reply to Claude|One phase at a time|Summary of phase \S+)$|Copy /.test(label))).toEqual([]);
     // The whole run's stops went with the read that found them; only the phase that works on keeps its place.
     const { runStops: _stops, ...unread } = run; void _stops;
     server.send("snapshot", { ...unread, inProgress: [run.inProgress![0]!], restartReviewCheckFailed: { error: "The plan could not be listed.", releasedReceiptId: "receipt-1" } });

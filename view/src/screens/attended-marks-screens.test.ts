@@ -42,9 +42,9 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
     }));
     const intake = itemWith(html, ">Return intake<");
     expect(intake).toContain("Needs you there</button>");
-    expect(text(intake)).toContain(`Return intake Needs you there ${ATTENDED} From the phase document's Attended line Done before Kiln`);
+    expect(text(intake)).toContain(`Return intake Summary Needs you there ${ATTENDED} From the phase document's Attended line Done before Kiln`);
     const card = itemWith(html, ">Card refunds<");
-    expect(text(card)).toContain("Card refunds Needs you there Approve the card processor's sandbox webhook in its dashboard.");
+    expect(text(card)).toContain("Card refunds Summary Needs you there Approve the card processor's sandbox webhook in its dashboard.");
     // The text is a tooltip described by the marker, so pointing, focus and a press all reach it.
     const describedBy = intake.match(/aria-describedby="([^"]+)"/)?.[1];
     expect(describedBy).toBeDefined();
@@ -63,10 +63,10 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
     const start = { from: "existing" as const, bringUpToDate: true, previewId: "p", branches: [], repositories: [], closedCount: 1, startAt: { id: "2b", title: "Store credit" } };
     const html = documentsFound(documentsWith(phases => { phases[1]!.attended = "Approve refunds in the processor's console."; phases[3]!.attended = ATTENDED; }, { documents: { start } }));
     const split = planRow(html, "2");
-    expect(text(split)).toContain("Refund routing Needs you there Approve refunds in the processor's console.");
+    expect(text(split)).toContain("Refund routing Summary Needs you there Approve refunds in the processor's console.");
     const here = itemWith(html, ">Store credit<");
     expect(planRow(html, "2b")).toContain(">Store credit<");
-    expect(text(here)).toContain(`Store credit Needs you there ${ATTENDED}`);
+    expect(text(here)).toContain(`Store credit Summary Needs you there ${ATTENDED}`);
   });
 
   it("sits beside a marked phase's name on the run's phase plan, done or not yet started", () => {

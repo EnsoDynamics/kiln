@@ -15,6 +15,7 @@
   import { detailRows, preflightPill } from "../lib/progress.js";
   import { skillVerb } from "../lib/requirements.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
+  import { PhaseSummary } from "../lib/phase-summary.svelte.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
   import { checksWord } from "../lib/waivers.js";
@@ -22,6 +23,8 @@
   import DetailsList from "./DetailsList.svelte";
   import NeedsYouThere from "./NeedsYouThere.svelte";
   import PhaseCircle from "./PhaseCircle.svelte";
+  import PhaseSummaryButton from "./PhaseSummaryButton.svelte";
+  import PhaseSummaryText from "./PhaseSummaryText.svelte";
   import Pill from "./Pill.svelte";
   import RowModelEditor from "./RowModelEditor.svelte";
   import TierTag from "./TierTag.svelte";
@@ -51,6 +54,10 @@
   const change = $derived(target === undefined ? undefined : model?.change);
   let editing = $state(false);
   const editorId = $props.id();
+  const summarized = $derived(row.kind === "phase" || row.kind === "split");
+  const phaseId = $derived(row.source?.id ?? row.key);
+  const summary = new PhaseSummary(config, () => phaseId);
+  const summaryId = `${editorId}-summary`;
   const details = $derived(phase?.details && row.kind !== "merge" && !["running", "pausing", "interrupted", "merging"].includes(row.state) ? detailRows(phase.details, new Date(now)) : []);
   const skips = $derived((phase?.skips ?? found?.skips) ? rowSkipsLine((phase?.skips ?? found?.skips)!) : undefined);
   const repositories = $derived(snapshot.feature.multiRepository && (row.kind === "phase" || row.kind === "split") ? phase?.repositories ?? found?.repositories ?? [] : []);
@@ -73,8 +80,10 @@
       <span class="title-line">
         {#if link}<a class="title phase-link" href={link} title="Read the session" onclick={(event) => routedClick(event, router, link)}>{row.title}<span aria-hidden="true"></span></a>{:else}<span class="title" class:quiet={row.state === "planned" || row.state === "skipped"}>{row.title}</span>{/if}
         {#each row.tags ?? [] as tag (tag.text)}{" "}<span class="row-tag" title={tag.why}>{tag.text}</span>{#if tag.why}<span class="line why" data-runs-alone>{tag.why}</span>{/if}{/each}
+        {#if summarized}<PhaseSummaryButton {summary} phase={phaseId} controls={summaryId} {connected} />{/if}
         {#if attended !== undefined}{" "}<NeedsYouThere text={attended} />{/if}
       </span>
+      {#if summarized && summary.open}<PhaseSummaryText {summary} id={summaryId} />{/if}
       {#if row.waits}<span class="line waits" data-plan-wait>{row.waits}</span>{/if}
       {#if stands && stage}
         {#if stage.skill}<span class="line">{skillVerb(stage)} <span class="mono skill">{stage.skill}</span>{#if stage.otherSkills?.length}, and also ran {#each stage.otherSkills as skill, at}{at ? ", " : ""}<span class="mono skill">{skill}</span>{/each}{/if}</span>{/if}

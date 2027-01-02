@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kiln · A phase's summary</title>
+<style>
+body { margin: 0; padding: 32px; background: #12110e; color: #ede8dd; font: 15px/1.55 Inter, system-ui, sans-serif; }
+h1 { font-size: 15px; font-weight: 600; color: #8c8577; margin: 32px 0 10px; } h1:first-child { margin-top: 0; }
+.card, .row { max-width: 900px; padding: 20px 24px; border: 1px solid rgba(237,232,221,.18); border-radius: 16px; background: #1b1a16; }
+.row { padding: 14px 18px; } .eyebrow, .file { color: #bdb6a8; font-size: 13px; } .mono, .file { font-family: "JetBrains Mono", ui-monospace, monospace; }
+h2 { display: inline; margin: 0; font-size: 22px; font-weight: 600; } .row strong { font-weight: 600; }
+button { font: inherit; } .summary, .read { border: 0; background: none; color: #bdb6a8; font-size: 13.5px; } .summary { font-weight: 500; }
+.read { padding: 0; text-decoration: underline; text-underline-offset: 3px; } p { margin: 8px 0; color: #bdb6a8; max-width: 820px; }
+.panel { max-width: 656px; padding: 20px 32px 32px; border-left: 1px solid rgba(237,232,221,.18); background: #1b1a16; } .panel h2 { display: block; margin: 18px 0 6px; } .panel h3 { font-size: 16px; margin: 20px 0 4px; }
+.top { display: flex; justify-content: space-between; align-items: center; } .close { border: 1px solid rgba(237,232,221,.24); border-radius: 999px; padding: 6px 14px; background: none; color: #ede8dd; }
+</style>
+<h1>The card of the phase in progress, closed</h1>
+<div class="card"><div class="eyebrow">Now · Phase 4</div><h2>Inspect and restock</h2> <button class="summary">Summary ⌄</button></div>
+<h1>Open</h1>
+<div class="card"><div class="eyebrow">Now · Phase 4</div><h2>Inspect and restock</h2> <button class="summary">Summary ⌃</button>
+<p>Warehouse staff record the condition of each returned item and choose whether it goes back on sale. Stock changes only once the inspection is saved.</p><button class="read">Read the phase document</button></div>
+<h1>A plan row, open</h1>
+<div class="row"><strong>Customer emails</strong> <button class="summary">Summary ⌃</button><p>Customers hear at each step of their return, in the words support already uses.</p><button class="read">Read the phase document</button><div class="file">phase-7-customer-emails.md</div></div>
+<h1>A document with no summary</h1>
+<div class="row"><strong>Store credit</strong> <button class="summary">Summary ⌃</button><p>This phase’s document has no summary.</p><button class="read">Read the phase document</button><div class="file">phase-5-store-credit.md</div></div>
+<h1>The document's panel, at the right of the page, over it</h1>
+<div class="panel"><div class="top"><span class="file">phase-4-inspect-and-restock.md</span><button class="close">Close</button></div><h2>Phase 4: Inspect and restock</h2><h3>Summary</h3><p>Warehouse staff record the condition of each returned item and choose whether it goes back on sale. Stock changes only once the inspection is saved.</p><h3>Acceptance criteria covered</h3><p>AC-STOCK-01, AC-STOCK-02</p></div>
+</html>

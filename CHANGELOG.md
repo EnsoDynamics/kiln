@@ -14,10 +14,17 @@ section to the new version.
 
 ### Highlights
 
+- **Summary** beside a phase’s name shows what that phase delivers, and opens its whole document.
 - A slow moment on your computer no longer ends a Codex or Grok Build session that was working
   normally.
 - Kiln waits for Claude Code’s new model list when you switch accounts.
 - **Check again** works on the card for a phase plan that needs fixing.
+
+### Added
+
+- **Summary** beside the name of each phase, in the plan and on the card of the phase in progress.
+  It stays closed until you press it, then shows the summary from the phase’s own document, with
+  **Read the phase document** to open the whole document beside the page.
 
 ### Fixed
 

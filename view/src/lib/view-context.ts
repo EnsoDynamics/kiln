@@ -6,6 +6,7 @@ import type { PageConfig } from "./api.js";
 import type { Connection } from "./connection.svelte.js";
 import { journalHoldsRun } from "../../../src/engine/run-state.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
+import type { DocumentPanel } from "./phase-summary.svelte.js";
 import type { PlanSections } from "./plan-sections.svelte.js";
 import type { RecoveryPages } from "./recovery-pages.svelte.js";
 import type { Router } from "./router.svelte.js";
@@ -20,6 +21,8 @@ export interface ViewContext {
   planSections?: PlanSections;
   /** Unsent replies and feedback on each stop, kept the same way. */
   recoveryPages?: RecoveryPages;
+  /** Where a phase's whole document opens, over the page. */
+  documentPanel?: DocumentPanel;
 }
 
 const KEY = Symbol("kiln-view");

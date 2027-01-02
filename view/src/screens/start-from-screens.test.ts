@@ -64,8 +64,8 @@ describe("Documents found, starting from a branch someone built phases on (AC-FR
   it("reads the plan from the branch, keeps its closed marks, marks where Kiln starts, and says which phase the build starts with", () => {
     const words = text(html(builtByHand()));
     expect(text(startCardOf(html(builtByHand())))).toContain("3 of 5 phases are already built on feature/receipts-by-hand. The build starts with phase 3.");
-    expect(words).toContain("1 Return intake Done before Kiln");
-    expect(words).toContain("3 Returns dashboard Next");
+    expect(words).toContain("1 Return intake Summary Done before Kiln");
+    expect(words).toContain("3 Returns dashboard Summary Next");
   });
 
   it("asks for a name and a base for a new feature branch", () => {
@@ -95,7 +95,7 @@ describe("Documents found on a new feature branch with phases closed on the base
     snapshot.documents!.start = { ...snapshot.documents!.start!, from: "new", branches: [], planSource: { kind: "base", branch: "develop", sha: SHA }, repositories: [{ name: "acme-shop", hasBranch: false }] };
     const words = text(html(snapshot));
     expect(words).toContain("3 of 5 phases are already built on develop. The build starts with phase 3.");
-    expect(words).toContain("3 Returns dashboard Next");
+    expect(words).toContain("3 Returns dashboard Summary Next");
   });
 });
 

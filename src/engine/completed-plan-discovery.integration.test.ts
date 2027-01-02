@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -59,6 +59,9 @@ it("checks restart, HTTP and repeated reads without work; persists history and j
   expect(h.engine.record.plan?.map(p => p.id)).toEqual(["1"]);
   publish();
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: folder, featureName: "Comet library", token: h.engine.record.token });
+  // The finished run's worktree is gone, so a phase's document is the one Kiln saved (Kiln Follow Your Run UI AC-PLAN-05).
+  expect(existsSync(h.engine.worktreePath)).toBe(false);
+  expect(await (await fetch(`${new URL(server.address).origin}/api/phases/1/document`, { headers: { "X-Kiln-Token": h.engine.record.token } })).json()).toEqual({ file: "phase-1-catalog.md", title: "Catalog", markdown: phase });
   const response = await fetch(`${new URL(server.address).origin}/api/continuation/check`, { method: "POST", headers: { Origin: new URL(server.address).origin, "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json" }, body: "{}" });
   expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ check: { status: "available", result: { added: [{ id: "9" }] } } });
   expect(buildSnapshot(h.engine).continuation?.check?.result?.source).toEqual({ kind: "remote_base", branch: "develop", revision: git(h.sandbox, h.repository, "rev-parse", "HEAD").trim() });

@@ -80,7 +80,7 @@ it.each<[string, () => Snapshot, string[], string?]>([
   ["a stopped phase", needsYouMessageSnapshot, ["Resume", "Check again"]],
   ["a stopped phase with a hand-back", handBackSnapshot, ["Resume", "Check again"]],
   ["a working phase", runningSnapshot, ["Pause"]],
-  ["a pause", pausedSnapshot, ["Resume"]],
+  ["a pause", pausedSnapshot, ["Resume", "Summary of phase 2b"]], // the next phase's card gives way to the held one, its Summary with it
   ["a phase held by Pause now", pausedHoldSnapshot, ["Resume phase 2b"]],
   ["a usage limit", waitingSnapshot, ["Resume now"]],
 ])("leaves nothing that changes the run usable under the card: %s", async (_name, sample, changes) => {

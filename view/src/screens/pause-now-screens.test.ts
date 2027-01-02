@@ -173,7 +173,7 @@ describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
 
   it("reads Pausing while pausing, never Needs you, and marks the row Paused once paused (frame 3)", () => {
     const pausingRow = text(running(pausingSnapshot({}, { exited: true }), true));
-    expect(pausingRow).toContain("2b Store credit phase-2b-store-credit.md 49m Pausing");
+    expect(pausingRow).toContain("2b Store credit Summary phase-2b-store-credit.md 49m Pausing");
     expect(running(pausingSnapshot({}, { exited: true }), false)).toMatch(/<span class="pill amber-outline[^"]*">Last known: Pausing<\/span>/);
     expect(pausingRow).not.toContain("Needs you 2b");
     expect(running(pausingSnapshot({}, { exited: true }), true)).not.toMatch(/>Needs you</);

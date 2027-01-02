@@ -12,11 +12,13 @@
   import { dismissNotice, isDismissed } from "./lib/dismissed-notices.svelte.js";
   import { clockTime } from "./lib/time.js";
   import type { PageConfig } from "./lib/api.js";
+  import PhaseDocumentPanel from "./components/PhaseDocumentPanel.svelte";
   import KilnUpdateStrip from "./components/KilnUpdateStrip.svelte";
   import { KilnUpdateState, pillVersion } from "./lib/kiln-update.svelte.js";
   import { Connection } from "./lib/connection.svelte.js";
   import { dropsTab, Router, tabPath } from "./lib/router.svelte.js";
   import { addressed, sessionRow } from "./lib/plan.js";
+  import { DocumentPanel } from "./lib/phase-summary.svelte.js";
   import { PlanSections } from "./lib/plan-sections.svelte.js";
   import { RecoveryPages } from "./lib/recovery-pages.svelte.js";
   import { setViewContext } from "./lib/view-context.js";
@@ -39,8 +41,9 @@
   const connection = new Connection(config);
   // svelte-ignore state_referenced_locally
   const router = new Router(config.base);
+  const documentPanel = new DocumentPanel();
   // svelte-ignore state_referenced_locally
-  setViewContext({ config, router, connection, shown: () => connection.snapshot, planSections: new PlanSections(), recoveryPages: new RecoveryPages() });
+  setViewContext({ config, router, connection, shown: () => connection.snapshot, planSections: new PlanSections(), recoveryPages: new RecoveryPages(), documentPanel });
   let now = $state(Date.now());
   let ticker: ReturnType<typeof setInterval> | undefined;
   let stopRouting: (() => void) | undefined;
@@ -189,6 +192,7 @@
     {#if router.route.screen !== "exit" && snapshot.reset}<ResetFooter control={snapshot.reset} {config} {connected} />{/if}
   {/if}
   {/if}
+  <PhaseDocumentPanel panel={documentPanel} />
 </div>
 
 <style>

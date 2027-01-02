@@ -619,6 +619,7 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   await engine.openStartFrom({ branch: openBranch(report) });
   if (startError !== undefined) engine.startError = startError;
   const branchDocuments = report.branchDocuments;
+  engine.startBranchDocuments = branchDocuments;
   const documents = report.plan && documentsFound(location.prdDirectory, location.folderName, report.plan, { ...report.found, repositories: report.repositories, namedCount: report.named.length }, engine.labelOf(location.repositoryName), ...(branchDocuments ? [(name: string) => branchDocuments[`${location.prdDirectoryFromRoot}/${name}`] ?? ""] : []));
   const outColors = terminalColors(context.stdout, context.env);
   for (const text of report.lines) write(formatRepositoryLine(new Date(), text, outColors));

@@ -163,7 +163,7 @@ describe("a Needs you stop seen while disconnected (UI-006)", () => {
     const words = text(running(needsYouMessageSnapshot(), false));
     expect(words).toContain("Customer returns Needs you Waiting for you Phase 2b, which ended early Connection to Kiln lost");
     expect(words).toContain("Last-known state, observed at 11:47 AM, in phase 2b. Work may still be running. Reconnecting automatically; reconnect before acting or opening the conversation in your terminal.");
-    expect(words).toContain("2b Store credit phase-2b-store-credit.md Needs you");
+    expect(words).toContain("2b Store credit Summary phase-2b-store-credit.md Needs you");
     // Both tabs of settings stay in view, their controls off (Kiln Follow Your Run UI, "When the Connection Is Lost").
     for (const tab of ["models", "settings"]) expect(tabOf(running(needsYouMessageSnapshot(), false), tab)).toMatch(/<fieldset disabled/);
     for (const absent of ["Now implementing", "Last seen ·", "Pause Kiln"]) expect(words).not.toContain(absent);
@@ -266,7 +266,7 @@ describe("Running's current-phase panel and phase plan (AC-WATCH-03, AC-WATCH-01
   it("puts the current phase above the phase plan, with what it runs on and the way to its session (Kiln Follow Your Run UI AC-NOW-01)", () => {
     const page = running(runningSnapshot());
     expect(page.indexOf("data-work-card")).toBeLessThan(page.indexOf("data-plan-row"));
-    expect(text(cardsOf(page))).toMatch(/2b Now · phase 2b of 5 Store credit Model Opus 5.5 Effort High Running 49m Build Deliverable review [^]*Watch the session/);
+    expect(text(cardsOf(page))).toMatch(/2b Now · phase 2b of 5 Store credit Summary Model Opus 5.5 Effort High Running 49m Build Deliverable review [^]*Watch the session/);
     // Its commits and its session's ID are on the session page (AC-SESSION-02, AC-KEEP-01).
     expect(detail(runningSnapshot())).toMatch(/Commits None yet\. [^]*Session ID 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04/);
   });
@@ -274,8 +274,8 @@ describe("Running's current-phase panel and phase plan (AC-WATCH-03, AC-WATCH-01
   it("stops an interrupted phase's time when the view lost Kiln, however long ago that was", () => {
     const lostAt = RUNNING_NOW;
     const later = (minutes: number) => text(strip(renderPage({ snapshot: runningSnapshot(), connected: false, now: RUNNING_NOW + minutes * 60_000, lastSeenAt: lostAt }).body));
-    expect(later(0)).toContain("2b Store credit phase-2b-store-credit.md 49m Last known: Running");
-    expect(later(90)).toContain("2b Store credit phase-2b-store-credit.md 49m Last known: Running");
+    expect(later(0)).toContain("2b Store credit Summary phase-2b-store-credit.md 49m Last known: Running");
+    expect(later(90)).toContain("2b Store credit Summary phase-2b-store-credit.md 49m Last known: Running");
   });
 });
 
@@ -297,7 +297,7 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
 
   it("shows a Done phase's repositories in place of its pushed commit, and its commits by repository in its Details", () => {
     const words = complete(completeRepositoriesSnapshot());
-    expect(words).toContain("2b Store credit phase-2b-store-credit.md finished by you · pushed to 4 repositories Details Ran 10:58 AM to 12:17 PM Model Opus 5.5 · high effort Commits 6 in 4 repositories product ~/devel/acme/.worktrees/customer-returns/product feature/customer-returns · 1 commit · latest e07a4c8");
+    expect(words).toContain("2b Store credit Summary phase-2b-store-credit.md finished by you · pushed to 4 repositories Details Ran 10:58 AM to 12:17 PM Model Opus 5.5 · high effort Commits 6 in 4 repositories product ~/devel/acme/.worktrees/customer-returns/product feature/customer-returns · 1 commit · latest e07a4c8");
     expect(words).toContain("notifications added in phase 2b ~/devel/acme/.worktrees/customer-returns/notifications feature/customer-returns · 2 commits · latest 2b6f1d3 Session 7c1e9f2a");
   });
 
@@ -306,7 +306,7 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
     const words = text(page);
     expect(text(settingRow(page, "branch"))).toBe("Branch Work on Set when the run started Kiln’s work lands on this branch in every repository, and is merged into each one’s base branch. Feature branch feature/customer-returns Branch from, and merge into, in each repository product Holds the PRD. Phases 1, 2a, 2b, 3 and 4 main acme/product · ~/devel/acme/product returns-api develop acme/returns-api · ~/devel/acme/returns-api storefront develop acme/storefront · ~/devel/acme/storefront notifications Added in phase 2b main acme/notifications · ~/devel/acme/notifications Workspace folder, with a worktree of each repository ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b");
     expect(settingRow(page, "branch")).not.toMatch(/<input|<select/);
-    expect(words).toContain("1 Return intake phase-1-return-intake.md pushed to 2 repositories Details");
+    expect(words).toContain("1 Return intake Summary phase-1-return-intake.md pushed to 2 repositories Details");
   });
 
   it("says None yet for Commits while no repository has one", () => {

@@ -19,7 +19,7 @@ describe("automatic usage resume in the browser", () => {
         try {
           const says = (words: string) => page.waitFor(`document.querySelector('[data-usage-wait]')?.textContent.includes(${JSON.stringify(words)})`);
           await says("Claude Code’s 5-hour usage limit is used up. It carries on by itself at 3:40 PM, in 1h 12m, when the limit resets.");
-          expect(await page.evaluate(`[...document.querySelectorAll('[data-work-card] button')].map(e => e.textContent.trim()).filter(Boolean)`)).toEqual(["Resume now"]);
+          expect(await page.evaluate(`[...document.querySelectorAll('[data-work-card] button')].map(e => e.textContent.trim()).filter(Boolean)`)).toEqual(["Summary", "Resume now"]);
           expect(await page.evaluate(`document.querySelector('[data-work-card] [data-command]').dataset.command`)).toBe("claude auth login");
           expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
           expect(await page.evaluate(`!!(document.querySelector('#run-cards').compareDocumentPosition(document.querySelector('[data-accounts] [data-account^="claude_code:"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);

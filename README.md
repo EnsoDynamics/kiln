@@ -116,7 +116,7 @@ A PRD path is the PRD's directory (`docs/prds/<name>/` or `docs/changes/<name>/`
 - **How far it has got.** A bar across the top runs from **Requirements** through **Phases** and **Audits** to **Merge**, marked where the run is now. The line above it says what Kiln is doing, or what needs you, and the next stop that will wait for you.
 - **What is in progress.** Each piece of work has one card, from the first requirements stage to the merge: its agent, model, effort and time, its steps, what the agent last said, what it is doing and its last actions. The same card carries a message to the agent, **Pause** and **Watch the session**, and says what is missing when the work [needs you](#when-a-phase-needs-you).
 - **Your accounts.** The [Accounts card](#the-accounts-card) stands beside it, from before the start to the merge.
-- **Plan, Models and Settings.** The same three tabs as on the start page. **Plan** lists every stage, phase and audit in the order they run, and a finished row opens its session. **Models** and **Settings** change what hasn't started yet. A setting that can't change any more stays in its place and says why.
+- **Plan, Models and Settings.** The same three tabs as on the start page. **Plan** lists every stage, phase and audit in the order they run, and a finished row opens its session. **Summary** beside a phase shows what it delivers, and opens its whole document. **Models** and **Settings** change what hasn't started yet. A setting that can't change any more stays in its place and says why.
 
 ### Settings and your defaults
 

@@ -169,8 +169,8 @@ it("shows the final review's phase plan as the screen before Start does, with ea
   const row = (key: string) => text(planRow(markup, key));
   expect(planKeys(markup).indexOf("planned-preflight")).toBe(planKeys(markup).indexOf("1") - 1);
   expect(row("planned-preflight")).toContain("Opus 5.5 · high Claude Code");
-  expect(row("1")).toMatch(/^1 Audit record store Demanding phase [^]*phase-1-audit-record-store\.md Fable 5\.2 · high Claude Code Change/);
-  expect(row("2")).toMatch(/^2 Viewer list Standard [^]*phase-2-viewer-list\.md Opus 5\.5 · medium Claude Code Change/);
+  expect(row("1")).toMatch(/^1 Audit record store Summary Demanding phase [^]*phase-1-audit-record-store\.md Fable 5\.2 · high Claude Code Change/);
+  expect(row("2")).toMatch(/^2 Viewer list Summary Standard [^]*phase-2-viewer-list\.md Opus 5\.5 · medium Claude Code Change/);
 });
 
 it("says on a stage's message field when its feedback is read (AC-STAGE-04; Kiln Follow Your Run UI AC-MESSAGE-01)", () => {

@@ -4,6 +4,7 @@ import type { PhaseRecoveryTarget } from "../../../src/engine/phase-recovery.js"
 // request (technical design, "Local security"), and the engine's commands as plain requests.
 
 import type { StartPause } from "../../../src/engine/start-from.js";
+import type { PhaseDocumentView } from "../../../src/engine/engine.js";
 import type { OutputLine } from "../../../src/session/session-output.js";
 import type { Settings } from "../../../src/state/records.js";
 
@@ -237,6 +238,15 @@ export async function workRecord(config: PageConfig, key: string, executionId?: 
   const response = await fetch(`/api/work/${encodeURIComponent(key)}/record${executionId ? `?${new URLSearchParams({ executionId })}` : ""}`, { headers: { "X-Kiln-Token": config.token } });
   if (!response.ok) throw new Error(`Couldn't load this work's commits: ${response.status} ${response.statusText}`);
   return await response.json() as Awaited<ReturnType<typeof workRecord>>;
+}
+
+/** One phase's document as it stands now, or why it can't be shown (AC-PLAN-05). */
+export async function phaseDocument(config: PageConfig, phaseId: string): Promise<{ ok: true; document: PhaseDocumentView } | { ok: false; reason: string }> {
+  let response: Response;
+  try { response = await fetch(`/api/phases/${encodeURIComponent(phaseId)}/document`, { headers: { "X-Kiln-Token": config.token } }); }
+  catch { return { ok: false, reason: "Kiln isn’t answering, so the phase’s document can’t be read." }; }
+  const body = await response.json() as PhaseDocumentView & { reason: string };
+  return response.ok ? { ok: true, document: body } : { ok: false, reason: body.reason };
 }
 
 /** Every message a person sent to one session, newest first, with what became of it. */

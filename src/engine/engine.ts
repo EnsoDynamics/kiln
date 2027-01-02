@@ -241,6 +241,7 @@ import { userInfo } from "node:os";
 import { readRepositoryFingerprints } from "./waiver-fingerprints.js";
 import { readPhasePlan } from "../plan/phase-plan.js";
 import { idTextFromFileName, isPhaseFileName } from "../plan/phase-ids.js";
+import { phaseSummary, readPhaseDocument } from "../plan/phase-document.js";
 import { CHECK_NAMES, closedItem, planCheck, runDoneCheck, runParallelDoneCheck, runPullRequestChecks, workspaceCheck, type CheckedRepository, type DoneCheckOutcome } from "./checks.js";
 import { auditCodexConversation } from "../session/codex-evidence.js";
 import { applyCodexHistoryReadings, clearNoticeForOtherVersion, liveContractAtLaunch, liveNotice, liveNoticeReason, noticeText, writeNotice } from "./compatibility-notices.js";
@@ -701,6 +702,9 @@ const FIX_WHAT_FAILED = "Fix what failed, then press Check again.";
 
 /** What picking up one lane after a restart came to: a decision the run stops or resumes on, or a phase found done. */
 /** One line of the restart review: what Resume Kiln does with an activity. */
+/** One phase's document for the page (Kiln Follow Your Run UI AC-PLAN-05); `summary` is absent when the document has none. */
+export interface PhaseDocumentView { file: string; title: string; summary?: string; markdown: string }
+
 export interface ReviewedActivity { activityKey: string; action: "start" | "resume" | "wait" }
 /** What a review of phases side by side covers: each listed phase, and the preflight unless it was at work when the run was read. */
 interface ReviewedLanes { lanes: Set<string>; preflight: boolean }
@@ -21868,6 +21872,40 @@ export class Engine {
     if (plan) { const at = planKeys(plan.stages).indexOf(stageKey); return at >= 0 ? plan.stages[at]!.title : undefined; }
     const next = expectedStage(state);
     return next && stageKey === nextStageKey(state, next.skill) ? next.title : undefined;
+  }
+
+  /** The documents the start checks read on an unmerged branch, by path, when that is where `kiln run` found this PRD. */
+  startBranchDocuments: Record<string, string> | undefined;
+
+  /**
+   * One phase's document as it stands now, for the page's Summary and the document it opens (Kiln
+   * Follow Your Run UI AC-PLAN-05). Undefined when no document that can be read has that phase id.
+   *
+   *   engine.phaseDocument("4")  // { file: "phase-4-restock.md", title: "Inspect and restock", summary: "Warehouse staff…", markdown: "# Phase 4: …" }
+   */
+  phaseDocument(phaseId: string): PhaseDocumentView | undefined {
+    const found = this.phaseDocumentSources(phaseId).flatMap(files => files().filter(file => idTextFromFileName(file.fileName) === phaseId))[0];
+    if (!found) return undefined;
+    const summary = phaseSummary(found.markdown);
+    return { file: found.fileName, title: readPhaseDocument(found.fileName, found.markdown).title, ...(summary === undefined ? {} : { summary }), markdown: found.markdown };
+  }
+
+  /** Where a phase's document is read, the place that has its latest words first. */
+  private phaseDocumentSources(phaseId: string): (() => PhaseFile[])[] {
+    const directory = this.paths.prdDirectoryFromRoot;
+    const inFolder = (folder: string) => () => readablePhaseFiles(join(folder, ...directory.split("/")));
+    if (!this.isUnderway) {
+      // The documents the page lists its phases from before Start.
+      const preview = this.startPreview;
+      const documents = (preview?.from === "existing" && preview.plan?.problems.length === 0 ? preview.documents?.contents : undefined) ?? (this.resetStart ? this.resetStart.report.branchDocuments : this.startBranchDocuments);
+      return [documents ? () => phaseFilesIn(documents, directory) : inFolder(this.paths.suppliedCheckoutPath ?? this.paths.mainCheckoutPath)];
+    }
+    // A phase at work may have changed its document where it works, and not committed it or merged it back yet.
+    const key = Object.keys(this.record.phases).findLast(launched => launched === phaseId || this.judgedId(launched) === phaseId);
+    const atWork = key !== undefined && !this.record.phases[key]!.doneAt ? [inFolder(this.placeOf(key).prdWorktree)] : [];
+    if (this.readsPlanAtCommit) return [...atWork, () => this.phaseFilesAsRead()];
+    // A merged run's worktree is often removed; Kiln's saved copy of the documents outlives it.
+    return [...atWork, existsSync(this.worktreePath) ? inFolder(this.worktreePath) : () => phaseFilesIn(this.recordedDocuments() ?? {}, directory)];
   }
 
   fileOf(phaseId: string): string | undefined {

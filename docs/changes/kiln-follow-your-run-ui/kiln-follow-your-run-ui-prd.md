@@ -267,6 +267,12 @@ The plan has the same four sections before a run, during it and at the merge.
   | A phase that runs alone | **Runs alone** and why (mockup 4.9). The time and token figures count it that way |
   | Work marked done with a check waived | What was waived (AC-WAIVE-02) |
 
+- [ ] **AC-PLAN-05 — A phase says what it delivers when asked.** Every phase's plan row, before and during a run, and the card of a phase on the run page have **Summary** beside the phase's name. It is closed until the person presses it ([mockup](mockups/kiln-phase-summary.html)).
+  - Open, it shows the Summary section of the phase's own document, in the document's words, and **Read the phase document**, which opens the whole document in a panel over the page. Closing the panel leaves the person where they were.
+  - It is the document as it stands when **Summary** is pressed.
+  - A document with no Summary section, or an empty one, says **This phase’s document has no summary.** and can still be opened.
+  - A document Kiln can't find or read says so, in the summary's place.
+
 ### See What Is Happening Now
 
 The cards at the top of the run page say what each agent is doing, in its own words.
@@ -500,6 +506,7 @@ A person who has learned one page of a PRD knows the others.
 
 ## Design to Build
 
+- [Phase summary](mockups/kiln-phase-summary.html) — **Summary** on a phase's card and its plan row, closed and open, and the document's panel.
 - [Accounts card](mockups/kiln-account-meters.html) — use the proposed card on every run page at both widths. The comparison controls, current card and sample values are context only. Earlier drawings show the surrounding page.
 - Across Kiln, use **Antigravity** and **Grok Build** in place of Antigravity CLI and Cursor CLI. Keep the commands and saved choices compatible.
 

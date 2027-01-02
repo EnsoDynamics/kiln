@@ -158,7 +158,7 @@ async function saveScreenshot(name: string, page: BrowserPage) {
 
 /** How long the sample's phases took, which only the engine works out. */
 const PHASES_TOOK = { sectionMs: { phases: 5 * 3_600_000 + 28 * 60_000 } };
-const PLAN_BEFORE_2B = "1 Return intake phase-1-return-intake.md pushed a1c4e09 Details 52m Done 2 Refund routing Split into 2a, 2b phase-2-refund-routing.md Split 2a Card refunds phase-2a-card-refunds.md pushed 5d81b37 Details 48m Done";
+const PLAN_BEFORE_2B = "1 Return intake Summary phase-1-return-intake.md pushed a1c4e09 Details 52m Done 2 Refund routing Summary Split into 2a, 2b phase-2-refund-routing.md Split 2a Card refunds Summary phase-2a-card-refunds.md pushed 5d81b37 Details 48m Done";
 
 /** Each state of the start page and the run page, with lines of what it shows when it opens and on the tabs named. */
 const SCREENS: {
@@ -186,7 +186,7 @@ const SCREENS: {
     ],
     tabs: {
       plan: [
-        "Requirements Done before Kiln Phases 0 of 5 done Not started 1 Return intake Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds Planned 2b Store credit Planned 3 Returns dashboard Planned 4 Restock check-in Planned",
+        "Requirements Done before Kiln Phases 0 of 5 done Not started 1 Return intake Summary Next 2 Refund routing Summary Split into 2a, 2b Split 2a Card refunds Summary Planned 2b Store credit Summary Planned 3 Returns dashboard Summary Planned 4 Restock check-in Summary Planned",
         "Audits 2 planned After the last phase DA Delivery audit Checks every criterion is built and reachable Planned TA Test audit Checks the tests would notice each criterion breaking Planned Merge After the audits PR Final pull request Waits for you Into develop · Kiln opens it, then waits for you to press Merge Planned",
       ],
       settings: [
@@ -207,7 +207,7 @@ const SCREENS: {
       "Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions Hide the documents",
     ],
     tabs: {
-      plan: ["1 Return intake In returns-api Next 2 Refund routing Split into 2a, 2b In returns-api Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned 4 Restock check-in In returns-api Planned"],
+      plan: ["1 Return intake Summary In returns-api Next 2 Refund routing Summary Split into 2a, 2b In returns-api Split 2a Card refunds Summary In returns-api Planned 2b Store credit Summary In returns-api, storefront Planned 3 Returns dashboard Summary In storefront Planned 4 Restock check-in Summary In returns-api Planned"],
       settings: [
         "Used in every repository. Branch from, and merge into, in each repository product Holds the PRD main acme/product · ~/devel/acme/product returns-api Phases 1, 2a, 2b and 4 develop main acme/returns-api · ~/devel/acme/returns-api storefront Phases 2b and 3 develop main acme/storefront · ~/devel/acme/storefront",
         `Workspace folder, with a worktree of each repository Holds a worktree of each repository, all on the feature branch. Every phase works here in turn. These are set once, before the first phase. Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`,
@@ -219,9 +219,9 @@ const SCREENS: {
     snapshot: runningSnapshot,
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Branch feature/customer-returns Customer returns Running phase 2b Next stop for you The final pull request, after the audits Overall progress for this PRD Requirements Done before Kiln Phases 2 of 5 done Audits Delivery audit, then test audit Merge Final pull request Now · phase 2b",
-      "Merge Final pull request Now · phase 2b One phase in progress Phase 3 starts when it is done One phase at a time 2b Now · phase 2b of 5 Store credit Model Opus 5.5 Effort High Running 49m Build Deliverable review Test hardening Test & commit Refactor pass Push Now",
+      "Merge Final pull request Now · phase 2b One phase in progress Phase 3 starts when it is done One phase at a time 2b Now · phase 2b of 5 Store credit Summary Model Opus 5.5 Effort High Running 49m Build Deliverable review Test hardening Test & commit Refactor pass Push Now",
       "Pause Watch the session Accounts",
-      `Phases 2 of 5 done Phase 2b running ${PLAN_BEFORE_2B} 2b Store credit phase-2b-store-credit.md 49m Running 3 Returns dashboard phase-3-returns-dashboard.md Next 4 Restock check-in phase-4-restock-check-in.md Planned`,
+      `Phases 2 of 5 done Phase 2b running ${PLAN_BEFORE_2B} 2b Store credit Summary phase-2b-store-credit.md 49m Running 3 Returns dashboard Summary phase-3-returns-dashboard.md Next 4 Restock check-in Summary phase-4-restock-check-in.md Planned`,
       // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01), and the line about Kiln's terminal under it (Kiln Follow Your Run UI AC-KEEP-01).
       "Accounts · % used Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan · Claude subscription. Details 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
     ],
@@ -240,9 +240,9 @@ const SCREENS: {
     copy: [
       "Customer returns Paused Waiting for you Resume the run",
       "Merge Final pull request Paused · before phase 2b",
-      "Nothing is running Phase 2b starts when you resume One phase at a time 2b Next · phase 2b of 5 Store credit Time Not started Paused before phase 2b You asked Kiln to pause after phase 2a. It finished at 10:57 AM, committed and pushed. Nothing is running. Resume",
+      "Nothing is running Phase 2b starts when you resume One phase at a time 2b Next · phase 2b of 5 Store credit Summary Time Not started Paused before phase 2b You asked Kiln to pause after phase 2a. It finished at 10:57 AM, committed and pushed. Nothing is running. Resume",
       // No row reads Next while a pause holds the run (Kiln Follow Your Run UI AC-PLAN-04).
-      `Phase 2b waiting for you ${PLAN_BEFORE_2B} 2b Store credit phase-2b-store-credit.md Planned 3 Returns dashboard phase-3-returns-dashboard.md Planned`,
+      `Phase 2b waiting for you ${PLAN_BEFORE_2B} 2b Store credit Summary phase-2b-store-credit.md Planned 3 Returns dashboard Summary phase-3-returns-dashboard.md Planned`,
       "Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account",
       "Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.",
     ],
@@ -261,7 +261,7 @@ const SCREENS: {
       "Claude said last Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it.",
       "Nothing for 2b is committed yet. Resume Or finish it in a terminal, then check again cd ~/devel/acme-shop-kiln/customer-returns && claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Exit Claude there before you press Resume or Check again.",
       "Check again Read the session Last checked 11:52 AM",
-      "2b Store credit phase-2b-store-credit.md Needs you 3 Returns dashboard phase-3-returns-dashboard.md Planned",
+      "2b Store credit Summary phase-2b-store-credit.md Needs you 3 Returns dashboard Summary phase-3-returns-dashboard.md Planned",
     ],
   },
   {
@@ -312,8 +312,8 @@ const SCREENS: {
     copy: [
       "Customer returns Needs you Waiting for you Merge #218 Overall progress for this PRD 5h 37m running · 1m waiting · started 9:17 AM Requirements Done before Kiln Phases Done · 5h 28m Audits Skipped Merge Final pull request Needs you · merge #218",
       "Pull request #218 · feature/customer-returns → develop Customer returns: intake, refund routing, dashboard and restock 17 commits · +2,184 −312",
-      "2b Store credit phase-2b-store-credit.md finished by you · pushed 7f3a91c Details 1h 19m Done",
-      "4 Restock check-in phase-4-restock-check-in.md pushed 0c4d8a2 Details 58m Done",
+      "2b Store credit Summary phase-2b-store-credit.md finished by you · pushed 7f3a91c Details 1h 19m Done",
+      "4 Restock check-in Summary phase-4-restock-check-in.md pushed 0c4d8a2 Details 58m Done",
       "Merge Waiting for you PR Final pull request Into develop · #218 Needs you",
       "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull request and worktree stay.",
     ],
@@ -329,8 +329,8 @@ const SCREENS: {
       "Customer returns Needs you Waiting for you Merge #12, #57, #218 and #9",
       "product PRD’s repository Pull request #12 · feature/customer-returns → main Customer returns: phase documents 5 commits · +5 −0",
       "notifications added in phase 2b Pull request #9 · feature/customer-returns → main Customer returns: store credit emails 2 commits · +88 −8",
-      "1 Return intake phase-1-return-intake.md pushed to 2 repositories Details 52m Done",
-      "2b Store credit phase-2b-store-credit.md finished by you · pushed to 4 repositories Details 1h 19m Done",
+      "1 Return intake Summary phase-1-return-intake.md pushed to 2 repositories Details 52m Done",
+      "2b Store credit Summary phase-2b-store-credit.md finished by you · pushed to 4 repositories Details 1h 19m Done",
       "PR Final pull requests #12 into main in product, then #57 into develop in returns-api, then #218 into develop in storefront, then #9 into main in notifications Needs you",
       "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay.",
     ],
@@ -459,7 +459,7 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       expect(lost).toContain(flat("2b Last known: running · phase 2b of 5 Store credit"));
       expect(lost).toContain(flat("Merge Final pull request Last known: running phase 2b"));
       expect(lost).toContain(flat("Phase 2b running"));
-      expect(lost).toContain(flat("2b Store credit phase-2b-store-credit.md 49m Last known: Running"));
+      expect(lost).toContain(flat("2b Store credit Summary phase-2b-store-credit.md 49m Last known: Running"));
       expect(await largestText(page)).toBe("Customer returns");
       // Nothing turns while nobody knows whether it moves, and what needs Kiln stays in place and can't be pressed (Kiln Follow Your Run UI, "When the Connection Is Lost").
       expect(await page.evaluate<number>(`document.querySelectorAll("main .spin").length`)).toBe(0);
@@ -493,7 +493,7 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       const lost = await words(page);
       expect(lost).toContain(flat("Customer returns Last known: Waiting for usage"));
       expect(lost).toContain(flat("Connection to Kiln lost"));
-      expect(lost).toMatch(/2b store credit phase-2b-store-credit\.md [\dhm ]+last known: waiting for usage/);
+      expect(lost).toMatch(/2b store credit summary phase-2b-store-credit\.md [\dhm ]+last known: waiting for usage/);
       expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("button")].filter(b => b.textContent.trim() === "Resume now").map(b => b.matches(":disabled"))`)).toEqual([true]);
     } finally {
       await page.close();
@@ -512,7 +512,7 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       await page.waitFor(`document.body.innerText.includes("Disconnected from Kiln")`, 20_000);
       const lost = await words(page);
       expect(lost).toContain(flat("Connection to Kiln lost"));
-      expect(lost).toContain(flat("2b Store credit phase-2b-store-credit.md Needs you"));
+      expect(lost).toContain(flat("2b Store credit Summary phase-2b-store-credit.md Needs you"));
       // A stop keeps its words: it can't move on without the person.
       expect(lost).toContain(flat("Customer returns Needs you Waiting for you Phase 2b, which ended early"));
       expect(await page.evaluate<boolean[]>(CHECK_AGAIN)).toEqual([true]);

@@ -70,11 +70,11 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
     const page = running(tiered());
     const row = (key: string) => text(planRow(page, key));
     // Each tag is followed by its explanation's text, which the page hides until the control is used.
-    expect(row("1")).toMatch(/^1 Return intake Standard phase What standard means .* phase-1-return-intake\.md .*Opus 5\.5 · medium Claude Code 52m Done$/);
-    expect(row("2a")).toMatch(/Card refunds Demanding phase Why this phase is demanding Money moves on retries\. From the phase document's Model tier line\. phase-2a-card-refunds\.md .*Fable 5\.2 · high Claude Code 48m Done$/);
-    expect(row("2b")).toMatch(/Store credit Standard phase What standard means .* phase-2b-store-credit\.md .*Opus 5\.5 · medium Claude Code 49m Running$/);
-    expect(row("3")).toMatch(/Returns dashboard Mechanical phase Why this phase is mechanical .* phase-3-returns-dashboard\.md .*Sonnet 5\.5 · high Claude Code Next$/);
-    expect(row("4")).toMatch(/Restock check-in Not rated What not rated means This phase document has no Model tier line, so Kiln treats the phase as standard\. phase-4-restock-check-in\.md Claude Code isn't installed, so this runs on its Codex choice\. GPT-6-Astra · high Codex/);
+    expect(row("1")).toMatch(/^1 Return intake Summary Standard phase What standard means .* phase-1-return-intake\.md .*Opus 5\.5 · medium Claude Code 52m Done$/);
+    expect(row("2a")).toMatch(/Card refunds Summary Demanding phase Why this phase is demanding Money moves on retries\. From the phase document's Model tier line\. phase-2a-card-refunds\.md .*Fable 5\.2 · high Claude Code 48m Done$/);
+    expect(row("2b")).toMatch(/Store credit Summary Standard phase What standard means .* phase-2b-store-credit\.md .*Opus 5\.5 · medium Claude Code 49m Running$/);
+    expect(row("3")).toMatch(/Returns dashboard Summary Mechanical phase Why this phase is mechanical .* phase-3-returns-dashboard\.md .*Sonnet 5\.5 · high Claude Code Next$/);
+    expect(row("4")).toMatch(/Restock check-in Summary Not rated What not rated means This phase document has no Model tier line, so Kiln treats the phase as standard\. phase-4-restock-check-in\.md Claude Code isn't installed, so this runs on its Codex choice\. GPT-6-Astra · high Codex/);
     expect(text(page)).not.toMatch(/Will run on|Running on|Ran on/);
   });
 
@@ -108,7 +108,7 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
   });
 
   it("gives the current card the row's choice and the phase's tier", () => {
-    expect(text(running(tiered()))).toContain("Now · phase 2b of 5 · Standard Store credit Agent Claude Code Model Opus 5.5 Effort Medium");
+    expect(text(running(tiered()))).toContain("Now · phase 2b of 5 · Standard Store credit Summary Agent Claude Code Model Opus 5.5 Effort Medium");
   });
 
   it("says under Branch on the Settings tab which commit Kiln started from, once it has (run restart AC-FROM-06; Kiln Follow Your Run UI AC-KEEP-01)", () => {
@@ -137,8 +137,8 @@ describe("Documents found's plan (AC-PICK-01, AC-PICK-06, AC-KEEP-01)", () => {
   it("shows each phase's tag and the model it will run on", () => {
     const page = found(phases => { for (const phase of phases) if (!phase.splitInto) Object.assign(phase, { tier: { value: phase.id === "2a" ? "demanding" : "standard", ...(phase.id === "2a" ? { reason: "Money." } : {}) }, model: phase.id === "2a" ? { state: "will_run_on", choice: choice("Claude Code", "Fable 5.2", "high") } : OPUS }); });
     const words = text(page);
-    expect(words).toContain("1 Return intake Standard phase What standard means");
-    expect(words).toMatch(/2a Card refunds Demanding phase Why this phase is demanding Money\. From the phase document's Model tier line\. .*Fable 5\.2 · high Claude Code/);
+    expect(words).toContain("1 Return intake Summary Standard phase What standard means");
+    expect(words).toMatch(/2a Card refunds Summary Demanding phase Why this phase is demanding Money\. From the phase document's Model tier line\. .*Fable 5\.2 · high Claude Code/);
     expect([runsOn(page, "1"), runsOn(page, "2a")]).toEqual(["Opus 5.5 · medium Claude Code", "Fable 5.2 · high Claude Code"]);
   });
 

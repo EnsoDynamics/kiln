@@ -61,7 +61,7 @@ describe("the card of work waiting for usage (AC-LIMIT-01, AC-LIMIT-04; Kiln Fol
   it("says which limit is used up, when it carries on by itself, and how to go on now with another account", () => {
     const page = waitingPage(waitingSnapshot());
     expect(text(page)).toContain("Customer returns Waiting for usage Next stop for you The final pull request, after the audits");
-    expect(text(workCard(page))).toMatch(/^2b Waiting for usage · phase 2b of 5 Store credit Agent Claude Code Model Opus 5\.5 Effort High .*Push Claude Code’s 5-hour usage limit is used up\. It carries on by itself at 3:40 PM, in 1h 12m, when the limit resets\. Resume now Read the session This account’s 5-hour usage limit is at 100% until 3:40 PM\. Or use another Claude Code account: sign in to it in a terminal, then press Resume now claude auth login To fill in the other account’s email, add it: claude auth login --email <address> It can’t be messaged while it waits for usage\.$/);
+    expect(text(workCard(page))).toMatch(/^2b Waiting for usage · phase 2b of 5 Store credit Summary Agent Claude Code Model Opus 5\.5 Effort High .*Push Claude Code’s 5-hour usage limit is used up\. It carries on by itself at 3:40 PM, in 1h 12m, when the limit resets\. Resume now Read the session This account’s 5-hour usage limit is at 100% until 3:40 PM\. Or use another Claude Code account: sign in to it in a terminal, then press Resume now claude auth login To fill in the other account’s email, add it: claude auth login --email <address> It can’t be messaged while it waits for usage\.$/);
     for (const absent of ["Check again", "claude --resume", "Pause"]) expect(text(workCard(page))).not.toContain(absent);
   });
 
@@ -148,7 +148,7 @@ describe("a wait on the other screens", () => {
     const words = text(strip(renderPage({ snapshot: waitingSnapshot(), connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body));
     expect(words).toContain("Customer returns Last known: Waiting for usage Next stop for you The final pull request, after the audits Connection to Kiln lost");
     expect(words).toContain("Last-known state, observed at 2:28 PM, in phase 2b. Work may still be running. Reconnecting automatically; reconnect before acting or opening the conversation in your terminal.");
-    expect(words).toContain("2b Store credit phase-2b-store-credit.md 3h 30m Last known: Waiting for usage");
+    expect(words).toContain("2b Store credit Summary phase-2b-store-credit.md 3h 30m Last known: Waiting for usage");
     expect(strip(renderPage({ snapshot: waitingSnapshot(), connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body)).toMatch(/id="run-cards"[^>]*disabled/);
   });
 });

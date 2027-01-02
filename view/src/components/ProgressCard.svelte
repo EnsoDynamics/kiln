@@ -14,6 +14,7 @@
   import { finalMessageHtml } from "../lib/markdown.js";
   import { ACCOUNT_LAUNCH_HOLD, BILLING_LAUNCH_HOLD, pauseOffered, stateWord } from "../lib/phases-in-progress.js";
   import { capitalized, NEXT_WORDS, nextPhase, pausedAfter, pausedStage, phaseName } from "../lib/progress.js";
+  import { PhaseSummary } from "../lib/phase-summary.svelte.js";
   import { RecoveryPages } from "../lib/recovery-pages.svelte.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { outputTail } from "../lib/session-view.js";
@@ -28,6 +29,8 @@
   import GithubFacts from "./GithubFacts.svelte";
   import MergeWays from "./MergeWays.svelte";
   import MessageField from "./MessageField.svelte";
+  import PhaseSummaryButton from "./PhaseSummaryButton.svelte";
+  import PhaseSummaryText from "./PhaseSummaryText.svelte";
   import OutputRow from "./OutputRow.svelte";
   import PauseBand from "./PauseBand.svelte";
   import PausedHold from "./PausedHold.svelte";
@@ -50,6 +53,11 @@
   const stopped = $derived(snapshot.needsYou && (card.stop || card.state === "paused") ? snapshot.needsYou : undefined);
   $effect(() => { if (stopped) pages.follow(card.entryKey, stopped); });
   const actions = new StopActions(config, connection, () => ({ snapshot, page, connected: connected && !lock.on }));
+
+  // The session page shows the work itself, so what the phase is for stays on the run page (AC-PLAN-05).
+  const summarized = $derived(card.kind === "phase" && !reading);
+  const summary = new PhaseSummary(config, () => card.key);
+  const summaryId = $props.id();
 
   let width = $state(0);
   const nowDate = $derived(new Date(now));
@@ -97,9 +105,9 @@
 <section class="nowcard {card.state}" class:compact class:roomy={width >= 600} class:lost={!connected} data-work-card={card.state} data-card-form={compact ? "compact" : "large"} aria-label={card.state === "done" ? capitalized(card.eyebrow) : `${capitalized(card.eyebrow)}, ${word.toLowerCase()}`}>
   <!-- Measured rather than a container query: Chrome 131 leaves a container's children undrawn when the card changes state. -->
   <div class="top" bind:clientWidth={width}>
-    <div class="name">
+    <div class="name" class:opened={summarized && summary.open}>
       <PhaseCircle id={card.circle} tone={card.state === "done" ? "done" : card.state === "needs_you" ? "amber" : moving ? connected ? "implementing" : "amber" : "next"} />
-      <div class="words"><span class="eyebrow" class:amber={card.state === "needs_you"}>{card.state === "done" ? capitalized(card.eyebrow) : `${word} · ${card.eyebrow}`}</span><h2>{card.title}</h2></div>
+      <div class="words"><span class="eyebrow" class:amber={card.state === "needs_you"}>{card.state === "done" ? capitalized(card.eyebrow) : `${word} · ${card.eyebrow}`}</span><div class="title"><h2>{card.title}</h2>{#if summarized}&nbsp; <PhaseSummaryButton {summary} phase={card.key} controls={summaryId} {connected} />{/if}</div>{#if summarized && summary.open}<PhaseSummaryText {summary} id={summaryId} />{/if}</div>
     </div>
     <WorkStrip strip={card.strip} state={card.state} ended={card.ended} {now} tight={compact} {width} />
   </div>
@@ -188,6 +196,10 @@
   .words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .words .eyebrow { font-size: 11.5px; }
   .words .amber { color: var(--amber); }
+  .name.opened { align-items: flex-start; }
+  /* Summary follows the last word of the name, so it takes a line of its own only when that line is full. */
+  .title { min-width: 0; line-height: 1.35; }
+  .title h2 { display: inline; }
   h2 { margin: 0; font-size: 22px; line-height: 1.35; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .compact h2 { font-size: 18px; }
   .skill { margin: 0; font-size: 13.5px; color: var(--dim); overflow-wrap: anywhere; }

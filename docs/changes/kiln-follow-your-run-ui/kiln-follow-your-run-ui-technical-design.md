@@ -389,7 +389,7 @@ How models are picked, the one model, the fallback setting and the marks can be 
 
 What the page shows and saves, and where links to change one PRD's models lead, are in AC-MODELS-06. The switch to one PRD goes: a PRD's own models are read and saved through the same route from its Models tab.
 
-## The Plan (AC-PLAN-01, AC-PLAN-02, AC-PLAN-03, AC-PLAN-04)
+## The Plan (AC-PLAN-01, AC-PLAN-02, AC-PLAN-03, AC-PLAN-04, AC-PLAN-05)
 
 The engine publishes four sections, each with its rows, whether it is done and the time it took. A row has a key, a title, a state, what it runs on, whether that can change, a note and the session it opens.
 
@@ -424,6 +424,21 @@ Where the Requirements rows come from depends on the run. Their count is the sec
 - **The merge row** covers the pull request's session and the merge's. Its session link opens the latest of them, and the session page links to the other.
 
 The page opens the sections AC-PLAN-01 says, and keeps a person's own opening or closing for as long as the page is open.
+
+### A Phase's Summary (AC-PLAN-05)
+
+The page asks for a phase's document when **Summary** is pressed, and again each time it is opened. The snapshot and the record don't carry it: few people open it, a snapshot goes out on every change, and a saved copy would fall behind a document a phase edits as it works. Runs started by an earlier Kiln have it too. While the connection is lost, a closed **Summary** is disabled and an open one can still be closed.
+
+The engine reads the document where the plan it shows comes from:
+
+| The run | Where the document is read |
+|---|---|
+| Not started | The documents the start checks or the chosen branch's preview read, or the checkout |
+| The phase has started and isn't done | Where it works, its own folder or the PRD's worktree, then as below |
+| Phases in parallel | The commit the plan was last read at |
+| Any other run under way or finished | The PRD's worktree, or the documents Kiln last saved once the worktree is removed |
+
+The card and the row share one button and one text. The document is drawn as Markdown with its HTML shown as text. A link to another file is drawn as its words, because the page has no address for it, and so is an image, which the page's security policy refuses. The page has one panel, outside its cards and rows, so it stays open when the phase finishes or its section closes. It is the browser's own modal dialog, which keeps the focus in it, closes on Escape and gives the focus back.
 
 ## Work in Progress
 
@@ -762,6 +777,7 @@ Every route keeps its token, its origin rules and its answer's shape.
 | `POST /api/settings-defaults` | New. `{ action: "save" \| "go_back", revision }`. Answers the Settings tab's rows and standing. 409 `stale_revision` with the current values. 409 `nothing_to_save` when no row applies. |
 | `POST /api/model-defaults` | Gains `{ saveAsDefaults: true, revision }`: this PRD's different rows become the saved ones, and the PRD follows them. A row that names a provider twice answers 422. |
 | `GET /api/work/:key/record` | New. `?executionId` for work of an earlier run. `{ steps, repositories: [{ name, label, commits }] }` for the session page. 404 when no work has that key. |
+| `GET /api/phases/:id/document` | New. `{ file, title, summary?, markdown }`, with no `summary` when the document has none. 404 with a reason when no document that can be read has that phase id. |
 | `POST /api/live/resume-all` | New. `{ instructionId, pauseInstructionId }`. Answers as the run's Pause now does. 409 when that pause has no phase left to resume. |
 
 ### Snapshot
@@ -937,6 +953,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 | AC-SETTINGS-04 | Letting Kiln Merge |
 | AC-DEFAULTS-01, 02, 03, 04 | The Person's Defaults |
 | AC-PLAN-01, 03, 04 | The Plan |
+| AC-PLAN-05 | A Phase's Summary |
 | AC-PLAN-02 | The Plan; The Tab and Its Editor |
 | AC-NOW-01, 02 | One Card; What the Agent Said and Is Doing |
 | AC-NOW-03 | Layout and Phone Width; Verification |

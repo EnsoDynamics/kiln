@@ -124,7 +124,7 @@ describe("going on without a fix (Kiln Follow Your Run UI AC-WAIVE-01, AC-WAIVE-
 describe("a waived check reads Waived, never Passed (AC-WAIVE-10)", () => {
   it("marks the completed phase Complete · 1 check waived in the progress row", () => {
     const words = text(running(waivedPhaseSnapshot()));
-    expect(words).toContain("Store credit phase-2b-store-credit.md");
+    expect(words).toContain("Store credit Summary phase-2b-store-credit.md");
     expect(words).toMatch(/phase-2b-store-credit\.md [^]*?Complete · 1 check waived/);
   });
 
@@ -167,7 +167,7 @@ describe("a waived check reads Waived, never Passed (AC-WAIVE-10)", () => {
 
   it("marks final delivery and the waived phase on the Complete screen", () => {
     const words = text(strip(renderPage({ snapshot: completeWaivedSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body));
-    expect(words).toMatch(/Store credit phase-2b-store-credit\.md [^]*?Complete · 1 check waived/);
+    expect(words).toMatch(/Store credit Summary phase-2b-store-credit\.md [^]*?Complete · 1 check waived/);
     expect(words).toMatch(/PR Final pull request [^]*?1 check waived/);
   });
 

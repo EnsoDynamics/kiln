@@ -20,7 +20,7 @@ describe("Documents found", () => {
 
   it("sums up on the start card what Kiln checked and counted, with the phases on the plan (Kiln Follow Your Run UI AC-START-06)", () => {
     const page = html();
-    expect(text(page)).toContain("1 Return intake Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds Planned 2b Store credit Planned 3 Returns dashboard Planned 4 Restock check-in Planned");
+    expect(text(page)).toContain("1 Return intake Summary Next 2 Refund routing Summary Split into 2a, 2b Split 2a Card refunds Summary Planned 2b Store credit Summary Planned 3 Returns dashboard Summary Planned 4 Restock check-in Summary Planned");
     expect(text(startCardOf(page))).toBe("Ready to build? Look over the models and settings first. Models Change models Your defaults for each kind of work Settings Change settings One phase at a time Max 4 delivery and 4 test audit loops Waits for you at the final pull request Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions Show the documents These documents have been through requirements refinement Start the build Confirm the refinement to start.");
     // The link for the open tab keeps its room and isn't shown, so nothing else on the card moves (AC-START-04).
     expect(page).toMatch(/<a class="link[^"]* here" aria-hidden="true" tabindex="-1" data-opens="models"/);
@@ -30,7 +30,7 @@ describe("Documents found", () => {
     const base = documentsFoundSnapshot();
     const plan = { ...base.documents!.plan!, closedCount: 1, phases: base.documents!.plan!.phases.map((phase) => (phase.id === "1" ? { ...phase, closed: true } : phase)) };
     const page = html(documentsFoundSnapshot({ documents: { plan } }));
-    expect(text(planRow(page, "1"))).toBe("1 Return intake Done before Kiln");
+    expect(text(planRow(page, "1"))).toBe("1 Return intake Summary Done before Kiln");
     expect(planRow(page, "1")).toMatch(/<span class="circle mono done[^"]*">1<\/span>/);
     expect(text(planRow(page, "2"))).toMatch(/^2 Refund routing /);
     expect(text(startCardOf(page))).toContain("1 of 5 phases is already built. The build starts with phase 2a.");
@@ -125,7 +125,7 @@ describe("Documents found", () => {
 describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-01, AC-PRS-04)", () => {
   it("names each phase's repositories", () => {
     const words = text(html(documentsFoundRepositoriesSnapshot()));
-    expect(words).toContain("2 Refund routing Split into 2a, 2b In returns-api Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned");
+    expect(words).toContain("2 Refund routing Summary Split into 2a, 2b In returns-api Split 2a Card refunds Summary In returns-api Planned 2b Store credit Summary In returns-api, storefront Planned 3 Returns dashboard Summary In storefront Planned");
   });
 
   it("asks for the workspace folder, one feature branch, and a base for each repository, the PRD's marked", () => {
@@ -256,7 +256,7 @@ describe("two repositories with one short name (find repositories anywhere AC-FO
     const page = html(snapshot);
     const shown = text(page);
     expect(shown).toContain("acme-labs/storefront Phases 2b and 3 develop main acme-labs/storefront · ~/code/acme-labs/storefront");
-    expect(shown).toContain("3 Returns dashboard In acme-labs/storefront");
+    expect(shown).toContain("3 Returns dashboard Summary In acme-labs/storefront");
     expect(shown).not.toContain("acme-labs+storefront");
     // The base is still chosen under Kiln's name for it.
     expect(page).toMatch(/<select id="[^"]*-base-acme-labs\+storefront"/);

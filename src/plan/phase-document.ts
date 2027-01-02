@@ -106,6 +106,16 @@ export function readPhaseDocument(fileName: string, markdown: string): PhaseDocu
 }
 
 /**
+ * What a phase delivers in its document's own words: the text under `## Summary`, still Markdown.
+ * Undefined when there is no such section or nothing is written in it.
+ *
+ *   phaseSummary("# Phase 1: Intake\n\n## Summary\nSave the request.\n\n## Phase dependencies\nNone.")  // "Save the request."
+ */
+export function phaseSummary(markdown: string): string | undefined {
+  return sectionLines(markdown, "Summary")?.map((line) => line.text).join("\n").trim() || undefined;
+}
+
+/**
  * The `**Repositories:**` line's names, as written. Each is a folder name or an address path
  * (find repositories anywhere AC-NAME-01); anything else is the line's problem.
  *
