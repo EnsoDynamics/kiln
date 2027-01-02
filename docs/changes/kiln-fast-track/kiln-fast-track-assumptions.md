@@ -77,3 +77,27 @@ Track-independent settings (how many phases run at once, resume after a usage li
 - [ ] Wrong — different approach: _______________
 
 **Confidence**: 90% | **Impact**: 🟡 MEDIUM
+
+---
+
+### UI-001. Do shared screen parts outside the PRD's Design to Build list keep their existing look?
+
+**Assumption**: **Yes: the new Track header item and the Fast Models row state appear only on the screens the PRD's Design to Build section names (the start page on finished documents and the run page, with their tabs).** The page header on the individual session page and the missing-folder page keeps its existing look without a Track item, and the Models table on the global Model Defaults page (which has no active PRD) and the missing-folder setup panel keeps **Refining the design** unchanged.
+
+**If they choose otherwise**: Also show **Track** in the page header on the individual session page (and the missing-folder page), and show **Not on Fast** on the missing-folder setup panel when a missing-folder run was interrupted during Fast requirements.
+
+**Example**: Opening a running phase's individual session log shows Repository, PRD folder, and Branch in the header as today, while the main run page and the finished-documents start page show **Track** beside them.
+
+**Why we think so**:
+- The PRD's `## Design to Build` section and AC-CARD-03 / AC-PLAN-02 name only the start page (finished documents), the run page, and the Settings, Plan, and Models tabs on those pages; the individual session page, missing-folder page, and global Model Defaults page are not named or mocked.
+- The global Model Defaults page sets computer-wide defaults across all PRDs rather than one Fast PRD, so **Refining the design** must remain editable there.
+- **Against:** the individual session page shares the same top header bar as the run page, so showing Track there too would keep the header identical when drilling into a session log.
+
+**Researched**: 2027-01-02; PRD Design to Build section, mockups 1.1–2.3, and Kiln's page header and Models table views.
+
+**Confirm or Correct**:
+- [ ] Correct — keep the individual session page, missing-folder page, and global Model Defaults page unchanged
+- [ ] Wrong — also show **Track** on the individual session page (and missing-folder page)
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 90% | **Impact**: 🟢 LOW
