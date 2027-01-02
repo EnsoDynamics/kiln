@@ -5,7 +5,7 @@ import { terminalOffer } from "../test-support/terminal-offers.js";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { git } from "../test-support/git-repositories.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
@@ -24,6 +24,8 @@ import { sessionFiles } from "../session/claude-session.js";
 import { appendJsonLine } from "../state/state-files.js";
 import { CodexOutputReader } from "../session/codex-output.js";
 import { instruct } from "../test-support/launch-failures.js";
+import { LAUNCH_CONTROLS } from "../session/launch-end.js";
+import { processListStandIn } from "../test-support/process-list-stand-in.js";
 import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 
@@ -31,7 +33,7 @@ let h: Harness;
 let f: ReturnType<typeof codexWorkFixture>;
 let server: LocalServer | undefined;
 let chrome: HeadlessChrome | undefined;
-afterEach(async () => { await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); await f?.sandbox.cleanup(); });
+afterEach(async () => { vi.unstubAllEnvs(); await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); await f?.sandbox.cleanup(); });
 
 async function setup(value: Record<string, unknown> = {}, engineOptions: Partial<EngineOptions> = {}, files?: Record<string, string>) {
   h = await createHarness({ sessions: [], claude: join("missing", "claude"), ...(files ? { files } : {}) });
@@ -321,6 +323,92 @@ it("shows independent work and cleanup failures in the browser and blocks contin
   set({}); await h.engine.checkAgain(recoveryRequest(h.engine, "verify")); await h.engine.settled();
   expect(buildSnapshot(h.engine).needsYou?.cleanupFailure).toBeUndefined();
   expect(buildSnapshot(h.engine).needsYou?.resumeOffered).toBe(true);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+});
+
+/** Closes Kiln and starts it again over what it saved: what its start decides. */
+async function startAgain(): Promise<string> {
+  const { paths } = h.engine; h.engine.close();
+  const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, paths.prdDirectoryFromRoot);
+  h.engine = new Engine({ prdTree: prdTree!, paths, record: readPrdRecord(h.stateDirectory)!, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: async () => [] }, processWatchMs: 50 });
+  await h.engine.prepare();
+  return (await h.engine.decide({ review: true })).kind;
+}
+
+/** Closes these phases in the plan, pushed as their sessions would have. */
+function closePhases(...names: string[]): void {
+  const files = names.map(name => join(h.engine.worktreePath, h.engine.paths.prdDirectoryFromRoot, name));
+  for (const path of files) writeFileSync(path, readFileSync(path, "utf8").replace(/^(#.*)\n/, "$1\n**Closed:** 2026-10-24\n"));
+  git(h.sandbox, h.engine.worktreePath, "add", ...files);
+  git(h.sandbox, h.engine.worktreePath, "commit", "-q", "-m", "feat(proof): finish the work");
+  git(h.sandbox, h.engine.worktreePath, "push", "-q", "-u", "origin", h.engine.record.settings.featureBranch);
+}
+
+it.skipIf(process.platform === "win32").each(["the same Kiln", "a Kiln started again meanwhile", "a stop with another cause, which it keeps"])("offers Resume by itself once the process list that hid a session's cleanup can be read: %s", async kiln => {
+  await setup({}, { processWatchMs: 50, launchControls: { ...LAUNCH_CONTROLS, rereadMs: 0 } });
+  const list = processListStandIn(h.stateDirectory); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+  const release = join(h.stateDirectory, "review-finished"); set({ pendingChild: release });
+  await h.engine.start({ refinementConfirmed: true });
+  await waitFor(() => existsSync(release + ".observed"));
+  list.become("failing"); writeFileSync(release, "review complete"); await h.engine.settled();
+  const stopped = buildSnapshot(h.engine).needsYou!;
+  expect(stopped.resumeOffered).toBe(false);
+  expect(stopped.checks.find(check => check.name === "Agent process cleanup and dispatch")?.facts).toEqual([expect.stringContaining("Kiln keeps looking by itself")]);
+  if (kiln === "a Kiln started again meanwhile") expect(await startAgain()).toBe("needs_you");
+  const other = kiln.startsWith("a stop") ? h.engine.record.phases["1"]!.stop! : undefined;
+  if (other) other.checks = [{ name: "Another cause", passed: false, facts: ["Only the person can settle this."] }];
+  const kept = structuredClone(other);
+  const looks = list.looks(); await waitFor(() => list.looks() >= looks + 2);
+  expect(buildSnapshot(h.engine).needsYou?.resumeOffered).toBe(false);
+  list.become("readable");
+  await waitFor(() => !buildSnapshot(h.engine).needsYou?.checks.some(check => check.name === "Agent process cleanup and dispatch"));
+  const after = buildSnapshot(h.engine).needsYou!;
+  if (other) await waitFor(() => buildSnapshot(h.engine).needsYou!.resumeOffered);
+  else expect(after.resumeOffered).toBe(true);
+  expect(buildSnapshot(h.engine).needsYou!.cleanupFailure).toBeUndefined();
+  if (other) expect(h.engine.record.phases["1"]!.stop).toEqual(kept);
+  // Kiln only looked: no turn was started.
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+});
+
+it.skipIf(process.platform === "win32")("goes on by itself from a stop only an unread process list held, trying again when that check fails", async () => {
+  await setup({}, { processWatchMs: 50, launchControls: { ...LAUNCH_CONTROLS, rereadMs: 0 } });
+  const list = processListStandIn(h.stateDirectory); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+  const release = join(h.stateDirectory, "review-finished"); set({ pendingChild: release });
+  await h.engine.start({ refinementConfirmed: true });
+  await waitFor(() => existsSync(release + ".observed"));
+  closePhases("phase-1-return-intake.md", "phase-2b-store-credit.md", "phase-3-returns-dashboard.md");
+  git(h.sandbox, h.repository, "merge", "-q", "--no-ff", "--no-edit", h.engine.record.settings.featureBranch);
+  git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+  list.become("failing"); writeFileSync(release, "review complete"); await h.engine.settled();
+  expect(buildSnapshot(h.engine).needsYou!.checks.filter(check => !check.passed).map(check => check.name)).toEqual(["Agent process cleanup and dispatch"]);
+  // A state folder that can't be written is the real cause, which can't be timed to this one check.
+  const check = vi.spyOn(h.engine, "checkAgain").mockRejectedValueOnce(new Error("disk full"));
+  // Nor can too many open files, for the first look's read of the session's record.
+  const { latestSession } = h.engine; let unreadable = true;
+  vi.spyOn(h.engine, "latestSession").mockImplementation(key => {
+    if (unreadable && new Error().stack!.includes("unreadCleanup")) { unreadable = false; throw new Error("EMFILE: too many open files"); }
+    return latestSession.call(h.engine, key);
+  });
+  list.become("readable");
+  await waitFor(() => buildSnapshot(h.engine).feature.state === "complete");
+  expect(check).toHaveBeenCalledTimes(2); expect(unreadable).toBe(false);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+});
+
+it.skipIf(process.platform === "win32")("shows the next phase for review, and starts nothing, when the list can be read only after a restart and the work was finished", async () => {
+  await setup({}, { processWatchMs: 50, launchControls: { ...LAUNCH_CONTROLS, rereadMs: 0 } });
+  const list = processListStandIn(h.stateDirectory); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+  const release = join(h.stateDirectory, "review-finished"); set({ pendingChild: release });
+  await h.engine.start({ refinementConfirmed: true });
+  await waitFor(() => existsSync(release + ".observed"));
+  closePhases("phase-1-return-intake.md");
+  list.become("failing"); writeFileSync(release, "review complete"); await h.engine.settled();
+  expect(await startAgain()).toBe("needs_you"); expect(h.engine.restartReview).toBeUndefined();
+  list.become("readable");
+  await waitFor(() => h.engine.restartReview !== undefined); await h.engine.settled();
+  expect(h.engine.record.phases["1"]).toMatchObject({ doneAt: expect.any(String) });
+  expect(h.engine.restartReview).toMatchObject({ action: "start", activityKey: "2b" });
   expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
 });
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runHelper, type HelperResult } from "../platform/helper-process.js";
 import type { SessionRun } from "../state/records.js";
 import { stopCodexBackgroundTerminals } from "./codex-background-terminals.js";
+import { OwnershipUnread } from "./codex-owned-processes.js";
 import type { CodexWorkRpc } from "./codex-work-rpc.js";
 
 // Live provider and real-pipe lifecycle tests prove the API contract separately. These
@@ -103,7 +104,7 @@ describe("bounded owned Codex background-terminal cleanup", () => {
     const rejected = expect(stopped).rejects.toBe(reason);
     await helperStarted.promise;
     expect(vi.mocked(runHelper).mock.calls[0]?.[2].signal).toBe(controller.signal);
-    expect(vi.mocked(runHelper).mock.calls[0]?.[2].timeoutMs).toBe(10_000);
+    expect(vi.mocked(runHelper).mock.calls[0]?.[2].timeoutMs).toBe(5000);
     controller.abort(reason);
     const atAbort = structuredClone(run);
     // Even a helper that returns a valid late identity must not add ownership or save.
@@ -115,18 +116,23 @@ describe("bounded owned Codex background-terminal cleanup", () => {
     expect(call.mock.calls.map(([method]) => method)).toEqual(["thread/loaded/list", "thread/backgroundTerminals/list"]);
   });
 
-  it.each(["darwin", "win32"])("treats a %s identity-helper timeout as cleanup failure", async platform => {
+  it.each(["darwin", "win32"])("still has Codex end its terminals when a %s identity can't be read, and leaves the cleanup to be looked at again", async platform => {
     Object.defineProperty(process, "platform", { ...platformDescriptor, value: platform });
-    vi.mocked(runHelper).mockResolvedValue({ exitCode: null, stdout: "", stderr: "", failure: "timed out after 10 seconds" });
+    vi.mocked(runHelper).mockResolvedValue({ exitCode: null, stdout: "", stderr: "", failure: "timed out after 5 seconds" });
+    let cleaned = false;
     const call = vi.fn(async (method: string) => {
       if (method === "thread/loaded/list") return { data: ["parent"], nextCursor: null };
-      if (method === "thread/backgroundTerminals/list") return { data: [{ processId: "owned-terminal", osPid: 4242 }], nextCursor: null };
+      if (method === "thread/backgroundTerminals/clean") { cleaned = true; return {}; }
+      if (method === "thread/backgroundTerminals/list") return { data: cleaned ? [] : [{ processId: "owned-terminal", osPid: 4242 }, { processId: "another", osPid: 4243 }], nextCursor: null };
       throw new Error(`Unexpected ${method}`);
     });
     const run = attempt(); const save = vi.fn();
-    await expect(stopCodexBackgroundTerminals({ call } as unknown as CodexWorkRpc, ["parent"], run, save, new AbortController().signal)).rejects.toThrow("Process identity lookup failed: timed out after 10 seconds");
-    expect(save).not.toHaveBeenCalled();
-    expect(run.codex?.ownedProcesses).toBeUndefined();
-    expect(call.mock.calls.map(([method]) => method)).toEqual(["thread/loaded/list", "thread/backgroundTerminals/list"]);
+    const error = await stopCodexBackgroundTerminals({ call } as unknown as CodexWorkRpc, ["parent"], run, save, new AbortController().signal).catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(OwnershipUnread);
+    expect((error as Error).message).toContain("timed out after 5 seconds");
+    expect(run.codex?.ownedProcesses).toEqual([]);
+    // One that couldn't be read is answer enough about the computer: the next isn't waited for.
+    expect(runHelper).toHaveBeenCalledOnce();
+    expect(call.mock.calls.map(([method]) => method)).toEqual(["thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "thread/backgroundTerminals/list"]);
   });
 });

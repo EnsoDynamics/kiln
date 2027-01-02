@@ -8,8 +8,9 @@ import { processStartTime } from "../platform/process-start-time.js";
 import type { SessionRun } from "../state/records.js";
 import { CODEX_NATIVE_CLEANUP_WARNING } from "./codex-background-terminals.js";
 import { assertCodexEffectiveProfile, codexServerArguments, codexThreadParameters, type CodexEffectiveSettings, type PreparedCodexLaunch } from "./codex-launch-profile.js";
-import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
+import { CodexOwnedProcesses, stopCodexOwnedProcesses, untilRead } from "./codex-owned-processes.js";
 import { CodexWorkRpc, codexRequestDecision, type CodexMessage } from "./codex-work-rpc.js";
+import { LAUNCH_CONTROLS } from "./launch-end.js";
 
 /** The only requests the probe sends. `turn/start` cannot reach its server. */
 const PROBE_METHODS = new Set(["initialize", "thread/start"]);
@@ -41,13 +42,17 @@ export async function probeCodexLaunchSettings(options: CodexLaunchProbeOptions)
   const at = new Date().toISOString();
   const run: SessionRun = { startedAt: at, cause: "launch", codex: { intentAt: at, requested: prepared.choice, account: prepared.account, profile: prepared.profile, humanRequests: [], modelActivityAt: [], processOwner, cleanupWarning: CODEX_NATIVE_CLEANUP_WARNING } };
   let inventoryFailure: unknown;
+  // Every reading again of a process list that can't be read shares one wait, which Kiln's own stop ends.
+  let rereadUntil: number | undefined;
+  const rereadMs = () => Math.max(0, (rereadUntil ??= Date.now() + LAUNCH_CONTROLS.rereadMs) - Date.now());
+  const kilnStopping = () => !!options.signal?.aborted;
   // `thread/start` can start configured MCP servers in their own process groups, without the
   // owner marker. Inventory the live tree before the server is stopped, so a server started
   // moments earlier is owned before it can be reparented and outlive the probe.
   const inventory = async () => {
     if (!run.processStartTime) return;
-    const scan = new CodexOwnedProcesses(run, () => undefined, () => undefined);
-    try { await scan.start(); } catch (error) { inventoryFailure ??= error; } finally { await scan.close(); }
+    const scan = new CodexOwnedProcesses(run, () => undefined, () => undefined, () => undefined);
+    try { await untilRead(() => scan.start(), rereadMs(), kilnStopping); } catch (error) { inventoryFailure ??= error; } finally { await scan.close(); }
   };
   let stopping = false;
   const stop = (error: Error) => {
@@ -68,7 +73,7 @@ export async function probeCodexLaunchSettings(options: CodexLaunchProbeOptions)
     onMessage: receive, onStderr: () => undefined, timeoutMs,
   });
   const call = <T>(method: string, params: unknown): Promise<T> => PROBE_METHODS.has(method) ? rpc.call<T>(method, params) : Promise.reject(new Error(`The launch settings probe forbids ${method}.`));
-  const owned = new CodexOwnedProcesses(run, () => undefined, error => rpc.fail(error));
+  const owned = new CodexOwnedProcesses(run, () => undefined, error => rpc.fail(error), () => undefined);
   const abort = () => stop(new Error("Kiln is stopping."));
   const deadline = setTimeout(() => stop(new Error("Codex launch settings check exceeded its deadline.")), timeoutMs);
   options.signal?.addEventListener("abort", abort, { once: true });
@@ -80,7 +85,7 @@ export async function probeCodexLaunchSettings(options: CodexLaunchProbeOptions)
     const startTime = await processStartTime(run.pid);
     if (!startTime) throw new Error("Could not establish Codex process ownership for the launch settings check.");
     run.processStartTime = startTime;
-    await owned.start();
+    await untilRead(() => owned.start(), timeoutMs, () => stopping || kilnStopping());
     if (options.signal?.aborted) throw new Error("Kiln is stopping.");
     if (rpc.failure) throw rpc.failure;
     await rpc.initialize();
@@ -97,7 +102,7 @@ export async function probeCodexLaunchSettings(options: CodexLaunchProbeOptions)
     options.signal?.removeEventListener("abort", abort);
     await owned.close();
     await inventory();
-    try { await rpc.close(() => stopCodexOwnedProcesses(run)); } catch (error) { failure ??= error; }
+    try { await rpc.close(() => stopCodexOwnedProcesses(run, { rereadMs: rereadMs(), stopping: kilnStopping })); } catch (error) { failure ??= error; }
     failure ??= owned.failure ?? inventoryFailure;
   }
   if (failure) throw failure;

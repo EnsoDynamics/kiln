@@ -28,9 +28,10 @@ export function failedUnsent(run: SessionRun): boolean {
  *
  *   leftRunning(run)  // "Process 4242, which Kiln started for this launch, is still running or has left processes running. …"
  */
-export function leftRunning({ cleanupUnresolved, codex, cursor, antigravity }: SessionRun): string | undefined {
-  return cleanupUnresolved ?? cursor?.cleanupFailure ?? antigravity?.cleanupFailure
+export function leftRunning({ cleanupUnresolved, cleanupUnread, codex, cursor, antigravity }: SessionRun): string | undefined {
+  const left = cleanupUnresolved ?? cursor?.cleanupFailure ?? antigravity?.cleanupFailure
     ?? (codex && codex.cleanup !== "tracked_processes_stopped" ? `Codex cleanup unresolved: ${codex.cleanupFailure ?? "tracked process cleanup is unknown"}` : undefined);
+  return left !== undefined && cleanupUnread ? `${left}${/[.!?]$/.test(left) ? "" : "."} Kiln keeps looking by itself, and checks this again once the computer's process list can be read.` : left;
 }
 
 /**

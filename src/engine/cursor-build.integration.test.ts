@@ -22,9 +22,10 @@ import { stateRoot } from "../state/state-files.js";
 import { writeSessionRecord } from "../state/records.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { runPrdOn, writePrdSettings } from "../test-support/model-choices.js";
+import { aMinuteLater, processListStandIn, UNREAD_NOTICE } from "../test-support/process-list-stand-in.js";
 
 let h: Harness | undefined;
-afterEach(async () => { vi.restoreAllMocks(); await h?.cleanup(); });
+afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await h?.cleanup(); });
 const phaseCard = (engine: Harness["engine"]) => buildSnapshot(engine).work!.find(one => one.key === "1")!;
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each(["manual", "automatic"] as const)("resumes a Grok Build-only phase on the exact conversation after a confirmed quota refusal (%s)", async mode => {
   h = await createHarness({ sessions: [] });
@@ -449,6 +450,25 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 });
 
 // AC-RUN-02: Cursor's own output reaches the phase output, its text as its own messages and its tool steps as tool lines.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("keeps a Grok Build turn going while the process list can't be read, and confirms its cleanup once it can (Codex support technical design, \"Resume and stopping\")", async () => {
+  h = await createHarness({ sessions: [] });
+  const list = processListStandIn(h.sandbox.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+  const release = join(h.sandbox.root, "release");
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", shell: `touch '${release}.waiting'; while [ ! -f '${release}' ]; do sleep 0.05; done` }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  const run = () => engine.latestSession("1")!.runs[0]!;
+  await waitFor(() => existsSync(`${release}.waiting`), 30_000);
+  list.become("failing"); await waitFor(() => list.looks() >= 2 || run().endedAt !== undefined);
+  expect(run().endedAt).toBeUndefined();
+  aMinuteLater(); await waitFor(() => engine.outputLines(engine.latestSession("1")!).some(line => UNREAD_NOTICE.test(line.text)));
+  writeFileSync(release, ""); await waitFor(() => !processRunning(run().pid!), 30_000);
+  const before = list.looks(); await waitFor(() => list.looks() > before);
+  list.become("readable"); await engine.settled();
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+  expect(run().cursor!.cleanupFailure).toBeUndefined(); expect(run().cleanupUnread).toBeUndefined();
+});
+
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("shows a Grok Build phase's text and tool steps in the phase output", async () => {
   h = await createHarness({ sessions: [] });
   writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", toolUse: "Shell", finalText: "Implemented the phase and ran its tests." }));

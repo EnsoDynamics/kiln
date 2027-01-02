@@ -18,9 +18,11 @@ export interface LaunchControls {
   cleanupMs: number;
   /** How long Cursor has to show it took a prompt pasted into its editor. */
   submitMs: number;
+  /** How long a session's end reads the computer's process list again when it can't be read, before its cleanup is left unconfirmed. */
+  rereadMs: number;
 }
 
-export const LAUNCH_CONTROLS: LaunchControls = { readIdentity: processStartTime, identityMs: 5000, terminateMs: 5000, cleanupMs: 10_000, submitMs: 15_000 };
+export const LAUNCH_CONTROLS: LaunchControls = { readIdentity: processStartTime, identityMs: 5000, terminateMs: 5000, cleanupMs: 10_000, submitMs: 15_000, rereadMs: 30_000 };
 
 /** The launch failed before anything was sent to the agent; its message is what Kiln found. */
 export class LaunchFailed extends Error {}

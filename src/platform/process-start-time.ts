@@ -77,18 +77,21 @@ function linuxStartTime(pid: number): string | undefined {
 /** What one bounded look at a process found (Kiln Run It Again technical design, "The process watch"). */
 export type ProcessProbe = { state: "alive" } | { state: "gone" } | { state: "inconclusive"; reason: string };
 
+/** What one bounded read of a PID's start time found. */
+export type ProcessIdentity = { state: "found"; startTime: string } | Exclude<ProcessProbe, { state: "alive" }>;
+
 /**
- * Whether the process Kiln recorded is still running. A read that failed or timed out says neither:
- * a caller never takes it for a process that has ended.
+ * The start time of whatever process has this PID now, telling one that isn't there from a read that
+ * failed or timed out, which `processStartTime` gives as undefined alike.
  *
- *   await probeProcess(4242, "Tue Dec 22 14:03:11 2026", { timeoutMs: 5000 })  // { state: "alive" }
+ *   await identifyProcess(4242, { timeoutMs: 5000 })  // { state: "found", startTime: "Tue Dec 22 14:03:11 2026" }
  */
-export async function probeProcess(pid: number, startTime: string, options: { signal?: AbortSignal; timeoutMs: number }): Promise<ProcessProbe> {
+export async function identifyProcess(pid: number, options: { signal?: AbortSignal; timeoutMs: number }): Promise<ProcessIdentity> {
   options.signal?.throwIfAborted();
   if (process.platform === "linux") {
     try {
       const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-      return endedFromStat(stat) ? { state: "gone" } : processState(linuxStartTimeFromStat(stat), startTime);
+      return endedFromStat(stat) ? { state: "gone" } : identityFrom(linuxStartTimeFromStat(stat));
     }
     catch (error) {
       const { code, message } = error as NodeJS.ErrnoException;
@@ -98,24 +101,40 @@ export async function probeProcess(pid: number, startTime: string, options: { si
   const command = startTimeCommand(pid);
   const result = await runHelper(command.executable, command.args, { cwd: process.cwd(), env: command.env, ...options });
   options.signal?.throwIfAborted();
-  return probeOf(result, startTime);
+  return identityOf(result);
+}
+
+/**
+ * Whether the process Kiln recorded is still running. A read that failed or timed out says neither:
+ * a caller never takes it for a process that has ended.
+ *
+ *   await probeProcess(4242, "Tue Dec 22 14:03:11 2026", { timeoutMs: 5000 })  // { state: "alive" }
+ */
+export async function probeProcess(pid: number, startTime: string, options: { signal?: AbortSignal; timeoutMs: number }): Promise<ProcessProbe> {
+  return compared(await identifyProcess(pid, options), startTime);
 }
 
 /** What the start-time command's own answer says about the process. `ps` finds no process by exiting 1 with nothing written; PowerShell names the error it found none with. Any other failure is the command's own. */
 export function probeOf(result: HelperResult, startTime: string, platform: NodeJS.Platform = process.platform): ProcessProbe {
+  return compared(identityOf(result, platform), startTime);
+}
+
+function identityOf(result: HelperResult, platform: NodeJS.Platform = process.platform): ProcessIdentity {
   if (result.failure !== undefined) return { state: "inconclusive", reason: `The computer's process list couldn't be read: ${result.failure}.` };
   const said = result.stderr.trim();
   if (result.exitCode !== 0) return (platform === "win32" ? said.includes("NoProcessFoundForGivenId") : result.exitCode === 1 && !said) ? { state: "gone" }
     : { state: "inconclusive", reason: `The computer's process list couldn't be read: ${said.slice(0, 300).replace(/\.$/, "") || `the command that reads it ended with exit code ${result.exitCode}`}.` };
-  return processState(parsedStartTime(result.stdout), startTime);
+  return identityFrom(parsedStartTime(result.stdout));
 }
 
-function processState(found: string | undefined, startTime: string): ProcessProbe {
-  if (found === undefined) return { state: "inconclusive", reason: "The computer's answer about the process couldn't be read." };
-  return { state: found === startTime ? "alive" : "gone" };
-}
+const identityFrom = (found: string | undefined): ProcessIdentity => found === undefined ? { state: "inconclusive", reason: "The computer's answer about the process couldn't be read." } : { state: "found", startTime: found };
 
-/** True when the process with this PID is running and started at `startTime`. */
+const compared = (found: ProcessIdentity, startTime: string): ProcessProbe => found.state !== "found" ? found : { state: found.startTime === startTime ? "alive" : "gone" };
+
+/**
+ * True when the process with this PID is running and started at `startTime`. A read that failed is
+ * false too, as for one that has ended: where that would be taken for its end, use `probeProcess`.
+ */
 export async function isProcessLive(pid: number, startTime: string | undefined): Promise<boolean> {
   if (startTime === undefined) return false;
   return (await processStartTime(pid)) === startTime;

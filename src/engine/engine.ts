@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { cursorSkills } from "../agents/cursor-skills.js";
 import { cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
 import { closeCursorGate, cursorInputEvidence, cursorSettlement, disarmCursorPlugin, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
-import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
+import { processListReadable, stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
 import { antigravityClosing, cursorSentPrompt, newSessionPrompt, requiredBackgroundWorkPrompt, requirementsPrompt, sentForms } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { ACCOUNT_READ_FAILED, CLAUDE_MODEL_KEYS, readingFailed } from "../billing/contract.js";
@@ -564,6 +564,8 @@ const KILL_GRACE_MS = 5_000;
 
 /** How often the process of a session shown as working is looked at (Kiln Run It Again, "The process watch"). */
 const PROCESS_WATCH_MS = 5_000;
+/** The longest Kiln waits before it looks again for what a stopped session left, while the process list can't be read. */
+const UNREAD_WATCH_LONGEST_MS = 60_000;
 
 /** The row of a stop that holds a step until what a session started has ended, or Kiln knows what the agent was sent. */
 const PROCESS_CHECK = "Agent process cleanup and dispatch";
@@ -9828,6 +9830,7 @@ export class Engine {
 
   /** A launch's process has started; one Claude Code refuses an argument of is started again in the same attempt. */
   private nowRunning(current: CurrentPhase, control: NonNullable<Lane["control"]>): void {
+    this.sessionLaunched = true;
     this.control = control;
     delete current.goneAt; delete current.livenessUnconfirmed;
   }
@@ -9901,7 +9904,7 @@ export class Engine {
     if (this.settingsTimer) clearInterval(this.settingsTimer);
     this.planWatch?.close();
     if (this.takeoverTimer) clearInterval(this.takeoverTimer);
-    clearInterval(this.processTimer); clearInterval(this.leftTimer);
+    clearInterval(this.processTimer); clearInterval(this.leftTimer); clearTimeout(this.unreadTimer);
     for (const lane of this.lanes) if (lane.recoveredTimer) clearInterval(lane.recoveredTimer);
     this.offClaude?.();
     this.offUsage?.();
@@ -11855,6 +11858,75 @@ export class Engine {
     this.leftTimer.unref();
   }
 
+  private unreadTimer: NodeJS.Timeout | undefined;
+  private unreadTries = 0;
+  /** Steps whose processes Kiln has since accounted for, and whose stop's own check is still to be run again. */
+  private readonly unreadSettled = new Set<string>();
+
+  /** A stopped step's session whose processes Kiln couldn't look for when it ended, because the process list couldn't be read. */
+  private unreadCleanup(key: string): SessionRecord | undefined {
+    const session = this.record.phases[key]?.stop && this.latestSession(key); const run = session?.runs.at(-1);
+    return run?.endedAt !== undefined && run.cleanupUnread && leftRunning(run) !== undefined ? session : undefined;
+  }
+
+  /**
+   * While a stop stands on processes Kiln couldn't look for, looks again by itself, at doubling waits
+   * up to a minute, and presses Check again once the list answers, so Resume comes back without the
+   * person and a step that turns out finished goes on (Codex support technical design, "Resume and stopping").
+   */
+  private watchUnreadCleanup(): void {
+    for (const key of this.unreadSettled) if (!this.stoppedForProcess(key)) this.unreadSettled.delete(key);
+    const unread = () => Object.keys(this.record.phases).filter(key => {
+      // A record that can't be read says nothing either way, so its step is looked at again.
+      try { return this.unreadSettled.has(key) || !!this.unreadCleanup(key); } catch { return true; }
+    });
+    if (!unread().length) { clearTimeout(this.unreadTimer); this.unreadTimer = undefined; this.unreadTries = 0; return; }
+    if (this.unreadTimer || this.closed || this.stopping) return;
+    const every = this.options.processWatchMs ?? PROCESS_WATCH_MS;
+    this.unreadTimer = setTimeout(() => {
+      void (async () => {
+        this.unreadTries += 1;
+        for (const key of unread()) {
+          // One that couldn't be saved or checked leaves its step stopped as it was, for the next look.
+          try { await this.inLane(this.laneOf(key), () => this.recheckUnreadCleanup(key)); }
+          catch (error) { if (!(error instanceof CompletionCheckUnavailable)) this.emit({ kind: "message", text: `Kiln couldn't check ${this.nameInSentence(key)} again: ${(error as Error).message}` }); }
+        }
+      })().finally(() => { this.unreadTimer = undefined; this.watchUnreadCleanup(); });
+    }, Math.min(every * 2 ** this.unreadTries, Math.max(every, UNREAD_WATCH_LONGEST_MS)));
+    this.unreadTimer.unref();
+  }
+
+  private async recheckUnreadCleanup(key: string): Promise<void> {
+    // An exit, this step held by the person or work under way comes first; the next look follows it.
+    const elsewhere = () => this.closed || this.stopping || this.quiet || !!this.exitHold || !!this.heldHere || this.commands.busy || this.lane.busy || !!this.current?.processRunning;
+    const session = this.unreadCleanup(key);
+    if (elsewhere()) return;
+    if (session) {
+      // Only looks, so the page's buttons stay usable while the list can't be read.
+      if (!await processListReadable(session.runs.at(-1)!) || elsewhere() || !this.unreadCleanup(key)) return;
+      this.checking = true;
+      try { await this.stopLiveProcess(session); } finally { this.checking = false; this.changed(); }
+      if (this.unreadCleanup(key)) return;
+      // A stop with another cause keeps it: only what the person can do there has changed.
+      if (!this.stoppedForProcess(key)) return;
+      this.unreadSettled.add(key);
+    }
+    if (elsewhere() || !this.stoppedForProcess(key)) return;
+    if (this.sessionLaunched || this.resumeWhenCleared && !this.record.restartReviewBarrier) {
+      if ((await this.checkAgain({}, key, "kiln")).ok) this.unreadSettled.delete(key);
+      return;
+    }
+    // A Kiln started again that nobody has set going yet shows what comes next for review, as it does for any other step.
+    this.checking = true;
+    await this.judgeAgain([this.lane]);
+    this.unreadSettled.delete(key);
+  }
+
+  /** Whether what a session left running is among the reasons a step is stopped. */
+  private stoppedForProcess(key: string): boolean {
+    return !!this.record.phases[key]?.stop?.checks.some(check => !check.passed && check.name === PROCESS_CHECK);
+  }
+
   private stopForProcess(key: string, session: SessionRecord): void {
     const facts = this.record.phases[key];
     if (facts && !facts.stop && !facts.wait) this.recordStop(key, "done_check", [{ name: PROCESS_CHECK, passed: false, facts: [leftRunning(session.runs.at(-1)!)!] }]);
@@ -11863,7 +11935,7 @@ export class Engine {
   /** Takes back the stop that held a step on a process left alone, now that it is accounted for; a usage wait it took the place of stands again. */
   private releaseForProcess(key: string): boolean {
     const facts = this.record.phases[key]; const stop = facts?.stop;
-    if (!facts || !stop?.checks.some(check => !check.passed && check.name === PROCESS_CHECK)) return false;
+    if (!facts || !stop || !this.stoppedForProcess(key)) return false;
     this.clearStop(key);
     if (stop.heldWait) { facts.wait = stop.heldWait; this.save(); }
     return true;
@@ -11873,6 +11945,8 @@ export class Engine {
   private leftLook: Promise<void> | undefined;
   /** `kiln run --resume`, or Resume Kiln since, set the run going, so the step of a process left alone goes on without a review once that has cleared. */
   private resumeWhenCleared = false;
+  /** This Kiln has launched a session, so the run is going rather than waiting for its restart review. */
+  private sessionLaunched = false;
 
   /** Looks again at each process left alone; once one can be accounted for, its step goes on as at a restart. */
   private async lookAtLeftProcesses(): Promise<void> {
@@ -12047,6 +12121,7 @@ export class Engine {
       this.quiet = false;
       this.decidingReview = false;
       if (options.review) this.changed();
+      this.watchUnreadCleanup();
     }
   }
 
@@ -18829,6 +18904,7 @@ export class Engine {
     // The account card shows a reading taken after the refusal (usage-limit recovery AC-LIMIT-03).
     if (limit !== undefined) this.askReading();
     this.notePlanUnread(phaseKey);
+    this.watchUnreadCleanup();
   }
 
   /**
@@ -18879,6 +18955,7 @@ export class Engine {
     this.save();
     this.readStoppedCommits(phaseKey);
     this.notePlanUnread(phaseKey);
+    this.watchUnreadCleanup();
   }
 
   /**

@@ -1,11 +1,14 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import type { PreparedCodexLaunch } from "./codex-launch-profile.js";
 import { probeCodexLaunchSettings } from "./codex-launch-probe.js";
+import { waitFor } from "../test-support/engine-harness.js";
+import { processEnded } from "../test-support/launch-failures.js";
+import { processListStandIn } from "../test-support/process-list-stand-in.js";
 
 // A stand-in app-server over real pipes and real processes. On `thread/start` it starts two
 // "MCP servers": one in its own group that keeps running when its parent exits (as a real
@@ -25,6 +28,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (message.method !== 'thread/start') return;
   const children = [mcp(true), mcp(false)];
   writeFileSync(log + '.pids', JSON.stringify([process.pid, ...children.map(child => child.pid)]));
+  if (process.env.PROBE_LIST_STATE) writeFileSync(process.env.PROBE_LIST_STATE, 'failing');
   if (mode === 'hang') return;
   if (mode === 'request') { send({ id: 'ask', method: 'item/tool/requestUserInput', params: {} }); return; }
   if (mode === 'refuse') { send({ id: message.id, error: { code: -32600, message: 'model is not available' } }); return; }
@@ -39,7 +43,7 @@ process.stdin.on('end', () => process.exit(0));
 `;
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 function setup(mode: string) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "kiln-launch-probe-"))); roots.push(root);
@@ -60,10 +64,9 @@ function setup(mode: string) {
   const children = () => JSON.parse(readFileSync(log + ".pids", "utf8")) as number[];
   return { options, calls, children, workspace, added, executable, log };
 }
-// Each of these was the probe's child or was reparented to init and reaped, so a vanished PID
-// means the process ended; a reused PID within the test is not a realistic concern.
-const live = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; } };
-const allGone = (pids: number[]) => pids.every(pid => !live(pid));
+// Each of these was the probe's child or was reparented to init, which may not have collected it
+// yet; a reused PID within the test is not a realistic concern.
+const allGone = (pids: number[]) => pids.every(processEnded);
 
 describe.skipIf(process.platform === "win32")("Codex launch settings probe", () => {
   it("uses a stand-in whose own-group MCP server outlives the app-server unless someone ends it", async () => {
@@ -73,7 +76,7 @@ describe.skipIf(process.platform === "win32")("Codex launch settings probe", () 
     await once(server.stdout, "data");
     server.stdin.end(); await once(server, "close");
     const [, ownGroup] = f.children();
-    try { expect(live(ownGroup!)).toBe(true); } finally { process.kill(ownGroup!, "SIGKILL"); }
+    try { expect(processEnded(ownGroup!)).toBe(false); } finally { process.kill(ownGroup!, "SIGKILL"); }
   });
 
   it("passes matching settings from an ephemeral thread without dispatching a turn, and leaves no process behind", async () => {
@@ -87,6 +90,15 @@ describe.skipIf(process.platform === "win32")("Codex launch settings probe", () 
     const children = f.children();
     expect(children).toHaveLength(3); // The app-server and both MCP stand-ins.
     expect(allGone(children)).toBe(true);
+  });
+
+  it.each(["from the start", "as it ends"])("reads a process list that can't be read again, so a slow moment doesn't fail the check or leave a process behind: %s", async moment => {
+    const f = setup("match"); const list = processListStandIn(f.workspace); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    if (moment === "from the start") list.become("failing");
+    const probe = probeCodexLaunchSettings({ ...f.options, env: { ...f.options.env, ...(moment === "as it ends" ? { PROBE_LIST_STATE: list.state } : {}) } });
+    await waitFor(() => list.looks() >= 2); list.become("readable");
+    expect(await probe).toEqual({ ok: true });
+    expect(allGone(f.children())).toBe(true);
   });
 
   it.each([

@@ -726,6 +726,8 @@ export interface SessionRun {
   launchRefusal?: { kind: "access" | "selection" | "session" | "reopen"; message: string };
   /** The processes of an ended launch Kiln couldn't confirm stopped; nothing else launches for the step until they are. */
   cleanupUnresolved?: string;
+  /** The process list couldn't be read when the run's tracked processes were to be stopped, so Kiln looks again by itself. */
+  cleanupUnread?: true;
   /** Why Kiln can't tell whether an ended Claude Code run took its prompt; a safety problem until a check settles it. */
   deliveryUnresolved?: string;
   antigravity?: AntigravityRunFacts;

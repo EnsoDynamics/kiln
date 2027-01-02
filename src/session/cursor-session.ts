@@ -748,7 +748,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     });
   };
   const readTurn = () => cursor!.transcript && existsSync(cursor!.transcript) ? cursorTurn(cursor!.transcript, prior, o.prompt, attempted().map(input => input.digest)) : undefined;
-  const tracker = new CodexOwnedProcesses(run, save, fail);
+  const tracker = new CodexOwnedProcesses(run, save, fail, text => o.output("stderr", text));
   const plugin = join(dir, "cursor-plugin"); const pluginHooks = join(plugin, "hooks/hooks.json");
   /** The watch found the terminal's process gone. */
   let gone = false;
@@ -994,7 +994,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (last) await observeInputs(last);
     } catch { /* The attempt's own failure, or settlement below, reports an unreadable conversation. */ }
     try {
-      await stopCodexOwnedProcesses(run).catch((error: Error) => { facts.cleanupFailure = error.message; throw error; });
+      await stopCodexOwnedProcesses(run, { rereadMs: controls.rereadMs, stopping: () => o.stopping() }).catch((error: Error) => { facts.cleanupFailure = error.message; throw error; });
       // A person who resumes this conversation in their own terminal runs no hook of Kiln's, whose guards would refuse them.
       disarmCursorPlugin(o.stateDirectory, session);
       const held = run.live ? (() => { try { return !!readGate(run.live!.gateDirectory).held; } catch { return false; } })() : false;

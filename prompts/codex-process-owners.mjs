@@ -4,6 +4,9 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import process from 'node:process';
 import { setTimeout, clearTimeout } from 'node:timers';
+// Exit 3: the list was read and can't be right or can't be handled. Any other failure is a list
+// that couldn't be read, which the controller looks at again.
+const FAULT = 3;
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
 const { owner } = JSON.parse(input);
@@ -30,6 +33,7 @@ const token = `KILN_CODEX_PROCESS_OWNER=${owner}`;
 const found = [];
 const processes = [];
 let invalidInventory = false;
+let exceeded;
 const lines = createInterface({ input: child.stdout });
 for await (const line of lines) {
   if (!line.trim()) continue;
@@ -37,16 +41,20 @@ for await (const line of lines) {
   if (!match) { invalidInventory = true; continue; }
   const pid = Number(match[1]); processes.push([pid, Number(match[2])]);
   if (line.split(/\s+/).includes(token)) found.push(pid);
-  if (found.length > 4096) throw new Error('Owned process bound exceeded');
-  if (processes.length > 65536) throw new Error('Process inventory bound exceeded');
+  if (found.length > 4096) exceeded = 'Owned process bound exceeded';
+  else if (processes.length > 65536) exceeded = 'Process inventory bound exceeded';
+  if (exceeded) { child.kill('SIGKILL'); child.stdout.destroy(); break; }
 }
 const result = await completion;
-if (result.code !== 0) {
+if (exceeded) {
+  process.stderr.write(`\n${exceeded}\n`);
+  process.exitCode = FAULT;
+} else if (result.code !== 0) {
   const reason = timedOut ? 'query timed out after 5 seconds' : result.code === null ? result.failure : `exit ${result.code}`;
   // Only stderr from the fixed ps command is diagnostic; its stdout stays private.
   process.stderr.write(`\nProcess ownership query failed: /bin/ps ${reason}\n`);
   process.exitCode = 1;
 } else if (invalidInventory || !processes.length) {
   process.stderr.write('\nInvalid or empty process inventory.\n');
-  process.exitCode = 1;
+  process.exitCode = FAULT;
 } else process.stdout.write(JSON.stringify({ processes, owned: found }));

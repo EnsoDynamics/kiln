@@ -14,6 +14,8 @@ section to the new version.
 
 ### Highlights
 
+- A slow moment on your computer no longer ends a Codex or Grok Build session that was working
+  normally.
 - Kiln waits for Claude Code’s new model list when you switch accounts.
 - **Check again** works on the card for a phase plan that needs fixing.
 
@@ -25,6 +27,14 @@ section to the new version.
   **Needs you · the whole run** card was refused every time with “Refresh the stopped
   conversation before acting”, even once the plan was fixed. It now checks again, and the run
   goes on once the plan reads.
+- A Codex or Grok Build session could be ended in the middle of its work with **Could not establish
+  Codex process ownership** when the computer took more than five seconds to list its processes. Kiln
+  now keeps the session going and looks again, and the session's output says so if the list can't be
+  read for a minute.
+- After such a stop, or when an Antigravity session ended at a slow moment, **Resume** could stay
+  hidden until you pressed **Check again**. Kiln now reads the process list again as the session
+  ends, and if it still can't, keeps trying by itself. Once it knows nothing was left running, it
+  offers Resume, or goes on if the work was already finished.
 
 ## [1.9.0] - 2026-12-29
 

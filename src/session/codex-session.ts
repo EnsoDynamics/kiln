@@ -217,11 +217,12 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     return run;
   }
   const rpc = new CodexWorkRpc({ ...server, child: spawned.child, optionalAccountReads: subscriptionContinuation, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
-  const owned = new CodexOwnedProcesses(run, save, error => rpc.fail(error));
+  const controls = options.launchControls ?? LAUNCH_CONTROLS;
+  const owned = new CodexOwnedProcesses(run, save, error => rpc.fail(error), text => options.onWarning?.(text));
   const abort = () => interrupt();
   try {
     run.pid = rpc.child.pid!; save();
-    run.processStartTime = await launchedIdentity(run.pid, "Codex", options.launchControls ?? LAUNCH_CONTROLS); save(); await owned.start();
+    run.processStartTime = await launchedIdentity(run.pid, "Codex", controls); save(); await owned.start();
     options.onWarning?.(CODEX_NATIVE_CLEANUP_WARNING);
     options.onSpawned?.({ pid: run.pid, interrupt, endTree: () => rpc.fail(new Error("Codex process tree termination requested.")), closed: rpc.closed, gone: rpc.gone });
     options.signal?.addEventListener("abort", abort, { once: true });
@@ -348,20 +349,23 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   } finally {
     clearTimeout(stopTimer); options.signal?.removeEventListener("abort", abort);
     // A process Kiln never identified can only be ended here, while it is still this launch's own child.
-    if (run.pid !== undefined && run.processStartTime === undefined) await endOwnedLaunch(run.pid, rpc.closed, options.launchControls ?? LAUNCH_CONTROLS);
+    if (run.pid !== undefined && run.processStartTime === undefined) await endOwnedLaunch(run.pid, rpc.closed, controls);
     await owned.close();
     // A server lost before it was given any work left none to account for: its own end below settles the cleanup.
+    let unread: OwnershipUnread | undefined;
+    const cleanupFailed = (error: unknown) => { if (error instanceof OwnershipUnread) unread = error; cleanupError ??= error; };
     let cleanupError: unknown = owned.failure ?? (facts.dispatch && initializedWork && parentId ? rpc.failure : undefined);
     if (initializedWork && parentId && !rpc.failure && (facts.dispatch || rpc.child.exitCode === null && rpc.child.signalCode === null)) {
       const cleanupController = new AbortController();
       const cleanupTimer = setTimeout(() => { const error = new Error("Codex background cleanup exceeded its deadline."); cleanupController.abort(error); rpc.fail(error); }, 10_000);
       try { await stopCodexBackgroundTerminals(rpc, [parentId, ...(record.conversation?.knownThreadIds ?? [])], run, save, cleanupController.signal); }
-      catch (error) { cleanupError ??= error; }
+      catch (error) { cleanupFailed(error); }
       finally { clearTimeout(cleanupTimer); }
     }
-    try { await rpc.close(() => stopCodexOwnedProcesses(run)); } catch (error) { cleanupError ??= error; }
+    try { await rpc.close(() => stopCodexOwnedProcesses(run, { rereadMs: controls.rereadMs, stopping: () => !!options.signal?.aborted })); } catch (error) { cleanupFailed(error); }
+    if (unread) run.cleanupUnread = true;
     facts.cleanup = cleanupError ? "unknown" : "tracked_processes_stopped";
-    if (cleanupError) { facts.cleanupFailure = (cleanupError as Error).message; facts.failure ??= facts.cleanupFailure; }
+    if (cleanupError) { facts.cleanupFailure = [...new Set([cleanupError as Error, ...(unread ? [unread] : [])])].map(error => error.message).join(" "); facts.failure ??= facts.cleanupFailure; }
     clearTimeout(stopTimer);
     await options.beforeEnd?.();
     run.endedAt = now();

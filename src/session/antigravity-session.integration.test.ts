@@ -4,16 +4,17 @@
 // AC-CHOOSE-05, AC-RUN-02, AC-RUN-03, AC-RUN-04, AC-RUN-05).
 
 import { AgentActivity } from "./agent-activity.js";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { readSessionRecord, SCHEMA_VERSION, type SessionRecord } from "../state/records.js";
 import { readJsonLines } from "../state/state-files.js";
 import { installAgy, type AgySession, type AgyStandIn, type AgyFacts } from "../test-support/agy-stand-in.js";
 import { waitFor } from "../test-support/engine-harness.js";
+import { aMinuteLater, processListStandIn, UNREAD_NOTICE } from "../test-support/process-list-stand-in.js";
 import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 import { commandFolder, commandResult, FOLLOW_UP_LIMIT, refusedAction, runAntigravitySession, SAVED_CONVERSATION_UNOPENED, TurnText, type AntigravitySessionOptions } from "./antigravity-session.js";
 import { eventsOfRun, readOutputLines, sessionFiles } from "./claude-session.js";
@@ -21,7 +22,7 @@ import { LAUNCH_STOPPED_FIRST } from "./launch-end.js";
 import { agentMessage } from "./run-verdict.js";
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 interface Fixture { root: string; cwd: string; agy: AgyStandIn; session: SessionRecord; run(change?: Partial<AntigravitySessionOptions>): ReturnType<typeof runAntigravitySession>; lines(): string[] }
 
@@ -73,6 +74,36 @@ describe("a launch that never has its prompt (Kiln Run It Again AC-RETRY-04)", (
 });
 
 describe("a recorded turn", () => {
+  it.skipIf(process.platform === "win32")("goes on while the process list can't be read, and reads it again at its end (Codex support technical design, \"Resume and stopping\")", async () => {
+    const f = fixture([{ turns: [[{ text: "Working." }, { touch: "working" }, { waitForFile: "release" }, { text: "Done." }]] }]);
+    const list = processListStandIn(f.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    const running = f.run(); let clock: ReturnType<typeof aMinuteLater> | undefined;
+    try {
+      await waitFor(() => existsSync(join(f.cwd, "working")));
+      list.become("failing"); await waitFor(() => list.looks() >= 2 || f.session.runs[0]!.endedAt !== undefined);
+      expect(f.session.runs[0]!.endedAt).toBeUndefined();
+      clock = aMinuteLater(); await waitFor(() => f.lines().some(line => UNREAD_NOTICE.test(line)));
+      writeFileSync(join(f.cwd, "release"), ""); await waitFor(() => !processRunning(f.session.runs[0]!.pid!));
+      const before = list.looks(); await waitFor(() => list.looks() > before);
+    } finally { clock?.mockRestore(); list.become("readable"); writeFileSync(join(f.cwd, "release"), ""); await running; }
+    const run = await running;
+    expect(run.antigravity!.cleanupFailure).toBeUndefined(); expect(run.cleanupUnread).toBeUndefined();
+    expect(run.exitCode).toBe(0); expect(f.lines()).toContain("antigravity: Done.");
+  });
+
+  it.skipIf(process.platform === "win32")("doesn't wait for a process list that can't be read once Kiln is stopping, and leaves the cleanup unconfirmed", async () => {
+    const f = fixture([{ turns: [[{ touch: "working" }, { waitForFile: "release" }]] }]);
+    const list = processListStandIn(f.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    let stopping = false; let interrupt = () => {};
+    const running = f.run({ stopping: () => stopping, onSpawned: control => { interrupt = control.interrupt; } });
+    await waitFor(() => existsSync(join(f.cwd, "working")));
+    list.become("failing"); stopping = true; const stoppedAt = Date.now(); interrupt();
+    const run = await running;
+    expect(Date.now() - stoppedAt).toBeLessThan(15_000);
+    expect(run).toMatchObject({ cleanupUnread: true, antigravity: { cleanupFailure: expect.stringContaining("ps: synthetic failure") } });
+    expect(processRunning(run.pid!)).toBe(false);
+  });
+
   it("runs the work, confirms the model, effort and mode before the prompt, and records each command with its exit code and output (AC-CHOOSE-05, AC-RUN-02, AC-RUN-04)", async () => {
     const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
     const other = join(f.root, "other-worktree");

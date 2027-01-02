@@ -10,7 +10,7 @@ import * as durable from "../control/durable-file.js";
 import type { Engine } from "../engine/engine.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import * as helperProcess from "../platform/helper-process.js";
-import { processStartTime } from "../platform/process-start-time.js";
+import { endedFromStat, processStartTime } from "../platform/process-start-time.js";
 import { LAUNCH_CONTROLS, type LaunchControls } from "../session/launch-end.js";
 import { removePendingLaunch } from "../state/pending-launch.js";
 import * as records from "../state/records.js";
@@ -34,7 +34,7 @@ export type IdentityOutcome = "ok" | "fails" | "after_exit";
 export function failingLaunches(outcomes: IdentityOutcome[]): { controls: LaunchControls; pids: number[]; failedAt: number[] } {
   const left = [...outcomes];
   const pids: number[] = []; const failedAt: number[] = [];
-  return { pids, failedAt, controls: { ...LAUNCH_CONTROLS, terminateMs: 500, cleanupMs: 2000, readIdentity: async (pid, options) => {
+  return { pids, failedAt, controls: { ...LAUNCH_CONTROLS, terminateMs: 500, cleanupMs: 2000, rereadMs: 0, readIdentity: async (pid, options) => {
     pids.push(pid);
     const outcome = left.shift() ?? "ok";
     if (outcome === "fails") { await new Promise(resolve => setTimeout(resolve, 30)); failedAt.push(Date.now()); throw new Error(IDENTITY_FAILURE); }
@@ -52,6 +52,14 @@ export function expectEndedWhenItFailed(run: { endedAt?: string }, launches: Ret
 
 export function processRunning(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+/**
+ * Whether a process has ended, counting on Linux one that only waits for its parent to collect it, as
+ * Kiln's cleanup does. For a process that was reparented, which nothing says when will be collected.
+ */
+export function processEnded(pid: number): boolean {
+  try { return !processRunning(pid) || process.platform === "linux" && endedFromStat(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return true; }
 }
 
 /**

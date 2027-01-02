@@ -9,12 +9,14 @@ import * as helperProcess from "../platform/helper-process.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { readSessionRecord, sessionDirectory, sessionStorageKey, writeSessionRecord, type SessionRun } from "../state/records.js";
 import { runCodexSession, reconcileCodexAttempt } from "./codex-session.js";
-import { LaunchFailed } from "./launch-end.js";
+import { LAUNCH_CONTROLS, LaunchFailed } from "./launch-end.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
+import * as identities from "../platform/process-start-time.js";
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { waitFor } from "../test-support/engine-harness.js";
-import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
+import { aMinuteLater, processListStandIn, UNREAD_NOTICE } from "../test-support/process-list-stand-in.js";
+import { expectEndedWhenItFailed, failingLaunches, IDENTITY_FAILURE, processEnded, processRunning } from "../test-support/launch-failures.js";
 
 const fixtures: ReturnType<typeof codexWorkFixture>[] = [];
 function fixture() { const f = codexWorkFixture(); fixtures.push(f); return f; }
@@ -119,7 +121,7 @@ describe("durable protected Codex attempts", () => {
   it.skipIf(process.platform === "win32")("accepts a completed ownership query after the controller event loop is busy longer than five seconds", async () => {
     const run = { pid: process.pid, codex: { processOwner: "00000000-0000-4000-8000-000000000000" } } as Parameters<typeof stopCodexOwnedProcesses>[0];
     const failures: Error[] = [];
-    const monitor = new CodexOwnedProcesses(run, () => undefined, error => failures.push(error));
+    const monitor = new CodexOwnedProcesses(run, () => undefined, error => failures.push(error), () => undefined);
     try {
       const started = monitor.start();
       // OS query and its deadline run independently; the parent cannot drain pipes.
@@ -147,6 +149,94 @@ describe("durable protected Codex attempts", () => {
     } finally { controller.abort(); await running; }
   });
 
+  it.skipIf(process.platform === "win32")("keeps a turn going while the process list can't be read, and ends it with its cleanup confirmed", async () => {
+    const f = fixture(); const release = join(f.root, "review-finished"); f.set({ pendingChild: release });
+    const list = processListStandIn(f.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    const controller = new AbortController(); const warnings: string[] = []; let clock: ReturnType<typeof aMinuteLater> | undefined;
+    const running = runCodexSession({ ...f.options, signal: controller.signal, onWarning: text => warnings.push(text) });
+    try {
+      await waitFor(() => existsSync(release + ".observed"));
+      // Looks that fail at once, then one that runs out of its five seconds, a minute after the first.
+      const ended = () => f.record.runs[0]?.endedAt !== undefined;
+      list.become("failing"); await waitFor(() => list.looks() >= 2 || ended());
+      list.become("stalled"); clock = aMinuteLater(); const before = list.looks(); await waitFor(() => list.looks() > before || ended());
+      const stalledAt = Date.now(); await waitFor(() => Date.now() - stalledAt > 5500 || ended());
+      expect(f.record.runs[0]?.endedAt).toBeUndefined();
+      expect(processRunning(f.record.runs[0]!.pid!)).toBe(true);
+      list.become("readable"); writeFileSync(release, "review complete");
+      const run = await running;
+      expect(run.codex).toMatchObject({ terminal: { status: "completed" }, cleanup: "tracked_processes_stopped" });
+      expect(run.codex?.failure).toBeUndefined(); expect(run.codex?.cleanupFailure).toBeUndefined();
+      expect(warnings).toEqual([run.codex?.cleanupWarning, expect.stringMatching(UNREAD_NOTICE)]);
+    } finally { clock?.mockRestore(); controller.abort(); await running; }
+  }, 30_000);
+  it.skipIf(process.platform === "win32")("reads the process list again at the end of a session, so a list that answers late confirms the cleanup", async () => {
+    const f = fixture(); const release = join(f.root, "review-finished"); f.set({ pendingChild: release });
+    const list = processListStandIn(f.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    const controller = new AbortController();
+    const running = runCodexSession({ ...f.options, signal: controller.signal });
+    try {
+      await waitFor(() => existsSync(release + ".observed"));
+      list.become("failing"); writeFileSync(release, "review complete");
+      await waitFor(() => !processRunning(f.record.runs[0]!.pid!));
+      // The work server has ended, so each of these is the cleanup's own.
+      const before = list.looks(); await waitFor(() => list.looks() >= before + 2);
+      expect(f.record.runs[0]?.endedAt).toBeUndefined();
+      list.become("readable");
+      const run = await running;
+      expect(run).toMatchObject({ endedAt: expect.any(String), codex: { cleanup: "tracked_processes_stopped" } });
+      expect(run.codex?.cleanupFailure).toBeUndefined(); expect(run.cleanupUnread).toBeUndefined();
+    } finally { controller.abort(); await running; }
+  }, 30_000);
+  it.skipIf(process.platform === "win32")("never claims a cleanup it couldn't read, still ends what it knows of, and settles it at a later look", async () => {
+    const f = fixture(); const release = join(f.root, "review-finished"); f.set({ pendingChild: release, toolProcess: true });
+    const list = processListStandIn(f.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    const controller = new AbortController();
+    const running = runCodexSession({ ...f.options, signal: controller.signal, launchControls: { ...LAUNCH_CONTROLS, rereadMs: 1000 } });
+    try {
+      await waitFor(() => existsSync(release + ".observed"));
+      list.become("failing"); writeFileSync(release, "review complete");
+      const run = await running;
+      expect(run).toMatchObject({ cleanupUnread: true, codex: { terminal: { status: "completed" }, cleanup: "unknown", cleanupFailure: expect.stringContaining("ps: synthetic failure") } });
+      expect(processRunning(run.pid!)).toBe(false);
+      const record = readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!;
+      await expect(reconcileCodexAttempt({ ...f.options, record })).rejects.toThrow("ps: synthetic failure");
+      expect(record.runs[0]).toMatchObject({ cleanupUnread: true, codex: { cleanup: "unknown" } });
+      list.become("readable");
+      expect(await reconcileCodexAttempt({ ...f.options, record })).toBe("settled");
+      expect(record.runs[0]!.codex).toMatchObject({ cleanup: "tracked_processes_stopped" });
+      expect(record.runs[0]!.cleanupUnread).toBeUndefined(); expect(record.runs[0]!.codex!.cleanupFailure).toBeUndefined();
+    } finally { controller.abort(); await running; }
+  }, 30_000);
+  it.skipIf(process.platform === "win32")("leaves a cleanup to be looked at again when Codex's server was lost as well, says both, and waits no longer once Kiln is stopping", async () => {
+    const f = fixture(); const release = join(f.root, "review-finished"); f.set({ pendingChild: release });
+    const list = processListStandIn(f.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    const controller = new AbortController();
+    const running = runCodexSession({ ...f.options, signal: controller.signal });
+    try {
+      await waitFor(() => existsSync(release + ".observed"));
+      list.become("failing"); process.kill(f.record.runs[0]!.pid!, "SIGKILL"); await waitFor(() => !processRunning(f.record.runs[0]!.pid!));
+      const stoppedAt = Date.now(); controller.abort();
+      const run = await running;
+      expect(Date.now() - stoppedAt).toBeLessThan(15_000);
+      expect(run).toMatchObject({ cleanupUnread: true, codex: { cleanup: "unknown" } });
+      expect(run.codex!.cleanupFailure).toMatch(/disconnected.*ps: synthetic failure/);
+    } finally { controller.abort(); await running; }
+  }, 30_000);
+  it.skipIf(process.platform === "win32")("still ends a turn whose process list was read and can't be right", async () => {
+    const f = fixture(); const release = join(f.root, "review-finished"); f.set({ pendingChild: release });
+    const list = processListStandIn(f.root); vi.stubEnv("NODE_OPTIONS", list.nodeOptions);
+    const controller = new AbortController();
+    const running = runCodexSession({ ...f.options, signal: controller.signal });
+    try {
+      await waitFor(() => existsSync(release + ".observed"));
+      list.become("invalid");
+      const run = await running;
+      expect(run.codex).toMatchObject({ cleanup: "unknown", failure: expect.stringContaining("Invalid or empty process inventory") });
+      expect(run.cleanupUnread).toBeUndefined();
+    } finally { controller.abort(); await running; }
+  }, 30_000);
+
   it.skipIf(process.platform === "win32").each([
     { program: 'process.stdout.write("PRIVATE_ENVIRONMENT_CANARY"); process.stderr.write("ps: synthetic ownership denial " + "x".repeat(10000) + "DIAGNOSTIC_TAIL_CANARY", () => process.exit(17))', detail: "ps: synthetic ownership denial", status: "exit 17" },
     { program: 'process.kill(process.pid, "SIGTERM")', detail: "Process ownership query failed", status: "SIGTERM" },
@@ -164,7 +254,7 @@ cp.spawn = (file, args, options) => file === '/bin/ps' && args[0] === 'eww'
   : spawn(file, args, options);
 syncBuiltinESMExports();\n`);
     vi.stubEnv("NODE_OPTIONS", `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(preload)}`.trim());
-    const run = await runCodexSession(f.options);
+    const run = await runCodexSession({ ...f.options, launchControls: { ...LAUNCH_CONTROLS, rereadMs: 0 } });
     const saved = readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!;
     expect(run.codex?.failure).toContain(detail);
     expect(run.codex?.failure).toContain(status);
@@ -328,7 +418,7 @@ syncBuiltinESMExports();\n`);
     expect(run.interruptedBy).toBe("sigint"); expect(run.codex?.cleanup).toBe("tracked_processes_stopped");
     if (process.platform === "win32") expect(run.codex?.profile.powerShell?.executable).toBeTruthy();
     else expect(run.codex?.ownedProcesses?.some(process => process.pid === pid)).toBe(true);
-    expect(await processStartTime(pid)).toBeUndefined();
+    expect(processEnded(pid)).toBe(true);
     f.set({}); expect((await runCodexSession({ ...f.options, cause: "resume" })).codex?.failure).toBeUndefined();
   });
   it("uses provider terminal cleanup, persists its process identity and emits truthful stop guidance", async () => {
@@ -341,16 +431,26 @@ syncBuiltinESMExports();\n`);
     expect(run.codex?.backgroundTerminals).toEqual([{ threadId: "work-parent", processId: "terminal-1", osPid: expect.any(Number) }]);
     const pid = Number(readFileSync(f.file + ".tool", "utf8"));
     expect(run.codex?.ownedProcesses?.some(entry => entry.pid === pid)).toBe(true);
-    expect(await processStartTime(pid)).toBeUndefined();
+    expect(processEnded(pid)).toBe(true);
     expect(f.calls().filter(call => call.method === "thread/backgroundTerminals/list")).toHaveLength(2);
     expect(f.calls().filter(call => call.method === "thread/backgroundTerminals/clean")).toHaveLength(1);
+  });
+  it.skipIf(process.platform === "win32")("has Codex end a background terminal it couldn't identify, and leaves the cleanup to be looked at again", async () => {
+    const f = fixture(); f.set({ backgroundTerminals: true, toolProcess: true });
+    // Only the terminal's own read, which alone can be cancelled, is made to fail: one PID's can't be for real.
+    const { identifyProcess } = identities;
+    vi.spyOn(identities, "identifyProcess").mockImplementation(async (pid, options) => options.signal ? { state: "inconclusive", reason: "timed out after 5 seconds" } : identifyProcess(pid, options));
+    const run = await runCodexSession(f.options);
+    expect(f.calls().filter(call => call.method === "thread/backgroundTerminals/clean")).toHaveLength(1);
+    expect(run).toMatchObject({ cleanupUnread: true, codex: { cleanup: "unknown", cleanupFailure: expect.stringContaining("background terminal Codex started is still running. timed out after 5 seconds") } });
+    expect(processEnded(Number(readFileSync(f.file + ".tool", "utf8")))).toBe(true);
   });
   it.each(["backgroundListError", "backgroundCleanError", "backgroundSurvivesClean"])("still ends known OS processes when %s fails", async failure => {
     const f = fixture(); f.set({ backgroundTerminals: true, toolProcess: true, [failure]: true });
     const run = await runCodexSession(f.options);
     expect(run.codex?.cleanup).toBe("unknown"); expect(run.codex?.failure).toMatch(/background/);
     const pid = Number(readFileSync(f.file + ".tool", "utf8"));
-    expect(await processStartTime(pid)).toBeUndefined();
+    expect(processEnded(pid)).toBe(true);
   });
   it("retains cleanup failure independently of the attempt failure", async () => {
     const f = fixture(); f.set({ observedMismatch: true, backgroundCleanError: true });
@@ -368,7 +468,7 @@ syncBuiltinESMExports();\n`);
     expect(run.codex?.cleanup).toBe("unknown");
     expect(run.codex?.cleanupFailure).toContain("deadline");
     const pid = Number(readFileSync(f.file + ".tool", "utf8"));
-    expect(await processStartTime(pid)).toBeUndefined();
+    expect(processEnded(pid)).toBe(true);
   }, 25_000);
   it("does not clean unrelated loaded conversations", async () => {
     const f = fixture(); f.set({ loadedThreads: ["another-conversation", "work-parent"] });
