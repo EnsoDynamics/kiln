@@ -1,10 +1,10 @@
 # Design Refinement State — kiln-fast-track
 
-Started: 2027-01-02   Current pass: 2   Status: In progress
+Started: 2027-01-02   Current pass: 3   Status: In progress
 Branch: feature/kiln-fast-track
 Existing code posture: Preserve (source: TD)
 PRD words: at start 5322 · growth baseline 5322, blob fcba4c296b2ce2b5facbb49b1ebbfe66df7f51e9
-Last updated: 2027-01-02 06:16 UTC
+Last updated: 2027-01-02 06:37 UTC
 
 ## Documents
 | Document | Path |
@@ -19,6 +19,7 @@ Last updated: 2027-01-02 06:16 UTC
 |---|---|---|---|---|---|---|---|
 | 1 | 17 | 12 | 9 | 3 | 5 | 0 | 0 |
 | 2 | 5 | 10 | 10 | 0 | 0 | 0 | 0 |
+| 3 | 2 | 5 | 5 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -45,20 +46,17 @@ Last updated: 2027-01-02 06:16 UTC
 | Q20 | 2 | How should `settingsInstructionRefusal` / `applySettings` and durable journal recovery (`settledByRecord`) handle `track`, `final_review`, and `track_notice_action` (including combined flags)? | Technical | MEDIUM | 85 → 99 | Resolved | TD §Interfaces (HTTP, Command Line, Control Journal) |
 | Q21 | 2 | On Home for a finished Fast run with `addedSinceRun === true` where `begun.settings.auditLoops.testLimit > 0` while the PRD Track line omits test audit, what should Home show for Test audit? | Technical | MEDIUM | 85 → 100 | Resolved | TD §Home Screen, §Data Models |
 | Q22 | 2 | When a PRD is on Fast, how should `checkStageModelChange` (`POST /api/model` and `kiln model --stage`) handle targeting a skipped stage row? | Technical | LOW | 90 → 100 | Resolved | TD §Interfaces (HTTP & Command Line) |
-| Q23 | 2 | How to distinguish "design refinement actually ran before Kiln" from "PRD drafted before Kiln on Fast" (`designBefore`) and snapshot mid-requirements completed/running `refining_design` on Full→Fast switch? | Technical | HIGH | 65 → 65 | Pending | — |
-| Q24 | 2 | What should `trackRefusal("fast")` return when `fastSupport === "billing"` on a started Full run switching to Fast (and confirm pre-Start behavior)? | Technical | MEDIUM | 80 → 80 | Pending | — |
-| Q25 | 2 | When a requirements session writes or updates `prdTrack.extraAudits` after Start, should Kiln seed `auditLoopsByTrack.fast` and sync unedited `settings.auditLoops`, or apply `extraAudits` seeding only pre-Start? | Technical | MEDIUM | 80 → 80 | Pending | — |
+| Q23 | 2 | How to distinguish "design refinement actually ran before Kiln" from "PRD drafted before Kiln on Fast" (`designBefore`) and snapshot mid-requirements completed/running `refining_design` on Full→Fast switch? | Technical | HIGH | 65 → 100 | Resolved | TD §Models Tab, §Data Models |
+| Q24 | 2 | What should `trackRefusal("fast")` return when `fastSupport === "billing"` on a started Full run switching to Fast (and confirm pre-Start behavior)? | Technical | MEDIUM | 80 → 98 | Resolved | TD §Learning Both Tracks, §Switching Tracks, §Interfaces |
+| Q25 | 2 | When a requirements session writes or updates `prdTrack.extraAudits` after Start, should Kiln seed `auditLoopsByTrack.fast` and sync unedited `settings.auditLoops`, or apply `extraAudits` seeding only pre-Start? | Technical | MEDIUM | 80 → 98 | Resolved | TD §Switching Tracks, §Settings Tab, §Data Models |
+| Q26 | 3 | How should `requirementsStanding()` and `settingRows()` distinguish "early/final review actually ran / is active" from "skipped on Fast" (including finished Fast documents and `stops_again`)? | Technical | HIGH | 80 → 99 | Resolved | TD §Settings Tab, §Models Tab |
+| Q27 | 3 | On a hand-begun Fast PRD still in requirements, how should `passedRequirementRows()`, `placeUnreported()`, and `adoptPlan()`'s `!state.planFingerprint` branch build `requirementsBefore` and stage keys without marking Fast-skipped slots `Done before Kiln`? | Technical | HIGH | 80 → 99 | Resolved | TD §Stage Keys, §Settings Tab, §Plan Tab |
+| Q28 | 3 | Should between-stages Fast→Full switches (and pre-design auto-moves) strip Fast's `prd_refined` from `state.standing.milestones` and `state.reachedByKiln` so `prdRefined()` and `reviewDue()` wait for Full's `autonomous-prd-refinement`? | Technical | HIGH | 85 → 85 | Pending | — |
 
 ## Question notes
 
-### Q23
-Proposed answer: Replace broad `designBefore(record)` guard for `notOnTrack` with a precise check for whether design refinement actually ran before Kiln or in `state.stages`, and specify how `ModelsTab`, `keepRowsOver()`, and `recordedFixedRows()` display/snapshot a running or already-completed `refining_design` stage after a mid-requirements Full→Fast switch. Evidence: `src/engine/setting-moments.ts`, `src/engine/models-tab.ts`, TD §Models Tab (flagged by Pass 2 conformance). Checked: Pass 2 conformance.
-
-### Q24
-Proposed answer: Refuse switching Full→Fast on a started run when `fastSupport === "billing"` with `409 setting_fixed` pointing to Accounts billing approval; keep pre-Start selectable with the existing `billing`/`fast_support` start hold. Evidence: TD §Learning Both Tracks, §Interfaces, §Control Journal (flagged by Pass 2 conformance). Checked: Pass 2 conformance.
-
-### Q25
-Proposed answer: Either sync unedited `auditLoopsByTrack.fast` + `settings.auditLoops` when a started requirements session newly writes/changes `extraAudits` (matching TD §Settings Tab), or restrict `extraAudits` seeding strictly to pre-Start (matching `AC-FAST-03` / TD §Switching Tracks). Evidence: TD §Settings Tab vs §Switching Tracks, `AC-FAST-03` (flagged by Pass 2 conformance). Checked: Pass 2 conformance.
+### Q28
+Proposed answer: Yes — whenever a Fast→Full switch (between stages, mid-session, or method auto-move) leaves `!hasRequirementsDesign()` and no Full stage has reached `prd_refined`, strip `prd_refined` from `state.standing.milestones` and `state.reachedByKiln` so `prdRefined(record)`, `waitAtEarlyReviewSetting()`, `reviewDue()`, and `plannedRows()` do not treat early review as already due before Full runs `autonomous-prd-refinement`. Evidence: `src/engine/setting-moments.ts:43`, `src/engine/engine.ts:14021,14541,22137`, `src/requirements/rows.ts:213` (flagged by Pass 3 conformance). Checked: Pass 3 conformance.
 
 ## Exploration scripts
 | Script | Question | Finding |
@@ -79,10 +77,11 @@ Pass 1: 2027-01-02 · 3 open entries · 1 moved to design (UI-001) · 0 written 
 - `src/engine/engine.ts:14592,14595` (`driveRequirements` auto-start hold wording) uses `"Your feedback is in..."` / `feedbackWaits()` in the existing `afterFinalFeedback === "build"` branch; Fast's `finalReviewSkipped` auto-start path needs non-feedback hold wording while still setting `finalBuildNeeds = true` when repositories need an answer.
 - `src/engine/engine.ts:7244,15027` (`stage.reviewPage` / `afterRequirements`) sets `reviewPage = "missing"` whenever `stopAt` is truthy; on Fast with Carry on without me, `reviewDue` / `afterRequirements` should say Kiln starts the build next rather than saying the review page is missing.
 - `view/src/components/RunHeader.svelte`: keep `Track` in the page header during `early_review` and `final_review` (started runs rendered via `StartPage.svelte`) as well as `RunPage.svelte`, suppressed only on pre-start source/requirements-begun and `SessionPage`.
+- `src/engine/engine.ts:13853` (`leaveRequirementsReview(true)`): clear/skip `state.refreshAsked = true` on Fast Recheck at `early_review` so a stale `refreshAsked` flag doesn't revive an early-review refresh if switched back to Full later.
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
 |---|---|---|
 
 ## Next action
-Start Pass 3 discovery (`implementation-readiness-check`), carrying Q23–Q25 from Pass 2 conformance.
+Commit Pass 3 checkpoint, then resolve Q28 and run Phase 7 Completion (conflict check re-run + final verification).
